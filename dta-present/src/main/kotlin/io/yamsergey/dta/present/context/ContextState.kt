@@ -25,7 +25,7 @@ data class DaemonInfo(val phase: DaemonPhase = DaemonPhase.STARTING, val version
 enum class InjectionOutcome { OFF, INJECTED, PROJECT_PROVIDED, UNRESOLVED, UNSUPPORTED, NOT_RUN }
 
 /** A whole-view statement: cause and next step, in the statement's colours, with an optional action. */
-data class Banner(val kind: StatementKind, val text: String, val action: String? = null)
+data class Banner(val kind: StatementKind, val text: String, val action: String? = null, /** Feature 075 (H3): the same statement in one line, for a narrow window. */ val short: String? = null)
 
 /** What changes the context (data-model ContextState). */
 sealed interface ContextEvent {
@@ -187,7 +187,7 @@ data class ContextState(
             device == null && online.size > 1 ->
                 Banner(StatementKind.DEGRADED, "${online.size} devices are connected. Choose a device in the context bar.")
             device == null || app == null -> null
-            connection == Connection.NO_DTA -> Banner(StatementKind.DEGRADED, noDta(app))
+            connection == Connection.NO_DTA -> Banner(StatementKind.DEGRADED, noDta(app), short = "This app has no DTA: add it to the debug build.")
             connection == Connection.REFUSED -> Banner(
                 StatementKind.FAILED,
                 "$app refused the connection: ${connectionReason ?: "no reason given"}. Build the app with the same DTA release as this plugin.",

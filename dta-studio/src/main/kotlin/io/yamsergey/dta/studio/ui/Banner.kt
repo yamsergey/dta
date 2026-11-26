@@ -16,6 +16,8 @@ class BannerPanel : JPanel(BorderLayout()) {
     private val text = JBLabel()
     private val actions = JPanel(FlowLayout(FlowLayout.RIGHT, JBUI.scale(8), 0)).apply { isOpaque = false }
     private var onAction: (String) -> Unit = {}
+    private var banner: Banner? = null
+    private var shownShort: Boolean? = null
 
     init {
         border = JBUI.Borders.empty(6, 12)
@@ -27,15 +29,31 @@ class BannerPanel : JPanel(BorderLayout()) {
     fun onAction(handler: (String) -> Unit) { onAction = handler }
 
     fun show(banner: Banner?) {
+        this.banner = banner
+        shownShort = null
         isVisible = banner != null
         actions.removeAll()
         banner ?: return
         background = DtaColors.tint(banner.kind)
         text.foreground = DtaColors.text(banner.kind)
-        text.text = "<html>${banner.kind.glyph} ${escape(banner.text)}</html>"
+        render()
         banner.action?.let { name -> actions.add(ActionLink(name) { onAction(name) }) }
         revalidate()
         repaint()
+    }
+
+    // Feature 075 (H3): a narrow window gets the statement in one line when there is one.
+    private fun render() {
+        val b = banner ?: return
+        val short = b.short != null && NavMode.narrow(JBUI.unscale(width))
+        if (shownShort == short) return
+        shownShort = short
+        text.text = "<html>${b.kind.glyph} ${escape(if (short) b.short!! else b.text)}</html>"
+    }
+
+    override fun doLayout() {
+        render()
+        super.doLayout()
     }
 
     private fun escape(s: String) = s.replace("&", "&amp;").replace("<", "&lt;")
