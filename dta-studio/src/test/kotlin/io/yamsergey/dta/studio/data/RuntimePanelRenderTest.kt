@@ -292,4 +292,28 @@ class RuntimePanelRenderTest : BasePlatformTestCase() {
         assertEquals(monoFont().name, p.activitiesTable.font.name)
         assertEquals("1 activity in process app (pid 4242) · read 10:58:12", p.statusLine)
     }
+
+    fun `test switching the app leaves no graph and no statement of the old app (DI1)`() {
+        val p = panel()
+        size(p, 900, 640)
+        p.load()
+        select(p, "DI")
+        assertTrue(p.statusLine, p.statusLine.startsWith("2 graphs"))
+        // DI open, the new app has no graph: the one empty state, nothing of the old graph, no old statement.
+        noGraph = true
+        p.load()
+        assertEquals(RuntimePanel.NONE, p.cardShown)
+        assertEquals(0, p.diView.tree.rowCount)
+        assertEquals("", p.statusLine)
+        // DI not open: switching still clears it, so it never shows the old graph when opened later.
+        noGraph = false
+        p.load()
+        select(p, "DI")
+        select(p, "FUNCTIONS")
+        otherApp = true
+        p.load()
+        assertEquals(0, p.diView.tree.rowCount)
+        assertEquals("", p.statusLine)
+        assertEquals("Select a section to see what the app holds.", p.sectionState.text)
+    }
 }
