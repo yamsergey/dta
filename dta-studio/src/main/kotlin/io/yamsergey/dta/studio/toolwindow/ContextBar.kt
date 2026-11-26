@@ -22,13 +22,15 @@ class ContextBar(private val controller: ContextController) : JPanel(FlowLayout(
     private val devices = ComboBox<String>()
     private val apps = ComboBox<String>()
     private val connection = JBLabel()
+    private val deviceCaption = JBLabel("Device")
+    private val appCaption = JBLabel("App")
     private var updating = false
     /** What the bar's owner does when its contents' widths changed. */
     var onChanged: () -> Unit = {}
 
     init {
-        add(JBLabel("Device")); add(devices)
-        add(JBLabel("App")); add(apps)
+        add(deviceCaption); add(devices)
+        add(appCaption); add(apps)
         add(connection)
         devices.renderer = textRenderer<String>("No device") { it }
         apps.renderer = textRenderer<String>("No app") { it }
@@ -65,18 +67,16 @@ class ContextBar(private val controller: ContextController) : JPanel(FlowLayout(
      */
     fun fit(available: Int) {
         val gap = JBUI.scale(8)
-        val others = components.filter { it !== devices && it !== apps }.sumOf { it.preferredSize.width + gap } + 2 * gap
         devices.preferredSize = null
         apps.preferredSize = null
-        val room = (available - others).coerceAtLeast(JBUI.scale(160))
-        val d = devices.preferredSize
-        val a = apps.preferredSize
-        if (d.width + a.width > room) {
-            val half = room / 2
-            val dw = if (d.width <= half) d.width else if (a.width <= half) room - a.width else half
-            devices.preferredSize = java.awt.Dimension(dw, d.height)
-            apps.preferredSize = java.awt.Dimension((room - dw).coerceAtMost(a.width), a.height)
-        }
+        val plan = HeaderFit.plan(
+            available = available, device = devices.preferredSize.width, app = apps.preferredSize.width,
+            connection = connection.preferredSize.width, captions = deviceCaption.preferredSize.width + appCaption.preferredSize.width, gap = gap,
+        )
+        deviceCaption.isVisible = plan.captions
+        appCaption.isVisible = plan.captions
+        devices.preferredSize = java.awt.Dimension(plan.device, devices.preferredSize.height)
+        apps.preferredSize = java.awt.Dimension(plan.app, apps.preferredSize.height)
         revalidate()
     }
 
