@@ -1,5 +1,6 @@
 package io.yamsergey.dta.present.data
 
+import io.yamsergey.dta.present.Units
 import io.yamsergey.dta.protocol.data.Cell
 import io.yamsergey.dta.protocol.data.CellType
 import io.yamsergey.dta.protocol.data.DbObject
@@ -22,6 +23,8 @@ data class DataNode(
     val table: String? = null,
     val path: String? = null,
     val children: List<DataNode> = emptyList(),
+    /** Feature 075: what the row counts or weighs, shown at its right ("3", "4.0 KB", "6 keys", "none"); empty when nothing is known. */
+    val count: String = "",
 )
 
 object DataBrowser {
@@ -32,8 +35,12 @@ object DataBrowser {
                 kind == StoreKind.DATASTORE && s.flavor == "proto" -> DataNodeKind.PROTO
                 else -> DataNodeKind.PREFS
             }
-            DataNode(nodeKind, s.name, "${s.flavor} · ${s.access.name.lowercase()}", store = s.id)
-        }.let { DataNode(DataNodeKind.GROUP, label, children = it) }
+            val count = when {
+                kind == StoreKind.DATABASE || nodeKind == DataNodeKind.PROTO -> s.sizeBytes?.let(Units::bytes) ?: ""
+                else -> s.entries?.let { Units.count(it, "key") } ?: ""
+            }
+            DataNode(nodeKind, s.name, "${s.flavor} · ${s.access.name.lowercase()}", store = s.id, count = count)
+        }.let { DataNode(DataNodeKind.GROUP, label, children = it, count = if (it.isEmpty()) "none" else it.size.toString()) }
         return listOf(
             group("Databases", StoreKind.DATABASE),
             group("Preferences", StoreKind.PREFS),
@@ -47,7 +54,8 @@ object DataBrowser {
     fun tables(store: String, objects: List<DbObject>): List<DataNode> =
         objects.filter { (it.type == "table" || it.type == "view") && it.name !in INTERNAL }.map { o ->
             val detail = if (o.type == "view") "view" else o.rowCount?.let { "$it ${if (it == 1L) "row" else "rows"}" } ?: ""
-            DataNode(DataNodeKind.TABLE, o.name, detail, store = store, table = o.name)
+            val count = if (o.type == "view") "view" else o.rowCount?.let { "%,d".format(it) } ?: ""
+            DataNode(DataNodeKind.TABLE, o.name, detail, store = store, table = o.name, count = count)
         }
 }
 

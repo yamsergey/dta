@@ -104,4 +104,22 @@ class DataBrowserTest {
         assertEquals(Triple("dark", "true", PrefType.BOOLEAN), prefs.edit(0, "true"))
         assertEquals("dark takes a boolean (true or false); got \"yes\"", assertFailsWith<IllegalArgumentException> { prefs.edit(0, "yes") }.message)
     }
+
+    @Test
+    fun `tree rows carry a count, a group the number of stores or none, a store its size or keys`() {
+        val tree = DataBrowser.tree(list)
+        assertEquals(listOf("1", "1", "2", ""), tree.map { it.count })
+        val empty = DataBrowser.tree(StoreList(emptyList()))
+        assertEquals(listOf("none", "none", "none", ""), empty.map { it.count })
+        assertEquals(listOf("4.0 KB"), tree[0].children.map { it.count })
+        assertEquals(listOf("4 keys"), tree[1].children.map { it.count })
+        // a Preferences DataStore counts keys, a Proto one its size
+        assertEquals(listOf("1 key", "9 B"), tree[2].children.map { it.count })
+    }
+
+    @Test
+    fun `a table counts its rows, a view says view`() {
+        val tables = DataBrowser.tables("db:x", listOf(DbObject("notes", "table", rowCount = 1200, columns = emptyList()), DbObject("v", "view", columns = emptyList()), DbObject("t", "table", rowCount = 1, columns = emptyList())))
+        assertEquals(listOf("1,200", "view", "1"), tables.map { it.count })
+    }
 }
