@@ -39,7 +39,7 @@ import io.yamsergey.dta.protocol.data.SqlStatements
 import io.yamsergey.dta.protocol.data.StoreList
 import io.yamsergey.dta.protocol.rpc.DtaJson
 import com.intellij.util.ui.UIUtil
-import io.yamsergey.dta.studio.toolwindow.WrappedLabel
+import io.yamsergey.dta.studio.ui.StatusLine
 import io.yamsergey.dta.studio.ui.EmptyState
 import io.yamsergey.dta.studio.ui.NavSplit
 import io.yamsergey.dta.studio.ui.StripAction
@@ -83,17 +83,8 @@ class DataPanel(
     private val now: () -> String = { java.time.LocalTime.now().format(java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss")) },
     private val call: suspend (String, JsonObject) -> JsonObject,
 ) : JPanel(BorderLayout()) {
-    /** The one statement line, under the content it is about (rule 5); reset whenever another store is chosen. */
-    private inner class StatusLine {
-        val label = WrappedLabel().apply { foreground = JBColor.GRAY; border = JBUI.Borders.empty(0, 0, 0, 8) }
-        var text: String? = ""
-            set(value) {
-                field = value ?: ""
-                label.html = (value ?: "").replace("&", "&amp;").replace("<", "&lt;")
-            }
-    }
     private val status = StatusLine()
-    internal val statusLine: String get() = status.text.orEmpty()
+    internal val statusLine: String get() = status.value
     private val root = DefaultMutableTreeNode("Data")
     private val treeModel = DefaultTreeModel(root)
     val tree = Tree(treeModel)
@@ -247,9 +238,6 @@ class DataPanel(
         shell.add(body, "body")
         shell.add(unavailableState, "unavailable")
         add(shell, BorderLayout.CENTER)
-        status.label.addComponentListener(object : java.awt.event.ComponentAdapter() {
-            override fun componentResized(e: java.awt.event.ComponentEvent) = status.label.wrapTo(status.label.width)
-        })
     }
 
     /** Rule 4 and 5: the tab has nothing to read (no DTA in the app): one phrase in place of everything; null brings the tab back. */

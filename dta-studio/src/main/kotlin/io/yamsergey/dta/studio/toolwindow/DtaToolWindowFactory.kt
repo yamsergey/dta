@@ -203,6 +203,7 @@ class DtaToolWindowFactory : ToolWindowFactory, DumbAware {
                     daemonPanel.refresh(state)
                     // Feature 075: an app without DTA has no stores and no runtime to read: one empty state each.
                     dataPanel.showUnavailable(io.yamsergey.dta.studio.ui.Unavailable.reason(state, "stores to read"))
+                    runtimePanel.showUnavailable(io.yamsergey.dta.studio.ui.Unavailable.reason(state, "running app to read"))
                     if (tabs.selectedComponent === runtimePanel && runtimeFor != state.device to state.app) { runtimeFor = state.device to state.app; runtimePanel.load() }
                     if (tabs.selectedComponent === dataPanel && dataFor != state.device to state.app) { dataFor = state.device to state.app; dataPanel.load() }
                     when (tabs.selectedComponent) {

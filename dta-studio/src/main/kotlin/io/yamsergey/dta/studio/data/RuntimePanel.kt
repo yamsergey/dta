@@ -1,5 +1,6 @@
 package io.yamsergey.dta.studio.data
 
+import com.intellij.icons.AllIcons
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.ui.Messages
 import com.intellij.ui.ColoredTreeCellRenderer
@@ -27,7 +28,14 @@ import io.yamsergey.dta.protocol.data.ThreadList
 import io.yamsergey.dta.protocol.data.ViewModelInfo
 import io.yamsergey.dta.protocol.data.ViewModelList
 import io.yamsergey.dta.protocol.rpc.DtaJson
+import com.intellij.util.ui.UIUtil
+import io.yamsergey.dta.studio.ui.EmptyState
 import io.yamsergey.dta.studio.ui.JsonValueView
+import io.yamsergey.dta.studio.ui.NavSplit
+import io.yamsergey.dta.studio.ui.StatusLine
+import io.yamsergey.dta.studio.ui.StripAction
+import io.yamsergey.dta.studio.ui.actionStrip
+import io.yamsergey.dta.studio.ui.monoFont
 import io.yamsergey.dta.studio.ui.adaptiveSplitter
 import io.yamsergey.dta.present.data.ThreadRows
 import kotlinx.coroutines.CoroutineScope
@@ -48,8 +56,10 @@ import javax.swing.table.AbstractTableModel
 import javax.swing.tree.DefaultMutableTreeNode
 import javax.swing.tree.DefaultTreeModel
 
+private typealias Section = RuntimeSection
+
 /**
- * The Runtime tab (feature 028 US5): activities, navigation hosts, ViewModels, functions, memory,
+ * The Runtime tab (feature 028 US5, redesigned in 075): activities, navigation hosts, ViewModels, functions, memory,
  * threads and DI graphs (035) in a tree; the selected part on the right — a ViewModel's properties edited in
  * place as JSON (feature 031: a preview in the table, the selected value formatted below), a back stack with Navigate… and Back, functions with Invoke…, memory with Run GC.
  */
@@ -57,14 +67,17 @@ class RuntimePanel(
     private val project: Project,
     private val scope: CoroutineScope,
     private val ui: (Runnable) -> Unit = { SwingUtilities.invokeLater(it) },
+    private val now: () -> String = { java.time.LocalTime.now().format(java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss")) },
     private val call: suspend (String, JsonObject) -> JsonObject,
 ) : JPanel(BorderLayout()) {
-    private enum class Section(val label: String) { ACTIVITIES("Activities"), NAVIGATION("Navigation"), VIEWMODELS("ViewModels"), FUNCTIONS("Functions"), MEMORY("Memory"), THREADS("Threads"), DI("DI") }
     private data class Item(val section: Section, val label: String, val detail: String = "", val host: NavHostInfo? = null, val vm: ViewModelInfo? = null)
 
-    /** The status line's text (what the tests read). */
-    internal val statusLine: String get() = status.text
-    private val status = JBLabel(" ").apply { foreground = JBColor.GRAY; setCopyable(true) }
+    /** The one statement line above the content: about the section shown, reset whenever another is chosen (075). */
+    internal val statusLine: String get() = status.value
+    private val status = StatusLine()
+    private var counts = RuntimeCounts()
+    private var section: Section? = null
+    private var item: String? = null
     private val root = DefaultMutableTreeNode()
     private var viewModelsWanted = false
     private val treeModel = DefaultTreeModel(root)
@@ -90,42 +103,78 @@ class RuntimePanel(
     }
     val propsTable = JBTable(propsModel).apply {
         setSelectionMode(ListSelectionModel.SINGLE_SELECTION)
+        font = monoFont()
+        rowHeight = JBUI.scale(25)
         // The value preview gets the room; name and kind stay narrow.
         listOf(30, 12, 58).forEachIndexed { i, w -> columnModel.getColumn(i).preferredWidth = w * 10 }
     }
     /** The selected property's value, readable and editable (feature 031); the whole ViewModel when none is chosen. */
     val valueView = JsonValueView(project)
     /** Threads grouped, in words, with the chosen one's stack (feature 032). */
-    val threadsView = ThreadsView { showThreads() }
+    val threadsView = ThreadsView()
     /** DI graphs as a tree, the chosen binding's links, its neighbourhood or the whole graph drawn (feature 037). */
-    val diView = DiView { showDi() }
+    val diView = DiView()
     private var currentVm: ViewModelInfo? = null
     private var currentHost: NavHostInfo? = null
     private var functions: FunctionList? = null
 
+    /** One empty state for every section with nothing to show, and for no section chosen yet (075 rule 4). */
+    val sectionState = EmptyState(RuntimeCaptions.choose)
+    val unavailableState = EmptyState()
+    private val outer = CardLayout()
+    private val shell = JPanel(outer)
+    private var unavailable = false
+    /** False while the tab says the app has no DTA (one empty state in place of everything). */
+    val bodyShown: Boolean get() = !unavailable
+    /** The card the content shows now (what the tests read). */
+    internal var cardShown: String = NONE
+        private set
+    private var navSplit: NavSplit? = null
+    /** True while the list is the combo above the content (the window is under 700 px). */
+    val narrow: Boolean get() = navSplit?.narrow == true
+    val navComboText: String get() = navSplit?.comboText.orEmpty()
+
+    private val strip = actionStrip(
+        "DtaRuntime", this,
+        stripAction(RuntimeAction.READ, AllIcons.Actions.Refresh) { reread() },
+        stripAction(RuntimeAction.NAVIGATE, AllIcons.Actions.Forward) { navigate() },
+        stripAction(RuntimeAction.BACK, AllIcons.Actions.Back) { back() },
+        stripAction(RuntimeAction.INVOKE, AllIcons.Actions.Execute) { invoke() },
+        stripAction(RuntimeAction.COPY_ALL, AllIcons.Actions.Copy) { threadsView.copyAll() },
+        stripAction(RuntimeAction.COPY_STACK, AllIcons.Actions.Copy, enabled = { threadsView.hasSelection }) { threadsView.copyStack() },
+    )
+
+    private fun stripAction(a: RuntimeAction, icon: javax.swing.Icon, enabled: () -> Boolean = { true }, run: () -> Unit) =
+        StripAction(icon, { RuntimeCaptions.label(section, a) }, enabled, run)
+
+    /** The strip's tooltips now, in order (what the tests and the screen reader see). */
+    val stripTexts: List<String> get() = RuntimeCaptions.strip(section).map { it.second }
+
     init {
-        add(JPanel(BorderLayout()).apply {
-            border = JBUI.Borders.empty(6, 12)
-            add(JButton("Refresh").apply { addActionListener { load() } }, BorderLayout.WEST)
-            add(status.apply { border = JBUI.Borders.emptyLeft(8) }, BorderLayout.CENTER)
-        }, BorderLayout.NORTH)
         tree.isRootVisible = false
         tree.showsRootHandles = true
+        tree.rowHeight = JBUI.scale(25)
         tree.cellRenderer = object : ColoredTreeCellRenderer() {
             override fun customizeCellRenderer(t: javax.swing.JTree, value: Any?, selected: Boolean, expanded: Boolean, leaf: Boolean, row: Int, hasFocus: Boolean) {
                 when (val o = (value as? DefaultMutableTreeNode)?.userObject) {
-                    is Section -> append(o.label, SimpleTextAttributes.REGULAR_BOLD_ATTRIBUTES)
-                    is Item -> { append(o.label); if (o.detail.isNotEmpty()) append("  " + o.detail, SimpleTextAttributes.GRAYED_ATTRIBUTES) }
+                    is Section -> {
+                        icon = iconOf(o)
+                        font = UIUtil.getTreeFont()
+                        append(o.label, SimpleTextAttributes.REGULAR_ATTRIBUTES)
+                        RuntimeCaptions.count(o, counts).takeIf { it.isNotEmpty() }?.let { append("  $it", SimpleTextAttributes.GRAYED_ATTRIBUTES) }
+                    }
+                    // What the app holds (a ViewModel, a navigation host) is data: mono.
+                    is Item -> { font = monoFont(UIUtil.getTreeFont().size); append(o.label); if (o.detail.isNotEmpty()) append("  " + o.detail, SimpleTextAttributes.GRAYED_ATTRIBUTES) }
                 }
             }
         }
         tree.addTreeSelectionListener { (tree.lastSelectedPathComponent as? DefaultMutableTreeNode)?.userObject?.let { open(it) } }
-        right.add(JBLabel("Choose a part of the running app on the left.").apply { border = JBUI.Borders.empty(12); foreground = JBColor.GRAY }, EMPTY)
+        right.add(sectionState, NONE)
         right.add(JPanel(BorderLayout()).apply {
             add(textActions.apply { border = JBUI.Borders.empty(4, 8) }, BorderLayout.NORTH)
             add(JBScrollPane(text), BorderLayout.CENTER)
         }, TEXT)
-        propsTable.toolTipText = "Choose a property to see its value. ✎ values: double-click or Edit (JSON: \"text\", 3, true, null, {…})."
+        propsTable.toolTipText = "Select a property to see its value. ✎ values: double-click or Edit (JSON: \"text\", 3, true, null, {…})."
         right.add(adaptiveSplitter("dta.runtime.vm.split", 0.4f, JBScrollPane(propsTable), valueView), PROPS)
         right.add(threadsView, THREADS)
         right.add(diView, DI)
@@ -136,10 +185,72 @@ class RuntimePanel(
                 if (e.clickCount == 2 && row >= 0 && !propsModel.isCellEditable(row, propsTable.columnAtPoint(e.point).coerceAtLeast(0))) valueView.beginEdit()
             }
         })
-        add(JBSplitter(false, "dta.runtime.split", 0.28f).apply {
-            firstComponent = JBScrollPane(tree)
-            secondComponent = right
-        }, BorderLayout.CENTER)
+        val content = JPanel(BorderLayout()).apply {
+            add(JPanel(BorderLayout()).apply {
+                border = JBUI.Borders.empty(6, 10, 2, 10)
+                add(status.label, BorderLayout.CENTER)
+            }, BorderLayout.NORTH)
+            add(right, BorderLayout.CENTER)
+        }
+        navSplit = NavSplit(tree, content, { RuntimeCaptions.combo(section, counts, item) }, "dta.runtime.split", 0.28f, mono = false)
+        val body = JPanel(BorderLayout())
+        body.add(strip.component, BorderLayout.WEST)
+        body.add(navSplit, BorderLayout.CENTER)
+        shell.add(body, "body")
+        shell.add(unavailableState, "unavailable")
+        add(shell, BorderLayout.CENTER)
+    }
+
+    /** Rule 4 and 5: the tab has nothing to read (no DTA in the app): one phrase in place of everything; null brings the tab back. */
+    fun showUnavailable(reason: String?) {
+        val was = unavailable
+        unavailable = reason != null
+        unavailableState.text = reason.orEmpty()
+        outer.show(shell, if (reason != null) "unavailable" else "body")
+        if (reason != null) {
+            root.removeAllChildren()
+            treeModel.reload()
+            counts = RuntimeCounts()
+            choose()
+        } else if (was && isShowing) load()
+    }
+
+    private fun iconOf(s: Section): javax.swing.Icon = when (s) {
+        Section.ACTIVITIES -> AllIcons.Nodes.Class
+        Section.NAVIGATION -> AllIcons.Nodes.Interface
+        Section.VIEWMODELS -> AllIcons.Nodes.Package
+        Section.FUNCTIONS -> AllIcons.Nodes.Function
+        Section.MEMORY -> AllIcons.Nodes.Static
+        Section.THREADS -> AllIcons.Nodes.Parameter
+        Section.DI -> AllIcons.Nodes.DataSchema
+    }
+
+    /** Nothing chosen: the one empty state says so, and the line above says nothing. */
+    private fun choose() = nothing(RuntimeCaptions.choose, null)
+
+    /** A section with nothing to show: the one empty state, in DTA's words; the line above stays empty. */
+    private fun nothing(phrase: String, section: Section?) {
+        sectionState.text = phrase
+        show(NONE, section)
+        status.text = ""
+    }
+
+    /** Shows [card] for [s] and its item; the strip and the combo follow. */
+    private fun show(card: String, s: Section?, item: String? = null) {
+        this.section = s
+        this.item = item
+        cardShown = card
+        cards.show(right, card)
+        navSplit?.refreshCaption()
+        navSplit?.close()
+        strip.updateActionsAsync()
+        tree.repaint()
+    }
+
+    private fun updateCounts(c: RuntimeCounts) {
+        counts = c
+        tree.repaint()
+        navSplit?.refreshCaption()
     }
 
     /** Feature 048: the ViewModels alive now, asked for from the Timeline; read only for this. */
@@ -158,14 +269,25 @@ class RuntimePanel(
         tree.selectionPath = javax.swing.tree.TreePath(arrayOf<Any>(root, node))
     }
 
-    /** Reads navigation hosts, ViewModels and functions again and rebuilds the tree. */
-    fun load() {
+    /** The strip's Read again: the section shown is read again; nothing shown reads the whole tab. */
+    private fun reread() {
+        val s = section
+        when {
+            s == null -> load()
+            s == Section.NAVIGATION || s == Section.VIEWMODELS || s == Section.FUNCTIONS || item != null -> load(keep = s)
+            else -> (root.children().asSequence().map { it as DefaultMutableTreeNode }.firstOrNull { it.userObject == s }?.userObject)?.let { open(it) }
+        }
+    }
+
+    /** Reads activities, navigation hosts, ViewModels and functions again and rebuilds the list; [keep] is the section chosen again afterwards. */
+    fun load(keep: Section? = null) {
         // D-103: nothing of the previous app stays; DI, when it was open, is read again for this one.
         val reopenDi = diOpen
         diOpen = false
         diView.clear()
-        cards.show(right, EMPTY)
+        choose()
         scope.launch {
+            val acts = runCatching { decode(RuntimeActivities.serializer(), call("runtime.activities", EMPTY_PARAMS)) }
             val nav = runCatching { decode(NavigationState.serializer(), call("runtime.navigation", EMPTY_PARAMS)) }
             val vms = runCatching { decode(ViewModelList.serializer(), call("runtime.viewmodels", EMPTY_PARAMS)) }
             val fns = runCatching { decode(FunctionList.serializer(), call("runtime.functions", EMPTY_PARAMS)) }
@@ -185,20 +307,37 @@ class RuntimePanel(
                     root.add(node)
                 }
                 functions = fns.getOrNull()
+                navigation = nav.getOrNull()
+                viewModelList = vms.getOrNull()
+                counts = RuntimeCounts(
+                    activities = acts.getOrNull()?.activities?.size, hosts = nav.getOrNull()?.hosts?.size,
+                    viewModels = vms.getOrNull()?.viewModels?.size, functions = fns.getOrNull()?.functions?.size,
+                    // Threads and the dependency graph are read when opened: no count before.
+                    threads = counts.threads, bindings = counts.bindings,
+                )
                 treeModel.reload()
                 for (i in 0 until tree.rowCount) tree.expandRow(i)
-                status.text = listOfNotNull(nav.exceptionOrNull(), vms.exceptionOrNull()).firstOrNull()?.message
-                    ?: (nav.getOrNull()?.completeness.orEmpty() + vms.getOrNull()?.completeness.orEmpty()).firstOrNull()?.reason
-                    ?: "${Units.count(nav.getOrNull()?.hosts?.size ?: 0, "navigation host")}, ${Units.count(vms.getOrNull()?.viewModels?.size ?: 0, "ViewModel")}."
+                navSplit?.refreshCaption()
+                // A read that failed is said once, above the empty state, in the error's own words.
+                listOfNotNull(nav.exceptionOrNull(), vms.exceptionOrNull()).firstOrNull()?.message?.let { status.text = it }
                 if (viewModelsWanted) {
                     viewModelsWanted = false
                     selectViewModels()
                 } else if (reopenDi) {
-                    root.children().asSequence().map { it as DefaultMutableTreeNode }.firstOrNull { it.userObject == Section.DI }?.let { tree.selectionPath = javax.swing.tree.TreePath(arrayOf<Any>(root, it)) }
+                    selectSection(Section.DI)
+                } else if (keep != null) {
+                    selectSection(keep)
                 }
             })
         }
     }
+
+    private fun selectSection(s: Section) {
+        root.children().asSequence().map { it as DefaultMutableTreeNode }.firstOrNull { it.userObject == s }?.let { tree.selectionPath = javax.swing.tree.TreePath(arrayOf<Any>(root, it)) }
+    }
+
+    private var navigation: NavigationState? = null
+    private var viewModelList: ViewModelList? = null
 
     /** Whether the DI section is the one open (so a new app's DI is read again). */
     private var diOpen = false
@@ -206,32 +345,81 @@ class RuntimePanel(
     private fun open(o: Any) {
         currentHost = null
         diOpen = o == Section.DI
+        // The line above the content is about what is shown: nothing of the section before stays (R2).
+        status.text = ""
+        section = (o as? Section) ?: (o as? Item)?.section
+        item = (o as? Item)?.label
+        navSplit?.refreshCaption()
+        strip.updateActionsAsync()
         when (o) {
-            Section.ACTIVITIES -> showText("runtime.activities", RuntimeActivities.serializer(), RuntimeText::activities)
+            Section.ACTIVITIES -> showActivities()
             Section.MEMORY -> showText("runtime.memory", MemoryState.serializer(), RuntimeText::memory, listOf("Run GC" to { showText("runtime.memory", MemoryState.serializer(), RuntimeText::memory, params = JsonObject(mapOf("gc" to JsonPrimitive(true)))) }))
             Section.THREADS -> showThreads()
             Section.DI -> showDi()
             Section.FUNCTIONS -> showFunctions()
-            Section.NAVIGATION -> showText("runtime.navigation", NavigationState.serializer(), RuntimeText::navigation, navActions())
-            Section.VIEWMODELS -> showText("runtime.viewmodels", ViewModelList.serializer(), RuntimeText::viewModels)
+            Section.NAVIGATION -> showNavigation()
+            Section.VIEWMODELS -> showViewModels()
             is Item -> when {
                 o.vm != null -> showViewModel(o.vm)
-                o.host != null -> { currentHost = o.host; text(RuntimeText.navigation(NavigationState(listOf(o.host))), navActions()) }
+                o.host != null -> {
+                    currentHost = o.host
+                    text(RuntimeText.navigation(NavigationState(listOf(o.host))), emptyList())
+                    show(TEXT, Section.NAVIGATION, o.label)
+                    status.text = "${o.host.kind} host · back stack of ${Units.count(o.host.backStack.size, "entry", "entries")} · read ${now()}"
+                }
             }
         }
     }
 
-    private fun navActions(): List<Pair<String, () -> Unit>> = listOf(
-        "Navigate…" to {
-            val target = Messages.showInputDialog(project, "A route (product/42) or a deep link (scheme://…):", "Navigate", null)?.trim()?.takeIf { it.isNotEmpty() }
-            if (target != null) {
-                val params = mutableMapOf<String, JsonElement>(if ("://" in target) "uri" to JsonPrimitive(target) else "route" to JsonPrimitive(target))
-                currentHost?.let { params["host"] = JsonPrimitive(it.id) }
-                write("runtime.navigate", JsonObject(params)) { load() }
-            }
-        },
-        "Back" to { write("runtime.back", JsonObject(currentHost?.let { mapOf("host" to JsonPrimitive(it.id)) } ?: emptyMap())) { load() } },
-    )
+    private fun showActivities() {
+        show(TEXT, Section.ACTIVITIES)
+        scope.launch {
+            val result = runCatching { decode(RuntimeActivities.serializer(), call("runtime.activities", EMPTY_PARAMS)) }
+            ui.invoke(Runnable {
+                result.fold({ a ->
+                    updateCounts(counts.copy(activities = a.activities.size))
+                    if (a.activities.isEmpty()) nothing("No activity alive in the app.", Section.ACTIVITIES) else { text(RuntimeText.activities(a), emptyList()); status.text = "${Units.count(a.activities.size, "activity", "activities")} in process ${a.process} (pid ${a.pid}) · read ${now()}" }
+                }, { nothing(it.message ?: it.javaClass.simpleName, Section.ACTIVITIES) })
+            })
+        }
+    }
+
+    private fun showNavigation() {
+        show(TEXT, Section.NAVIGATION)
+        scope.launch {
+            val result = runCatching { decode(NavigationState.serializer(), call("runtime.navigation", EMPTY_PARAMS)) }
+            ui.invoke(Runnable {
+                result.fold({ n ->
+                    updateCounts(counts.copy(hosts = n.hosts.size))
+                    if (n.hosts.isEmpty()) nothing(n.note?.let { RuntimeCaptions.noFunctions(it) } ?: RuntimeCaptions.noHosts, Section.NAVIGATION)
+                    else { text(RuntimeText.navigation(n), emptyList()); status.text = RuntimeCaptions.hosts(n.hosts.size, now()) }
+                }, { nothing(it.message ?: it.javaClass.simpleName, Section.NAVIGATION) })
+            })
+        }
+    }
+
+    private fun showViewModels() {
+        show(TEXT, Section.VIEWMODELS)
+        scope.launch {
+            val result = runCatching { decode(ViewModelList.serializer(), call("runtime.viewmodels", EMPTY_PARAMS)) }
+            ui.invoke(Runnable {
+                result.fold({ l ->
+                    updateCounts(counts.copy(viewModels = l.viewModels.size))
+                    if (l.viewModels.isEmpty()) nothing(RuntimeCaptions.noViewModels, Section.VIEWMODELS)
+                    else { text(RuntimeText.viewModels(l), emptyList()); status.text = RuntimeCaptions.viewModels(l.viewModels.size, l.viewModels.mapNotNull { it.owner }.distinct().size, now()) }
+                }, { nothing(it.message ?: it.javaClass.simpleName, Section.VIEWMODELS) })
+            })
+        }
+    }
+
+    private fun navigate() {
+        val target = Messages.showInputDialog(project, "A route (product/42) or a deep link (scheme://…):", "Navigate", null)?.trim()?.takeIf { it.isNotEmpty() } ?: return
+        val params = mutableMapOf<String, JsonElement>(if ("://" in target) "uri" to JsonPrimitive(target) else "route" to JsonPrimitive(target))
+        currentHost?.let { params["host"] = JsonPrimitive(it.id) }
+        write("runtime.navigate", JsonObject(params)) { load(keep = Section.NAVIGATION) }
+    }
+
+    private fun back() = write("runtime.back", JsonObject(currentHost?.let { mapOf("host" to JsonPrimitive(it.id)) } ?: emptyMap())) { load(keep = Section.NAVIGATION) }
 
     private fun showViewModel(vm: ViewModelInfo, select: String? = null) {
         currentVm = vm
@@ -239,7 +427,7 @@ class RuntimePanel(
         propsModel.fireTableDataChanged()
         val row = rows!!.rows.indexOfFirst { it.label == select }
         if (row >= 0) propsTable.setRowSelectionInterval(row, row) else showValue()
-        cards.show(right, PROPS)
+        show(PROPS, Section.VIEWMODELS, vm.className.substringAfterLast('.'))
         status.text = "${vm.className} · ${vm.id}" + (vm.owner?.let { " · $it" } ?: "")
     }
 
@@ -266,26 +454,42 @@ class RuntimePanel(
     }
 
     private fun showDi() {
-        cards.show(right, DI)
+        show(DI, Section.DI)
         scope.launch {
             val result = runCatching { decode(DiReport.serializer(), call("runtime.di", EMPTY_PARAMS)) }
-            ui.invoke(Runnable { result.fold({ r -> diView.show(r); status.text = diView.summary }, { status.text = it.message ?: it.javaClass.simpleName }) })
+            ui.invoke(Runnable {
+                result.fold({ r ->
+                    diView.show(r)
+                    updateCounts(counts.copy(bindings = r.graphs.sumOf { it.bindings.size }))
+                    // No graph: one empty state in place of a page of empty boxes (R5), the reason said once.
+                    if (r.graphs.isEmpty()) nothing(RuntimeCaptions.noGraph, Section.DI) else status.text = "${diView.summary} · read ${now()}"
+                }, { nothing(it.message ?: it.javaClass.simpleName, Section.DI) })
+            })
         }
     }
 
     private fun showThreads() {
-        cards.show(right, THREADS)
+        show(THREADS, Section.THREADS)
         scope.launch {
             val result = runCatching { decode(ThreadList.serializer(), call("runtime.threads", EMPTY_PARAMS)) }
             ui.invoke(Runnable {
-                result.fold({ list -> threadsView.show(ThreadRows(list), RuntimeText.threads(list)); status.text = "${Units.count(list.threads.size, "thread")}." }, { status.text = it.message ?: it.javaClass.simpleName })
+                result.fold({ list ->
+                    threadsView.show(ThreadRows(list), RuntimeText.threads(list))
+                    updateCounts(counts.copy(threads = list.threads.size))
+                    status.text = "${Units.count(list.threads.size, "thread")} · read ${now()} · select one for its stack"
+                    strip.updateActionsAsync()
+                }, { nothing(it.message ?: it.javaClass.simpleName, Section.THREADS) })
             })
         }
     }
 
     private fun showFunctions() {
-        val f = functions
-        text(f?.let(RuntimeText::functions) ?: "Functions not read.", listOf("Invoke…" to { invoke() }))
+        val f = functions ?: return nothing("Functions not read.", Section.FUNCTIONS)
+        if (f.functions.isEmpty()) return nothing(RuntimeCaptions.noFunctions(f.note), Section.FUNCTIONS)
+        // The sidekick's note is DTA's sentence: in the line above, not in the mono list.
+        text(RuntimeText.functions(FunctionList(f.functions)), emptyList())
+        show(TEXT, Section.FUNCTIONS)
+        status.text = RuntimeCaptions.functions(f.functions.size, f.functions.count { it.invocable }, now()) + (f.note?.let { " · $it" } ?: "")
     }
 
     private fun invoke() {
@@ -316,6 +520,7 @@ class RuntimePanel(
         actions.forEach { (label, action) -> textActions.add(ActionLink(label) { action() }) }
         textActions.isVisible = actions.isNotEmpty()
         textActions.revalidate()
+        cardShown = TEXT
         cards.show(right, TEXT)
     }
 
@@ -332,7 +537,7 @@ class RuntimePanel(
     private fun <T> decode(s: KSerializer<T>, json: JsonObject): T = DtaJson.decodeFromJsonElement(s, json)
 
     companion object {
-        private const val EMPTY = "empty"
+        internal const val NONE = "none"
         private const val TEXT = "text"
         private const val PROPS = "props"
         private const val THREADS = "threads"

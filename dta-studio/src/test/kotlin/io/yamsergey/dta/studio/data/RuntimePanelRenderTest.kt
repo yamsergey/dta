@@ -13,12 +13,19 @@ import java.awt.image.BufferedImage
 import java.io.File
 import javax.imageio.ImageIO
 import javax.swing.tree.DefaultMutableTreeNode
+import com.intellij.ui.ColoredTreeCellRenderer
+import com.intellij.ui.components.ActionLink
+import com.intellij.util.ui.JBUI
+import io.yamsergey.dta.studio.ui.monoFont
+import javax.swing.JButton
 import javax.swing.tree.TreePath
 
 /** Feature 028 US5: the Runtime tab against canned daemon answers; pictures go to build/body-views/. */
 class RuntimePanelRenderTest : BasePlatformTestCase() {
     private val out = File("build/body-views").apply { mkdirs() }
     private var otherApp = false
+    private var noGraph = false
+    private var noFunctions = false
     private val calls = mutableListOf<Pair<String, JsonObject>>()
 
     private fun answer(op: String, params: JsonObject): JsonObject = Json.parseToJsonElement(
@@ -29,7 +36,8 @@ class RuntimePanelRenderTest : BasePlatformTestCase() {
                 {"path":"state","kind":"stateflow","type":"CartState","value":{"items":2,"coupon":null},"editable":true},
                 {"path":"banner","kind":"livedata","type":"String","value":"Welcome","editable":true}],
                 "savedState":[{"path":"step","kind":"savedstate","type":"Integer","value":1,"editable":true}]}]}"""
-            "runtime.functions" -> """{"functions":[{"id":"cart.clear","source":"dta-state","description":"Empty the cart","invocable":true}]}"""
+            "runtime.functions" -> if (noFunctions) """{"functions":[],"note":"the app registers no functions: add DtaState.function(\"name\") { … } (dta-state) for actions DTA can run"}""" else """{"functions":[{"id":"cart.clear","source":"dta-state","description":"Empty the cart","invocable":true}]}"""
+            "runtime.activities" -> """{"pid":4242,"process":"app","activities":[{"id":"a1","className":"app.MainActivity","state":"resumed","task":7,"focused":true}]}"""
             "runtime.vm.set", "runtime.saved.set" -> """{"store":"viewmodel v1","change":"set","access":"live"}"""
             "runtime.threads" -> """{"threads":[
                 {"id":1,"name":"FinalizerDaemon","state":"waiting","daemon":true,"priority":5,"stack":["java.lang.Object.wait(Native Method)","java.lang.Daemons${'$'}FinalizerDaemon.runInternal(Daemons.java:331)"]},
@@ -37,7 +45,7 @@ class RuntimePanelRenderTest : BasePlatformTestCase() {
                 {"id":3,"name":"dta-sidekick-accept","state":"runnable","daemon":true,"priority":5,"stack":["android.net.LocalServerSocket.accept(LocalServerSocket.java:93)"]},
                 {"id":4,"name":"main","state":"runnable","daemon":false,"priority":5,"group":"main","stack":["android.os.MessageQueue.nativePollOnce(Native Method)","android.os.Looper.loop(Looper.java:317)","android.app.ActivityThread.main(ActivityThread.java:8705)"]},
                 {"id":5,"name":"sync","state":"blocked","daemon":false,"priority":5,"group":"main","stack":["java.io.FileOutputStream.write(FileOutputStream.java:1)","com.example.shop.Sync.flush(Sync.kt:42)","java.lang.Thread.run(Thread.java:1012)"]}]}"""
-            "runtime.di" -> if (otherApp) """{"graphs":[{"framework":"koin","name":"Koin","bindings":[{"type":"app.BrokerApi","name":"brokerApi","kind":"singleton","id":"0.0"}]}]}""" else """{"graphs":[
+            "runtime.di" -> if (noGraph) """{"graphs":[],"note":"no DI graph found: looked for Hilt, Dagger, Metro and Koin"}""" else if (otherApp) """{"graphs":[{"framework":"koin","name":"Koin","bindings":[{"type":"app.BrokerApi","name":"brokerApi","kind":"singleton","id":"0.0"}]}]}""" else """{"graphs":[
                 {"framework":"metro","name":"AppGraph 35db0f5","bindings":[
                   {"type":"io.ktor.client.HttpClient","name":"httpClient","runtimeType":"io.ktor.client.HttpClient","created":true,"kind":"singleton","id":"0.0"},
                   {"type":"app.data.WeatherApi","name":"weatherApi","runtimeType":"app.data.WeatherApi","created":true,"kind":"singleton","id":"0.1","dependsOn":["0.0","0.5"]},
@@ -55,13 +63,13 @@ class RuntimePanelRenderTest : BasePlatformTestCase() {
         },
     ).jsonObject.also { calls += op to params }
 
-    private fun panel() = RuntimePanel(project, CoroutineScope(Dispatchers.Unconfined), ui = { it.run() }) { op, params -> answer(op, params) }
+    private fun panel() = RuntimePanel(project, CoroutineScope(Dispatchers.Unconfined), ui = { it.run() }, now = { "10:58:12" }) { op, params -> answer(op, params) }
 
     private fun layout(c: Component) { c.doLayout(); (c as? Container)?.components?.forEach(::layout) }
-    private fun render(c: Component, name: String) {
-        c.setSize(1000, 420)
+    private fun render(c: Component, name: String, w: Int = 1000, h: Int = 420) {
+        c.setSize(w, h)
         layout(c)
-        val image = BufferedImage(1000, 420, BufferedImage.TYPE_INT_RGB)
+        val image = BufferedImage(w, h, BufferedImage.TYPE_INT_RGB)
         val g = image.createGraphics()
         try { c.paint(g) } finally { g.dispose() }
         ImageIO.write(image, "png", File(out, "$name.png"))
@@ -69,7 +77,9 @@ class RuntimePanelRenderTest : BasePlatformTestCase() {
 
     private fun select(p: RuntimePanel, label: String) {
         val root = p.tree.model.root as DefaultMutableTreeNode
-        val node = root.depthFirstEnumeration().toList().map { it as DefaultMutableTreeNode }.first { it.userObject.toString().contains(label) }
+        val nodes = root.depthFirstEnumeration().toList().map { it as DefaultMutableTreeNode }
+        // A section by its exact name; anything else (an item) by what its text contains.
+        val node = nodes.firstOrNull { "${it.userObject}" == label } ?: nodes.first { "${it.userObject}".contains(label) }
         p.tree.selectionPath = TreePath(node.path)
     }
 
@@ -168,9 +178,107 @@ class RuntimePanelRenderTest : BasePlatformTestCase() {
         assertFalse((0 until p.diView.tree.rowCount).any { p.diView.tree.getPathForRow(it).lastPathComponent.toString().contains("Forecast") })
     }
 
-    fun `test the status line counts in the right number`() {
+    private fun all(c: Component): List<Component> = listOf(c) + ((c as? Container)?.components?.flatMap(::all) ?: emptyList())
+    private fun size(p: RuntimePanel, w: Int, h: Int) { p.setSize(w, h); layout(p) }
+    // The value viewer's own Copy links are the JSON viewer's (feature 031), not part of this tab's strip.
+    private fun links(p: RuntimePanel) = all(p).filter { c -> ((c is JButton && c.parent !is javax.swing.JComboBox<*>) || c is ActionLink) && generateSequence<Component>(c) { it.parent }.none { it === p.valueView } }
+
+    fun `test after the read nothing is chosen, the list carries the counts and the content one empty state`() {
         val p = panel()
+        size(p, 900, 640)
         p.load()
-        assertEquals("1 navigation host, 1 ViewModel.", p.statusLine)
+        assertEquals("", p.statusLine)
+        assertEquals("Select a section to see what the app holds.", p.sectionState.text)
+        assertEquals(listOf("Read again"), p.stripTexts)
+        val renderer = p.tree.cellRenderer as ColoredTreeCellRenderer
+        fun text(label: String) = renderer.getTreeCellRendererComponent(p.tree, (p.tree.model.root as DefaultMutableTreeNode).depthFirstEnumeration().toList().map { it as DefaultMutableTreeNode }.first { "${it.userObject}" == label }, false, false, false, 0, false).toString()
+        assertTrue(text("NAVIGATION"), text("NAVIGATION").contains("Navigation") && text("NAVIGATION").trimEnd().endsWith("1"))
+        assertTrue(text("VIEWMODELS"), text("VIEWMODELS").contains("ViewModels") && text("VIEWMODELS").trimEnd().endsWith("1"))
+        assertTrue(text("FUNCTIONS"), text("FUNCTIONS").trimEnd().endsWith("1"))
+        assertTrue(text("ACTIVITIES"), text("ACTIVITIES").trimEnd().endsWith("1"))
+        assertTrue(text("DI"), text("DI").contains("Dependency Graph") && !text("DI").contains("DI "))
+        assertEquals("Memory", text("MEMORY").trim())
+    }
+
+    fun `test the strip follows the section, no text link or button is left`() {
+        val p = panel()
+        size(p, 900, 640)
+        p.load()
+        select(p, "VIEWMODELS")
+        assertEquals(listOf("Read again"), p.stripTexts)
+        select(p, "NAVIGATION")
+        assertEquals(listOf("Read again", "Navigate…", "Back"), p.stripTexts)
+        select(p, "FUNCTIONS")
+        assertEquals(listOf("Read again", "Invoke…"), p.stripTexts)
+        select(p, "THREADS")
+        assertEquals(listOf("Read again", "Copy all stacks", "Copy the selected stack"), p.stripTexts)
+        assertEquals(emptyList<Component>(), links(p))
+        select(p, "DI")
+        assertEquals(listOf("Look again"), p.stripTexts)
+        assertEquals(emptyList<Component>(), links(p))
+        select(p, "CartViewModel")
+        assertEquals(listOf("Read again"), p.stripTexts)
+        assertEquals(emptyList<Component>(), links(p))
+    }
+
+    fun `test the statement above the content belongs to the section shown`() {
+        val p = panel()
+        size(p, 900, 640)
+        noGraph = true
+        p.load()
+        select(p, "DI")
+        assertEquals(RuntimePanel.NONE, p.cardShown)
+        assertEquals("No dependency graph found: DTA looked for Hilt, Dagger, Metro and Koin.", p.sectionState.text)
+        select(p, "FUNCTIONS")
+        assertEquals("1 function, 1 can be invoked · read 10:58:12", p.statusLine)
+        select(p, "VIEWMODELS")
+        assertEquals("1 ViewModel in 1 owner · read 10:58:12", p.statusLine)
+        select(p, "NAVIGATION")
+        assertEquals("1 navigation host · read 10:58:12", p.statusLine)
+    }
+
+    fun `test a section with nothing to show says it once in DTA's words`() {
+        val p = panel()
+        size(p, 900, 640)
+        noFunctions = true
+        p.load()
+        select(p, "FUNCTIONS")
+        assertEquals(RuntimePanel.NONE, p.cardShown)
+        assertEquals("The app registers no functions: add DtaState.function(\"name\") { … } (dta-state) for actions DTA can run.", p.sectionState.text)
+        assertEquals("", p.statusLine)
+    }
+
+    fun `test below 700 px the sections are one combo and the content has the width`() {
+        val p = panel()
+        size(p, 900, 640)
+        p.load()
+        assertFalse(p.narrow)
+        size(p, 420, 760)
+        assertTrue(p.narrow)
+        assertEquals("Choose a section", p.navComboText)
+        select(p, "VIEWMODELS")
+        assertEquals("ViewModels · 1", p.navComboText)
+        select(p, "CartViewModel")
+        size(p, 420, 760)
+        assertEquals("ViewModels › CartViewModel", p.navComboText)
+        assertTrue("the table takes the width", p.propsTable.parent.parent.width >= JBUI.scale(380))
+        render(p, "runtime-narrow", 420, 760)
+    }
+
+    fun `test app data is mono`() {
+        val p = panel()
+        size(p, 900, 640)
+        p.load()
+        select(p, "CartViewModel")
+        assertEquals(monoFont().name, p.propsTable.font.name)
+    }
+
+    fun `test no DTA is one empty state in place of the tab`() {
+        val p = panel()
+        p.showUnavailable("No running app to read: this app has no DTA.")
+        assertEquals("No running app to read: this app has no DTA.", p.unavailableState.text)
+        assertFalse(p.bodyShown)
+        p.showUnavailable(null)
+        assertTrue(p.bodyShown)
     }
 }

@@ -6,7 +6,8 @@ import com.intellij.ui.ColoredTreeCellRenderer
 import com.intellij.ui.JBColor
 import com.intellij.ui.SimpleTextAttributes
 import com.intellij.ui.TreeUIHelper
-import com.intellij.ui.components.ActionLink
+import com.intellij.util.ui.UIUtil
+import io.yamsergey.dta.studio.ui.monoFont
 import com.intellij.ui.components.JBLabel
 import com.intellij.ui.components.JBList
 import com.intellij.ui.components.JBScrollPane
@@ -28,9 +29,9 @@ import javax.swing.tree.TreePath
 /**
  * The Runtime tab's threads (feature 032): a health line, threads grouped App / System / DTA with
  * their state in words and the frame that matters, the chosen thread's stack beside it with the
- * app's own frames standing out; Copy stack, Copy all (the text dump), Refresh.
+ * app's own frames standing out. Copy stack, Copy all (the text dump) and Read again are actions of the Runtime tab's strip (075).
  */
-class ThreadsView(private val refresh: () -> Unit) : JPanel(BorderLayout()) {
+class ThreadsView : JPanel(BorderLayout()) {
     val health = JBLabel(" ").apply { setCopyable(true) }
     private val root = DefaultMutableTreeNode()
     private val model = DefaultTreeModel(root)
@@ -44,18 +45,16 @@ class ThreadsView(private val refresh: () -> Unit) : JPanel(BorderLayout()) {
         add(JPanel(BorderLayout()).apply {
             border = JBUI.Borders.compound(JBUI.Borders.customLineBottom(JBColor.border()), JBUI.Borders.empty(4, 8))
             add(health, BorderLayout.CENTER)
-            add(JPanel(FlowLayout(FlowLayout.RIGHT, JBUI.scale(8), 0)).apply {
-                add(ActionLink("Refresh") { refresh() })
-                add(ActionLink("Copy all") { CopyPasteManager.getInstance().setContents(StringSelection(dump)) })
-            }, BorderLayout.EAST)
         }, BorderLayout.NORTH)
         tree.isRootVisible = false
         tree.showsRootHandles = true
         tree.cellRenderer = object : ColoredTreeCellRenderer() {
             override fun customizeCellRenderer(t: JTree, value: Any?, selected: Boolean, expanded: Boolean, leaf: Boolean, row: Int, hasFocus: Boolean) {
                 when (val o = (value as? DefaultMutableTreeNode)?.userObject) {
-                    is ThreadRows.Group -> { append(o.label, SimpleTextAttributes.REGULAR_BOLD_ATTRIBUTES); append("  ${o.threads.size}", SimpleTextAttributes.GRAYED_ATTRIBUTES) }
+                    is ThreadRows.Group -> { font = UIUtil.getTreeFont(); append(o.label, SimpleTextAttributes.REGULAR_BOLD_ATTRIBUTES); append("  ${o.threads.size}", SimpleTextAttributes.GRAYED_ATTRIBUTES) }
                     is ThreadRows.Row -> {
+                        // The app's thread names are data: mono (feature 075 rule 3).
+                        font = monoFont(UIUtil.getTreeFont().size)
                         append(o.name)
                         append("  " + o.stateText, if (o.info.state == "blocked") SimpleTextAttributes.ERROR_ATTRIBUTES else SimpleTextAttributes.GRAYED_ATTRIBUTES)
                         // An idle looper's frame says nothing the state does not.
@@ -73,19 +72,28 @@ class ThreadsView(private val refresh: () -> Unit) : JPanel(BorderLayout()) {
                 append(value.text, if (value.app) SimpleTextAttributes.REGULAR_ATTRIBUTES else SimpleTextAttributes.GRAYED_ATTRIBUTES)
             }
         }
-        stack.emptyText.text = "Choose a thread to see its stack."
+        stack.emptyText.text = "Select a thread to see its stack."
+        stack.font = monoFont(UIUtil.getListFont().size)
         val detail = JPanel(BorderLayout()).apply {
             add(JPanel(BorderLayout()).apply {
                 border = JBUI.Borders.empty(4, 8)
                 add(stackHeader, BorderLayout.CENTER)
-                add(ActionLink("Copy stack") {
-                    val row = (tree.lastSelectedPathComponent as? DefaultMutableTreeNode)?.userObject as? ThreadRows.Row ?: return@ActionLink
-                    CopyPasteManager.getInstance().setContents(StringSelection(row.header + row.frames.joinToString("") { "\n    at ${it.text}" }))
-                }, BorderLayout.EAST)
             }, BorderLayout.NORTH)
             add(JBScrollPane(stack), BorderLayout.CENTER)
         }
         add(adaptiveSplitter("dta.runtime.threads.split", 0.45f, JBScrollPane(tree), detail), BorderLayout.CENTER)
+    }
+
+    /** Whether a thread is chosen (its stack can be copied). */
+    val hasSelection: Boolean get() = (tree.lastSelectedPathComponent as? DefaultMutableTreeNode)?.userObject is ThreadRows.Row
+
+    /** The text dump of every thread, on the clipboard. */
+    fun copyAll() = CopyPasteManager.getInstance().setContents(StringSelection(dump))
+
+    /** The chosen thread's stack, on the clipboard. */
+    fun copyStack() {
+        val row = (tree.lastSelectedPathComponent as? DefaultMutableTreeNode)?.userObject as? ThreadRows.Row ?: return
+        CopyPasteManager.getInstance().setContents(StringSelection(row.header + row.frames.joinToString("") { "\n    at ${it.text}" }))
     }
 
     /** Shows [rows]; [text] is the dump Copy all copies. The chosen thread stays chosen when it is still there. */
@@ -110,6 +118,6 @@ class ThreadsView(private val refresh: () -> Unit) : JPanel(BorderLayout()) {
         frames.clear()
         stackHeader.text = row?.header ?: " "
         row?.frames?.forEach(frames::addElement)
-        stack.emptyText.text = if (row == null) "Choose a thread to see its stack." else "No Java frames: this thread is in native code."
+        stack.emptyText.text = if (row == null) "Select a thread to see its stack." else "No Java frames: this thread is in native code."
     }
 }
