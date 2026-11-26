@@ -37,7 +37,7 @@ class RuntimePanelRenderTest : BasePlatformTestCase() {
                 {"path":"banner","kind":"livedata","type":"String","value":"Welcome","editable":true}],
                 "savedState":[{"path":"step","kind":"savedstate","type":"Integer","value":1,"editable":true}]}]}"""
             "runtime.functions" -> if (noFunctions) """{"functions":[],"note":"the app registers no functions: add DtaState.function(\"name\") { … } (dta-state) for actions DTA can run"}""" else """{"functions":[{"id":"cart.clear","source":"dta-state","description":"Empty the cart","invocable":true}]}"""
-            "runtime.activities" -> """{"pid":4242,"process":"app","activities":[{"id":"a1","className":"app.MainActivity","state":"resumed","task":7,"focused":true}]}"""
+            "runtime.activities" -> """{"pid":4242,"process":"app","activities":[{"id":"a1","className":"app.MainActivity","state":"resumed","task":7,"focused":true,"fragments":[{"className":"app.ui.CartFragment","tag":"cart","state":"resumed","visible":true}]}]}"""
             "runtime.vm.set", "runtime.saved.set" -> """{"store":"viewmodel v1","change":"set","access":"live"}"""
             "runtime.threads" -> """{"threads":[
                 {"id":1,"name":"FinalizerDaemon","state":"waiting","daemon":true,"priority":5,"stack":["java.lang.Object.wait(Native Method)","java.lang.Daemons${'$'}FinalizerDaemon.runInternal(Daemons.java:331)"]},
@@ -280,5 +280,16 @@ class RuntimePanelRenderTest : BasePlatformTestCase() {
         assertFalse(p.bodyShown)
         p.showUnavailable(null)
         assertTrue(p.bodyShown)
+    }
+
+    fun `test activities are rows with their fragments, mono, under one statement`() {
+        val p = panel()
+        size(p, 900, 640)
+        p.load()
+        select(p, "ACTIVITIES")
+        assertEquals(RuntimePanel.ACTIVITIES_CARD, p.cardShown)
+        assertEquals(listOf("MainActivity", "    CartFragment"), (0 until p.activitiesTable.rowCount).map { p.activitiesTable.getValueAt(it, 0) })
+        assertEquals(monoFont().name, p.activitiesTable.font.name)
+        assertEquals("1 activity in process app (pid 4242) · read 10:58:12", p.statusLine)
     }
 }

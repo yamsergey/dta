@@ -115,6 +115,22 @@ class RuntimePanel(
     val threadsView = ThreadsView()
     /** DI graphs as a tree, the chosen binding's links, its neighbourhood or the whole graph drawn (feature 037). */
     val diView = DiView()
+    private var activityRows: List<ActivityRows.Row> = emptyList()
+    private val activitiesModel = object : AbstractTableModel() {
+        override fun getRowCount() = activityRows.size
+        override fun getColumnCount() = ActivityRows.columns.size
+        override fun getColumnName(column: Int) = ActivityRows.columns[column]
+        override fun getValueAt(row: Int, column: Int): Any = activityRows[row].let { r ->
+            when (column) { 0 -> "    ".repeat(r.depth) + r.name; 1 -> r.state; 2 -> r.task; else -> r.details }
+        }
+    }
+    /** The activities and their fragments as rows (075, R4). */
+    val activitiesTable = JBTable(activitiesModel).apply {
+        setSelectionMode(ListSelectionModel.SINGLE_SELECTION)
+        font = monoFont()
+        rowHeight = JBUI.scale(25)
+        emptyText.text = "No activity"
+    }
     private var currentVm: ViewModelInfo? = null
     private var currentHost: NavHostInfo? = null
     private var functions: FunctionList? = null
@@ -176,6 +192,7 @@ class RuntimePanel(
         }, TEXT)
         propsTable.toolTipText = "Select a property to see its value. ✎ values: double-click or Edit (JSON: \"text\", 3, true, null, {…})."
         right.add(adaptiveSplitter("dta.runtime.vm.split", 0.4f, JBScrollPane(propsTable), valueView), PROPS)
+        right.add(JBScrollPane(activitiesTable), ACTIVITIES_CARD)
         right.add(threadsView, THREADS)
         right.add(diView, DI)
         propsTable.selectionModel.addListSelectionListener { if (!it.valueIsAdjusting) showValue() }
@@ -372,13 +389,17 @@ class RuntimePanel(
     }
 
     private fun showActivities() {
-        show(TEXT, Section.ACTIVITIES)
         scope.launch {
             val result = runCatching { decode(RuntimeActivities.serializer(), call("runtime.activities", EMPTY_PARAMS)) }
             ui.invoke(Runnable {
                 result.fold({ a ->
                     updateCounts(counts.copy(activities = a.activities.size))
-                    if (a.activities.isEmpty()) nothing("No activity alive in the app.", Section.ACTIVITIES) else { text(RuntimeText.activities(a), emptyList()); status.text = "${Units.count(a.activities.size, "activity", "activities")} in process ${a.process} (pid ${a.pid}) · read ${now()}" }
+                    if (a.activities.isEmpty()) nothing("No activity alive in the app.", Section.ACTIVITIES) else {
+                        activityRows = ActivityRows.of(a)
+                        activitiesModel.fireTableDataChanged()
+                        show(ACTIVITIES_CARD, Section.ACTIVITIES)
+                        status.text = "${Units.count(a.activities.size, "activity", "activities")} in process ${a.process} (pid ${a.pid}) · read ${now()}"
+                    }
                 }, { nothing(it.message ?: it.javaClass.simpleName, Section.ACTIVITIES) })
             })
         }
@@ -539,6 +560,7 @@ class RuntimePanel(
     companion object {
         internal const val NONE = "none"
         private const val TEXT = "text"
+        internal const val ACTIVITIES_CARD = "activities"
         private const val PROPS = "props"
         private const val THREADS = "threads"
         private const val DI = "di"
