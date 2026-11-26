@@ -29,6 +29,7 @@ import io.yamsergey.dta.protocol.data.ViewModelInfo
 import io.yamsergey.dta.protocol.data.ViewModelList
 import io.yamsergey.dta.protocol.rpc.DtaJson
 import com.intellij.util.ui.UIUtil
+import io.yamsergey.dta.studio.ui.CountedTreeRenderer
 import io.yamsergey.dta.studio.ui.EmptyState
 import io.yamsergey.dta.studio.ui.JsonValueView
 import io.yamsergey.dta.studio.ui.NavSplit
@@ -154,18 +155,17 @@ class RuntimePanel(
         tree.isRootVisible = false
         tree.showsRootHandles = true
         tree.rowHeight = JBUI.scale(25)
-        tree.cellRenderer = object : ColoredTreeCellRenderer() {
-            override fun customizeCellRenderer(t: javax.swing.JTree, value: Any?, selected: Boolean, expanded: Boolean, leaf: Boolean, row: Int, hasFocus: Boolean) {
-                when (val o = (value as? DefaultMutableTreeNode)?.userObject) {
-                    is Section -> {
-                        icon = iconOf(o)
-                        font = UIUtil.getTreeFont()
-                        append(o.label, SimpleTextAttributes.REGULAR_ATTRIBUTES)
-                        RuntimeCaptions.count(o, counts).takeIf { it.isNotEmpty() }?.let { append("  $it", SimpleTextAttributes.GRAYED_ATTRIBUTES) }
-                    }
-                    // What the app holds (a ViewModel, a navigation host) is data: mono.
-                    is Item -> { font = monoFont(UIUtil.getTreeFont().size); append(o.label); if (o.detail.isNotEmpty()) append("  " + o.detail, SimpleTextAttributes.GRAYED_ATTRIBUTES) }
+        tree.cellRenderer = object : CountedTreeRenderer() {
+            override fun customize(c: ColoredTreeCellRenderer, value: Any?): String = when (val o = (value as? DefaultMutableTreeNode)?.userObject) {
+                is Section -> {
+                    c.icon = iconOf(o)
+                    c.font = UIUtil.getTreeFont()
+                    c.append(o.label, SimpleTextAttributes.REGULAR_ATTRIBUTES)
+                    RuntimeCaptions.count(o, counts)
                 }
+                // What the app holds (a ViewModel, a navigation host) is data: mono.
+                is Item -> { c.font = monoFont(UIUtil.getTreeFont().size); c.append(o.label); if (o.detail.isNotEmpty()) c.append("  " + o.detail, SimpleTextAttributes.GRAYED_ATTRIBUTES); "" }
+                else -> ""
             }
         }
         tree.addTreeSelectionListener { (tree.lastSelectedPathComponent as? DefaultMutableTreeNode)?.userObject?.let { open(it) } }

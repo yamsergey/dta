@@ -40,6 +40,7 @@ import io.yamsergey.dta.protocol.data.StoreList
 import io.yamsergey.dta.protocol.rpc.DtaJson
 import com.intellij.util.ui.UIUtil
 import io.yamsergey.dta.studio.ui.StatusLine
+import io.yamsergey.dta.studio.ui.CountedTreeRenderer
 import io.yamsergey.dta.studio.ui.EmptyState
 import io.yamsergey.dta.studio.ui.NavSplit
 import io.yamsergey.dta.studio.ui.StripAction
@@ -197,15 +198,15 @@ class DataPanel(
         tree.isRootVisible = false
         tree.showsRootHandles = true
         tree.rowHeight = JBUI.scale(25)
-        tree.cellRenderer = object : ColoredTreeCellRenderer() {
-            override fun customizeCellRenderer(t: javax.swing.JTree, value: Any?, selected: Boolean, expanded: Boolean, leaf: Boolean, row: Int, hasFocus: Boolean) {
-                val node = (value as? DefaultMutableTreeNode)?.userObject as? DataNode ?: run { append(value.toString()); return }
+        tree.cellRenderer = object : CountedTreeRenderer() {
+            override fun customize(c: ColoredTreeCellRenderer, value: Any?): String {
+                val node = (value as? DefaultMutableTreeNode)?.userObject as? DataNode ?: run { c.append(value.toString()); return "" }
                 val group = node.kind == DataNodeKind.GROUP
-                icon = iconOf(node)
+                c.icon = iconOf(node)
                 // The app's names are mono; the group heads are DTA's words (rule 3).
-                font = if (group) UIUtil.getTreeFont() else monoFont(UIUtil.getTreeFont().size)
-                append(node.label, if (group) SimpleTextAttributes.REGULAR_BOLD_ATTRIBUTES else SimpleTextAttributes.REGULAR_ATTRIBUTES)
-                if (node.count.isNotEmpty()) append("  " + node.count, SimpleTextAttributes.GRAYED_ATTRIBUTES)
+                c.font = if (group) UIUtil.getTreeFont() else monoFont(UIUtil.getTreeFont().size)
+                c.append(node.label, if (group) SimpleTextAttributes.REGULAR_BOLD_ATTRIBUTES else SimpleTextAttributes.REGULAR_ATTRIBUTES)
+                return node.count
             }
         }
         tree.addTreeSelectionListener { (tree.lastSelectedPathComponent as? DefaultMutableTreeNode)?.let { open(it) } }

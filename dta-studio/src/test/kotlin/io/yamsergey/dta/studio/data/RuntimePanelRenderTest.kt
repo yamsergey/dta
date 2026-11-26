@@ -190,8 +190,8 @@ class RuntimePanelRenderTest : BasePlatformTestCase() {
         assertEquals("", p.statusLine)
         assertEquals("Select a section to see what the app holds.", p.sectionState.text)
         assertEquals(listOf("Read again"), p.stripTexts)
-        val renderer = p.tree.cellRenderer as ColoredTreeCellRenderer
-        fun text(label: String) = renderer.getTreeCellRendererComponent(p.tree, (p.tree.model.root as DefaultMutableTreeNode).depthFirstEnumeration().toList().map { it as DefaultMutableTreeNode }.first { "${it.userObject}" == label }, false, false, false, 0, false).toString()
+        val renderer = p.tree.cellRenderer as io.yamsergey.dta.studio.ui.CountedTreeRenderer
+        fun text(label: String) = renderer.getTreeCellRendererComponent(p.tree, (p.tree.model.root as DefaultMutableTreeNode).depthFirstEnumeration().toList().map { it as DefaultMutableTreeNode }.first { "${it.userObject}" == label }, false, false, false, 0, false).let { (it as io.yamsergey.dta.studio.ui.CountedTreeRenderer.Row).text }
         assertTrue(text("NAVIGATION"), text("NAVIGATION").contains("Navigation") && text("NAVIGATION").trimEnd().endsWith("1"))
         assertTrue(text("VIEWMODELS"), text("VIEWMODELS").contains("ViewModels") && text("VIEWMODELS").trimEnd().endsWith("1"))
         assertTrue(text("FUNCTIONS"), text("FUNCTIONS").trimEnd().endsWith("1"))

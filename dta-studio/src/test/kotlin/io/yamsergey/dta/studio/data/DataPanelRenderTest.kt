@@ -136,8 +136,8 @@ class DataPanelRenderTest : BasePlatformTestCase() {
         val p = panel()
         size(p, 900, 640)
         p.load()
-        val renderer = p.tree.cellRenderer as ColoredTreeCellRenderer
-        fun text(label: String) = renderer.getTreeCellRendererComponent(p.tree, node(p, label), false, false, false, 0, false).toString()
+        val renderer = p.tree.cellRenderer as io.yamsergey.dta.studio.ui.CountedTreeRenderer
+        fun text(label: String) = renderer.getTreeCellRendererComponent(p.tree, node(p, label), false, false, false, 0, false).let { (it as io.yamsergey.dta.studio.ui.CountedTreeRenderer.Row).text }
         assertTrue(text("Databases"), text("Databases").endsWith("1"))
         assertTrue(text("notes.db"), text("notes.db").contains("4.0 KB"))
         assertTrue(text("settings"), text("settings").contains("2 keys"))
