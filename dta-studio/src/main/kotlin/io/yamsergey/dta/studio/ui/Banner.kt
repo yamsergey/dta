@@ -56,5 +56,10 @@ class BannerPanel : JPanel(BorderLayout()) {
         super.doLayout()
     }
 
-    private fun escape(s: String) = s.replace("&", "&amp;").replace("<", "&lt;")
+    // Feature 075 (H2): a library coordinate is one word; it never breaks across lines.
+    private fun escape(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(COORDINATE, "<nobr>$1</nobr>")
+
+    private companion object {
+        val COORDINATE = Regex("""([a-z][\w.]*:[\w.-]+)""")
+    }
 }
