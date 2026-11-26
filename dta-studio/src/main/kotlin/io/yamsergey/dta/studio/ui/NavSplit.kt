@@ -11,8 +11,6 @@ import com.intellij.util.ui.JBUI
 import java.awt.BorderLayout
 import java.awt.Cursor
 import java.awt.Dimension
-import java.awt.event.ComponentAdapter
-import java.awt.event.ComponentEvent
 import java.awt.event.MouseAdapter
 import java.awt.event.MouseEvent
 import javax.swing.JComponent
@@ -59,12 +57,13 @@ class NavSplit(
 
     init {
         arrange(false)
-        addComponentListener(object : ComponentAdapter() {
-            override fun componentResized(e: ComponentEvent) {
-                val n = NavMode.narrow(JBUI.unscale(width))
-                if (n != narrow) arrange(n)
-            }
-        })
+    }
+
+    // Decided at each layout, from the width the window has now (the window's resizing is one).
+    override fun doLayout() {
+        val n = NavMode.narrow(JBUI.unscale(width))
+        if (n != narrow) arrange(n)
+        super.doLayout()
     }
 
     private fun arrange(narrow: Boolean) {

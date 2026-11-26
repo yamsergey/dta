@@ -28,13 +28,13 @@ class DataCaptionsTest : TestCase() {
     fun `test the strip's actions follow the card shown`() {
         assertEquals(listOf("Read again"), DataCard.EMPTY.shown().map { it.second })
         assertEquals(
-            listOf("Read again", "Run the query (Ctrl+Enter)", "Add a row", "Delete the selected row…", "Save as CSV…"),
+            listOf("Read again", "Run the query (Ctrl+Enter)", "Previous page", "Next page", "Add a row", "Delete the selected row…", "Save as CSV…"),
             DataCard.TABLE.shown().map { it.second },
         )
         assertEquals(listOf("Read again", "Add a key…", "Delete the selected key…"), DataCard.PREFS.shown().map { it.second })
         assertEquals(listOf("Read again", "New folder…", "Delete the selected entry…", "Upload a file…"), DataCard.FOLDER.shown().map { it.second })
         assertEquals(listOf("Read again", "Delete this file…", "Replace from a file…", "Save to a file…"), DataCard.FILE.shown().map { it.second })
-        assertEquals(listOf("Read again"), DataCard.PROTO.shown().map { it.second })
+        assertEquals(listOf("Read again", "Replace with JSON…"), DataCard.PROTO.shown().map { it.second })
     }
 
     fun `test a table opened in the grid is csv`() {

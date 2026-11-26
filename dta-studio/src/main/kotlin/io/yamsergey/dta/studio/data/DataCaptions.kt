@@ -3,7 +3,7 @@ package io.yamsergey.dta.studio.data
 import io.yamsergey.dta.present.Units
 
 /** The Data tab's actions in its left strip (feature 075). */
-enum class DataAction { READ, RUN, ADD, DELETE, UPLOAD, SAVE }
+enum class DataAction { READ, RUN, PREV, NEXT, ADD, DELETE, UPLOAD, EDIT, SAVE }
 
 /** What the right side of the Data tab shows; the strip follows it. */
 enum class DataCard {
@@ -13,6 +13,9 @@ enum class DataCard {
     fun label(action: DataAction): String? = when (action) {
         DataAction.READ -> "Read again"
         DataAction.RUN -> if (this == TABLE) "Run the query (Ctrl+Enter)" else null
+        DataAction.PREV -> if (this == TABLE) "Previous page" else null
+        DataAction.NEXT -> if (this == TABLE) "Next page" else null
+        DataAction.EDIT -> if (this == PROTO) "Replace with JSON…" else null
         DataAction.ADD -> when (this) { TABLE -> "Add a row"; PREFS -> "Add a key…"; FOLDER -> "New folder…"; else -> null }
         DataAction.DELETE -> when (this) { TABLE -> "Delete the selected row…"; PREFS -> "Delete the selected key…"; FOLDER -> "Delete the selected entry…"; FILE -> "Delete this file…"; else -> null }
         DataAction.UPLOAD -> when (this) { FOLDER -> "Upload a file…"; FILE -> "Replace from a file…"; else -> null }

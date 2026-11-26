@@ -2,6 +2,11 @@ package io.yamsergey.dta.studio.data
 
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import io.yamsergey.dta.present.data.DataNode
+import io.yamsergey.dta.studio.ui.monoFont
+import com.intellij.ui.ColoredTreeCellRenderer
+import com.intellij.ui.components.ActionLink
+import com.intellij.util.ui.JBUI
+import javax.swing.JButton
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.serialization.json.Json
@@ -45,14 +50,14 @@ class DataPanelRenderTest : BasePlatformTestCase() {
         },
     ).jsonObject.also { calls += op to params }
 
-    private fun panel() = DataPanel(project, CoroutineScope(Dispatchers.Unconfined), ui = { it.run() }) { op, params -> answer(op, params) }
+    private fun panel() = DataPanel(project, CoroutineScope(Dispatchers.Unconfined), ui = { it.run() }, now = { "10:58:12" }) { op, params -> answer(op, params) }
 
     private fun all(c: Component): List<Component> = listOf(c) + ((c as? Container)?.components?.flatMap(::all) ?: emptyList())
     private fun layout(c: Component) { c.doLayout(); (c as? Container)?.components?.forEach(::layout) }
-    private fun render(c: Component, name: String) {
-        c.setSize(1000, 460)
+    private fun render(c: Component, name: String, w: Int = 1000, h: Int = 460) {
+        c.setSize(w, h)
         layout(c)
-        val image = BufferedImage(1000, 460, BufferedImage.TYPE_INT_RGB)
+        val image = BufferedImage(w, h, BufferedImage.TYPE_INT_RGB)
         val g = image.createGraphics()
         try { c.paint(g) } finally { g.dispose() }
         ImageIO.write(image, "png", File(out, "$name.png"))
@@ -81,7 +86,7 @@ class DataPanelRenderTest : BasePlatformTestCase() {
         render(p, "data-table")
         p.table.model.setValueAt("Oat milk", 0, 1)
         assertEquals("UPDATE \"notes\" SET \"title\" = 'Oat milk' WHERE rowid = 1", (calls.last { it.first == "data.db.exec" }.second["sql"] as JsonPrimitive).content)
-        assertTrue(all(p).filterIsInstance<javax.swing.JLabel>().any { it.text.contains("Room told") })
+        assertTrue(all(p).filterIsInstance<javax.swing.JLabel>().any { it.text?.contains("Room told") == true })
     }
 
     fun `test preferences edit with their type, a proto message shows as a tree, a file in the viewer`() {
@@ -104,5 +109,95 @@ class DataPanelRenderTest : BasePlatformTestCase() {
         assertEquals(2, p.folderTable.rowCount)
         p.openFile("data:/note.json")
         render(p, "data-file")
+    }
+
+    private fun size(p: DataPanel, w: Int, h: Int) { p.setSize(w, h); layout(p) }
+
+    fun `test the strip carries the actions, no text link or button is left in the body`() {
+        val p = panel()
+        size(p, 900, 640)
+        p.load()
+        assertEquals(listOf("Read again"), p.stripTexts)
+        select(p, node(p, "notes"))
+        assertEquals(
+            listOf("Read again", "Run the query (Ctrl+Enter)", "Previous page", "Next page", "Add a row", "Delete the selected row…", "Save as CSV…"),
+            p.stripTexts,
+        )
+        assertEquals(emptyList<Component>(), all(p).filter { (it is JButton && it.parent !is javax.swing.JComboBox<*>) || it is ActionLink })
+        select(p, node(p, "settings"))
+        assertEquals(listOf("Read again", "Add a key…", "Delete the selected key…"), p.stripTexts)
+        assertEquals(emptyList<Component>(), all(p).filter { (it is JButton && it.parent !is javax.swing.JComboBox<*>) || it is ActionLink })
+        select(p, node(p, "profile.pb"))
+        assertEquals(listOf("Read again", "Replace with JSON…"), p.stripTexts)
+        assertEquals(emptyList<Component>(), all(p).filter { (it is JButton && it.parent !is javax.swing.JComboBox<*>) || it is ActionLink })
+    }
+
+    fun `test tree rows have a count, the facts line has the numbers and the read time`() {
+        val p = panel()
+        size(p, 900, 640)
+        p.load()
+        val renderer = p.tree.cellRenderer as ColoredTreeCellRenderer
+        fun text(label: String) = renderer.getTreeCellRendererComponent(p.tree, node(p, label), false, false, false, 0, false).toString()
+        assertTrue(text("Databases"), text("Databases").endsWith("1"))
+        assertTrue(text("notes.db"), text("notes.db").contains("4.0 KB"))
+        assertTrue(text("settings"), text("settings").contains("2 keys"))
+        assertTrue(text("Files"), text("Files").trimEnd().endsWith("Files"))
+        assertEquals("", p.titleLine)
+        assertEquals("3 stores · read 10:58:12", p.factsLine)
+        assertEquals("Select a store to see its contents.", p.emptyState.text)
+        select(p, node(p, "notes"))
+        assertEquals("notes.db › notes", p.titleLine)
+        assertEquals("3 columns · 2 rows · read 10:58:12", p.factsLine)
+    }
+
+    fun `test app data is mono and rows are 25 px as the Network table's`() {
+        val p = panel()
+        size(p, 900, 640)
+        p.load()
+        select(p, node(p, "notes"))
+        assertEquals(monoFont().name, p.table.font.name)
+        assertEquals(JBUI.scale(25), p.table.rowHeight)
+        assertEquals(monoFont().name, p.prefsTable.font.name)
+    }
+
+    fun `test below 700 px the tree is one combo with the chosen table and the grid has the width`() {
+        val p = panel()
+        size(p, 900, 640)
+        p.load()
+        select(p, node(p, "notes"))
+        assertFalse(p.narrow)
+        assertTrue(p.tree.isShowing || p.tree.parent != null)
+        size(p, 420, 760)
+        assertTrue(p.narrow)
+        assertEquals("notes.db › notes", p.navComboText)
+        assertNull(p.tree.parent?.parent?.parent?.takeIf { it === p.tree.rootPane })
+        assertTrue("the grid takes the width", p.table.parent.parent.width >= JBUI.scale(380))
+        render(p, "data-narrow", 420, 760)
+        size(p, 900, 640)
+        assertFalse(p.narrow)
+    }
+
+    fun `test one statement line belongs to what is shown, no DTA is one empty state`() {
+        val p = panel()
+        size(p, 900, 640)
+        p.load()
+        select(p, node(p, "notes"))
+        p.table.model.setValueAt("Oat milk", 0, 1)
+        assertTrue(p.statusLine, p.statusLine.contains("Room told"))
+        select(p, node(p, "settings"))
+        assertTrue(p.statusLine, p.statusLine.startsWith("Double-click a value to edit it."))
+        p.showUnavailable("No stores to read: this app has no DTA.")
+        assertEquals("No stores to read: this app has no DTA.", p.unavailableState.text)
+        assertFalse(p.bodyShown)
+        p.showUnavailable(null)
+        assertTrue(p.bodyShown)
+    }
+
+    fun `test a table is saved as csv from the rows the grid shows`() {
+        val p = panel()
+        size(p, 900, 640)
+        p.load()
+        select(p, node(p, "notes"))
+        assertEquals("id,title,done\r\n1,Milk,0\r\n2,Bread,1\r\n", p.gridCsv())
     }
 }
