@@ -44,6 +44,7 @@ import io.yamsergey.dta.studio.ui.CountedTreeRenderer
 import io.yamsergey.dta.studio.ui.EmptyState
 import io.yamsergey.dta.studio.ui.NavSplit
 import io.yamsergey.dta.studio.ui.StripAction
+import io.yamsergey.dta.studio.ui.TabIcons
 import io.yamsergey.dta.studio.ui.StripSeparator
 import io.yamsergey.dta.studio.ui.actionStrip
 import io.yamsergey.dta.studio.ui.monoFont
@@ -176,16 +177,16 @@ class DataPanel(
 
     private val strip = actionStrip(
         "DtaData", this,
-        stripAction(DataAction.READ, AllIcons.Actions.Refresh) { reread() },
-        stripAction(DataAction.RUN, AllIcons.Actions.Execute) { runConsole() },
+        stripAction(DataAction.READ, TabIcons.refresh) { reread() },
+        stripAction(DataAction.RUN, TabIcons.run) { runConsole() },
         stripAction(DataAction.PREV, AllIcons.Actions.Back, enabled = { offset > 0 }) { offset = maxOf(0, offset - PAGE); reloadPage() },
         stripAction(DataAction.NEXT, AllIcons.Actions.Forward, enabled = { pageTotal?.let { offset + PAGE < it } ?: false }) { offset += PAGE; reloadPage() },
         StripSeparator { card != DataCard.EMPTY },
-        stripAction(DataAction.ADD, AllIcons.General.Add) { add() },
-        stripAction(DataAction.DELETE, AllIcons.General.Remove) { remove() },
+        stripAction(DataAction.ADD, TabIcons.plus) { add() },
+        stripAction(DataAction.DELETE, TabIcons.minus) { remove() },
         stripAction(DataAction.UPLOAD, AllIcons.Actions.Upload) { upload() },
         stripAction(DataAction.EDIT, AllIcons.Actions.Edit) { editProto() },
-        stripAction(DataAction.SAVE, AllIcons.ToolbarDecorator.Export) { save() },
+        stripAction(DataAction.SAVE, TabIcons.export) { save() },
     )
 
     private fun stripAction(a: DataAction, icon: javax.swing.Icon, enabled: () -> Boolean = { true }, run: () -> Unit) =
@@ -263,13 +264,10 @@ class DataPanel(
     }
 
     private fun iconOf(node: DataNode): javax.swing.Icon = when (node.kind) {
-        DataNodeKind.GROUP -> when (node.label) { "Databases" -> AllIcons.Nodes.DataSchema; "Preferences" -> AllIcons.Nodes.Property; "DataStore" -> AllIcons.Nodes.Package; else -> AllIcons.Nodes.Folder }
-        DataNodeKind.DATABASE -> AllIcons.Nodes.DataSchema
-        DataNodeKind.TABLE -> AllIcons.Nodes.DataTables
-        DataNodeKind.PREFS -> AllIcons.Nodes.Property
-        DataNodeKind.PROTO -> AllIcons.Nodes.Package
-        DataNodeKind.FOLDER -> AllIcons.Nodes.Folder
-        DataNodeKind.FILE -> AllIcons.FileTypes.Any_type
+        DataNodeKind.GROUP -> when (node.label) { "Databases" -> TabIcons.db; "Preferences" -> TabIcons.prefs; "DataStore" -> TabIcons.store; else -> TabIcons.folder }
+        DataNodeKind.DATABASE, DataNodeKind.PREFS, DataNodeKind.PROTO, DataNodeKind.FILE -> TabIcons.file
+        DataNodeKind.TABLE -> TabIcons.table
+        DataNodeKind.FOLDER -> TabIcons.folder
     }
 
     /** Shows [key]'s card and what it says above (the title and the facts) and below (the line stays what the opener sets). */

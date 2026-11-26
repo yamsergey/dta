@@ -35,6 +35,7 @@ import io.yamsergey.dta.studio.ui.JsonValueView
 import io.yamsergey.dta.studio.ui.NavSplit
 import io.yamsergey.dta.studio.ui.StatusLine
 import io.yamsergey.dta.studio.ui.StripAction
+import io.yamsergey.dta.studio.ui.TabIcons
 import io.yamsergey.dta.studio.ui.actionStrip
 import io.yamsergey.dta.studio.ui.monoFont
 import io.yamsergey.dta.studio.ui.adaptiveSplitter
@@ -153,12 +154,12 @@ class RuntimePanel(
 
     private val strip = actionStrip(
         "DtaRuntime", this,
-        stripAction(RuntimeAction.READ, AllIcons.Actions.Refresh) { reread() },
+        stripAction(RuntimeAction.READ, TabIcons.refresh) { reread() },
         stripAction(RuntimeAction.NAVIGATE, AllIcons.Actions.Forward) { navigate() },
         stripAction(RuntimeAction.BACK, AllIcons.Actions.Back) { back() },
-        stripAction(RuntimeAction.INVOKE, AllIcons.Actions.Execute) { invoke() },
-        stripAction(RuntimeAction.COPY_ALL, AllIcons.Actions.Copy) { threadsView.copyAll() },
-        stripAction(RuntimeAction.COPY_STACK, AllIcons.Actions.Copy, enabled = { threadsView.hasSelection }) { threadsView.copyStack() },
+        stripAction(RuntimeAction.INVOKE, TabIcons.run) { invoke() },
+        stripAction(RuntimeAction.COPY_ALL, TabIcons.copy) { threadsView.copyAll() },
+        stripAction(RuntimeAction.COPY_STACK, TabIcons.copy, enabled = { threadsView.hasSelection }) { threadsView.copyStack() },
     )
 
     private fun stripAction(a: RuntimeAction, icon: javax.swing.Icon, enabled: () -> Boolean = { true }, run: () -> Unit) =
@@ -233,13 +234,13 @@ class RuntimePanel(
     }
 
     private fun iconOf(s: Section): javax.swing.Icon = when (s) {
-        Section.ACTIVITIES -> AllIcons.Nodes.Class
-        Section.NAVIGATION -> AllIcons.Nodes.Interface
-        Section.VIEWMODELS -> AllIcons.Nodes.Package
-        Section.FUNCTIONS -> AllIcons.Nodes.Function
-        Section.MEMORY -> AllIcons.Nodes.Static
-        Section.THREADS -> AllIcons.Nodes.Parameter
-        Section.DI -> AllIcons.Nodes.DataSchema
+        Section.ACTIVITIES -> TabIcons.activities
+        Section.NAVIGATION -> TabIcons.navigation
+        Section.VIEWMODELS -> TabIcons.viewmodels
+        Section.FUNCTIONS -> TabIcons.functions
+        Section.MEMORY -> TabIcons.memory
+        Section.THREADS -> TabIcons.threads
+        Section.DI -> TabIcons.graph
     }
 
     /** Nothing chosen: the one empty state says so, and the line above says nothing. */
