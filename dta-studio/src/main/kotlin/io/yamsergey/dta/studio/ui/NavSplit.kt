@@ -31,7 +31,11 @@ class NavSplit(
     mono: Boolean = false,
 ) : JPanel(BorderLayout()) {
     private val navScroll = JBScrollPane(nav)
-    private val split = JBSplitter(false, splitKey, proportion)
+    // The divider takes the panel's colour as a light/dark pair: left to the platform it came out as a white bar in a dark theme (robot IDE, 2026-11-27).
+    private val split = JBSplitter(false, splitKey, proportion).apply {
+        divider.isOpaque = true
+        divider.background = JBColor(java.awt.Color(0xF7, 0xF8, 0xFA), java.awt.Color(0x2B, 0x2D, 0x30))
+    }
     private val captionLabel = JBLabel(" ").apply { if (mono) font = monoFont() }
     private val combo = JPanel(BorderLayout(JBUI.scale(6), 0)).apply {
         border = JBUI.Borders.compound(JBUI.Borders.customLine(JBColor.border(), 1), JBUI.Borders.empty(3, 8))
