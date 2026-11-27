@@ -158,6 +158,9 @@ class DataPanelRenderTest : BasePlatformTestCase() {
         assertEquals(monoFont().name, p.table.font.name)
         assertEquals(JBUI.scale(25), p.table.rowHeight)
         assertEquals(monoFont().name, p.prefsTable.font.name)
+        // The cells themselves are drawn in it (the renderer, not only the table's font: seen in the robot IDE).
+        val cell = p.table.prepareRenderer(p.table.getCellRenderer(0, 1), 0, 1)
+        assertEquals(monoFont().name, cell.font.name)
     }
 
     fun `test below 700 px the tree is one combo with the chosen table and the grid has the width`() {

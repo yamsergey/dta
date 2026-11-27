@@ -37,13 +37,6 @@ class StripAction(
     }
 }
 
-/** A separator that shows only when [shown] (the strip of a tab changes with its content). */
-class StripSeparator(private val shown: () -> Boolean = { true }) : AnAction() {
-    override fun getActionUpdateThread() = ActionUpdateThread.EDT
-    override fun actionPerformed(e: AnActionEvent) = Unit
-    override fun update(e: AnActionEvent) { e.presentation.isVisible = shown() }
-}
-
 /** The vertical strip at a list's left, as Network and the IDE's Logcat and Run views have it. */
 fun actionStrip(place: String, target: JComponent, vararg actions: AnAction): ActionToolbar =
     ActionManager.getInstance().createActionToolbar(place, DefaultActionGroup(actions.toList()), false).apply {

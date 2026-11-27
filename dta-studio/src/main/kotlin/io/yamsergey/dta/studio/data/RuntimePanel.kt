@@ -37,6 +37,7 @@ import io.yamsergey.dta.studio.ui.StatusLine
 import io.yamsergey.dta.studio.ui.StripAction
 import io.yamsergey.dta.studio.ui.TabIcons
 import io.yamsergey.dta.studio.ui.actionStrip
+import io.yamsergey.dta.studio.ui.MonoTable
 import io.yamsergey.dta.studio.ui.monoFont
 import io.yamsergey.dta.studio.ui.adaptiveSplitter
 import io.yamsergey.dta.present.data.ThreadRows
@@ -103,7 +104,7 @@ class RuntimePanel(
             write(op, JsonObject(params.mapValues { JsonPrimitive(it.value) })) { reloadViewModels(currentVm?.id, keep) }
         }
     }
-    val propsTable = JBTable(propsModel).apply {
+    val propsTable = MonoTable(propsModel).apply {
         setSelectionMode(ListSelectionModel.SINGLE_SELECTION)
         font = monoFont()
         rowHeight = JBUI.scale(25)
@@ -126,7 +127,7 @@ class RuntimePanel(
         }
     }
     /** The activities and their fragments as rows (075, R4). */
-    val activitiesTable = JBTable(activitiesModel).apply {
+    val activitiesTable = MonoTable(activitiesModel).apply {
         setSelectionMode(ListSelectionModel.SINGLE_SELECTION)
         font = monoFont()
         rowHeight = JBUI.scale(25)

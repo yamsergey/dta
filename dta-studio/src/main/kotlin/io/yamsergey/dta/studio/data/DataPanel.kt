@@ -45,8 +45,8 @@ import io.yamsergey.dta.studio.ui.EmptyState
 import io.yamsergey.dta.studio.ui.NavSplit
 import io.yamsergey.dta.studio.ui.StripAction
 import io.yamsergey.dta.studio.ui.TabIcons
-import io.yamsergey.dta.studio.ui.StripSeparator
 import io.yamsergey.dta.studio.ui.actionStrip
+import io.yamsergey.dta.studio.ui.MonoTable
 import io.yamsergey.dta.studio.ui.monoFont
 import io.yamsergey.dta.studio.network.BodyEditor
 import io.yamsergey.dta.studio.network.BodyTree
@@ -131,7 +131,7 @@ class DataPanel(
             exec(gridStore!!, statement) { reloadPage() }
         }
     }
-    val table = JBTable(gridModel).apply { setSelectionMode(ListSelectionModel.SINGLE_SELECTION); autoResizeMode = JBTable.AUTO_RESIZE_OFF; emptyText.text = "No rows"; font = monoFont(); rowHeight = JBUI.scale(25) }
+    val table = MonoTable(gridModel).apply { setSelectionMode(ListSelectionModel.SINGLE_SELECTION); autoResizeMode = JBTable.AUTO_RESIZE_OFF; emptyText.text = "No rows"; font = monoFont(); rowHeight = JBUI.scale(25) }
     private val pageLabel = JBLabel(" ").apply { foreground = JBColor.GRAY }
     private var pageTotal: Int? = null
     private var offset = 0
@@ -150,7 +150,7 @@ class DataPanel(
             setPref(prefsStore!!, key, text, type)
         }
     }
-    val prefsTable = JBTable(prefsModel).apply { setSelectionMode(ListSelectionModel.SINGLE_SELECTION); emptyText.text = "No keys"; font = monoFont(); rowHeight = JBUI.scale(25) }
+    val prefsTable = MonoTable(prefsModel).apply { setSelectionMode(ListSelectionModel.SINGLE_SELECTION); emptyText.text = "No keys"; font = monoFont(); rowHeight = JBUI.scale(25) }
 
     // proto, files
     private val protoType = ComboBox<String>().apply { isEditable = true; toolTipText = "A message type of the app's protobuf schemas (Schemas tab), to decode with names" }
@@ -169,7 +169,7 @@ class DataPanel(
         }
     }
 
-    val folderTable = JBTable(folderModel).apply { setSelectionMode(ListSelectionModel.SINGLE_SELECTION); font = monoFont(); rowHeight = JBUI.scale(25) }
+    val folderTable = MonoTable(folderModel).apply { setSelectionMode(ListSelectionModel.SINGLE_SELECTION); font = monoFont(); rowHeight = JBUI.scale(25) }
     private var folderPath: String? = null
     private val fileContent = JPanel(BorderLayout())
     private val editor by lazy { BodyEditor(project) }
@@ -181,7 +181,7 @@ class DataPanel(
         stripAction(DataAction.RUN, TabIcons.run) { runConsole() },
         stripAction(DataAction.PREV, AllIcons.Actions.Back, enabled = { offset > 0 }) { offset = maxOf(0, offset - PAGE); reloadPage() },
         stripAction(DataAction.NEXT, AllIcons.Actions.Forward, enabled = { pageTotal?.let { offset + PAGE < it } ?: false }) { offset += PAGE; reloadPage() },
-        StripSeparator { card != DataCard.EMPTY },
+        com.intellij.openapi.actionSystem.Separator.getInstance(),
         stripAction(DataAction.ADD, TabIcons.plus) { add() },
         stripAction(DataAction.DELETE, TabIcons.minus) { remove() },
         stripAction(DataAction.UPLOAD, AllIcons.Actions.Upload) { upload() },
@@ -384,6 +384,8 @@ class DataPanel(
 
     /** Reads the app's stores again and rebuilds the tree. */
     fun load(): Unit = request("data.list", StoreList.serializer(), JsonObject(emptyMap())) { list ->
+        // An error said by an earlier read is not this read's statement.
+        if (card == DataCard.EMPTY) status.text = ""
         root.removeAllChildren()
         for (group in DataBrowser.tree(list)) {
             val g = DefaultMutableTreeNode(group)
@@ -463,7 +465,9 @@ class DataPanel(
         sql.text = "SELECT * FROM ${SqlStatements.identifier(name)}"
         showCard(DataCard.TABLE, TABLE, "${storeName(store)} › $name", "")
         reloadPage()
-        status.text = grid!!.readOnlyReason?.replaceFirstChar(Char::uppercase)?.plus(".") ?: "Double-click a cell to change it (an UPDATE in the app's database). " + (schemas[store]?.accessNote?.let { it.replaceFirstChar(Char::uppercase) + "." } ?: "")
+        status.text = grid!!.readOnlyReason?.replaceFirstChar(Char::uppercase)?.plus(".") ?: "Double-click a cell to change it (an UPDATE in the app's database)."
+        // How DTA reaches the store is the line's tooltip: the line itself stays short at a narrow width.
+        status.label.toolTipText = schemas[store]?.accessNote?.let { it.replaceFirstChar(Char::uppercase) + "." }
     }
 
     private fun reloadPage() {
