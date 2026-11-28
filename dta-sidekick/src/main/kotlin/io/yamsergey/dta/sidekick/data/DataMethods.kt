@@ -1,5 +1,6 @@
 package io.yamsergey.dta.sidekick.data
 
+import io.yamsergey.dta.sidekick.util.Base64Compat
 import android.content.Context
 import io.yamsergey.dta.protocol.data.Access
 import io.yamsergey.dta.protocol.data.DataWriteResult
@@ -75,7 +76,7 @@ internal class DataMethods(context: Context) {
         register("data_proto_read") { c -> encode(ProtoContent.serializer(), dataStores.readProto(c.store())) }
         register("data_proto_write") { c ->
             val store = c.store()
-            val bytes = java.util.Base64.getDecoder().decode(c.required("base64"))
+            val bytes = Base64Compat.decode(c.required("base64"))
             val access = dataStores.writeProto(store, bytes)
             write(store, c.str("change") ?: "message replaced (${bytes.size} bytes)", access, "proto.write")
         }

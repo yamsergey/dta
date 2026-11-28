@@ -1,5 +1,8 @@
 package io.yamsergey.dta.sidekick.runtime
 
+import io.yamsergey.dta.sidekick.util.ConstructorParams
+import io.yamsergey.dta.sidekick.util.ProcessNames
+import io.yamsergey.dta.sidekick.util.TypeNames
 import android.app.Activity
 import android.content.Context
 import io.yamsergey.dta.protocol.data.ActivityInfo
@@ -42,7 +45,7 @@ internal class Runtime(private val context: Context) {
     // ---- activities ----
 
     fun activities(): RuntimeActivities = Main.call {
-        RuntimeActivities(android.os.Process.myPid(), android.app.Application.getProcessName(), activityRecords().map { (a, paused, stopped) ->
+        RuntimeActivities(android.os.Process.myPid(), ProcessNames.current() ?: "(unknown)", activityRecords().map { (a, paused, stopped) ->
             val state = lifecycleState(a)
                 ?: when { a.isDestroyed -> "destroyed"; stopped -> "stopped"; paused -> "paused"; else -> "resumed" }
             val (fragments, note) = fragments(a)
@@ -452,7 +455,7 @@ internal class Runtime(private val context: Context) {
                     .filter { f -> f.annotations.any { it.annotationClass.java.name == "javax.inject.Inject" } }
                     .map { f ->
                         val v = runCatching { f.isAccessible = true; f.get(a) }.getOrNull()
-                        DiBinding(f.genericType.typeName, f.name, v?.javaClass?.name, v != null, "injected").also { b -> v?.let { instances[b] = it } }
+                        DiBinding(f.genericType.let { TypeNames.of(it) }, f.name, v?.javaClass?.name, v != null, "injected").also { b -> v?.let { instances[b] = it } }
                     }.toList()
                 if (fields.isNotEmpty()) out += DiGraph("hilt", "activity ${a.javaClass.simpleName} (injected fields)", fields)
             }
@@ -469,16 +472,19 @@ internal class Runtime(private val context: Context) {
     private fun viewModelInjections(framework: String, isOf: (Any) -> Boolean): List<DiGraph> {
         val out = mutableListOf<DiGraph>()
         viewModelObjects().orEmpty().filter(isOf).forEach { vm ->
-            val ctor = vm.javaClass.declaredConstructors.maxByOrNull { it.parameterCount } ?: return@forEach
+            val ctor = vm.javaClass.declaredConstructors.maxByOrNull { it.parameterTypes.size } ?: return@forEach
             val fields = Values.instanceFields(vm.javaClass).toMutableList()
-            val params = ctor.parameters.mapIndexed { i, p ->
+            val cp = ConstructorParams.of(ctor)
+            var unnamed = false
+            val params = cp.types.mapIndexed { i, type ->
                 val assisted = ctor.parameterAnnotations[i].any { it.annotationClass.java.name == "dagger.assisted.Assisted" || it.annotationClass.java.name == "dev.zacsweers.metro.Assisted" }
                 // The field the constructor kept it in: the first of an assignable type.
-                val field = fields.firstOrNull { p.type.isAssignableFrom(it.type) || it.type.isAssignableFrom(p.type) }?.also { fields.remove(it) }
+                val field = fields.firstOrNull { ctor.parameterTypes[i].isAssignableFrom(it.type) || it.type.isAssignableFrom(ctor.parameterTypes[i]) }?.also { fields.remove(it) }
                 val v = field?.let { f -> runCatching { f.isAccessible = true; f.get(vm) }.getOrNull() }
-                DiBinding(p.parameterizedType.typeName, field?.name ?: p.name, v?.javaClass?.name, v != null, if (assisted) "assisted" else "injected").also { b -> v?.let { instances[b] = it } }
+                DiBinding(TypeNames.of(type), field?.name ?: cp.names[i] ?: "parameter ${i + 1}".also { unnamed = true }, v?.javaClass?.name, v != null, if (assisted) "assisted" else "injected").also { b -> v?.let { instances[b] = it } }
             }
-            out += DiGraph(framework, "viewmodel ${vm.javaClass.simpleName} ${id(vm)} (constructor)", params)
+            out += DiGraph(framework, "viewmodel ${vm.javaClass.simpleName} ${id(vm)} (constructor)", params,
+                if (unnamed) "constructor parameter names are not available (Android below API 26, or a class built without them); parameters without a matching field are numbered" else null)
         }
         return out
     }

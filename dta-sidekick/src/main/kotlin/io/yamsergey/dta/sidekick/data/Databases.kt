@@ -1,5 +1,6 @@
 package io.yamsergey.dta.sidekick.data
 
+import io.yamsergey.dta.sidekick.util.Base64Compat
 import android.content.Context
 import android.database.Cursor
 import io.yamsergey.dta.protocol.data.Access
@@ -17,7 +18,6 @@ import io.yamsergey.dta.protocol.data.StoreInfo
 import io.yamsergey.dta.protocol.data.StoreKind
 import io.yamsergey.dta.protocol.rpc.InvalidParamsException
 import java.io.File
-import java.util.Base64
 
 /**
  * Feature 027 (research R2): the app's databases. Reached through the app's own open database
@@ -253,7 +253,7 @@ internal abstract class Session(private val owned: Boolean) : AutoCloseable {
         }
 
         fun blob(b: ByteArray, full: Boolean): Cell =
-            if (full) Cell(CellType.BLOB, Base64.getEncoder().encodeToString(b), b.size)
+            if (full) Cell(CellType.BLOB, Base64Compat.encode(b), b.size)
             else Cell(CellType.BLOB, b.take(Cell.BLOB_PREFIX).joinToString("") { "%02x".format(it) }, b.size, truncated = b.size > Cell.BLOB_PREFIX)
     }
 

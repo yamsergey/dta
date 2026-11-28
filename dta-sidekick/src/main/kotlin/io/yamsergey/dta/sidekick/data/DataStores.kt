@@ -1,5 +1,6 @@
 package io.yamsergey.dta.sidekick.data
 
+import io.yamsergey.dta.sidekick.util.Base64Compat
 import android.content.Context
 import io.yamsergey.dta.protocol.data.Access
 import io.yamsergey.dta.protocol.data.PrefEntry
@@ -14,7 +15,6 @@ import io.yamsergey.dta.protocol.rpc.InvalidParamsException
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 import java.io.File
-import java.util.Base64
 
 /**
  * Feature 027 (research R4): DataStore files under `files/datastore/`. Read from the file (the
@@ -75,7 +75,7 @@ internal class DataStores(private val context: Context) {
     fun readProto(store: String): ProtoContent {
         val (file, live) = locate(store, preferences = false)
         val bytes = file.readBytes()
-        return ProtoContent(store, Base64.getEncoder().encodeToString(bytes), bytes.size, if (live != null) Access.LIVE else Access.FILE, if (live != null) "read from the file the app's DataStore writes" else "read from the file")
+        return ProtoContent(store, Base64Compat.encode(bytes), bytes.size, if (live != null) Access.LIVE else Access.FILE, if (live != null) "read from the file the app's DataStore writes" else "read from the file")
     }
 
     fun writeProto(store: String, bytes: ByteArray): Access {
@@ -167,7 +167,7 @@ internal class DataStores(private val context: Context) {
         PrefType.DOUBLE -> (v as JsonPrimitive).content.toDouble()
         PrefType.BOOLEAN -> (v as JsonPrimitive).content.toBoolean()
         PrefType.STRING_SET -> (v as JsonArray).map { (it as JsonPrimitive).content }.toSet()
-        PrefType.BYTES -> Base64.getDecoder().decode((v as JsonPrimitive).content)
+        PrefType.BYTES -> Base64Compat.decode((v as JsonPrimitive).content)
     }
 
     companion object {

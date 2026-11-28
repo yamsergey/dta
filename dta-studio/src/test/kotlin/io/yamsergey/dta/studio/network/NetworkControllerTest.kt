@@ -82,6 +82,17 @@ class NetworkControllerTest {
         assertEquals("r1-1:2", s.list.selectedId)
     }
 
+    /** A walk that finds r1-1:2 at once and ends only when [release] is counted down: the stream's slow tail (a loaded runner makes the same gap). */
+    private fun gatedWalk(release: java.util.concurrent.CountDownLatch): (io.yamsergey.dta.protocol.network.NetworkQuery, Int?) -> (io.yamsergey.dta.protocol.network.PatternStop, (io.yamsergey.dta.protocol.network.FoundItem) -> Unit) -> io.yamsergey.dta.protocol.network.FindEnd = { query, _ ->
+        { _, onItem ->
+            daemon.ops.queries += "app" to query
+            daemon.ops.searches += query
+            onItem(io.yamsergey.dta.protocol.network.FoundItem(http(2), listOf(io.yamsergey.dta.protocol.network.SearchHit("r1-1:2", io.yamsergey.dta.protocol.network.SearchPlace.URL, "api", 8, 11, io.yamsergey.dta.protocol.network.Fuzzy.Excerpt("api", 0, 3)))))
+            release.await()
+            io.yamsergey.dta.protocol.network.FindEnd(null, null)
+        }
+    }
+
     private suspend fun until(check: () -> Boolean) = withTimeout(5_000) { while (!check()) kotlinx.coroutines.delay(20) }
 
     @Test
@@ -96,19 +107,41 @@ class NetworkControllerTest {
         )))
         network.setQuery("status:4xx api")
         until { daemon.ops.searches.any { it.q == "status:4xx api" } }
-        val hit = await { it.hits.total == 1 }
+        // The hit comes before the stream ends ("– / 1 loaded" until then, D-167): the label is read once it has ended.
+        val hit = await { it.hits.total == 1 && !it.hits.more }
         assertEquals("– / 1", hit.hits.label)
         // Feature 041: only the matches are listed — the words are the list's query.
         until { daemon.ops.queries.last().second.q == "status:4xx api" }
         assertEquals(false, daemon.ops.queries.last().second.allRows)
         network.setQuery("status:4xx api")
-        await { it.hits.total == 1 }
+        await { it.hits.total == 1 && !it.hits.more }
         network.nextHit()
         val selected = await { it.list.selectedId == "r1-1:2" }
         assertEquals("1 / 1", selected.hits.label)
         network.setQuery("")
         until { daemon.ops.queries.last().second.q == null }
         await { it.hits.total == 0 }
+    }
+
+    /**
+     * D-167: the hit of a streamed search arrives before the search ends; until then the label says "loaded"
+     * (more rows may still bring hits). A test that reads the label right after the first hit raced the end of the stream.
+     */
+    @Test
+    fun `a hit found while the search goes on says loaded until the search ends (071)`() = runBlocking<Unit> {
+        val release = java.util.concurrent.CountDownLatch(1)
+        daemon.ops.findWalk = gatedWalk(release)
+        session.start()
+        await { it.list.rows.size == 3 && it.watching }
+        network.setQuery("api")
+        val mid = await { it.hits.total == 1 }
+        assertEquals("– / 1 loaded", mid.hits.label)
+        release.countDown()
+        val done = await { it.hits.total == 1 && !it.hits.more }
+        assertEquals("– / 1", done.hits.label)
+        network.nextHit()
+        val selected = await { it.list.selectedId == "r1-1:2" }
+        assertEquals("1 / 1", selected.hits.label)
     }
 
     @Test
