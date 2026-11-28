@@ -44,7 +44,7 @@ object DiReaders {
             val type = (f.genericType as? ParameterizedType)?.actualTypeArguments?.firstOrNull()?.let { TypeNames.of(it) }?.removePrefix("? extends ") ?: f.type.name
             val (kind, instance) = read(v)
             if (kind == "instance" && instance != null && inputs.put(instance, true) != null) return@mapNotNull null
-            DiBinding(type, bindingName, instance?.javaClass?.name, instance != null || kind == "instance" && instance != null, kind).also { b -> instance?.let { instances?.put(b, it) } }
+            DiBinding(type, bindingName, instance?.javaClass?.name, instance != null, kind).also { b -> instance?.let { instances?.put(b, it) } }
         }
         return DiGraph(framework, name, bindings, note)
     }
