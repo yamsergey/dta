@@ -12,6 +12,13 @@ allprojects {
     version = providers.gradleProperty("dtaVersion").get()
 }
 
+// A failing test says why in the CI log, not only where (D-167: a failure at "NetworkControllerTest.kt:88" had no message).
+subprojects {
+    tasks.withType<Test>().configureEach {
+        testLogging { exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
+    }
+}
+
 /**
  * Published libraries (feature 008, research R9): what an app build (the sidekick and its
  * runtime companions) or a client (daemon, client) needs. The CLI ships as a distribution,
