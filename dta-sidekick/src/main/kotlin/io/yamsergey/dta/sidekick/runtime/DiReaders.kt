@@ -1,5 +1,6 @@
 package io.yamsergey.dta.sidekick.runtime
 
+import io.yamsergey.dta.sidekick.util.TypeNames
 import io.yamsergey.dta.protocol.data.DiBinding
 import io.yamsergey.dta.protocol.data.DiGraph
 import java.lang.reflect.Field
@@ -38,9 +39,9 @@ object DiReaders {
             if (!isProvider) {
                 // A graph input is kept both as itself and wrapped in an instance factory: listed once.
                 if (inputs.put(v, true) != null) return@mapNotNull null
-                return@mapNotNull DiBinding(f.genericType.typeName, f.name, v.javaClass.name, true, "instance").also { instances?.put(it, v) }
+                return@mapNotNull DiBinding(f.genericType.let { TypeNames.of(it) }, f.name, v.javaClass.name, true, "instance").also { instances?.put(it, v) }
             }
-            val type = (f.genericType as? ParameterizedType)?.actualTypeArguments?.firstOrNull()?.typeName?.removePrefix("? extends ") ?: f.type.name
+            val type = (f.genericType as? ParameterizedType)?.actualTypeArguments?.firstOrNull()?.let { TypeNames.of(it) }?.removePrefix("? extends ") ?: f.type.name
             val (kind, instance) = read(v)
             if (kind == "instance" && instance != null && inputs.put(instance, true) != null) return@mapNotNull null
             DiBinding(type, bindingName, instance?.javaClass?.name, instance != null || kind == "instance" && instance != null, kind).also { b -> instance?.let { instances?.put(b, it) } }

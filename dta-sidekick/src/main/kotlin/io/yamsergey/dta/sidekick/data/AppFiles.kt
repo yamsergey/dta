@@ -1,5 +1,6 @@
 package io.yamsergey.dta.sidekick.data
 
+import io.yamsergey.dta.sidekick.util.Base64Compat
 import android.content.Context
 import io.yamsergey.dta.protocol.data.FileChunk
 import io.yamsergey.dta.protocol.data.FileEntry
@@ -8,7 +9,6 @@ import io.yamsergey.dta.protocol.data.FileRoot
 import io.yamsergey.dta.protocol.rpc.InvalidParamsException
 import java.io.File
 import java.io.RandomAccessFile
-import java.util.Base64
 
 /**
  * Feature 027 (research R5): the app's files under two roots — `data:` (its private folder) and
@@ -59,7 +59,7 @@ internal class AppFiles(private val context: Context) {
             val buf = ByteArray(n)
             raf.seek(offset)
             raf.readFully(buf)
-            return FileChunk(path, offset, Base64.getEncoder().encodeToString(buf), size, file.lastModified())
+            return FileChunk(path, offset, Base64Compat.encode(buf), size, file.lastModified())
         }
     }
 
@@ -71,7 +71,7 @@ internal class AppFiles(private val context: Context) {
         val part = File(file.parentFile, file.name + ".dta-part")
         if (offset == 0L) part.delete()
         check(part.length() == offset) { "chunk at $offset but ${part.length()} bytes written so far" }
-        part.appendBytes(Base64.getDecoder().decode(base64))
+        part.appendBytes(Base64Compat.decode(base64))
         if (last) {
             if (file.exists()) file.delete()
             check(part.renameTo(file)) { "could not move the written file into place" }
