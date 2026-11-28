@@ -43,7 +43,7 @@ class ApiCompatTest {
         val plain: String = ""
         val list: List<String> = emptyList()
         val map: Map<String, List<Int>> = emptyMap()
-        val wild: List<out Number> = emptyList()
+        val wild: List<Number> = emptyList()
         val array: Array<String> = emptyArray()
         val ints: IntArray = IntArray(0)
         val nested: Map.Entry<String, Int>? = null
