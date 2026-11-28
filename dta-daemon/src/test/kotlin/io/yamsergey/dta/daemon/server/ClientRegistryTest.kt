@@ -98,7 +98,9 @@ class ClientRegistryTest {
         http.request("client.sessions", sessions(Triple("codex", null, 2_000L)))
         assertEquals(listOf("codex"), clients(cli).filter { it.str("kind") == "mcp-http" }.map { it.str("name") })
         http.close()
-        assertTrue(clients(cli).none { it.str("kind") == "mcp-http" }, "its sessions end with its connection")
+        // D-168: the daemon notices the closed socket on its own thread, a moment after close() returns.
+        val ended = withTimeout(5_000) { while (clients(cli).any { it.str("kind") == "mcp-http" }) delay(20); true }
+        assertTrue(ended, "its sessions end with its connection")
         cli.close()
     }
 
