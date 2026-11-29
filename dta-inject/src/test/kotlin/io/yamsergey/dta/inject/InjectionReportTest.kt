@@ -13,6 +13,13 @@ class InjectionReportTest {
     """
 
     @Test
+    fun `a project-provided entry carries the declared sidekick version and the release DTA adds`() {
+        val p = InjectionReport.parse("""{"version":"1","projects":[{"path":":a","outcome":"project-provided","version":"0.9.39","expectedVersion":"0.10.0"}]}""").projects.single()
+        assertEquals("0.9.39", p.version)
+        assertEquals("0.10.0", p.expectedVersion)
+    }
+
+    @Test
     fun `the contract's example reads and writes back`() {
         val report = InjectionReport.parse(json)
         assertEquals("0.1.0", report.version)

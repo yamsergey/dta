@@ -52,9 +52,23 @@ class ContextStateTest {
         state = state.reduce(ContextEvent.AppConnection(AppConnectionEvent("emulator-5554", "com.example.shop", "refused", "sidekick 0.9.40 speaks protocol 0, this daemon 1")))
         assertEquals(Connection.REFUSED, state.connection)
         assertTrue("protocol 0" in state.banner!!.text, state.banner!!.text)
+        // The daemon's reason names its own remedy (spec 001 FR-003): no second, vaguer one after it.
+        state = state.reduce(ContextEvent.AppConnection(AppConnectionEvent("emulator-5554", "com.example.shop", "refused", "the app's dta-sidekick 0.9.28 is an older build; this daemon is 0.10.0 — remove the explicit dta-sidekick dependency; then rebuild")))
+        assertTrue(state.banner!!.text.endsWith("then rebuild"), state.banner!!.text)
+        state = state.reduce(ContextEvent.AppConnection(AppConnectionEvent("emulator-5554", "com.example.shop", "refused", "sidekick 0.9.40 speaks protocol 0, this daemon 1")))
         state = state.reduce(ContextEvent.AppConnection(AppConnectionEvent("emulator-5554", "com.example.shop", "ended")))
         assertEquals(Connection.ENDED, state.connection)
         assertTrue("ended" in state.banner!!.text)
+    }
+
+    @Test
+    fun `a project sidekick of another version is said before the app starts, and not once the app is connected`() {
+        val reason = "the project's dta-sidekick 0.9.39 differs from DTA 0.10.0 — remove the explicit dta-sidekick dependency; then rebuild"
+        var state = ready(ContextEvent.Injection(InjectionOutcome.PROJECT_VERSION_DIFFERS, reason))
+        assertEquals(StatementKind.DEGRADED, state.banner!!.kind)
+        assertTrue(reason in state.banner!!.text, state.banner!!.text)
+        state = state.reduce(ContextEvent.AppConnection(AppConnectionEvent("emulator-5554", "com.example.shop", "connected")))
+        assertNull(state.banner)
     }
 
     @Test

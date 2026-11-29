@@ -22,7 +22,8 @@ data class DaemonInfo(val phase: DaemonPhase = DaemonPhase.STARTING, val version
  * What injection did for the app's module in the last IDE build (contracts/injection.md); OFF
  * when turned off, NOT_RUN when a build ran without the init script's report.
  */
-enum class InjectionOutcome { OFF, INJECTED, PROJECT_PROVIDED, UNRESOLVED, UNSUPPORTED, NOT_RUN }
+/** [PROJECT_VERSION_DIFFERS]: the project declares its own sidekick, of a version other than the release DTA adds. */
+enum class InjectionOutcome { OFF, INJECTED, PROJECT_PROVIDED, PROJECT_VERSION_DIFFERS, UNRESOLVED, UNSUPPORTED, NOT_RUN }
 
 /** A whole-view statement: cause and next step, in the statement's colours, with an optional action. */
 data class Banner(val kind: StatementKind, val text: String, val action: String? = null)
@@ -187,10 +188,16 @@ data class ContextState(
             device == null && online.size > 1 ->
                 Banner(StatementKind.DEGRADED, "${online.size} devices are connected. Choose a device in the context bar.")
             device == null || app == null -> null
+            // Before the app starts, from the build's report: its own sidekick is not the release this plugin brings.
+            injection == InjectionOutcome.PROJECT_VERSION_DIFFERS && injectionReason != null &&
+                connection != Connection.CONNECTED && connection != Connection.REFUSED && connection != Connection.LOST ->
+                Banner(StatementKind.DEGRADED, injectionReason)
             connection == Connection.NO_DTA -> Banner(StatementKind.DEGRADED, noDta(app))
             connection == Connection.REFUSED -> Banner(
                 StatementKind.FAILED,
-                "$app refused the connection: ${connectionReason ?: "no reason given"}. Build the app with the same DTA release as this plugin.",
+                // The daemon's reason names its own remedy (an old or mismatched sidekick, spec 001 FR-003).
+                connectionReason?.let { "$app refused the connection: $it" }
+                    ?: "$app refused the connection (no reason given). Build the app with the same DTA release as this plugin.",
             )
             connection == Connection.LOST -> Banner(
                 StatementKind.DEGRADED,
@@ -206,7 +213,7 @@ data class ContextState(
         InjectionOutcome.UNRESOLVED -> "Injection could not add DTA: ${injectionReason ?: "the library did not resolve"}. The build ran without it."
         InjectionOutcome.UNSUPPORTED -> "Injection could not handle this project: ${injectionReason ?: "no reason given"}. Add io.github.yamsergey:dta-sidekick to debugImplementation."
         InjectionOutcome.NOT_RUN -> "The last build did not run the DTA init script, so it could not add DTA. Run the debug build from Android Studio, or add io.github.yamsergey:dta-sidekick to debugImplementation."
-        InjectionOutcome.PROJECT_PROVIDED, InjectionOutcome.INJECTED -> "The last debug build had DTA; run that build on this device."
+        InjectionOutcome.PROJECT_PROVIDED, InjectionOutcome.PROJECT_VERSION_DIFFERS, InjectionOutcome.INJECTED -> "The last debug build had DTA; run that build on this device."
         null -> "Run the app's debug build from Android Studio to add DTA, or add io.github.yamsergey:dta-sidekick to debugImplementation."
     }
 

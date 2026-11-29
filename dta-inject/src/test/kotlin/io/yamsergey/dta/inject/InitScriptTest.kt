@@ -88,6 +88,7 @@ class InitScriptTest {
     @Test
     fun `a project that declares DTA itself is left alone`() {
         assertTrue("project-provided" in release)
+        assertTrue("version: declared" in release && "expectedVersion:" in release, "the report names the declared version and the one DTA adds")
     }
 
     @Test

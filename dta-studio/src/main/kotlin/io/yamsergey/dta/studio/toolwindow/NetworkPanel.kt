@@ -181,6 +181,8 @@ class NetworkPanel(
     }
     /** Feature 071 (board 4): the app started again; the previous run is named, with the way to include it. */
     private val restartBanner = io.yamsergey.dta.studio.ui.BannerPanel()
+    /** The controller's error, in the banner component: a long reason wraps instead of being cut off at the panel's edge. */
+    private val errorBanner = io.yamsergey.dta.studio.ui.BannerPanel()
     private val statements = JPanel(FlowLayout(FlowLayout.LEFT, JBUI.scale(6), 0))
     /** Feature 061: browser capture, while a browser switch is on. */
     private val webStatus = WebStatusRow(context, scope)
@@ -351,7 +353,7 @@ class NetworkPanel(
         }
         val toolbar = JPanel().apply {
             layout = javax.swing.BoxLayout(this, javax.swing.BoxLayout.Y_AXIS)
-            listOf(queryRow, problemRow, runAllHint, chipRow, viewRow, restartBanner).forEach { it.alignmentX = LEFT_ALIGNMENT; add(it) }
+            listOf(queryRow, problemRow, runAllHint, chipRow, viewRow, restartBanner, errorBanner).forEach { it.alignmentX = LEFT_ALIGNMENT; add(it) }
         }
         bindQuery()
         val master = JPanel(BorderLayout()).apply {
@@ -511,7 +513,7 @@ class NetworkPanel(
         (io.yamsergey.dta.present.Statements.forNetworkTab(s.statements) + s.searchStatements + listOfNotNull(
             if (s.list.paused) io.yamsergey.dta.present.Statement(io.yamsergey.dta.present.StatementKind.PENDING, word = "paused", detail = "paused: ${s.list.backlog} waiting; capture goes on") else null,
         )).forEach { statements.add(StatementMark(it)) }
-        s.error?.let { statements.add(JBLabel(it).apply { foreground = DtaColors.of("status-server") }) }
+        errorBanner.show(s.error?.let { io.yamsergey.dta.present.context.Banner(io.yamsergey.dta.present.StatementKind.FAILED, it) })
         newBar.text = if (s.list.newCount > 0) "${s.list.newCount} new ${if (model.order == ListOrder.NEWEST_FIRST) "above" else "below"} — G to follow" else ""
         newBar.isVisible = s.list.newCount > 0
         empty.text = NetworkEmptyHint.of(

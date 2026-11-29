@@ -55,6 +55,10 @@ data class ProjectInjection(
     val reason: String? = null,
     val tooling: ToolingInjection? = null,
     val variants: List<VariantInfo> = emptyList(),
+    /** `project-provided`: the version of the dta-sidekick the project declares. */
+    val version: String? = null,
+    /** `project-provided`: the release DTA would have added; differs from [version] = the project's own is out of step. */
+    val expectedVersion: String? = null,
 )
 
 /** How run mode (`dta run`) resolved the module and variant to build. */

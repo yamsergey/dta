@@ -98,7 +98,16 @@ class RunSessionFailuresTest {
         val h = Harness(daemon = FakeDaemon(outcomes = mutableListOf(ConnectionOutcome.Refused("the app's DTA is 0.9.0, this daemon is 0.11.0"))))
         val f = h.run().failed(StepName.CONNECT, ExitCode.VERSION_CONFLICT)
         assertTrue("0.9.0" in f.cause, f.cause)
-        assertTrue("0.11.0" in f.next, f.next)
+        // The daemon's reason names its own remedy; no second, vaguer sentence after it.
+        assertTrue("Build the app with DTA" !in f.next, f.next)
+        assertTrue("cause" in f.next, f.next)
+    }
+
+    @Test
+    fun `a refusal without a reason still says which DTA release to build with`() = runBlocking<Unit> {
+        val h = Harness(daemon = FakeDaemon(outcomes = mutableListOf(ConnectionOutcome.Refused(""))))
+        val f = h.run().failed(StepName.CONNECT, ExitCode.VERSION_CONFLICT)
+        assertTrue("Build the app with DTA" in f.next, f.next)
     }
 
     @Test

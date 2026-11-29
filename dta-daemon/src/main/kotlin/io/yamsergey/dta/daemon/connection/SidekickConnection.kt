@@ -206,6 +206,51 @@ class SidekickConnection private constructor(
     }
 
     companion object {
+        /**
+         * The WebSocket handshake failed. The pre-rewrite 0.9.x sidekick listens on the same socket but
+         * answers plain HTTP; probe the same forward with GET /health so the message names what is there
+         * (spec 001 FR-003) instead of telling the user to restart an app that will never upgrade.
+         */
+        internal fun explainFailedHandshake(uri: URI, cause: Exception, selfVersion: String): ConnectException {
+            // "0.10.0-SNAPSHOT (build 2026-…)" names the build; the remedy needs the version a dependency can say.
+            val daemonVersion = selfVersion.substringBefore(" (build").trim()
+            val http = runCatching { probeHttp(uri) }.getOrNull()
+            if (http != null) {
+                val (status, body) = http
+                val old = runCatching {
+                    val o = DtaJson.parseToJsonElement(body).jsonObject
+                    if (status == 200 && o["name"]?.jsonPrimitive?.content == "ADT Sidekick") {
+                        o["version"]?.jsonPrimitive?.content ?: "unknown"
+                    } else null
+                }.getOrNull()
+                if (old != null) {
+                    return VersionIncompatibleException(
+                        "the app's dta-sidekick $old is an older, incompatible build; this daemon is $daemonVersion — " +
+                            "remove the explicit dta-sidekick dependency from the app's build so DTA adds the matching one, " +
+                            "or update it to $daemonVersion; then rebuild",
+                    )
+                }
+                return ConnectException(
+                    "the app's DTA socket at $uri answers plain HTTP ($status) instead of the DTA channel, so it is not a " +
+                        "dta-sidekick this daemon can talk to — check the app's dta-sidekick dependency and rebuild",
+                )
+            }
+            return ConnectException(
+                "cannot reach sidekick at $uri (${cause.message ?: cause.javaClass.simpleName}) — " +
+                    "restart the app and retry",
+            )
+        }
+
+        private fun probeHttp(uri: URI): Pair<Int, String> {
+            val http = URI("http", null, uri.host, uri.port, "/health", null, null)
+            val client = HttpClient.newBuilder().connectTimeout(java.time.Duration.ofSeconds(2)).build()
+            val r = client.send(
+                java.net.http.HttpRequest.newBuilder(http).timeout(java.time.Duration.ofSeconds(2)).GET().build(),
+                java.net.http.HttpResponse.BodyHandlers.ofString(),
+            )
+            return r.statusCode() to r.body().take(4096)
+        }
+
         /** Dials, performs hello, verifies versions and package. Throws
          * [VersionIncompatibleException] / [ConnectException] with actionable
          * messages; never returns a half-open connection. */
@@ -226,10 +271,7 @@ class SidekickConnection private constructor(
                 // D-050: the caller went away while dialling; not a failure to reach the app.
                 throw e
             } catch (e: Exception) {
-                throw ConnectException(
-                    "cannot reach sidekick at $uri (${e.message ?: e.javaClass.simpleName}) — " +
-                        "restart the app and retry",
-                )
+                throw explainFailedHandshake(uri, e, clientVersion)
             }
             connection.open = true
 

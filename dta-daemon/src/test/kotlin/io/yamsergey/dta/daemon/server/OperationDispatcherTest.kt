@@ -245,6 +245,15 @@ class OperationDispatcherTest {
     }
 
     @Test
+    fun `an incompatible sidekick version is told as it is, without asking whether the app has DTA`() {
+        val text = "the app's dta-sidekick 0.9.39 is an older, incompatible build; this daemon is 0.10.0 — remove the explicit dta-sidekick dependency; then rebuild"
+        fake.bodyFailure = io.yamsergey.dta.daemon.connection.VersionIncompatibleException(text)
+        val e = assertFailsWith<ClientException> { call("network.body", buildJsonObject { put("id", "r1-1:1"); put("part", "response") }) }
+        assertEquals(ClientErrorCodes.NOT_AVAILABLE, e.code)
+        assertEquals(text, e.message)
+    }
+
+    @Test
     fun `a websocket push forwards its params and returns the delivery`() {
         val result = call("network.ws.push", buildJsonObject { put("connection", "r1-1:4"); put("text", "hi"); put("waitMs", 250) })
         assertTrue("push:r1-1:4|hi|null|250" in fake.calls, fake.calls.toString())

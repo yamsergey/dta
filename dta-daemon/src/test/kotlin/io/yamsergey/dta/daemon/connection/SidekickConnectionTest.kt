@@ -115,6 +115,54 @@ class SidekickConnectionTest {
         }
     }
 
+    /** Plain-HTTP stand-in for a pre-rewrite 0.9.x sidekick: same socket, never upgrades to WebSocket. */
+    private fun httpServer(status: Int, body: String): com.sun.net.httpserver.HttpServer {
+        val server = com.sun.net.httpserver.HttpServer.create(java.net.InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/") { ex ->
+            val bytes = body.toByteArray()
+            ex.responseHeaders.add("Content-Type", "application/json")
+            ex.sendResponseHeaders(status, bytes.size.toLong())
+            ex.responseBody.use { it.write(bytes) }
+        }
+        server.start()
+        return server
+    }
+
+    @Test
+    fun `an old 0_9 sidekick answering plain HTTP is named with both versions and the remedy`() = runBlocking {
+        val server = httpServer(200, """{"name":"ADT Sidekick","version":"0.9.39-LOCAL.16","endpoints":["/health"]}""")
+        try {
+            val e = assertFailsWith<VersionIncompatibleException> {
+                SidekickConnection.connect(URI("ws://127.0.0.1:${server.address.port}/"), clientVersion = "0.10.0-SNAPSHOT.137 (build 2026-11-29T13:06:06Z)")
+            }
+            val m = e.message!!
+            assertTrue("0.9.39-LOCAL.16" in m, m)
+            assertTrue("0.10.0-SNAPSHOT.137" in m, m)
+            assertTrue("remove the explicit dta-sidekick dependency" in m, m)
+            assertTrue("then rebuild" in m, m)
+            assertTrue("build 2026" !in m, "the remedy names a version a dependency can say: $m")
+            assertTrue("restart the app" !in m, m)
+        } finally {
+            server.stop(0)
+        }
+    }
+
+    @Test
+    fun `an unknown plain HTTP answer says the socket is not a DTA sidekick, not restart`() = runBlocking {
+        val server = httpServer(404, "nope")
+        try {
+            val e = assertFailsWith<ConnectException> {
+                SidekickConnection.connect(URI("ws://127.0.0.1:${server.address.port}/"))
+            }
+            val m = e.message!!
+            assertTrue(e !is VersionIncompatibleException, m)
+            assertTrue("answers plain HTTP" in m, m)
+            assertTrue("restart the app" !in m, m)
+        } finally {
+            server.stop(0)
+        }
+    }
+
     @Test
     fun `incompatible server version fails at connect naming both versions with remedy`() = runBlocking {
         TestWsServer(registryWithDiagnostics(), protocolVersion = 99).use { server ->

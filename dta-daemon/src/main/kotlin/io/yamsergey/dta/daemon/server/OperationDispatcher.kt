@@ -557,6 +557,12 @@ class OperationDispatcher(
             "${e.message}; DTA works only in apps built with DTA inside.",
             unavailable("connection", e.message ?: "app not running"),
         )
+        // The app has DTA, of another version: say that and the remedy, not "is it built with DTA?" (spec 001 FR-003).
+        is io.yamsergey.dta.daemon.connection.VersionIncompatibleException -> ClientException(
+            ClientErrorCodes.NOT_AVAILABLE,
+            e.message ?: "incompatible sidekick version",
+            unavailable("connection", e.message ?: "incompatible sidekick version"),
+        )
         is ConnectException -> ClientException(
             ClientErrorCodes.NOT_AVAILABLE,
             "Cannot reach DTA inside ${pkg ?: "the app"}: ${e.message}. Is the app running and built with DTA?",
