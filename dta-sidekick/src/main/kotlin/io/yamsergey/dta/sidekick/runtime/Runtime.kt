@@ -394,7 +394,7 @@ internal class Runtime(private val context: Context) {
             if (filter == null || g.name.contains(filter, true) || g.framework.equals(filter, true)) g
             else g.copy(bindings = g.bindings.filter { it.type.contains(filter, true) || (it.runtimeType?.contains(filter, true) ?: false) || it.name.contains(filter, true) })
         }.filter { filter == null || it.bindings.isNotEmpty() || it.name.contains(filter, true) || it.framework.equals(filter, true) }
-        val note = (notes + listOfNotNull("no DI graph found: looked for Hilt, Dagger, Metro and Koin".takeIf { graphs.isEmpty() && notes.isEmpty() })).joinToString("; ").ifEmpty { null }
+        val note = (notes + listOfNotNull("no dependency injection graph found: looked for Hilt, Dagger, Metro and Koin".takeIf { graphs.isEmpty() && notes.isEmpty() })).joinToString("; ").ifEmpty { null }
         return DiReport(shown, note)
     }
 
