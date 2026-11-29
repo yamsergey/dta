@@ -14,5 +14,5 @@ target_compile_options(slicer PRIVATE -w -fexceptions -fvisibility=hidden)
 add_library(dta-agent SHARED agent.cc transform.cc control_entry_hook.cc)
 target_compile_options(dta-agent PRIVATE -Wall -fexceptions -fvisibility=hidden)
 target_link_libraries(dta-agent PRIVATE slicer android log z)
-# 16 KB page alignment (Android 15+ devices): LOAD align and the RELRO range both on 16 KB (D-174).
-target_link_options(dta-agent PRIVATE -Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384 -Wl,--gc-sections)
+# 16 KB page alignment (Android 15+ devices).
+target_link_options(dta-agent PRIVATE -Wl,-z,max-page-size=16384 -Wl,--gc-sections)
