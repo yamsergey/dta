@@ -3,6 +3,7 @@ package io.yamsergey.dta.studio.inject
 import io.yamsergey.dta.inject.InjectionOutcome
 import io.yamsergey.dta.inject.InjectionReport
 import io.yamsergey.dta.inject.ProjectInjection
+import kotlin.test.assertTrue
 import io.yamsergey.dta.present.context.ContextEvent
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -28,6 +29,19 @@ class InjectionStateTest {
         val unresolved = report(ProjectInjection(":app", InjectionOutcome.UNRESOLVED, "Could not find x"))
         assertEquals(ContextEvent.Injection(Shown.UNRESOLVED, "Could not find x"), InjectionState.of(true, unresolved, built = true))
         assertEquals(Shown.PROJECT_PROVIDED, InjectionState.of(true, report(ProjectInjection(":app", InjectionOutcome.PROJECT_PROVIDED)), true).outcome)
+    }
+
+    @Test
+    fun `a project's own sidekick says its version is used, and when it differs from the release DTA adds, says how to align`() {
+        val same = InjectionState.of(true, report(ProjectInjection(":app", InjectionOutcome.PROJECT_PROVIDED, version = "0.10.0", expectedVersion = "0.10.0")), true)
+        assertEquals(Shown.PROJECT_PROVIDED, same.outcome)
+        assertTrue("0.10.0" in same.reason!! && "own" in same.reason!!, same.reason)
+        val other = InjectionState.of(true, report(ProjectInjection(":app", InjectionOutcome.PROJECT_PROVIDED, version = "0.9.39-LOCAL.16", expectedVersion = "0.10.0")), true)
+        assertEquals(Shown.PROJECT_VERSION_DIFFERS, other.outcome)
+        assertTrue("0.9.39-LOCAL.16" in other.reason!! && "0.10.0" in other.reason!!, other.reason)
+        assertTrue("remove the explicit dta-sidekick dependency" in other.reason!! && "then rebuild" in other.reason!!, other.reason)
+        val unknown = InjectionState.of(true, report(ProjectInjection(":app", InjectionOutcome.PROJECT_PROVIDED)), true)
+        assertEquals(Shown.PROJECT_PROVIDED, unknown.outcome)
     }
 
     @Test
