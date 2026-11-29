@@ -23,6 +23,33 @@ class DaemonMainTest {
     }
 
     @Test
+    fun `survives a SIGINT sent as soon as it logs that it is starting`() {
+        val home = Files.createTempDirectory("dta-main-early").toFile()
+        val java = File(System.getProperty("java.home"), "bin/java").path
+        val log = File(home, "out.log")
+        val process = ProcessBuilder(
+            java, "-cp", System.getProperty("java.class.path"), DaemonMain::class.java.name,
+            "--home", home.path, "--version", "0.1.0", "--build", "2026-10-28T10:00:00Z",
+        ).redirectErrorStream(true).redirectOutput(log).start()
+        try {
+            // Before the daemon file and the server exist: the handler must already be in place.
+            waitUntil("the starting line") { log.exists() && "starting" in log.readText() }
+            ProcessBuilder("kill", "-INT", process.pid().toString()).start().waitFor()
+            Thread.sleep(1_000)
+            assertTrue(process.isAlive, "an early SIGINT must not stop the daemon")
+            val state = StateFile(File(home, "daemon"))
+            waitUntil("daemon.json") { state.read() != null }
+            runBlocking {
+                val client = DaemonClient.connect(state.read()!!.port, state.token()!!, ClientKind.CLI, VersionIdentity("0.1.0", "2026-10-28T10:00:00Z", 1))
+                client.call("daemon.stop")
+            }
+            assertTrue(process.waitFor(10, TimeUnit.SECONDS), "daemon exits after daemon.stop")
+        } finally {
+            process.destroyForcibly()
+        }
+    }
+
+    @Test
     fun `runs as a child process, survives SIGINT, stops on request`() {
         val home = Files.createTempDirectory("dta-main").toFile()
         val java = File(System.getProperty("java.home"), "bin/java").path
