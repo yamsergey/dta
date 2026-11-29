@@ -81,8 +81,7 @@ object HookAttach {
         ZipFile(context.applicationInfo.sourceDir).use { apk ->
             for (abi in abis) {
                 val entry = apk.getEntry("lib/$abi/$AGENT_LIB") ?: continue
-                dest.parentFile?.mkdirs()
-                apk.getInputStream(entry).use { input -> dest.outputStream().use { input.copyTo(it) } }
+                AgentCopy.copy(apk, entry, dest)
                 return dest.absolutePath
             }
         }
