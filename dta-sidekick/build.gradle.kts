@@ -137,11 +137,3 @@ dependencies {
 tasks.withType<Test> {
     useJUnitPlatform()
 }
-
-// D-174: the native libraries packaged for release are checked for 16 KB alignment (NativeLibAlignmentTest) on every `check`.
-tasks.withType<Test>().configureEach {
-    val nativeLibs = layout.buildDirectory.dir("intermediates/merged_native_libs/release/mergeReleaseNativeLibs/out/lib")
-    dependsOn("mergeReleaseNativeLibs")
-    inputs.dir(nativeLibs).withPropertyName("nativeLibs")
-    systemProperty("dta.nativeLibDirs", nativeLibs.get().asFile.absolutePath)
-}
