@@ -17,6 +17,18 @@ object InjectionState {
         val projects = report.projects
         val failed = projects.firstOrNull { it.outcome == Reported.UNRESOLVED || it.outcome == Reported.UNSUPPORTED }
         val shown = failed ?: projects.firstOrNull() ?: return ContextEvent.Injection(Shown.NOT_RUN, null)
+        val own = shown.takeIf { it.outcome == Reported.PROJECT_PROVIDED && it.version != null }
+        if (own != null) {
+            val expected = own.expectedVersion
+            val text = if (expected == null || expected == own.version) {
+                "the project's own dta-sidekick ${own.version} is used"
+            } else {
+                "the project's own dta-sidekick ${own.version} is not the DTA release $expected — remove the explicit dta-sidekick " +
+                    "dependency from the app's build so DTA adds the matching one, or update it to $expected; then rebuild"
+            }
+            val named = if (projects.size > 1) "${own.path}: $text" else text
+            return ContextEvent.Injection(if (expected == null || expected == own.version) Shown.PROJECT_PROVIDED else Shown.PROJECT_VERSION_DIFFERS, named)
+        }
         val reason = shown.reason?.let { if (projects.size > 1) "${shown.path}: $it" else it }
         return ContextEvent.Injection(shown.outcome.shown(), reason)
     }

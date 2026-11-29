@@ -116,7 +116,7 @@ gradle.projectsEvaluated {
         def projects = dtaOutcomes.collect { p, o ->
             def debuggable = o.debuggable ?: [:]
             def variants = (dtaVariants[p] ?: []).collect { v -> v + [debuggable: debuggable[v.buildType] == true] }.sort { it.name }
-            [path: p, outcome: o.outcome, reason: o.reason, tooling: o.tooling, variants: variants]
+            [path: p, outcome: o.outcome, reason: o.reason, version: o.version, expectedVersion: o.expectedVersion, tooling: o.tooling, variants: variants]
         }.sort { it.path }
         def run = null
         if (dtaRunRequest) run = dtaSelect(dtaRunData ?: [:], projects.collectEntries { [(it.path): it.variants] })
@@ -164,11 +164,14 @@ def dtaInject(Project project, String coordinate, boolean sidekickOn, boolean to
     if (types.isEmpty()) return result + [outcome: 'unsupported', reason: 'no debuggable build type', tooling: null]
     def runtime = dtaRuntime(project, types.first(), variants)
 
-    def declared = project.configurations.any { c ->
-        c.dependencies.any { it.group == '${InjectionConfig.GROUP}' && it.name == '${InjectionConfig.ARTIFACT}' }
+    def declared = null
+    project.configurations.each { c ->
+        c.dependencies.each { d ->
+            if (declared == null && d.group == '${InjectionConfig.GROUP}' && d.name == '${InjectionConfig.ARTIFACT}') declared = d
+        }
     }
-    if (declared) {
-        result += [outcome: 'project-provided', reason: null]
+    if (declared != null) {
+        result += [outcome: 'project-provided', reason: null, version: declared.version, expectedVersion: coordinate.substring(coordinate.lastIndexOf(':') + 1)]
     } else if (!sidekickOn) {
         result += [outcome: 'off', reason: null]
     } else {$snapshotProjectSetup
