@@ -229,7 +229,9 @@ class RunSession(
                         is ConnectionOutcome.Refused -> return fail(
                             StepName.CONNECT, connecting, ExitCode.VERSION_CONFLICT,
                             "$appId refused DTA: ${outcome.reason}",
-                            "Build the app with DTA $sidekickVersion, the release of this CLI: a project that declares dta-sidekick itself must use that version.",
+                            // The daemon's reason names its own remedy; the generic line only when it gave none.
+                            if (outcome.reason.isNotBlank()) "Follow the remedy in the cause, then run again."
+                            else "Build the app with DTA $sidekickVersion, the release of this CLI: a project that declares dta-sidekick itself must use that version.",
                         )
                         ConnectionOutcome.TimedOut -> return timeout(connecting, serial, appId)
                     }
