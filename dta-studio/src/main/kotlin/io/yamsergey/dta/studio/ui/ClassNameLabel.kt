@@ -17,7 +17,8 @@ class ClassNameLabel : JLabel() {
         private set
     private var muted: java.awt.Color = JBColor.GRAY
     private var strong: java.awt.Color = JBColor.foreground()
-    private var fill: java.awt.Color? = null
+    /** The row background drawn behind the name (what a test reads): the component's own, so a table's hover colour set after [show] is the one drawn. */
+    val fillColor: java.awt.Color? get() = background
 
     fun show(name: String, room: Int, selected: Boolean = false, background: java.awt.Color? = null) {
         fullName = name
@@ -32,12 +33,12 @@ class ClassNameLabel : JLabel() {
         toolTipText = name
         strong = com.intellij.util.ui.UIUtil.getTableForeground(selected, selected)
         muted = if (selected) strong else JBColor.GRAY
-        fill = background
-        isOpaque = false
+        this.background = background ?: this.background
+        isOpaque = background != null || isOpaque
     }
 
     override fun paintComponent(g: Graphics) {
-        fill?.let { g.color = it; g.fillRect(0, 0, width, height) }
+        if (isOpaque) { g.color = background; g.fillRect(0, 0, width, height) }
         g.font = font
         val m = g.fontMetrics
         val y = (height - m.height) / 2 + m.ascent
