@@ -133,13 +133,14 @@ class SidekickConnectionTest {
         val server = httpServer(200, """{"name":"ADT Sidekick","version":"0.9.39-LOCAL.16","endpoints":["/health"]}""")
         try {
             val e = assertFailsWith<VersionIncompatibleException> {
-                SidekickConnection.connect(URI("ws://127.0.0.1:${server.address.port}/"), clientVersion = "0.10.0-SNAPSHOT.137")
+                SidekickConnection.connect(URI("ws://127.0.0.1:${server.address.port}/"), clientVersion = "0.10.0-SNAPSHOT.137 (build 2026-11-29T13:06:06Z)")
             }
             val m = e.message!!
             assertTrue("0.9.39-LOCAL.16" in m, m)
             assertTrue("0.10.0-SNAPSHOT.137" in m, m)
             assertTrue("remove the explicit dta-sidekick dependency" in m, m)
             assertTrue("then rebuild" in m, m)
+            assertTrue("build 2026" !in m, "the remedy names a version a dependency can say: $m")
             assertTrue("restart the app" !in m, m)
         } finally {
             server.stop(0)

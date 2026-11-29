@@ -211,7 +211,9 @@ class SidekickConnection private constructor(
          * answers plain HTTP; probe the same forward with GET /health so the message names what is there
          * (spec 001 FR-003) instead of telling the user to restart an app that will never upgrade.
          */
-        internal fun explainFailedHandshake(uri: URI, cause: Exception, daemonVersion: String): ConnectException {
+        internal fun explainFailedHandshake(uri: URI, cause: Exception, selfVersion: String): ConnectException {
+            // "0.10.0-SNAPSHOT (build 2026-…)" names the build; the remedy needs the version a dependency can say.
+            val daemonVersion = selfVersion.substringBefore(" (build").trim()
             val http = runCatching { probeHttp(uri) }.getOrNull()
             if (http != null) {
                 val (status, body) = http
