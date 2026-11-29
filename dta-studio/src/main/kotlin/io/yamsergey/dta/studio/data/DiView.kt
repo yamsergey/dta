@@ -154,7 +154,7 @@ class DiView(private val refresh: () -> Unit) : JPanel(BorderLayout()) {
         }
         model.reload()
         for (i in 0 until tree.rowCount) tree.expandRow(i)
-        summary = if (report.graphs.isEmpty()) report.note ?: "No DI graph." else
+        summary = if (report.graphs.isEmpty()) report.note ?: "No dependency injection graph." else
             "${Units.count(report.graphs.size, "graph")}, ${Units.count(di.nodes.size, "binding")}, ${di.nodes.count { it.binding.runtimeType != null }} created" + (report.note?.let { " · $it" } ?: "")
         (keep?.takeIf { it in nodesById } ?: di.nodes.firstOrNull()?.id)?.let { select(it) } ?: run { selectedId = null; render() }
     }

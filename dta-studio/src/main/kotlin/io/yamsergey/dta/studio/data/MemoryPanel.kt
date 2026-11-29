@@ -134,6 +134,9 @@ class MemoryPanel(
         setDefaultRenderer(Any::class.java, object : DefaultTableCellRenderer() {
             private val className = io.yamsergey.dta.studio.ui.ClassNameLabel()
             override fun getTableCellRendererComponent(t: javax.swing.JTable, v: Any?, sel: Boolean, focus: Boolean, row: Int, col: Int): Component {
+                // JBTable paints the hover row through setBackground, which a DefaultTableCellRenderer keeps as its own
+                // unselected colour: reset it, or every row the pointer passed stays highlighted.
+                setBackground(null)
                 val c = super.getTableCellRendererComponent(t, v, sel, focus, row, col)
                 val r = tableModel.rows.getOrNull(row)
                 c.font = if (r?.grew == true && !histogram && col >= (if (narrow) 1 else 3)) mono.deriveFont(Font.BOLD) else mono

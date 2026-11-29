@@ -19,7 +19,7 @@ object MemoryRows {
     data class Row(val cells: List<String>, val className: String, val grew: Boolean)
 
     /** Which Runtime view a heap object links to. */
-    enum class Target(val section: String) { ACTIVITIES("Activities"), NAVIGATION("Navigation"), VIEWMODELS("ViewModels"), DI("DI") }
+    enum class Target(val section: String) { ACTIVITIES("Activities"), NAVIGATION("Navigation"), VIEWMODELS("ViewModels"), DI("Dependency injection") }
 
     data class InstanceRow(val label: String, val state: String, val linkText: String?, val target: Target?, val ref: String?, val id: Long)
 

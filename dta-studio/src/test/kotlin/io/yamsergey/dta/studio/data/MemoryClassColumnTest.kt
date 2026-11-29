@@ -101,4 +101,45 @@ class MemoryClassColumnTest : BasePlatformTestCase() {
             }
         }
     }
+
+    /** D-hover: moving the pointer down the list highlights only the row under it, never the rows it passed. */
+    fun testHoverHighlightsOnlyTheRowUnderThePointer() {
+        val p = MemoryPanel(project, CoroutineScope(Dispatchers.Unconfined), ui = { it.run() }, call = { op, _ -> answer(op) })
+        p.setSize(900, 700); layout(p); p.load(); layout(p)
+        val t = p.table
+        t.clearSelection()
+        fun move(row: Int) {
+            val r = t.getCellRect(row, 1, false)
+            com.intellij.ui.hover.TableHoverListener.DEFAULT.mouseMoved(t, r.x + 3, r.y + 3)
+        }
+        fun bg(row: Int, col: Int) = t.prepareRenderer(t.getCellRenderer(row, col), row, col).let { c ->
+            ((c as? io.yamsergey.dta.studio.ui.ClassNameLabel)?.let { it.fillColor } ?: c.background)
+        }
+        for (hovered in 0 until 3) {
+            move(hovered)
+            for (col in 0 until t.columnCount) {
+                val seen = (0 until 3).map { bg(it, col) }
+                assertTrue("hover on $hovered col $col: the hovered cell is highlighted: $seen", seen[hovered] != seen[(hovered + 1) % 3])
+                val others = (0 until 3).filter { it != hovered }.map { seen[it] }
+                assertTrue("hover on $hovered col $col: rows not hovered differ among themselves: $seen", others.distinct().size == 1)
+            }
+        }
+    }
+
+    /** The shared renderer must not keep a hover colour a table set on it (DefaultTableCellRenderer stores setBackground as its unselected colour). */
+    fun testTheRendererForgetsAHoverColourTheTableSetOnIt() {
+        val p = MemoryPanel(project, CoroutineScope(Dispatchers.Unconfined), ui = { it.run() }, call = { op, _ -> answer(op) })
+        p.setSize(900, 700); layout(p); p.load(); layout(p)
+        val t = p.table
+        t.clearSelection()
+        val hover = java.awt.Color(1, 2, 3)
+        for (col in 0 until t.columnCount) {
+            val renderer = t.getCellRenderer(0, col)
+            val first = renderer.getTableCellRendererComponent(t, t.getValueAt(0, col), false, false, 0, col)
+            first.background = hover // what JBTable.prepareRenderer does for the hovered row
+            val next = renderer.getTableCellRendererComponent(t, t.getValueAt(1, col), false, false, 1, col)
+            val shown = (next as? io.yamsergey.dta.studio.ui.ClassNameLabel)?.fillColor ?: next.background
+            assertEquals("col $col keeps the hover colour of the row before", t.background, shown)
+        }
+    }
 }
