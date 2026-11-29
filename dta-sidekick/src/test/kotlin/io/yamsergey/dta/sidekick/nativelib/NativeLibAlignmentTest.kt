@@ -10,7 +10,7 @@ import kotlin.test.assertTrue
 /**
  * D-174: every native library the sidekick AAR packages must load on a 16 KB page device (Android 15+).
  * The platform refuses a library (and shows the "Android App Compatibility" dialog for the app) when
- * a LOAD segment is aligned below 16 KB or when the GNU_RELRO range does not start and end on a 16 KB boundary
+ * a LOAD segment is aligned below 16 KB or when the GNU_RELRO range does not end on a 16 KB boundary
  * ("RELRO alignment check failed"). The directories come from the build (mergeDebug/ReleaseNativeLibs).
  */
 class NativeLibAlignmentTest {
@@ -71,7 +71,8 @@ class NativeLibAlignmentTest {
             when (type) {
                 1 -> if (align < page) out += Problem(name, "LOAD p_align=0x${align.toString(16)} < 0x4000")
                 0x6474e552 -> {
-                    if (vaddr % page != 0L) out += Problem(name, "RELRO start 0x${vaddr.toString(16)} not 16 KB aligned")
+                    // Only the END must be on a page: the linker rounds the start down, but a RELRO end
+                    // inside a 16 KB page cannot be protected without touching the writable data after it.
                     if ((vaddr + memsz) % page != 0L) out += Problem(name, "RELRO end 0x${(vaddr + memsz).toString(16)} not 16 KB aligned")
                 }
             }
