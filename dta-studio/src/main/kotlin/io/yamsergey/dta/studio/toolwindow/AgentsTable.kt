@@ -35,6 +35,7 @@ class AgentsTable(rows: List<AgentRow>, narrow: Boolean) {
             autoResizeMode = JTable.AUTO_RESIZE_ALL_COLUMNS
             val plain = object : DefaultTableCellRenderer() {
                 override fun getTableCellRendererComponent(t: JTable, v: Any?, sel: Boolean, focus: Boolean, row: Int, col: Int): Component {
+                    setBackground(null) // the hover colour JBTable set on the last row is not this row's
                     super.getTableCellRendererComponent(t, v, false, false, row, col)
                     val name = columns[col]
                     // App data and names are mono; the way and the time are muted.
