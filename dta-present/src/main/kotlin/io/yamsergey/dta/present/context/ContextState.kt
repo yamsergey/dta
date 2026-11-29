@@ -190,7 +190,9 @@ data class ContextState(
             connection == Connection.NO_DTA -> Banner(StatementKind.DEGRADED, noDta(app))
             connection == Connection.REFUSED -> Banner(
                 StatementKind.FAILED,
-                "$app refused the connection: ${connectionReason ?: "no reason given"}. Build the app with the same DTA release as this plugin.",
+                // The daemon's reason names its own remedy (an old or mismatched sidekick, spec 001 FR-003).
+                connectionReason?.let { "$app refused the connection: $it" }
+                    ?: "$app refused the connection (no reason given). Build the app with the same DTA release as this plugin.",
             )
             connection == Connection.LOST -> Banner(
                 StatementKind.DEGRADED,
