@@ -179,12 +179,28 @@ object SidekickServer {
     private fun screenMetadata(packageName: String): Screen {
         val app = currentApplication()
         val metrics = app?.resources?.displayMetrics
+        val size = ScreenSize.pick(
+            real = realDisplaySize(app),
+            app = metrics?.let { PxSize(it.widthPixels, it.heightPixels) },
+        )
         return Screen(
-            widthPx = metrics?.widthPixels ?: 0,
-            heightPx = metrics?.heightPixels ?: 0,
+            widthPx = size.width,
+            heightPx = size.height,
             density = metrics?.density ?: 1f,
             activity = currentActivityName(),
         )
+    }
+
+    /** The default display's own size (system bars and cutouts included), as `wm size` reports it. */
+    @Suppress("DEPRECATION")
+    private fun realDisplaySize(app: android.app.Application?): PxSize? = try {
+        val dm = app?.getSystemService(android.hardware.display.DisplayManager::class.java)
+        val display = dm?.getDisplay(android.view.Display.DEFAULT_DISPLAY)
+        val m = android.util.DisplayMetrics()
+        display?.getRealMetrics(m)
+        if (m.widthPixels > 0 && m.heightPixels > 0) PxSize(m.widthPixels, m.heightPixels) else null
+    } catch (_: Throwable) {
+        null
     }
 
     private fun currentApplication(): android.app.Application? = try {
