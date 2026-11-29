@@ -151,6 +151,23 @@ class RuntimePanelRenderTest : BasePlatformTestCase() {
         render(p, "runtime-threads")
     }
 
+    fun `test the section is called Dependency injection wherever the user reads it`() {
+        val p = panel()
+        p.load()
+        val root = p.tree.model.root as DefaultMutableTreeNode
+        val labels = (0 until root.childCount).map { i ->
+            val c = p.tree.cellRenderer.getTreeCellRendererComponent(p.tree, root.getChildAt(i), false, false, false, i, false)
+            (c as com.intellij.ui.SimpleColoredComponent).getCharSequence(false).toString()
+        }
+        assertTrue("$labels", "Dependency injection" in labels)
+        assertFalse("$labels", "DI" in labels)
+        @Suppress("UNCHECKED_CAST") val combo = p.sectionBox as javax.swing.JComboBox<Any?>
+        val shown = (0 until combo.itemCount).map { i ->
+            (combo.renderer.getListCellRendererComponent(javax.swing.JList<Any?>(), combo.getItemAt(i), i, false, false) as javax.swing.JLabel).text
+        }
+        assertTrue("$shown", "Dependency injection" in shown && "DI" !in shown)
+    }
+
     fun `test DI is a tree with the chosen binding's links, its neighbours and the whole graph drawn`() {
         val p = panel()
         p.load()

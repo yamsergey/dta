@@ -59,7 +59,7 @@ class RuntimePanel(
     private val ui: (Runnable) -> Unit = { SwingUtilities.invokeLater(it) },
     private val call: suspend (String, JsonObject) -> JsonObject,
 ) : JPanel(BorderLayout()) {
-    private enum class Section(val label: String) { ACTIVITIES("Activities"), NAVIGATION("Navigation"), VIEWMODELS("ViewModels"), FUNCTIONS("Functions"), MEMORY("Memory"), THREADS("Threads"), DI("DI") }
+    private enum class Section(val label: String) { ACTIVITIES("Activities"), NAVIGATION("Navigation"), VIEWMODELS("ViewModels"), FUNCTIONS("Functions"), MEMORY("Memory"), THREADS("Threads"), DI("Dependency injection") }
     private data class Item(val section: Section, val label: String, val detail: String = "", val host: NavHostInfo? = null, val vm: ViewModelInfo? = null)
 
     /** The status line's text (what the tests read). */
@@ -114,6 +114,7 @@ class RuntimePanel(
     private val body = JPanel(BorderLayout())
     private val splitter = JBSplitter(false, "dta.runtime.split", 0.28f)
     private val sectionCombo = javax.swing.JComboBox(Section.entries.toTypedArray())
+    internal val sectionBox: javax.swing.JComboBox<*> get() = sectionCombo
     private var syncingCombo = false
     private var narrow = false
 
