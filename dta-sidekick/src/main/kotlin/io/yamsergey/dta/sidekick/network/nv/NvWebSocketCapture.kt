@@ -104,7 +104,7 @@ internal object NvWebSocketCapture {
         }
         listenerHooks.on(NetworkEvents.HANDSHAKE, "callOnConnected", "(Ljava/util/Map;)V") { self, params ->
             val id = idOfListeners(self) ?: return@on
-            val inOrder = heads.remove(owner.get(self))
+            val inOrder = owner.get(self)?.let { heads.remove(it) }
             val headers = inOrder ?: (params[0] as? Map<*, *>)?.flatMap { (name, values) ->
                 if (name == null) emptyList() else (values as? List<*>).orEmpty().map { Header(name.toString(), it.toString()) }
             }.orEmpty()
