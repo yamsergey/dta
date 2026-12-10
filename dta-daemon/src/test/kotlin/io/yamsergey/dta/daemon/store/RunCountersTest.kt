@@ -10,6 +10,7 @@ import java.sql.DriverManager
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 /** Feature 071 (FR-014, research R2): entries per process run, kept by triggers (format v4). */
 open class RunCountersTest {
@@ -77,7 +78,8 @@ open class RunCountersTest {
             }
         }
         val again = store()
-        assertEquals("the archive was in format 3, from before the runs' counters (2026-11-22); it was cleared", again.startedOver)
+        // Since 076 the rule that leads to the current version is the last one on the way, and it counts what it cleared.
+        assertTrue(again.startedOver!!.startsWith("history on disk cleared for the new storage model (076): ") && again.startedOver!!.endsWith(" MB, 50 entries"), again.startedOver)
         assertEquals(0, again.entryCount(e.id))
         assertEquals(emptyList(), again.runs(e.id))
         assertNull(again.liveEpoch("dev1", "io.example"))

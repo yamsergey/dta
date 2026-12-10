@@ -66,13 +66,16 @@ class DtaDaemon(
     private val adbUnavailableReason: String? = null,
     /** This DTA as told to apps' sidekicks and in messages about them (feature 036). */
     private val selfVersion: String = "dev",
+    /** Lines for the daemon's log (what it cleared, what it could not do). */
+    private val log: (String) -> Unit = {},
 ) {
     constructor(
         adb: AdbExec = AdbExec(),
         requestTimeout: Duration = 10.seconds,
         dataDir: java.io.File = defaultHome(),
         selfVersion: String = "dev",
-    ) : this({ args -> adb.run(*args.toTypedArray()) }, adb.binaryPath, requestTimeout, dataDir, selfVersion = selfVersion)
+        log: (String) -> Unit = {},
+    ) : this({ args -> adb.run(*args.toTypedArray()) }, adb.binaryPath, requestTimeout, dataDir, selfVersion = selfVersion, log = log)
 
     private val schemas = SchemaRegistry(dataDir)
     /** Feature 039: the user's WebSocket message format rules; every text message returned carries the envelope they read. */
@@ -91,6 +94,24 @@ class DtaDaemon(
 
     init {
         io.yamsergey.dta.daemon.store.SessionStores.removeLeftover(dataDir, sessionRemover)
+        clearOldDiskHistory(dataDir)
+    }
+
+    /**
+     * Feature 076 (FR-012): a history on disk of an older format is cleared when DTA starts, and the
+     * log says once what went. The store opens, and closes at once: it is not used while "Keep on
+     * disk" is off.
+     */
+    private fun clearOldDiskHistory(dataDir: java.io.File) {
+        val folder = java.io.File(dataDir, "store")
+        if (!java.io.File(folder, "dta.db").isFile) return
+        try {
+            io.yamsergey.dta.daemon.store.HostStore(folder).use { old -> old.startedOver?.let(log) }
+        } catch (e: io.yamsergey.dta.daemon.store.NewerStoreException) {
+            log("history on disk not read: ${e.message}")
+        } catch (e: Exception) {
+            log("history on disk could not be opened: ${e.message}")
+        }
     }
 
     /** The host's network store (feature 011): opened on first use, one per daemon. */
@@ -994,8 +1015,8 @@ class DtaDaemon(
         private const val MAX_MATCHED_BODY = 64 * 1024
 
         /** A daemon whose device operations fail with [reason] (adb not found); everything else works. */
-        fun withoutAdb(reason: String, dataDir: java.io.File): DtaDaemon =
-            DtaDaemon({ throw AdbUnavailableException(reason) }, null, dataDir = dataDir, adbUnavailableReason = reason)
+        fun withoutAdb(reason: String, dataDir: java.io.File, log: (String) -> Unit = {}): DtaDaemon =
+            DtaDaemon({ throw AdbUnavailableException(reason) }, null, dataDir = dataDir, adbUnavailableReason = reason, log = log)
     }
 }
 

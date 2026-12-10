@@ -36,9 +36,9 @@ class StoreVersion5Test {
     }
 
     @Test
-    fun `the store is in version 5, and version 4 is started over`() {
-        assertEquals(5, HostStore.SCHEMA.version)
-        assertTrue(HostStore.SCHEMA.migrations[5] is Migration.StartOver)
+    fun `a new store is made in version 5`() {
+        HostStore(store).use { }
+        assertEquals(5, userVersion())
     }
 
     @Test

@@ -15,7 +15,7 @@ sealed interface Migration {
     class Steps(val statements: List<String>) : Migration
 
     /** The data of earlier versions is not kept: the store is made anew at the current version. */
-    class StartOver(val why: String) : Migration
+    class StartOver(val why: String, val countsCleared: Boolean = false) : Migration
 }
 
 /**
@@ -33,9 +33,9 @@ object VersionedDatabase {
     /**
      * Opens [file] at [schema]'s version. A store of an earlier version is moved by the rules; when
      * one of them starts over, the database is removed and [startOver] is told why, to remove what
-     * is kept beside it (body files). [connect] opens the database (feature 076: the medium decides how).
+     * is kept beside it (body files). [connect] opens the database (feature 076: the medium decides how); [beforeStartOver] sees it just before it is removed.
      */
-    fun open(file: File, schema: StoreSchema, connect: (File) -> Connection = { DriverManager.getConnection("jdbc:sqlite:${it.path}") }, startOver: (why: String) -> Unit): Connection {
+    fun open(file: File, schema: StoreSchema, connect: (File) -> Connection = { DriverManager.getConnection("jdbc:sqlite:${it.path}") }, beforeStartOver: (Connection) -> Unit = {}, startOver: (why: String) -> Unit): Connection {
         var db = connect(file)
         try {
             val stored = userVersion(db)
@@ -47,6 +47,8 @@ object VersionedDatabase {
             val rules = (stored + 1..schema.version).map { v -> schema.migrations[v] ?: error("no rule turns format version ${v - 1} of $file into $v") }
             val lastStartOver = rules.filterIsInstance<Migration.StartOver>().lastOrNull()
             if (lastStartOver != null) {
+                // Feature 076: what is about to go can be counted while it is still there.
+                if (lastStartOver.countsCleared) runCatching { beforeStartOver(db) }
                 db.close()
                 listOf("", "-wal", "-shm", "-journal").forEach { File(file.path + it).delete() }
                 startOver(lastStartOver.why)

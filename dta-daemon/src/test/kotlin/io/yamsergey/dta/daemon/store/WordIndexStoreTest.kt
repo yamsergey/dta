@@ -128,6 +128,6 @@ open class WordIndexStoreTest {
         }
         val s = store()
         assertTrue(s.startedOver?.contains("cleared") == true, "the latest rule on the way says why: ${s.startedOver}")
-        assertEquals(listOf(4), sql("PRAGMA user_version") { it.getInt(1) })
+        assertEquals(listOf(5), sql("PRAGMA user_version") { it.getInt(1) })
     }
 }

@@ -111,10 +111,15 @@ class HostStore(
         ownerOnly(root, directory = true)
         remover.resume(root)
         val file = File(root, "dta.db")
-        db = VersionedDatabase.open(file, SCHEMA, medium::connect) { why ->
+        var cleared: String? = null
+        db = VersionedDatabase.open(file, SCHEMA, medium::connect, beforeStartOver = { old ->
+            val entries = old.createStatement().use { st -> st.executeQuery("SELECT count(*) FROM entry").use { it.next(); it.getLong(1) } }
+            val bytes = root.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+            cleared = ": ${"%.1f".format(java.util.Locale.ROOT, bytes / 1_000_000.0)} MB, $entries entries"
+        }) { why ->
             bodies.clear()
             remover.removeLater(File(root, "partial"))
-            startedOver = why
+            startedOver = why + (cleared ?: "")
         }
         ownerOnly(file, directory = false)
         db.createStatement().use { st ->
@@ -658,7 +663,7 @@ class HostStore(
          * index; format 2 is not converted. Version 4 (071): entries per run; format 3 is not converted.
          */
         val SCHEMA = StoreSchema(
-            version = 4,
+            version = 5,
             create = CREATE,
             migrations = mapOf(
                 1 to Migration.StartOver("the archive was in a format from before format versions (2026-11-20); it was cleared"),
@@ -668,6 +673,8 @@ class HostStore(
                 3 to Migration.StartOver("the archive was in format 2, from before the word index (2026-11-21); it was cleared"),
                 // Feature 071 (the user's call, 2026-11-22: StartOver): the runs' counters; format 3 is not converted.
                 4 to Migration.StartOver("the archive was in format 3, from before the runs' counters (2026-11-22); it was cleared"),
+                // Feature 076 (the user's call, 2026-12-10: «A, очищаем»): history on disk is only written when kept; format 4 is cleared.
+                5 to Migration.StartOver("history on disk cleared for the new storage model (076)", countsCleared = true),
             ),
         )
 

@@ -37,10 +37,10 @@ object DaemonMain {
         log("starting ${identity.display}, home $home, pid ${ProcessHandle.current().pid()}")
 
         val daemon = try {
-            DtaDaemon(AdbExec(), dataDir = home, selfVersion = "${identity.version} (build ${identity.build})")
+            DtaDaemon(AdbExec(), dataDir = home, selfVersion = "${identity.version} (build ${identity.build})", log = ::log)
         } catch (e: IllegalStateException) {
             log("adb unavailable: ${e.message}")
-            DtaDaemon.withoutAdb(e.message ?: "adb not found", home)
+            DtaDaemon.withoutAdb(e.message ?: "adb not found", home, ::log)
         }
         // Feature 072: the fingerprints of masked values are made under this home's key; the setting lives in the same home.
         val agents = io.yamsergey.dta.daemon.AgentSettings(home)

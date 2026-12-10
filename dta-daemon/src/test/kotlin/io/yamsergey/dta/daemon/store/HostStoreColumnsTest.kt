@@ -126,6 +126,6 @@ open class HostStoreColumnsTest {
         }
         val s = store()
         assertTrue(s.startedOver != null)
-        assertEquals(listOf(4), sql("PRAGMA user_version") { it.getInt(1) })
+        assertEquals(listOf(5), sql("PRAGMA user_version") { it.getInt(1) })
     }
 }
