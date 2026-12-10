@@ -83,7 +83,7 @@ class HostStore(
     private val medium: StoreMedium,
     private val remover: DirRemover = DirRemover(),
     private val bodies: BodyStore = medium.bodyStore(remover),
-) : AutoCloseable {
+) : HistoryStore {
     /** History on disk under [root], as before feature 076. */
     constructor(root: File, bodies: BodyStore = FileBodyStore(File(root, "bodies")), remover: DirRemover = DirRemover()) : this(DiskMedium(root), remover, bodies)
 
@@ -91,7 +91,7 @@ class HostStore(
     private val db: Connection
 
     /** Feature 066: this DTA home's stable id, told to devices with what it archived. */
-    val hostId: String by lazy {
+    override val hostId: String by lazy {
         val file = File(root, "host-id")
         runCatching { file.readText().trim() }.getOrNull()?.takeIf { it.isNotEmpty() }
             ?: java.util.UUID.randomUUID().toString().also { id -> runCatching { file.writeText(id); ownerOnly(file, directory = false) } }
@@ -99,11 +99,11 @@ class HostStore(
 
     /** Set once archiving failed for lack of space or a write error; stated in every result. */
     @Volatile
-    var archivingStopped: String? = null
+    override var archivingStopped: String? = null
         private set
 
     /** Why the archive was made anew when opened (its format's rule said so), or null. */
-    var startedOver: String? = null
+    override var startedOver: String? = null
         private set
 
     init {
@@ -129,7 +129,7 @@ class HostStore(
     }
 
     @Synchronized
-    fun openEpoch(device: DeviceIdentity, packageName: String, installation: InstallationInfo, journalId: String, openedMs: Long): Epoch = tx {
+    override fun openEpoch(device: DeviceIdentity, packageName: String, installation: InstallationInfo, journalId: String, openedMs: Long): Epoch = tx {
         update(
             "INSERT INTO device(key, serial, model, release) VALUES (?,?,?,?) ON CONFLICT(key) DO UPDATE SET serial=excluded.serial, model=excluded.model, release=excluded.release",
             device.key, device.serial, device.model, device.release,
@@ -149,19 +149,19 @@ class HostStore(
     }
 
     @Synchronized
-    fun liveEpoch(deviceKey: String, packageName: String): Epoch? = query(
+    override fun liveEpoch(deviceKey: String, packageName: String): Epoch? = query(
         "SELECT ${EPOCH_COLUMNS} FROM epoch e JOIN installation i ON e.installation_id=i.id WHERE i.device_key=? AND i.package=? AND e.closed_ms IS NULL ORDER BY e.opened_ms DESC LIMIT 1",
         deviceKey, packageName, map = ::epochOf,
     ).firstOrNull()
 
     @Synchronized
-    fun closeEpoch(epochId: String, closedMs: Long, reason: EpochCloseReason, neverReceived: Int) {
+    override fun closeEpoch(epochId: String, closedMs: Long, reason: EpochCloseReason, neverReceived: Int) {
         update("UPDATE epoch SET closed_ms=?, close_reason=?, never_received=? WHERE id=? AND closed_ms IS NULL", closedMs, reason.name, neverReceived, epochId)
     }
 
     /** Adds or replaces entries of [epochId]; a new entry gets the next sequence number. Returns the ids that were new. */
     @Synchronized
-    fun putEntries(epochId: String, entries: List<NetworkEntry>): Set<String> = tx {
+    override fun putEntries(epochId: String, entries: List<NetworkEntry>): Set<String> = tx {
         val created = HashSet<String>()
         entries.forEach { e ->
             if (e.id !in created && query("SELECT 1 FROM entry WHERE epoch_id=? AND entry_id=?", epochId, e.id) { 1 }.isEmpty()) created += e.id
@@ -184,25 +184,25 @@ class HostStore(
     }
 
     @Synchronized
-    fun entries(epochId: String, afterSeq: Long = 0, limit: Int = Int.MAX_VALUE): List<NetworkEntry> = query(
+    override fun entries(epochId: String, afterSeq: Long, limit: Int): List<NetworkEntry> = query(
         "SELECT json FROM entry WHERE epoch_id=? AND seq>? ORDER BY seq LIMIT ?", epochId, afterSeq, limit,
     ) { DtaJson.decodeFromString(NetworkEntry.serializer(), it.getString(1)) }
 
     /** Feature 071: the runs of [epochId] with their kept counts, newest first (by where they start). */
     @Synchronized
-    fun runs(epochId: String): List<RunCount> = query(
+    override fun runs(epochId: String): List<RunCount> = query(
         "SELECT run_id, entries, links, first_seq, first_ms FROM run WHERE epoch_id=? ORDER BY first_seq DESC", epochId,
     ) { RunCount(it.getString(1), it.getInt(2), it.getInt(3), it.getLong(4), it.getLong(5)) }
 
     /** Feature 071: entries of [epochId] that are network traffic (links are listed only when asked for). */
     @Synchronized
-    fun networkCount(epochId: String): Int = query("SELECT entries - links FROM epoch WHERE id=?", epochId) { it.getInt(1) }.firstOrNull() ?: 0
+    override fun networkCount(epochId: String): Int = query("SELECT entries - links FROM epoch WHERE id=?", epochId) { it.getInt(1) }.firstOrNull() ?: 0
 
     @Synchronized
-    fun entryCount(epochId: String): Int = query("SELECT entries FROM epoch WHERE id=?", epochId) { it.getInt(1) }.firstOrNull() ?: 0
+    override fun entryCount(epochId: String): Int = query("SELECT entries FROM epoch WHERE id=?", epochId) { it.getInt(1) }.firstOrNull() ?: 0
 
     /** Stores a body's bytes by content and refers [entryId]'s [part] to it. */
-    fun putBody(epochId: String, entryId: String, part: BodyPart, input: InputStream): BodyRef {
+    override fun putBody(epochId: String, entryId: String, part: BodyPart, input: InputStream): BodyRef {
         archivingStopped?.let { throw ArchivingStoppedException(it) }
         val stored = try {
             bodies.put(input)
@@ -230,23 +230,24 @@ class HostStore(
     }
 
     @Synchronized
-    fun markNotArchived(epochId: String, entryId: String, part: BodyPart, reason: String) = tx {
+    override fun markNotArchived(epochId: String, entryId: String, part: BodyPart, reason: String): Unit = tx<Unit> {
         update("DELETE FROM pending_body WHERE epoch_id=? AND entry_id=? AND part=?", epochId, entryId, part.name)
         update(
             "INSERT INTO body_ref(epoch_id, entry_id, part, sha256, bytes, not_archived) VALUES (?,?,?,NULL,0,?) ON CONFLICT(epoch_id, entry_id, part) DO UPDATE SET not_archived=excluded.not_archived",
             epochId, entryId, part.name, reason,
         )
+        Unit
     }
 
     @Synchronized
-    fun bodyRef(epochId: String, entryId: String, part: BodyPart): BodyRef? = query(
+    override fun bodyRef(epochId: String, entryId: String, part: BodyPart): BodyRef? = query(
         "SELECT sha256, bytes, not_archived FROM body_ref WHERE epoch_id=? AND entry_id=? AND part=?", epochId, entryId, part.name,
     ) { BodyRef(it.getString(1), it.getLong(2), it.getString(3)) }.firstOrNull()
 
-    fun openBody(sha256: String): InputStream? = bodies.open(sha256)
+    override fun openBody(sha256: String): InputStream? = bodies.open(sha256)
 
     /** A body being copied in chunks: it collects until it is whole, and a disconnect resumes from its size. */
-    fun partial(epochId: String, entryId: String, part: BodyPart): PartialBody = medium.partial(partialFile(epochId, entryId, part))
+    override fun partial(epochId: String, entryId: String, part: BodyPart): PartialBody = medium.partial(partialFile(epochId, entryId, part))
 
     /** Where [partial] keeps its bytes. */
     internal fun partialFile(epochId: String, entryId: String, part: BodyPart): File =
@@ -254,55 +255,55 @@ class HostStore(
 
     /** Feature 069: one entry of an epoch, read from disk. */
     @Synchronized
-    fun entry(epochId: String, entryId: String): NetworkEntry? =
+    override fun entry(epochId: String, entryId: String): NetworkEntry? =
         query("SELECT json FROM entry WHERE epoch_id=? AND entry_id=?", epochId, entryId) { DtaJson.decodeFromString(NetworkEntry.serializer(), it.getString(1)) }.firstOrNull()
 
     /** Feature 069: of [epochIds], the last that holds [entryId] (its latest state). */
     @Synchronized
-    fun epochOf(epochIds: List<String>, entryId: String): String? =
+    override fun epochOf(epochIds: List<String>, entryId: String): String? =
         epochIds.asReversed().firstOrNull { e -> query("SELECT 1 FROM entry WHERE epoch_id=? AND entry_id=?", e, entryId) { 1 }.isNotEmpty() }
 
     /** Feature 069: the earliest and latest entry time of an epoch. */
     @Synchronized
-    fun timeSpan(epochId: String): Pair<Long?, Long?> =
+    override fun timeSpan(epochId: String): Pair<Long?, Long?> =
         query("SELECT min(time_ms), max(time_ms) FROM entry WHERE epoch_id=?", epochId) { r -> r.getLong(1).takeUnless { r.wasNull() } to r.getLong(2).takeUnless { r.wasNull() } }.first()
 
     /** Feature 069: entries of an epoch still waiting: a body to copy, or not finished (a call in flight, a socket open). */
     @Synchronized
-    fun waitingCount(epochId: String): Int = query(WAITING_SQL, epochId) { it.getInt(1) }.first()
+    override fun waitingCount(epochId: String): Int = query(WAITING_SQL, epochId) { it.getInt(1) }.first()
 
     /** 070 E13: [part] of [entryId] is not to be copied (its record holds it). */
     @Synchronized
-    fun dropPending(epochId: String, entryId: String, part: BodyPart) =
+    override fun dropPending(epochId: String, entryId: String, part: BodyPart) =
         update("DELETE FROM pending_body WHERE epoch_id=? AND entry_id=? AND part=?", epochId, entryId, part.name)
 
     /** Feature 069: the bodies of [entryId] still to copy (replacing what was said before). */
     @Synchronized
-    fun setPending(epochId: String, entryId: String, parts: List<Pair<BodyPart, Long>>) = tx {
+    override fun setPending(epochId: String, entryId: String, parts: List<Pair<BodyPart, Long>>) = tx {
         update("DELETE FROM pending_body WHERE epoch_id=? AND entry_id=?", epochId, entryId)
         parts.forEach { (part, bytes) -> update("INSERT INTO pending_body(epoch_id, entry_id, part, bytes) VALUES (?,?,?,?)", epochId, entryId, part.name, bytes) }
     }
 
     @Synchronized
-    fun isPending(epochId: String, entryId: String, part: BodyPart): Boolean =
+    override fun isPending(epochId: String, entryId: String, part: BodyPart): Boolean =
         query("SELECT 1 FROM pending_body WHERE epoch_id=? AND entry_id=? AND part=?", epochId, entryId, part.name) { 1 }.isNotEmpty()
 
     /** Feature 069: bodies still to copy, in first-record order, then by part. */
     @Synchronized
-    fun pendingBodies(epochId: String): List<Triple<String, BodyPart, Long>> = query(
+    override fun pendingBodies(epochId: String): List<Triple<String, BodyPart, Long>> = query(
         "SELECT p.entry_id, p.part, p.bytes, e.seq FROM pending_body p JOIN entry e ON e.epoch_id=p.epoch_id AND e.entry_id=p.entry_id WHERE p.epoch_id=?", epochId,
     ) { r -> Triple(r.getString(1), BodyPart.valueOf(r.getString(2)), r.getLong(3)) to r.getLong(4) }
         .sortedWith(compareBy({ it.second }, { it.first.second.ordinal })).map { it.first }
 
     @Synchronized
-    fun countNotArchived(epochId: String): Int = query("SELECT not_archived FROM epoch WHERE id=?", epochId) { it.getInt(1) }.firstOrNull() ?: 0
+    override fun countNotArchived(epochId: String): Int = query("SELECT not_archived FROM epoch WHERE id=?", epochId) { it.getInt(1) }.firstOrNull() ?: 0
 
     @Synchronized
-    fun cursor(deviceKey: String, packageName: String): Cursor? =
+    override fun cursor(deviceKey: String, packageName: String): Cursor? =
         query("SELECT journal_id, position, last_id FROM cursor WHERE device_key=? AND package=?", deviceKey, packageName) { Cursor(it.getString(1), it.getString(2), it.getString(3)) }.firstOrNull()
 
     @Synchronized
-    fun setCursor(deviceKey: String, packageName: String, journalId: String, position: String?, lastId: String? = null) {
+    override fun setCursor(deviceKey: String, packageName: String, journalId: String, position: String?, lastId: String?) {
         update(
             "INSERT INTO cursor(device_key, package, journal_id, position, last_id) VALUES (?,?,?,?,?) ON CONFLICT(device_key, package) DO UPDATE SET journal_id=excluded.journal_id, position=excluded.position, last_id=excluded.last_id",
             deviceKey, packageName, journalId, position, lastId,
@@ -311,7 +312,7 @@ class HostStore(
 
     /** Closed epochs of the app that [scope] selects; the live epoch never is. */
     @Synchronized
-    fun epochs(deviceKey: String, packageName: String, scope: ArchiveScope): List<Epoch> {
+    override fun epochs(deviceKey: String, packageName: String, scope: ArchiveScope): List<Epoch> {
         val (clause, args) = when {
             scope.epoch != null -> "e.id=?" to listOf<Any?>(scope.epoch)
             scope.version != null -> "i.version_name=?" to listOf<Any?>(scope.version)
@@ -325,14 +326,14 @@ class HostStore(
     }
 
     @Synchronized
-    fun archivedCount(deviceKey: String, packageName: String): Int = query(
+    override fun archivedCount(deviceKey: String, packageName: String): Int = query(
         "SELECT count(*) FROM epoch e JOIN installation i ON e.installation_id=i.id WHERE i.device_key=? AND i.package=? AND e.closed_ms IS NOT NULL",
         deviceKey, packageName,
     ) { it.getInt(1) }.single()
 
     /** An entry of an archived epoch of the app, newest epoch first. */
     @Synchronized
-    fun findArchived(deviceKey: String, packageName: String, entryId: String): Pair<Epoch, NetworkEntry>? = query(
+    override fun findArchived(deviceKey: String, packageName: String, entryId: String): Pair<Epoch, NetworkEntry>? = query(
         """SELECT $EPOCH_COLUMNS, n.json FROM entry n JOIN epoch e ON n.epoch_id=e.id JOIN installation i ON e.installation_id=i.id
            WHERE i.device_key=? AND i.package=? AND e.closed_ms IS NOT NULL AND n.entry_id=? ORDER BY e.opened_ms DESC LIMIT 1""",
         deviceKey, packageName, entryId,
@@ -340,18 +341,18 @@ class HostStore(
 
     /** The installation an epoch belongs to. */
     @Synchronized
-    fun installationOf(epochId: String): InstallationInfo? = query(
+    override fun installationOf(epochId: String): InstallationInfo? = query(
         "SELECT i.version_name, i.version_code, i.last_update_ms, i.signing_sha256, i.build_id FROM epoch e JOIN installation i ON e.installation_id=i.id WHERE e.id=?",
         epochId,
     ) { InstallationInfo(it.getString(1), it.getLongOrNull(2), it.getLongOrNull(3), it.getString(4), it.getString(5)) }.firstOrNull()
 
     /** The version of the installation an epoch belongs to. */
     @Synchronized
-    fun versionOf(epochId: String): String? =
+    override fun versionOf(epochId: String): String? =
         query("SELECT i.version_name FROM epoch e JOIN installation i ON e.installation_id=i.id WHERE e.id=?", epochId) { it.getString(1) }.firstOrNull()
 
     @Synchronized
-    fun listing(): ArchiveListing {
+    override fun listing(): ArchiveListing {
         data class Row(val device: String, val serial: String?, val model: String?, val pkg: String, val inst: Long, val vName: String?, val vCode: Long?, val update: Long?, val epoch: ArchiveEpoch)
         val rows = query(
             """SELECT d.key, d.serial, d.model, i.package, i.id, i.version_name, i.version_code, i.last_update_ms,
@@ -377,7 +378,7 @@ class HostStore(
      * it). [dryRun] says what would be removed and removes nothing.
      */
     @Synchronized
-    fun delete(target: DeleteTarget, dryRun: Boolean = false): ArchiveDeleted {
+    override fun delete(target: DeleteTarget, dryRun: Boolean): ArchiveDeleted {
         val ids: List<String> = when (target) {
             is DeleteTarget.Epoch -> {
                 val closed = query("SELECT closed_ms FROM epoch WHERE id=?", target.id) { it.getLongOrNull(1) }
@@ -432,7 +433,7 @@ class HostStore(
 
     /** Entries of [epochIds] whose words are to be (re)written, newest first, with the change mark read. */
     @Synchronized
-    fun pendingWords(epochIds: List<String>, limit: Int): List<PendingWords> {
+    override fun pendingWords(epochIds: List<String>, limit: Int): List<PendingWords> {
         if (epochIds.isEmpty()) return emptyList()
         return query(
             // CROSS JOIN: the queue drives (newest first), not a scan of the epoch.
@@ -443,7 +444,7 @@ class HostStore(
 
     /** Writes the words read; a pending row changed since it was read stays pending, its words written again later. */
     @Synchronized
-    fun putWords(writes: List<WordWrite>) = tx {
+    override fun putWords(writes: List<WordWrite>) = tx {
         writes.forEach { w ->
             if (update("DELETE FROM word_pending WHERE rowid=? AND mark=?", w.rowid, w.mark) == 0) return@forEach
             update("DELETE FROM entry_words WHERE rowid=?", w.rowid)
@@ -453,30 +454,30 @@ class HostStore(
     }
 
     @Synchronized
-    fun pendingWordCount(epochIds: List<String>): Int = if (epochIds.isEmpty()) 0 else query(
+    override fun pendingWordCount(epochIds: List<String>): Int = if (epochIds.isEmpty()) 0 else query(
         "SELECT count(*) FROM word_pending p JOIN entry e ON e.rowid=p.rowid WHERE e.epoch_id IN (${epochIds.joinToString(",") { "?" }})", *epochIds.toTypedArray(),
     ) { it.getInt(1) }.single()
 
     /** Entries whose words depend on the app's schemas (binary bodies), pending again: the schemas changed. */
     @Synchronized
-    fun markDerivedPending(epochIds: List<String>) = tx {
+    override fun markDerivedPending(epochIds: List<String>) = tx {
         epochIds.forEach { e ->
             update("INSERT INTO word_pending(rowid, mark) SELECT rowid, 0 FROM entry WHERE epoch_id=? AND derived=1 AND true ON CONFLICT(rowid) DO UPDATE SET mark=mark+1", e)
         }
     }
 
     @Synchronized
-    fun wordFingerprint(deviceKey: String, packageName: String): String? =
+    override fun wordFingerprint(deviceKey: String, packageName: String): String? =
         query("SELECT fingerprint FROM word_generation WHERE device_key=? AND package=?", deviceKey, packageName) { it.getString(1) }.firstOrNull()
 
     @Synchronized
-    fun setWordFingerprint(deviceKey: String, packageName: String, fingerprint: String) {
+    override fun setWordFingerprint(deviceKey: String, packageName: String, fingerprint: String) {
         update("INSERT INTO word_generation(device_key, package, fingerprint) VALUES (?,?,?) ON CONFLICT(device_key, package) DO UPDATE SET fingerprint=excluded.fingerprint", deviceKey, packageName, fingerprint)
     }
 
     /** Bytes the word index takes on disk (its FTS tables), for measurements. */
     @Synchronized
-    fun wordIndexBytes(): Long = runCatching { query("SELECT coalesce(sum(pgsize),0) FROM dbstat WHERE name LIKE 'entry_words%'") { it.getLong(1) }.single() }.getOrDefault(-1)
+    override fun wordIndexBytes(): Long = runCatching { query("SELECT coalesce(sum(pgsize),0) FROM dbstat WHERE name LIKE 'entry_words%'") { it.getLong(1) }.single() }.getOrDefault(-1)
 
     /**
      * Feature 069 (research R6): connections that only read, so an answer neither waits for the
@@ -518,10 +519,9 @@ class HostStore(
     internal var readPage: Int = StoreEntrySource.PAGE
 
     /** Feature 070: epochs [epochIds] as answers open them, narrowed by the query's filter and its words' need. */
-    fun sources(epochIds: () -> List<String>): io.yamsergey.dta.protocol.network.EntrySourceProvider = sources(epochIds) { null }
 
     /** Feature 071: as [sources], only the run [run] gives (the default scope). */
-    fun sources(epochIds: () -> List<String>, run: () -> RunBound?): io.yamsergey.dta.protocol.network.EntrySourceProvider = object : io.yamsergey.dta.protocol.network.EntrySourceProvider {
+    override fun sources(epochIds: () -> List<String>, run: () -> RunBound?): io.yamsergey.dta.protocol.network.EntrySourceProvider = object : io.yamsergey.dta.protocol.network.EntrySourceProvider {
         override fun open(filter: io.yamsergey.dta.protocol.network.NetworkFilter?) = readSource(epochIds(), filter, run = run())
         override fun open(filter: io.yamsergey.dta.protocol.network.NetworkFilter?, need: io.yamsergey.dta.protocol.network.Need) = readSource(epochIds(), filter, need, run())
     }
