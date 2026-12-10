@@ -240,8 +240,11 @@ class HostStore(
 
     fun openBody(sha256: String): InputStream? = bodies.open(sha256)
 
-    /** Where a body being copied in chunks collects until it is whole (a disconnect resumes from its size). */
-    fun partialFile(epochId: String, entryId: String, part: BodyPart): File =
+    /** A body being copied in chunks: it collects until it is whole, and a disconnect resumes from its size. */
+    fun partial(epochId: String, entryId: String, part: BodyPart): PartialBody = medium.partial(partialFile(epochId, entryId, part))
+
+    /** Where [partial] keeps its bytes. */
+    internal fun partialFile(epochId: String, entryId: String, part: BodyPart): File =
         File(root, "partial/" + "$epochId-$entryId-${part.name}".replace(Regex("[^A-Za-z0-9_.-]"), "_")).apply { parentFile.mkdirs() }
 
     /** Feature 069: one entry of an epoch, read from disk. */

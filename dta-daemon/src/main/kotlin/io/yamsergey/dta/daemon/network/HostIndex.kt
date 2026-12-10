@@ -1200,11 +1200,11 @@ class HostIndex(
             return
         }
         val app = connection()
-        val partial = store.partialFile(e.id, entryId, part)
+        val partial = store.partial(e.id, entryId, part)
         val partName = DtaJson.encodeToJsonElement(BodyPart.serializer(), part).jsonPrimitive.content
         try {
             while (true) {
-                val offset = partial.length()
+                val offset = partial.size
                 val started = clock()
                 val response = app.requestFull(
                     "network_body_range",
@@ -1216,11 +1216,11 @@ class HostIndex(
                     },
                 )
                 val range = DtaJson.decodeFromJsonElement(BodyRangeResult.serializer(), response.result)
-                java.io.FileOutputStream(partial, true).use { out -> response.binaryPayloads.forEach(out::write) }
+                response.binaryPayloads.forEach(partial::append)
                 paced(range.bytes, clock() - started)
-                if (range.bytes <= 0 || partial.length() >= range.totalBytes) break
+                if (range.bytes <= 0 || partial.size >= range.totalBytes) break
             }
-            partial.inputStream().use { store.putBody(e.id, entryId, part, it) }
+            partial.input().use { store.putBody(e.id, entryId, part, it) }
             partial.delete()
             copied.tryEmit(entryId)
         } catch (lost: ConnectionLostException) {

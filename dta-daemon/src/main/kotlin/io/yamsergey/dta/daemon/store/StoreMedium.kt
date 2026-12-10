@@ -5,6 +5,9 @@ import java.security.SecureRandom
 import java.sql.Connection
 import java.sql.DriverManager
 import java.sql.SQLException
+import javax.crypto.Mac
+import javax.crypto.SecretKey
+import javax.crypto.spec.SecretKeySpec
 
 /**
  * Feature 076: where a [HostStore] lives. History on disk ([DiskMedium], `<home>/store/`) is plain
@@ -21,12 +24,17 @@ sealed interface StoreMedium {
 
     /** The bodies of this medium, by content. */
     fun bodyStore(remover: DirRemover = DirRemover()): BodyStore
+
+    /** A body being copied in pieces, kept in [file] until it is whole. */
+    fun partial(file: File): PartialBody
 }
 
 class DiskMedium(override val root: File) : StoreMedium {
     override fun connect(file: File): Connection = DriverManager.getConnection("jdbc:sqlite:${file.path}")
 
     override fun bodyStore(remover: DirRemover): BodyStore = FileBodyStore(File(root, "bodies"), remover)
+
+    override fun partial(file: File): PartialBody = FilePartialBody(file)
 
     override fun toString() = "DiskMedium($root)"
 }
@@ -40,7 +48,9 @@ class SessionMedium(override val root: File, private val key: SessionKey) : Stor
         throw SQLException(e.message.orEmpty().replace(key.hexForUrl(), "<key>"), e.sqlState, e.errorCode).also { it.stackTrace = e.stackTrace }
     }
 
-    override fun bodyStore(remover: DirRemover): BodyStore = FileBodyStore(File(root, "bodies"), remover)
+    override fun bodyStore(remover: DirRemover): BodyStore = EncryptedBodyStore(File(root, "bodies"), key, remover)
+
+    override fun partial(file: File): PartialBody = EncryptedPartialBody(file, key)
 
     override fun toString() = "SessionMedium($root)"
 }
@@ -52,6 +62,12 @@ class SessionMedium(override val root: File, private val key: SessionKey) : Stor
 class SessionKey private constructor(private val bytes: ByteArray) {
     /** The key as the 64 hex digits of the connection URL. Only the medium uses it. */
     internal fun hexForUrl(): String = bytes.joinToString("") { "%02x".format(it) }
+
+    /** The key for body files: derived, so one key never serves two ciphers. */
+    internal fun bodyKey(): SecretKey = SecretKeySpec(
+        Mac.getInstance("HmacSHA256").apply { init(SecretKeySpec(bytes, "HmacSHA256")) }.doFinal("dta-session-body-v1".toByteArray()),
+        "AES",
+    )
 
     override fun toString() = "SessionKey(redacted)"
 
