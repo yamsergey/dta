@@ -12,16 +12,20 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNull
 
 /** Feature 071 (FR-014, research R2): entries per process run, kept by triggers (format v4). */
-class RunCountersTest {
+open class RunCountersTest {
     @TempDir
     lateinit var dir: File
+
+    /** Feature 076 A1: the medium the store lives on; [HostStoreMediumTest] runs this class on the session medium too. */
+    protected open fun newMedium(): StoreMedium = DiskMedium(dir)
+    protected val medium: StoreMedium by lazy { newMedium() }
 
     private val stores = mutableListOf<HostStore>()
 
     @AfterEach
     fun close() = stores.forEach { it.close() }
 
-    private fun store() = HostStore(dir).also { stores += it }
+    private fun store() = HostStore(medium).also { stores += it }
 
     private val device = DeviceIdentity(key = "dev1", serial = "emulator-5554", model = "Pixel 8", release = "16")
     private val v14 = InstallationInfo(versionName = "1.4.0", versionCode = 14, lastUpdateMs = 100, signingSha256 = "aa")
@@ -66,7 +70,7 @@ class RunCountersTest {
         val e = s.openEpoch(device, "io.example", v14, "j1", 1)
         s.putEntries(e.id, (1..50).map { http(if (it <= 20) "r1" else "r2", it) })
         s.close(); stores.clear()
-        DriverManager.getConnection("jdbc:sqlite:${File(dir, "dta.db").path}").use { c ->
+        medium.connect(File(dir, "dta.db")).use { c ->
             c.createStatement().use { st ->
                 st.execute("DROP TRIGGER run_added"); st.execute("DROP TRIGGER run_removed"); st.execute("DROP TABLE run")
                 st.execute("PRAGMA user_version=3")
