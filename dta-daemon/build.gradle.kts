@@ -19,6 +19,8 @@ dependencies {
     // The injection report says what DTA added to the app (feature 010 US6).
     implementation(project(":dta-inject"))
     // The host store of feature 011 (research R2).
+    // The DTA home and its scratch folder (D-179): everything DTA writes for a moment lives under the home.
+    implementation(project(":dta-client"))
     implementation(libs.sqlite.jdbc)
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.protobuf.java)
@@ -26,7 +28,6 @@ dependencies {
     implementation(libs.opentelemetry.proto)
     implementation(libs.wire.schema)
 
-    testImplementation(project(":dta-client"))
     testImplementation(kotlin("test"))
     testImplementation(libs.junit.jupiter)
     testImplementation(libs.kotlinx.coroutines.test)
