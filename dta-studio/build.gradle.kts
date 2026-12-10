@@ -213,6 +213,8 @@ tasks.named("buildPlugin") { finalizedBy(verifyDaemonBundle) }
 tasks.named("check") { dependsOn(verifyDaemonBundle) }
 
 tasks.test {
+    // D-179: a test that resolves the default DTA home never reaches the developer's real one.
+    systemProperty("dta.home", layout.buildDirectory.dir("test-dta-home").get().asFile.path)
     useJUnitPlatform()
 }
 

@@ -34,6 +34,8 @@ dependencies {
 }
 
 tasks.test {
+    // D-179: a test that resolves the default DTA home never reaches the developer's real one.
+    systemProperty("dta.home", layout.buildDirectory.dir("test-dta-home").get().asFile.path)
     useJUnitPlatform()
     // Feature 069: the scale benchmark (DTA_BENCH) needs room for today's in-memory copy.
     maxHeapSize = System.getenv("DTA_TEST_HEAP") ?: "1g"

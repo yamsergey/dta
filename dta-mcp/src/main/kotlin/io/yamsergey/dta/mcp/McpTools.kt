@@ -27,7 +27,8 @@ data class ToolOutcome(val text: String, val isError: Boolean, val images: List<
 class McpTools(
     private val call: suspend (operation: String, params: JsonObject) -> Selected,
     private val bound: ResultBound = ResultBound(),
-    private val tempDir: File = File(System.getProperty("java.io.tmpdir")),
+    /** D-179: where a body too large for the answer is written, for the agent to read: the DTA home's scratch, never java.io.tmpdir. */
+    private val scratch: io.yamsergey.dta.client.DtaScratch = io.yamsergey.dta.client.DtaHome.resolve().scratch,
     /** Set when the daemon cannot be used at all (version conflict, old Java): every call answers it. */
     private val unusable: () -> String? = { null },
     /** The project folder whose .proto files a binary body may need (the stdio server's working folder, feature 013). */
@@ -87,7 +88,7 @@ class McpTools(
             val text = bound.apply(spec.name, result.copy(result = withStatement(result.result)))
             if (spec.name == "network.body" && "truncated" in text && arguments["output"] == null) {
                 // A body too large for the response goes to a file instead (contract mcp.md).
-                val file = File.createTempFile("dta-body-", ".bin", tempDir)
+                val file = scratch.file(BODY_USE, "dta-body-", ".bin")
                 val written = call(spec.name, JsonObject(arguments + ("output" to JsonPrimitive(file.absolutePath))))
                 ToolOutcome(bound.apply(spec.name, written), isError = false)
             } else {
@@ -142,6 +143,9 @@ class McpTools(
     }
 
     companion object {
+        /** The scratch folder of the body files an agent is pointed at (`<home>/tmp/mcp-bodies`). */
+        const val BODY_USE = "mcp-bodies"
+
         /** Tool arguments as the catalog's JSON params. */
         fun arguments(map: Map<String, Any?>?, toJson: (Any) -> String): JsonObject =
             if (map.isNullOrEmpty()) JsonObject(emptyMap()) else DtaJson.parseToJsonElement(toJson(map)).jsonObject
