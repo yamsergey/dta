@@ -20,7 +20,6 @@ import java.io.InputStream
 import java.nio.file.Files
 import java.nio.file.attribute.PosixFilePermissions
 import java.sql.Connection
-import java.sql.DriverManager
 import java.sql.ResultSet
 import java.util.UUID
 
@@ -81,10 +80,14 @@ internal const val WAITING_SQL =
  * one; closed epochs are the archive, kept until deleted. Owner-only on disk (FR-021).
  */
 class HostStore(
-    private val root: File,
-    private val bodies: BodyStore = FileBodyStore(File(root, "bodies")),
+    private val medium: StoreMedium,
     private val remover: DirRemover = DirRemover(),
+    private val bodies: BodyStore = medium.bodyStore(remover),
 ) : AutoCloseable {
+    /** History on disk under [root], as before feature 076. */
+    constructor(root: File, bodies: BodyStore = FileBodyStore(File(root, "bodies")), remover: DirRemover = DirRemover()) : this(DiskMedium(root), remover, bodies)
+
+    private val root: File get() = medium.root
     private val db: Connection
 
     /** Feature 066: this DTA home's stable id, told to devices with what it archived. */
@@ -108,7 +111,7 @@ class HostStore(
         ownerOnly(root, directory = true)
         remover.resume(root)
         val file = File(root, "dta.db")
-        db = VersionedDatabase.open(file, SCHEMA) { why ->
+        db = VersionedDatabase.open(file, SCHEMA, medium::connect) { why ->
             bodies.clear()
             remover.removeLater(File(root, "partial"))
             startedOver = why
@@ -477,7 +480,7 @@ class HostStore(
     private fun reader(): Connection {
         readers.poll()?.let { return it }
         if (readersMade.incrementAndGet() <= READERS) {
-            return DriverManager.getConnection("jdbc:sqlite:${File(root, "dta.db").path}").apply {
+            return medium.connect(File(root, "dta.db")).apply {
                 createStatement().use { it.execute("PRAGMA query_only=1") }
                 autoCommit = false
             }

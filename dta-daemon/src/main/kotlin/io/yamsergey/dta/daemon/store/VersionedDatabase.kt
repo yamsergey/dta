@@ -33,9 +33,9 @@ object VersionedDatabase {
     /**
      * Opens [file] at [schema]'s version. A store of an earlier version is moved by the rules; when
      * one of them starts over, the database is removed and [startOver] is told why, to remove what
-     * is kept beside it (body files).
+     * is kept beside it (body files). [connect] opens the database (feature 076: the medium decides how).
      */
-    fun open(file: File, schema: StoreSchema, startOver: (why: String) -> Unit): Connection {
+    fun open(file: File, schema: StoreSchema, connect: (File) -> Connection = { DriverManager.getConnection("jdbc:sqlite:${it.path}") }, startOver: (why: String) -> Unit): Connection {
         var db = connect(file)
         try {
             val stored = userVersion(db)
@@ -60,8 +60,6 @@ object VersionedDatabase {
             throw e
         }
     }
-
-    private fun connect(file: File) = DriverManager.getConnection("jdbc:sqlite:${file.path}")
 
     private fun userVersion(db: Connection) = db.createStatement().use { st -> st.executeQuery("PRAGMA user_version").use { it.next(); it.getInt(1) } }
 
