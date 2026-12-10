@@ -75,6 +75,8 @@ class OperationDispatcher(
     private val version: String = "dev",
     /** Feature 072: the agents' setting; answers to agent kinds follow it. */
     val agents: io.yamsergey.dta.daemon.AgentSettings = io.yamsergey.dta.daemon.AgentSettings.inMemory(),
+    /** Feature 076: where history is kept; only the plugin changes it. */
+    val storage: io.yamsergey.dta.daemon.network.NetworkStorage = io.yamsergey.dta.daemon.network.NetworkStorage.inMemory(),
 ) {
     /** What one handler sees: resolved target and validated params. */
     private class Call(val serial: String?, val pkg: String?, val params: JsonObject, val kind: ClientKind? = null, val redact: Boolean = false) {
@@ -102,6 +104,11 @@ class OperationDispatcher(
             if (c.kind != ClientKind.IDE) throw ClientException(ClientErrorCodes.NOT_AVAILABLE, AGENTS_SETTING_TEXT)
             agents.setRedaction(c.bool("redaction"))
             buildJsonObject { put("redaction", agents.redaction) }
+        },
+        "network.storage" to { _ -> encode(io.yamsergey.dta.protocol.network.NetworkStorageStatus.serializer(), storage.status()) },
+        "network.storage.set" to { c ->
+            if (c.kind != ClientKind.IDE) throw ClientException(ClientErrorCodes.NOT_AVAILABLE, STORAGE_SETTING_TEXT)
+            encode(io.yamsergey.dta.protocol.network.NetworkStorageStatus.serializer(), storage.set(c.bool("keepOnDisk")))
         },
         "capability.report" to { c -> encode(IdentityReport.serializer(), ops.capabilityReport(c.device, c.app)) },
         "layout.tree" to { c -> encode(LayoutCapture.serializer(), layout(c)) },
@@ -621,6 +628,7 @@ class OperationDispatcher(
         )
 
         /** What a client other than the plugin is told when it tries to change the agents' setting. */
+        const val STORAGE_SETTING_TEXT = "Only the DTA plugin can change where history is kept (Settings › Tools › DTA › Network history)."
         const val AGENTS_SETTING_TEXT = "changed from the plugin's settings (Agents/MCP)"
     }
 

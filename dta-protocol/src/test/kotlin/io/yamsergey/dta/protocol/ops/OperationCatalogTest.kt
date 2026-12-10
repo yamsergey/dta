@@ -105,8 +105,8 @@ class OperationCatalogTest {
     @Test
     fun `agent tools exclude stop and the watches`() {
         val tools = Catalog.agentTools.map { it.name }
-        assertTrue("daemon.stop" !in tools && "network.watch" !in tools && "apps.watch" !in tools && "timeline.watch" !in tools && "layout.watch" !in tools && "agents.redaction.set" !in tools, "the setting is changed from the plugin, not offered to agents")
-        assertEquals(Catalog.all.size - 6, tools.size)
+        assertTrue("daemon.stop" !in tools && "network.watch" !in tools && "apps.watch" !in tools && "timeline.watch" !in tools && "layout.watch" !in tools && "agents.redaction.set" !in tools && "network.storage.set" !in tools, "the setting is changed from the plugin, not offered to agents")
+        assertEquals(Catalog.all.size - 7, tools.size)
     }
 
     @Test

@@ -118,6 +118,16 @@ class DtaDaemon(
     private val hostStoreOpened = lazy { io.yamsergey.dta.daemon.store.SessionStores.open(dataDir, sessionKey, sessionRemover) }
     private val hostStore by hostStoreOpened
 
+    /** Feature 076: "Keep on disk" and what it does (B2 gives it the switch between the stores). */
+    internal val storage: io.yamsergey.dta.daemon.network.NetworkStorage = run {
+        val settings = io.yamsergey.dta.daemon.network.NetworkStorageSettings(dataDir, log)
+        io.yamsergey.dta.daemon.network.NetworkStorage(dataDir, settings, object : io.yamsergey.dta.daemon.network.StorageSwitching {
+            override val active get() = "session"
+            override suspend fun on() = throw io.yamsergey.dta.daemon.network.StorageSwitchException("starting", "turning on is not built yet")
+            override suspend fun off() = 0
+        })
+    }
+
     internal fun hostStoreForTest(): io.yamsergey.dta.daemon.store.HostStore = hostStore
 
     internal fun closeStore() {

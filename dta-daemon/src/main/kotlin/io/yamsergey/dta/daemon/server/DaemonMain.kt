@@ -60,7 +60,7 @@ object DaemonMain {
         server = DaemonServer(
             identity = identity,
             stateFile = StateFile(File(home, "daemon")),
-            dispatcher = OperationDispatcher(ops, selector, identity.version, agents),
+            dispatcher = OperationDispatcher(ops, selector, identity.version, agents, daemon.storage),
             ops = ops,
             selector = selector,
             status = { clients ->

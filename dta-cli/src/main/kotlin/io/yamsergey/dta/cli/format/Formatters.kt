@@ -60,6 +60,7 @@ class Formatters(private val style: Style) {
         "network.clear" -> "Cleared ${result.obj.long("clearedEntries")} entries." + (result.obj.obj("notKept")?.let { n ->
             " ${n.long("entries")} entries and ${n.long("bodies")} bodies were not on this computer yet and are gone: ${n.str("reason")}."
         } ?: "")
+        "network.storage", "network.storage.set" -> storage(result.obj)
         "network.history" -> history(result.obj)
         "network.history.set" -> result.obj.let { o ->
             "The device keeps ${bytes(o.long("keepBytes") ?: 0)} and warns above ${bytes(o.long("warnBytes") ?: 0)}; it removes what this computer archived, oldest first, until the history fits."
@@ -587,6 +588,17 @@ class Formatters(private val style: Style) {
             }
             append(style.paint("${bytes(o.long("bytes") ?: 0)} on disk; query with --archive, delete with dta archive delete", Token.INK_MUTED))
         }
+    }
+
+    /** Feature 076: where history is kept: the sentence, then the numbers. */
+    private fun storage(o: JsonObject): String = buildString {
+        append(o.str("statement") ?: "")
+        append("\nKeep on disk: ${if (o.bool("keepOnDisk")) "on" else "off"}; new history goes to the ${o.str("active")} store.")
+        o.obj("onDisk")?.takeIf { it.bool("exists") }?.let { d ->
+            append("\nOn disk: ${bytes(d.long("bytes") ?: 0)}, ${d.long("entries") ?: 0} entries" + (d.long("newestMs")?.let { ", newest ${time(it)}" } ?: ""))
+        }
+        o.obj("moved")?.let { m -> append("\nMoved ${m.long("entries")} entries and ${m.long("bodies")} bodies to disk in ${m.long("ms")} ms.") }
+        o.long("closedEpochs")?.let { append("\nClosed $it live epochs on disk; new history goes to a session store.") }
     }
 
     /** Feature 066: the app's history on the device and on this computer, and what deletes each archived part. */

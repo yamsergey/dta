@@ -32,10 +32,8 @@ class AgentSettings(private val home: File?, redaction: Boolean? = null) {
     /** Sets the setting; the next answer and the next event of a running subscription follow it. */
     @Synchronized fun setRedaction(on: Boolean) {
         if (home != null) {
-            home.mkdirs()
-            val tmp = File(home, "agents.json.tmp")
-            tmp.writeText(DtaJson.encodeToString(Stored.serializer(), Stored(on)))
-            Files.move(tmp.toPath(), settingsFile.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+            // Owner only, as the other files of the home (011 FR-012; found in 076).
+            io.yamsergey.dta.daemon.store.OwnerOnlyFiles.write(settingsFile, DtaJson.encodeToString(Stored.serializer(), Stored(on)))
         }
         redaction = on
         listeners.forEach { runCatching { it(on) } }
