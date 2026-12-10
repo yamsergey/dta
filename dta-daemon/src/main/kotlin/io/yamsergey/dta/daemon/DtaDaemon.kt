@@ -81,9 +81,27 @@ class DtaDaemon(
     private val flows = io.yamsergey.dta.daemon.timeline.FlowStore(dataDir)
     private val injectedTooling = io.yamsergey.dta.daemon.inject.InjectedTooling(dataDir)
 
+    /**
+     * Feature 076: the history of this run lives in a session store, encrypted with a key made here
+     * and held only in memory. A session folder left by an earlier run is unreadable and is removed
+     * now, before anything is written.
+     */
+    private val sessionKey = io.yamsergey.dta.daemon.store.SessionKey.generate()
+    private val sessionRemover = io.yamsergey.dta.daemon.store.DirRemover()
+
+    init {
+        io.yamsergey.dta.daemon.store.SessionStores.removeLeftover(dataDir, sessionRemover)
+    }
+
     /** The host's network store (feature 011): opened on first use, one per daemon. */
-    private val hostStoreOpened = lazy { io.yamsergey.dta.daemon.store.HostStore(java.io.File(dataDir, "store")) }
+    private val hostStoreOpened = lazy { io.yamsergey.dta.daemon.store.SessionStores.open(dataDir, sessionKey, sessionRemover) }
     private val hostStore by hostStoreOpened
+
+    internal fun hostStoreForTest(): io.yamsergey.dta.daemon.store.HostStore = hostStore
+
+    internal fun closeStore() {
+        if (hostStoreOpened.isInitialized()) runCatching { hostStore.close() }
+    }
 
     /** Feature 071: why the archive was made anew when it was opened, for `daemon.status`; null when not, or not opened yet. */
     internal fun archiveStartedOver(): String? = if (hostStoreOpened.isInitialized()) hostStore.startedOver else null
@@ -928,6 +946,7 @@ class DtaDaemon(
         webCaptures.values.forEach { runCatching { it.stop() } }
         background.cancel()
         connections.shutdown()
+        closeStore()
     }
 
     // --- Feature 008: what the daemon process serves besides the per-app operations.

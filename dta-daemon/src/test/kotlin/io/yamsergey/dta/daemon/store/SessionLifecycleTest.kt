@@ -43,7 +43,7 @@ class SessionLifecycleTest {
         assertEquals(1, d.hostStoreForTest().entries(d.hostStoreForTest().liveEpoch("dev1", "io.example")!!.id).size)
         waitUntil("the removal of the old folder") { home.list()!!.none { DirRemover.REMOVING in it } }
         assertTrue(home.walkTopDown().none { it.isFile && it.name == "old-body" })
-        d.close()
+        d.closeStore()
     }
 
     @Test
@@ -58,7 +58,7 @@ class SessionLifecycleTest {
             assertFailsWith<SQLException> { HostStore(File(copy, "session")) }
         } finally {
             copy.deleteRecursively()
-            d.close()
+            d.closeStore()
         }
     }
 
@@ -69,7 +69,7 @@ class SessionLifecycleTest {
         // Not closed, as after a crash: its files stay, and the next start deletes them.
         val second = daemon()
         assertEquals(null, second.hostStoreForTest().liveEpoch("dev1", "io.example"), "nothing of the run before")
-        first.close()
-        second.close()
+        first.closeStore()
+        second.closeStore()
     }
 }
