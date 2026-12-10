@@ -106,7 +106,7 @@ class NetworkCapabilityTest {
             attachFailure = null,
             libraries = listOf(
                 LibraryState("okhttp3", present = true, installFailure = null),
-                NetworkCapability.probeGrpc(javaClass.classLoader),
+                NetworkCapability.probeGrpc(javaClass.classLoader!!),
             ),
             bounds = bounds,
         )
