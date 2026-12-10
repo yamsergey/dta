@@ -6,6 +6,9 @@ import java.io.File
 class DtaHome(val root: File) {
     val daemonDir: File get() = File(root, "daemon")
 
+    /** Short-lived files (bodies handed to an agent or the plugin, export scratch): `<home>/tmp`, D-179. */
+    val scratch: DtaScratch get() = DtaScratch(File(root, "tmp"))
+
     companion object {
         fun resolve(
             env: Map<String, String> = System.getenv(),
