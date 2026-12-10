@@ -27,6 +27,9 @@ object DaemonMain {
 
     @JvmStatic
     fun main(args: Array<String>) {
+        // First thing: a SIGINT/SIGHUP that arrives while the daemon is still starting must not kill it (D-180).
+        runCatching { Signal.handle(Signal("INT")) { log("ignoring SIGINT") } }
+        runCatching { Signal.handle(Signal("HUP")) { log("ignoring SIGHUP") } }
         val opts = args.toList().chunked(2).filter { it.size == 2 }.associate { (k, v) -> k.removePrefix("--") to v }
         val home = File(opts["home"] ?: "${System.getProperty("user.home")}/.dta")
         val identity = VersionIdentity(opts["version"] ?: "dev", opts["build"] ?: "unknown", PROTOCOL_VERSION, opts["content"]?.takeIf { it != "-" } ?: "")
@@ -75,6 +78,8 @@ object DaemonMain {
             },
             onStop = ::shutdown,
         )
+        // SIGTERM needs the server to stop; until it is installed the default (exit) applies.
+        runCatching { Signal.handle(Signal("TERM")) { Thread { shutdown("terminated (SIGTERM)") }.start() } }
         server.start()
         log("listening on 127.0.0.1:${server.port}")
 
@@ -89,10 +94,6 @@ object DaemonMain {
                 if (owner != me && ProcessHandle.of(owner).map { it.isAlive }.orElse(false)) shutdown("another DTA daemon (pid $owner) serves $home")
             }
         }
-
-        runCatching { Signal.handle(Signal("INT")) { log("ignoring SIGINT") } }
-        runCatching { Signal.handle(Signal("HUP")) { log("ignoring SIGHUP") } }
-        runCatching { Signal.handle(Signal("TERM")) { Thread { shutdown("terminated (SIGTERM)") }.start() } }
 
         stopped.await()
         log("stopped")
