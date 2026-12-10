@@ -999,6 +999,18 @@ object Catalog {
         OperationSpec(
             "daemon.status", "The DTA service: version, uptime, adb, connected clients, devices and open app connections.", Scope.NONE,
         ),
+        OperationSpec(
+            "network.storage",
+            "Where the network history is kept: in a session store that only this DTA run can read (the default), or on disk when \"Keep on disk\" is on, and what history on disk holds. The setting is changed from the plugin's settings only.",
+            Scope.NONE,
+        ),
+        OperationSpec(
+            "network.storage.set",
+            "Turn \"Keep on disk\" on or off. Only the Android Studio plugin may do this: from here it is refused, so an agent cannot make DTA write history to disk.",
+            Scope.NONE,
+            listOf(ParamSpec("keepOnDisk", ParamType.BOOLEAN, "true to keep the network history on disk, false to keep it only while DTA runs (the default).", required = true)),
+            cliOnly = true,
+        ),
         OperationSpec("daemon.stop", "Stop the DTA service (it starts again with the next command).", Scope.NONE, cliOnly = true),
         OperationSpec(
             "agents.redaction",

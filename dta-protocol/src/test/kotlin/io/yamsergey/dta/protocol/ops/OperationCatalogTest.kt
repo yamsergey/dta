@@ -45,7 +45,7 @@ class OperationCatalogTest {
                 "web.capture", "web.status", "web.reload", "web.devtools",
                 "timeline.flow.start", "timeline.enabled", "timeline.flow.end", "timeline.flow.list", "timeline.flow.rename", "timeline.flow.remove",
                 "state.current", "state.graph", "state.path",
-                "daemon.status", "daemon.stop", "agents.redaction", "agents.redaction.set",
+                "daemon.status", "daemon.stop", "agents.redaction", "agents.redaction.set", "network.storage", "network.storage.set",
                 "data.list", "data.db.schema", "data.db.query", "data.db.exec",
                 "data.prefs.read", "data.prefs.set", "data.prefs.remove", "data.proto.read", "data.proto.write",
                 "data.files.list", "data.files.read", "data.files.write", "data.files.mkdir", "data.files.delete",

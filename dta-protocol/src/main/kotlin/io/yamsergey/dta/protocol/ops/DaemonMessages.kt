@@ -170,6 +170,8 @@ object DaemonEvents {
     const val CLIENTS = "daemon.clients"
     /** The agents' redaction setting changed (user decision 2026-11-27, D-121): data `subscription`, `redaction` (true: masked). To IDE clients that watch it. */
     const val AGENTS_REDACTION = "agents.redaction.changed"
+    /** Feature 076: where history is kept changed: data `subscription`, `storage` (NetworkStorageStatus). To IDE clients that watch it. */
+    const val NETWORK_STORAGE = "network.storage.changed"
     const val REPLACED = "daemon.replaced"
     const val STOPPING = "daemon.stopping"
 }
@@ -210,6 +212,9 @@ object DaemonMethods {
     /** The agents' redaction setting now and at every change (`agents.redaction.changed` events); the plugin only (an IDE client). */
     const val AGENTS_REDACTION_SUBSCRIBE = "agents.redaction.watch"
     const val AGENTS_REDACTION_UNSUBSCRIBE = "agents.redaction.unwatch"
+    /** Feature 076: where history is kept, now and at every change (`network.storage.changed` events); the plugin only (an IDE client). */
+    const val NETWORK_STORAGE_SUBSCRIBE = "network.storage.watch"
+    const val NETWORK_STORAGE_UNSUBSCRIBE = "network.storage.unwatch"
     /** Feature 073: a stdio MCP client says its agent's name ({name, version?}). */
     const val CLIENT_NAME = "client.name"
     /** Feature 073: the plugin's HTTP server reports its agent sessions ({sessions: [{name, version, since}], server}). */
