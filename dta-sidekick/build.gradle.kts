@@ -18,6 +18,9 @@ android {
 
     ndkVersion = "28.2.13676358"
 
+    // D-184: the compose runtime calls android.os.Trace; a real Recomposer runs in a JVM test.
+    testOptions { unitTests.isReturnDefaultValues = true }
+
     defaultConfig {
         minSdk = 24
         consumerProguardFiles("consumer-rules.pro")
