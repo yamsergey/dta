@@ -15,7 +15,7 @@ import io.yamsergey.dta.protocol.network.NetworkEntry
  * pending again.
  */
 class WordIndexer(
-    private val store: HostStore,
+    private val store: io.yamsergey.dta.daemon.store.HistoryStore,
     private val deviceKey: String,
     private val packageName: String,
     private val epochs: () -> List<String>,
@@ -40,7 +40,7 @@ class WordIndexer(
         for (p in pending) {
             // A body that cannot be read now is read by the answers, as without an index.
             val t = runCatching { text(p.epochId, p.entry) }.getOrElse { IndexText.Result("", cut = true) }
-            writes += WordWrite(p.rowid, p.mark, t.text, t.cut)
+            writes += WordWrite(p.rowid, p.mark, t.text, t.cut, p.epochId)
             if ((nanoTime() - start) / 1_000_000 >= budgetMs) break
         }
         store.putWords(writes)

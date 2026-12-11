@@ -133,6 +133,13 @@ class DaemonClient private constructor(private val timeout: Duration) {
         subscription(DaemonMethods.AGENTS_REDACTION_SUBSCRIBE, DaemonMethods.AGENTS_REDACTION_UNSUBSCRIBE, setOf(DaemonEvents.AGENTS_REDACTION), JsonObject(emptyMap()))
 
     /**
+     * Where history is kept (`network.storage.watch`, the plugin's own connection only): the first element is
+     * `{"selection": Selected}` whose result holds the `network.storage` answer; then each change's data (`subscription`, `storage`).
+     */
+    fun storageEvents(): Flow<JsonObject> =
+        subscription(DaemonMethods.NETWORK_STORAGE_SUBSCRIBE, DaemonMethods.NETWORK_STORAGE_UNSUBSCRIBE, setOf(DaemonEvents.NETWORK_STORAGE), JsonObject(emptyMap()))
+
+    /**
      * The app's timeline as it happens (`timeline.watch`, features 015/016). The first element is
      * `{"selection": Selected}`; then each `timeline.event`'s data (`subscription`, `device`, `app`, `event`).
      */

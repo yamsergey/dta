@@ -19,16 +19,20 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /** Feature 069 A1: what a query narrows by is written with each entry, from the entry itself. */
-class HostStoreColumnsTest {
+open class HostStoreColumnsTest {
     @TempDir
     lateinit var dir: File
+
+    /** Feature 076 A1: the medium the store lives on; [HostStoreMediumTest] runs this class on the session medium too. */
+    protected open fun newMedium(): StoreMedium = DiskMedium(dir)
+    protected val medium: StoreMedium by lazy { newMedium() }
 
     private val stores = mutableListOf<HostStore>()
 
     @AfterEach
     fun close() = stores.forEach { it.close() }
 
-    private fun store() = HostStore(dir).also { stores += it }
+    private fun store() = HostStore(medium).also { stores += it }
     private val device = DeviceIdentity("dev1", "emulator-5554")
     private val v14 = InstallationInfo("1.4.0", 14, 100, "aa")
 
@@ -36,7 +40,7 @@ class HostStoreColumnsTest {
         LinkEntry(id, "r1-1", time, uri = uri, activity = "MainActivity", delivery = io.yamsergey.dta.protocol.network.LinkDelivery.COLD_START)
 
     private fun <T> sql(query: String, vararg args: Any?, map: (java.sql.ResultSet) -> T): List<T> =
-        DriverManager.getConnection("jdbc:sqlite:${File(dir, "dta.db").path}").use { c ->
+        medium.connect(File(dir, "dta.db")).use { c ->
             c.prepareStatement(query).use { st ->
                 args.forEachIndexed { i, a -> st.setObject(i + 1, a) }
                 st.executeQuery().use { r -> buildList { while (r.next()) add(map(r)) } }
@@ -117,11 +121,11 @@ class HostStoreColumnsTest {
 
     @Test
     fun `an archive of format 1 is started over`() {
-        DriverManager.getConnection("jdbc:sqlite:${File(dir, "dta.db").path}").use { c ->
+        medium.connect(File(dir, "dta.db")).use { c ->
             c.createStatement().use { it.execute("CREATE TABLE entry(x)"); it.execute("PRAGMA user_version=1") }
         }
         val s = store()
         assertTrue(s.startedOver != null)
-        assertEquals(listOf(4), sql("PRAGMA user_version") { it.getInt(1) })
+        assertEquals(listOf(5), sql("PRAGMA user_version") { it.getInt(1) })
     }
 }

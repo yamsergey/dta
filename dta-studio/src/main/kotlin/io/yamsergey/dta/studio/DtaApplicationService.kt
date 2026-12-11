@@ -20,7 +20,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  * closes the connection; the daemon keeps running for its other clients.
  */
 @Service(Service.Level.APP)
-class DtaApplicationService(scope: CoroutineScope) : Disposable {
+class DtaApplicationService(private val scope: CoroutineScope) : Disposable {
     val version: VersionInfo = VersionInfo.current()
     val session = DaemonSession(
         connect = { connect(ClientKind.IDE) },
@@ -29,11 +29,13 @@ class DtaApplicationService(scope: CoroutineScope) : Disposable {
         // names, followed until it ends, and the one a replacement names, awaited before reconnecting.
         conflicting = { DaemonLauncher(version = version, spawner = { _, _, _ -> error("following never starts a daemon") }).existing(ClientKind.IDE) },
     )
+    /** Feature 076: where history is kept, followed over this IDE's connection; the Network tab's switch and Settings show it. */
+    val storage = io.yamsergey.dta.studio.network.NetworkStorageController({ (session.state.value as? DaemonSession.State.Connected)?.client }, scope)
     private val started = AtomicBoolean(false)
 
     /** Starts (or joins) the daemon the first time any project needs it. */
     fun ensureStarted() {
-        if (started.compareAndSet(false, true)) session.start()
+        if (started.compareAndSet(false, true)) { session.start(); storage.follow() }
     }
 
     /** Connects to (or starts) the shared daemon as a client of [kind]: the tool window, or the agent server. */

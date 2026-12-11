@@ -50,7 +50,7 @@ import kotlinx.serialization.json.put
  * An app without storage answers itself, as before (memory-only fallback, FR-011).
  */
 class HostIndex(
-    private val store: HostStore,
+    private val store: io.yamsergey.dta.daemon.store.HistoryStore,
     private val device: DeviceIdentity,
     private val packageName: String,
     private val clock: () -> Long = System::currentTimeMillis,
@@ -136,7 +136,21 @@ class HostIndex(
     private val mutex = Mutex()
     /** Feature 068: catch-ups an answer started and did not wait for. */
     private val background = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
-    @Volatile private var epoch: Epoch? = null
+    @Volatile private var epochHeld: Epoch? = null
+
+    /**
+     * The live epoch. When "Keep on disk" was turned off its epoch on disk was closed and a session epoch
+     * continues it (feature 076): the next read takes that one, and what was read of the old one is dropped.
+     */
+    private var epoch: Epoch?
+        get() {
+            val held = epochHeld ?: return null
+            val next = store.successorOf(held.id) ?: return held
+            epochHeld = next
+            resetLive()
+            return next
+        }
+        set(value) { epochHeld = value }
     @Volatile private var context: HistoryContext? = null
     private var lag = 0L
     /** Entries the device cleared that the host never read, known when the clear went through the daemon. */
@@ -1200,11 +1214,11 @@ class HostIndex(
             return
         }
         val app = connection()
-        val partial = store.partialFile(e.id, entryId, part)
+        val partial = store.partial(e.id, entryId, part)
         val partName = DtaJson.encodeToJsonElement(BodyPart.serializer(), part).jsonPrimitive.content
         try {
             while (true) {
-                val offset = partial.length()
+                val offset = partial.size
                 val started = clock()
                 val response = app.requestFull(
                     "network_body_range",
@@ -1216,11 +1230,11 @@ class HostIndex(
                     },
                 )
                 val range = DtaJson.decodeFromJsonElement(BodyRangeResult.serializer(), response.result)
-                java.io.FileOutputStream(partial, true).use { out -> response.binaryPayloads.forEach(out::write) }
+                response.binaryPayloads.forEach(partial::append)
                 paced(range.bytes, clock() - started)
-                if (range.bytes <= 0 || partial.length() >= range.totalBytes) break
+                if (range.bytes <= 0 || partial.size >= range.totalBytes) break
             }
-            partial.inputStream().use { store.putBody(e.id, entryId, part, it) }
+            partial.input().use { store.putBody(e.id, entryId, part, it) }
             partial.delete()
             copied.tryEmit(entryId)
         } catch (lost: ConnectionLostException) {

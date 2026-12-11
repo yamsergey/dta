@@ -66,13 +66,16 @@ class DtaDaemon(
     private val adbUnavailableReason: String? = null,
     /** This DTA as told to apps' sidekicks and in messages about them (feature 036). */
     private val selfVersion: String = "dev",
+    /** Lines for the daemon's log (what it cleared, what it could not do). */
+    private val log: (String) -> Unit = {},
 ) {
     constructor(
         adb: AdbExec = AdbExec(),
         requestTimeout: Duration = 10.seconds,
         dataDir: java.io.File = defaultHome(),
         selfVersion: String = "dev",
-    ) : this({ args -> adb.run(*args.toTypedArray()) }, adb.binaryPath, requestTimeout, dataDir, selfVersion = selfVersion)
+        log: (String) -> Unit = {},
+    ) : this({ args -> adb.run(*args.toTypedArray()) }, adb.binaryPath, requestTimeout, dataDir, selfVersion = selfVersion, log = log)
 
     private val schemas = SchemaRegistry(dataDir)
     /** Feature 039: the user's WebSocket message format rules; every text message returned carries the envelope they read. */
@@ -81,9 +84,65 @@ class DtaDaemon(
     private val flows = io.yamsergey.dta.daemon.timeline.FlowStore(dataDir)
     private val injectedTooling = io.yamsergey.dta.daemon.inject.InjectedTooling(dataDir)
 
-    /** The host's network store (feature 011): opened on first use, one per daemon. */
-    private val hostStoreOpened = lazy { io.yamsergey.dta.daemon.store.HostStore(java.io.File(dataDir, "store")) }
+    /**
+     * Feature 076: the history of this run lives in a session store, encrypted with a key made here
+     * and held only in memory, or on disk when "Keep on disk" is on. A session folder left by an
+     * earlier run is unreadable and is removed before anything is written.
+     */
+    private val sessionKey = io.yamsergey.dta.daemon.store.SessionKey.generate()
+    private val storageSettings = io.yamsergey.dta.daemon.network.NetworkStorageSettings(dataDir, log)
+    /** History on disk opened at the start (to clear an old format): the stores use it, it is not opened again. */
+    private var earlyDisk: io.yamsergey.dta.daemon.store.HostStore? = null
+
+    init {
+        io.yamsergey.dta.daemon.store.SessionStores.removeLeftover(dataDir)
+        clearOldDiskHistory(dataDir)
+    }
+
+    /**
+     * Feature 076 (FR-012): a history on disk of an older format is cleared when DTA starts, and the
+     * log says once what went. The store opens, and closes at once: it is not used while "Keep on
+     * disk" is off.
+     */
+    private fun clearOldDiskHistory(dataDir: java.io.File) {
+        val folder = java.io.File(dataDir, "store")
+        if (storageSettings.keepOnDisk || !java.io.File(folder, "dta.db").isFile) return
+        try {
+            earlyDisk = io.yamsergey.dta.daemon.store.HostStore(folder).also { old -> old.startedOver?.let(log) }
+        } catch (e: io.yamsergey.dta.daemon.store.NewerStoreException) {
+            log("history on disk not read: ${e.message}")
+        } catch (e: Exception) {
+            log("history on disk could not be opened: ${e.message}")
+        }
+    }
+
+    /** The stores and the switch between them: opened on first use, one per daemon. */
+    private val storageSwitchOpened = lazy {
+        io.yamsergey.dta.daemon.network.StorageSwitch.start(dataDir, sessionKey, storageSettings.keepOnDisk, openedDisk = earlyDisk).also { sw ->
+            sw.store.startedOver?.let(log)
+        }
+    }
+    private val storageSwitch by storageSwitchOpened
+
+    /** Feature 076: "Keep on disk" and what it does. */
+    internal val storage: io.yamsergey.dta.daemon.network.NetworkStorage = io.yamsergey.dta.daemon.network.NetworkStorage(
+        dataDir, storageSettings,
+        object : io.yamsergey.dta.daemon.network.StorageSwitching {
+            override val active get() = if (storageSwitchOpened.isInitialized()) storageSwitch.active else if (storageSettings.keepOnDisk) "disk" else "session"
+            override suspend fun on() = storageSwitch.on()
+            override suspend fun off() = storageSwitch.off()
+        },
+    )
+
+    /** The host's network history (feature 011): opened on first use. */
+    private val hostStoreOpened = lazy { storageSwitch.store as io.yamsergey.dta.daemon.store.HistoryStore }
     private val hostStore by hostStoreOpened
+
+    internal fun hostStoreForTest(): io.yamsergey.dta.daemon.store.HistoryStore = hostStore
+
+    internal fun closeStore() {
+        if (storageSwitchOpened.isInitialized()) runCatching { storageSwitch.store.close() } else runCatching { earlyDisk?.close() }
+    }
 
     /** Feature 071: why the archive was made anew when it was opened, for `daemon.status`; null when not, or not opened yet. */
     internal fun archiveStartedOver(): String? = if (hostStoreOpened.isInitialized()) hostStore.startedOver else null
@@ -928,6 +987,7 @@ class DtaDaemon(
         webCaptures.values.forEach { runCatching { it.stop() } }
         background.cancel()
         connections.shutdown()
+        closeStore()
     }
 
     // --- Feature 008: what the daemon process serves besides the per-app operations.
@@ -975,8 +1035,8 @@ class DtaDaemon(
         private const val MAX_MATCHED_BODY = 64 * 1024
 
         /** A daemon whose device operations fail with [reason] (adb not found); everything else works. */
-        fun withoutAdb(reason: String, dataDir: java.io.File): DtaDaemon =
-            DtaDaemon({ throw AdbUnavailableException(reason) }, null, dataDir = dataDir, adbUnavailableReason = reason)
+        fun withoutAdb(reason: String, dataDir: java.io.File, log: (String) -> Unit = {}): DtaDaemon =
+            DtaDaemon({ throw AdbUnavailableException(reason) }, null, dataDir = dataDir, adbUnavailableReason = reason, log = log)
     }
 }
 

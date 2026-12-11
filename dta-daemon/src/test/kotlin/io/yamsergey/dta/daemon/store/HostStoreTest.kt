@@ -20,16 +20,20 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /** 011 T004: the host store — epochs, entries, bodies by content, delete, privacy. */
-class HostStoreTest {
+open class HostStoreTest {
     @TempDir
     lateinit var dir: File
+
+    /** Feature 076 A1: the medium the store lives on; [HostStoreMediumTest] runs this class on the session medium too. */
+    protected open fun newMedium(): StoreMedium = DiskMedium(dir)
+    protected val medium: StoreMedium by lazy { newMedium() }
 
     private val stores = mutableListOf<HostStore>()
 
     @AfterEach
     fun close() = stores.forEach { it.close() }
 
-    private fun store(bodies: BodyStore? = null) = (if (bodies == null) HostStore(dir) else HostStore(dir, bodies)).also { stores += it }
+    private fun store(bodies: BodyStore? = null) = (if (bodies == null) HostStore(medium) else HostStore(medium, bodies = bodies)).also { stores += it }
 
     private val device = DeviceIdentity(key = "dev1", serial = "emulator-5554", model = "Pixel 8", release = "16")
     private val v14 = InstallationInfo(versionName = "1.4.0", versionCode = 14, lastUpdateMs = 100, signingSha256 = "aa")
@@ -208,7 +212,7 @@ class HostStoreTest {
         assertEquals(Triple(3 to 55L, 1, 3), counts(s, a.id), "another epoch's delete changes nothing here")
     }
 
-    private fun epochColumns(epochId: String) = java.sql.DriverManager.getConnection("jdbc:sqlite:${File(dir, "dta.db").path}").use { c ->
+    private fun epochColumns(epochId: String) = medium.connect(File(dir, "dta.db")).use { c ->
         c.prepareStatement("SELECT entries, body_bytes, not_archived FROM epoch WHERE id=?").use { st ->
             st.setString(1, epochId)
             st.executeQuery().use { r -> r.next(); Triple(r.getInt(1), r.getLong(2), r.getInt(3)) }

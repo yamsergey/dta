@@ -48,6 +48,7 @@ object ArchiveSessions {
         EpochCloseReason.REINSTALLED -> "reinstalled"
         EpochCloseReason.NEW_BUILD -> "new build"
         EpochCloseReason.ROLLED_BACK -> "rolled back"
+        EpochCloseReason.STORAGE_SWITCHED -> "Keep on disk turned off"
         EpochCloseReason.UNKNOWN, null -> null
     }
 

@@ -86,6 +86,7 @@ class DaemonServer(
     init {
         // D-121: a change of the agents' setting reaches every plugin connection that watches it.
         dispatcher.agents.onChange { on -> sessions.forEach { it.pushRedaction(on) } }
+        dispatcher.storage.onChange { status -> sessions.forEach { it.pushStorage(status) } }
     }
     private val stopping = AtomicBoolean(false)
     private lateinit var serverSocket: ServerSocket
@@ -183,6 +184,30 @@ class DaemonServer(
             }
         }
 
+        /** Feature 076: this connection's `network.storage.watch` subscriptions. */
+        private val storageSubs = ConcurrentHashMap.newKeySet<String>()
+
+        fun pushStorage(status: io.yamsergey.dta.protocol.network.NetworkStorageStatus) {
+            storageSubs.toList().forEach { id ->
+                if (subscriptions[id]?.isActive != true) { storageSubs -= id; return@forEach }
+                send(Event(name = DaemonEvents.NETWORK_STORAGE, seq = seq.incrementAndGet(), data = buildJsonObject {
+                    put("subscription", id)
+                    put("storage", DtaJson.encodeToJsonElement(io.yamsergey.dta.protocol.network.NetworkStorageStatus.serializer(), status))
+                }))
+            }
+        }
+
+        private fun subscribeStorage(request: Request) {
+            if (hello?.client != io.yamsergey.dta.protocol.ops.ClientKind.IDE) {
+                error(request.id, io.yamsergey.dta.protocol.ops.ClientErrorCodes.NOT_AVAILABLE, "${DaemonMethods.NETWORK_STORAGE_SUBSCRIBE} is the Android Studio plugin's: where history is kept is not for agents to follow")
+                return
+            }
+            val id = "s${subscriptionIds.incrementAndGet()}"
+            subscriptions[id] = kotlinx.coroutines.Job()
+            storageSubs += id
+            respond(request.id, DtaJson.encodeToJsonElement(Selected.serializer(), Selected(null, DtaJson.encodeToJsonElement(io.yamsergey.dta.protocol.network.NetworkStorageStatus.serializer(), dispatcher.storage.status()).let { JsonObject((it as JsonObject) + ("subscription" to JsonPrimitive(id))) })))
+        }
+
         private fun subscribeRedaction(request: Request) {
             if (hello?.client != io.yamsergey.dta.protocol.ops.ClientKind.IDE) {
                 error(request.id, io.yamsergey.dta.protocol.ops.ClientErrorCodes.NOT_AVAILABLE, "${DaemonMethods.AGENTS_REDACTION_SUBSCRIBE} is the Android Studio plugin's: the agents' setting is not for agents to follow")
@@ -264,6 +289,7 @@ class DaemonServer(
                 DaemonMethods.SELECTION_SUBSCRIBE -> scope.launch { subscribeSelection(request) }
                 DaemonMethods.CLIENTS_SUBSCRIBE -> subscribeClients(request)
                 DaemonMethods.AGENTS_REDACTION_SUBSCRIBE -> subscribeRedaction(request)
+                DaemonMethods.NETWORK_STORAGE_SUBSCRIBE -> subscribeStorage(request)
                 DaemonMethods.CLIENT_NAME -> clientName(request)
                 DaemonMethods.CLIENT_SESSIONS -> clientSessions(request)
                 DaemonMethods.NETWORK_FIND -> scope.launch { find(request) }
@@ -286,7 +312,7 @@ class DaemonServer(
                     if (call != null) { cancelled += id; call.cancel() }
                     respond(request.id, buildJsonObject { put("cancelled", call != null) })
                 }
-                DaemonMethods.NETWORK_UNSUBSCRIBE, DaemonMethods.APPS_UNSUBSCRIBE, DaemonMethods.TIMELINE_UNSUBSCRIBE, DaemonMethods.LAYOUT_UNSUBSCRIBE, DaemonMethods.SELECTION_UNSUBSCRIBE, DaemonMethods.CLIENTS_UNSUBSCRIBE, DaemonMethods.AGENTS_REDACTION_UNSUBSCRIBE -> {
+                DaemonMethods.NETWORK_UNSUBSCRIBE, DaemonMethods.APPS_UNSUBSCRIBE, DaemonMethods.TIMELINE_UNSUBSCRIBE, DaemonMethods.LAYOUT_UNSUBSCRIBE, DaemonMethods.SELECTION_UNSUBSCRIBE, DaemonMethods.CLIENTS_UNSUBSCRIBE, DaemonMethods.AGENTS_REDACTION_UNSUBSCRIBE, DaemonMethods.NETWORK_STORAGE_UNSUBSCRIBE -> {
                     val id = (request.params?.get("subscription") as? JsonPrimitive)?.content
                     subscriptions.remove(id)?.cancel()
                     id?.let { networkTargets.remove(it) }

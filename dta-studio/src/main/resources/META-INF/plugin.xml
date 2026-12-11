@@ -29,6 +29,10 @@ network scripts, and give coding agents the same tools over a local MCP server.<
                                  id="io.yamsergey.dta.settings.agents"
                                  displayName="Agents"
                                  instance="io.yamsergey.dta.studio.settings.AgentsConfigurable"/>
+        <applicationConfigurable parentId="io.yamsergey.dta.settings"
+                                 id="io.yamsergey.dta.settings.networkhistory"
+                                 displayName="Network history"
+                                 instance="io.yamsergey.dta.studio.settings.NetworkHistoryConfigurable"/>
         <projectConfigurable parentId="io.yamsergey.dta.settings"
                              id="io.yamsergey.dta.settings.protobuf"
                              displayName="Protobuf"

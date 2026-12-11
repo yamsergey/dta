@@ -41,4 +41,6 @@ tasks.test {
     // Feature 069: the scale benchmark (DTA_BENCH) needs room for today's in-memory copy.
     maxHeapSize = System.getenv("DTA_TEST_HEAP") ?: "1g"
     testLogging { if (System.getenv("DTA_BENCH") != null) showStandardStreams = true }
+    // Feature 076: `-Pstore=session|disk` picks the medium ArchiveScaleBench runs on.
+    (findProperty("store") as? String)?.let { systemProperty("dta.bench.store", it) }
 }

@@ -75,6 +75,8 @@ class OperationDispatcher(
     private val version: String = "dev",
     /** Feature 072: the agents' setting; answers to agent kinds follow it. */
     val agents: io.yamsergey.dta.daemon.AgentSettings = io.yamsergey.dta.daemon.AgentSettings.inMemory(),
+    /** Feature 076: where history is kept; only the plugin changes it. */
+    val storage: io.yamsergey.dta.daemon.network.NetworkStorage = io.yamsergey.dta.daemon.network.NetworkStorage.inMemory(),
     /** D-179: where an export's bodies are held for a moment: the daemon's home, not java.io.tmpdir. */
     private val scratch: io.yamsergey.dta.client.DtaScratch = io.yamsergey.dta.client.DtaHome.resolve().scratch,
 ) {
@@ -104,6 +106,11 @@ class OperationDispatcher(
             if (c.kind != ClientKind.IDE) throw ClientException(ClientErrorCodes.NOT_AVAILABLE, AGENTS_SETTING_TEXT)
             agents.setRedaction(c.bool("redaction"))
             buildJsonObject { put("redaction", agents.redaction) }
+        },
+        "network.storage" to { _ -> encode(io.yamsergey.dta.protocol.network.NetworkStorageStatus.serializer(), storage.status()) },
+        "network.storage.set" to { c ->
+            if (c.kind != ClientKind.IDE) throw ClientException(ClientErrorCodes.NOT_AVAILABLE, STORAGE_SETTING_TEXT)
+            encode(io.yamsergey.dta.protocol.network.NetworkStorageStatus.serializer(), storage.set(c.bool("keepOnDisk")))
         },
         "capability.report" to { c -> encode(IdentityReport.serializer(), ops.capabilityReport(c.device, c.app)) },
         "layout.tree" to { c -> encode(LayoutCapture.serializer(), layout(c)) },
@@ -252,9 +259,10 @@ class OperationDispatcher(
                 c.string("epoch")?.let { DeleteTarget.Epoch(it) },
                 c.long("installation")?.let { DeleteTarget.Installation(it) },
                 c.string("packageName")?.takeIf { before == null }?.let { DeleteTarget.Package(it) },
-                before?.let { DeleteTarget.ClosedBefore(it, c.string("packageName")) },
+                before?.let { DeleteTarget.ClosedBefore(it, c.string("packageName"), diskOnly = c.string("store") == "disk") },
             )
             if (targets.size != 1) invalid("name exactly one of epoch, installation, packageName or closedBeforeMs")
+            if (c.string("store") != null && (c.string("store") != "disk" || before == null)) invalid("store: disk goes with closedBeforeMs")
             try {
                 encode(ArchiveDeletion.serializer(), ops.archiveDelete(targets.single(), c.bool("confirm")))
             } catch (e: LiveEpochException) {
@@ -624,6 +632,7 @@ class OperationDispatcher(
         )
 
         /** What a client other than the plugin is told when it tries to change the agents' setting. */
+        const val STORAGE_SETTING_TEXT = "Only the DTA plugin can change where history is kept (Settings › Tools › DTA › Network history)."
         const val AGENTS_SETTING_TEXT = "changed from the plugin's settings (Agents/MCP)"
     }
 

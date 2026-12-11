@@ -20,20 +20,24 @@ import kotlin.test.assertTrue
  * Feature 070 A1 (research R5): every write that changes what an entry can be found by leaves it
  * pending for the word index, in the same transaction; a delete takes its words with it.
  */
-class WordIndexStoreTest {
+open class WordIndexStoreTest {
     @TempDir
     lateinit var dir: File
+
+    /** Feature 076 A1: the medium the store lives on; [HostStoreMediumTest] runs this class on the session medium too. */
+    protected open fun newMedium(): StoreMedium = DiskMedium(dir)
+    protected val medium: StoreMedium by lazy { newMedium() }
 
     private val stores = mutableListOf<HostStore>()
 
     @AfterEach
     fun close() = stores.forEach { it.close() }
 
-    private fun store() = HostStore(dir).also { stores += it }
+    private fun store() = HostStore(medium).also { stores += it }
     private val device = DeviceIdentity("dev1", "emulator-5554")
 
     private fun <T> sql(query: String, vararg args: Any?, map: (java.sql.ResultSet) -> T): List<T> =
-        DriverManager.getConnection("jdbc:sqlite:${File(dir, "dta.db").path}").use { c ->
+        medium.connect(File(dir, "dta.db")).use { c ->
             c.prepareStatement(query).use { st ->
                 args.forEachIndexed { i, a -> st.setObject(i + 1, a) }
                 st.executeQuery().use { r -> buildList { while (r.next()) add(map(r)) } }
@@ -119,11 +123,11 @@ class WordIndexStoreTest {
 
     @Test
     fun `an archive of format 2 is started over`() {
-        DriverManager.getConnection("jdbc:sqlite:${File(dir, "dta.db").path}").use { c ->
+        medium.connect(File(dir, "dta.db")).use { c ->
             c.createStatement().use { it.execute("CREATE TABLE entry(x)"); it.execute("PRAGMA user_version=2") }
         }
         val s = store()
         assertTrue(s.startedOver?.contains("cleared") == true, "the latest rule on the way says why: ${s.startedOver}")
-        assertEquals(listOf(4), sql("PRAGMA user_version") { it.getInt(1) })
+        assertEquals(listOf(5), sql("PRAGMA user_version") { it.getInt(1) })
     }
 }

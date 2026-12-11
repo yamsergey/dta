@@ -73,6 +73,8 @@ class NetworkPanel(
     private val openHistory: () -> Unit = {},
     /** D-024: opens the Script tab (the script control's popup). */
     private val openScript: () -> Unit = {},
+    /** Feature 076: "Keep on disk", the switch after Export HAR; none in a panel that has no daemon connection. */
+    private val storage: io.yamsergey.dta.studio.network.NetworkStorageController? = null,
 ) : JPanel(BorderLayout()) {
     private val model = RowsModel()
     /** D-022: the Load older row, at the list's oldest edge — under the header when the oldest rows are on top, under the rows otherwise. */
@@ -302,7 +304,7 @@ class NetworkPanel(
     }
 
     /** Feature 043: the list's actions in a vertical strip at its left, as the IDE's Logcat and Run views have them. */
-    private val strip = ActionManager.getInstance().createActionToolbar("DtaNetworkList", DefaultActionGroup(
+    internal val stripActions = DefaultActionGroup(
         Act("Clear History…", AllIcons.Actions.GC) { clear() },
         Act("Network History…", AllIcons.Vcs.History) { openHistory() },
         Toggle("Pause", AllIcons.Actions.Pause, enabled = { last.archive == null }, on = { last.list.paused }) { network.list(if (it) LiveEvent.Pause else LiveEvent.Resume) },
@@ -314,12 +316,28 @@ class NetworkPanel(
         Act("Next Hit (Enter, F3)", AllIcons.Actions.NextOccurence, enabled = { last.applied.finds && last.hits.total > 0 }) { stepHit(forward = true) },
         com.intellij.openapi.actionSystem.Separator.getInstance(),
         ExportMenu(),
-    ), false).apply {
+        *listOfNotNull(storage?.let { c -> io.yamsergey.dta.studio.network.KeepOnDiskToggle(c) { text -> storageFailed(text) } }).toTypedArray(),
+    )
+    internal val strip = ActionManager.getInstance().createActionToolbar("DtaNetworkList", stripActions, false).apply {
         targetComponent = this@NetworkPanel
+        // No chevron hiding buttons at a short height (the Keep on disk switch is the last of nine): the strip scrolls instead.
+        layoutStrategy = com.intellij.openapi.actionSystem.toolbarLayout.ToolbarLayoutStrategy.NOWRAP_STRATEGY
         component.isOpaque = false
         component.border = JBUI.Borders.emptyRight(2)
     }
+    /** The strip in a scroll pane: when the list is short the strip scrolls, never loses a button. */
+    internal val stripScroll = com.intellij.ui.components.JBScrollPane(strip.component, javax.swing.ScrollPaneConstants.VERTICAL_SCROLLBAR_AS_NEEDED, javax.swing.ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER).apply {
+        border = JBUI.Borders.empty()
+        isOpaque = false
+        viewport.isOpaque = false
+    }
     private var last = NetworkViewState()
+
+    /** Feature 076: a change of "Keep on disk" that failed says why and that nothing changed. */
+    private fun storageFailed(text: String) {
+        com.intellij.notification.NotificationGroupManager.getInstance().getNotificationGroup("DTA history")
+            .createNotification("Keep on disk", text, com.intellij.notification.NotificationType.WARNING).notify(project)
+    }
 
     init {
         // Switching to the tab or activating the window focuses the list, never the query line:
@@ -358,7 +376,7 @@ class NetworkPanel(
         bindQuery()
         val master = JPanel(BorderLayout()).apply {
             add(JPanel(BorderLayout()).apply { add(toolbar, BorderLayout.NORTH); add(statements, BorderLayout.CENTER); add(webStatus, BorderLayout.SOUTH) }, BorderLayout.NORTH)
-            add(strip.component, BorderLayout.WEST)
+            add(stripScroll, BorderLayout.WEST)
             add(JPanel(BorderLayout()).apply { add(scroll, BorderLayout.CENTER); add(olderBottom, BorderLayout.SOUTH) }, BorderLayout.CENTER)
             // Feature 043: what the list shows and what the filters hid sit under it.
             // In one line when it fits, else "N new below" under the caption: never over it.
@@ -416,6 +434,9 @@ class NetworkPanel(
         Keyboard.bind(this, ViewKey.COPY) { copySelected() }
         Keyboard.bind(this, ViewKey.OPEN) { detail.requestFocusInWindow() }
         Keyboard.bind(this, ViewKey.BACK) { table.requestFocusInWindow() }
+
+        // Feature 076: the switch follows the daemon's setting, whoever changes it.
+        storage?.let { c -> scope.launch { c.state.collect { withContext(Dispatchers.Main) { strip.updateActionsAsync() } } } }
 
         scope.launch {
             // At most one repaint per 100 ms however fast entries arrive (SC-002): a StateFlow keeps only the latest.

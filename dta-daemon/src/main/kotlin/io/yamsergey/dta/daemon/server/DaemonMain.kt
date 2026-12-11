@@ -37,10 +37,10 @@ object DaemonMain {
         log("starting ${identity.display}, home $home, pid ${ProcessHandle.current().pid()}")
 
         val daemon = try {
-            DtaDaemon(AdbExec(), dataDir = home, selfVersion = "${identity.version} (build ${identity.build})")
+            DtaDaemon(AdbExec(), dataDir = home, selfVersion = "${identity.version} (build ${identity.build})", log = ::log)
         } catch (e: IllegalStateException) {
             log("adb unavailable: ${e.message}")
-            DtaDaemon.withoutAdb(e.message ?: "adb not found", home)
+            DtaDaemon.withoutAdb(e.message ?: "adb not found", home, ::log)
         }
         // Feature 072: the fingerprints of masked values are made under this home's key; the setting lives in the same home.
         // D-179: short-lived files live in <home>/tmp; what a use left behind goes after a day, at start and every hour.
@@ -68,7 +68,7 @@ object DaemonMain {
         server = DaemonServer(
             identity = identity,
             stateFile = StateFile(File(home, "daemon")),
-            dispatcher = OperationDispatcher(ops, selector, identity.version, agents, scratch),
+            dispatcher = OperationDispatcher(ops, selector, identity.version, agents, storage = daemon.storage, scratch = scratch),
             ops = ops,
             selector = selector,
             status = { clients ->

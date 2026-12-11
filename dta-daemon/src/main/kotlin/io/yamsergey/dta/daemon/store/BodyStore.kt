@@ -24,14 +24,12 @@ interface BodyStore {
     fun clear() {}
 }
 
-class FileBodyStore(private val root: File, private val remover: DirRemover = DirRemover()) : BodyStore {
+open class FileBodyStore(private val root: File, private val remover: DirRemover = DirRemover()) : BodyStore {
     override fun put(input: InputStream): BodyStore.Stored {
         root.mkdirs()
         val temp = File.createTempFile("body-", ".part", root)
         try {
-            val digest = MessageDigest.getInstance("SHA-256")
-            val bytes = DigestInputStream(input, digest).use { stream -> temp.outputStream().use { stream.copyTo(it) } }
-            val sha = digest.digest().joinToString("") { "%02x".format(it) }
+            val (sha, bytes) = write(input, temp)
             val target = file(sha)
             if (target.isFile) {
                 temp.delete()
@@ -46,7 +44,17 @@ class FileBodyStore(private val root: File, private val remover: DirRemover = Di
         }
     }
 
-    override fun open(sha256: String): InputStream? = file(sha256).takeIf { it.isFile }?.inputStream()
+    /** Writes the stream to [temp]; returns the SHA-256 of what it held (the body's address) and its length. */
+    protected open fun write(input: InputStream, temp: File): Pair<String, Long> {
+        val digest = MessageDigest.getInstance("SHA-256")
+        val bytes = DigestInputStream(input, digest).use { stream -> temp.outputStream().use { stream.copyTo(it) } }
+        return digest.digest().joinToString("") { "%02x".format(it) } to bytes
+    }
+
+    /** The body held in [file], as it was put. */
+    protected open fun read(file: File): InputStream = file.inputStream()
+
+    override fun open(sha256: String): InputStream? = file(sha256).takeIf { it.isFile }?.let(::read)
 
     override fun delete(sha256: String): Long {
         val f = file(sha256)
