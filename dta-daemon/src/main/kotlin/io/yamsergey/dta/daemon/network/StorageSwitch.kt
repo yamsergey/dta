@@ -88,6 +88,12 @@ class StorageSwitch private constructor(
             step("carrying the history over") {
                 closed.associate { live ->
                     val next = fresh.openEpoch(live.device, live.packageName, live.installation, live.epoch.journalId, now)
+                    // Bodies still to copy: their entries go on in the new epoch (as read, latest state) with the same bodies pending,
+                    // so the copy loop finishes them there; the entry on disk stays, and a walk gives it once.
+                    val waiting = onDisk.pendingBodies(live.epoch.id).groupBy({ it.first }, { it.second to it.third })
+                    val carried = waiting.keys.mapNotNull { onDisk.entry(live.epoch.id, it) }
+                    if (carried.isNotEmpty()) fresh.putEntries(next.id, carried)
+                    waiting.forEach { (entryId, parts) -> fresh.setPending(next.id, entryId, parts) }
                     live.cursor?.let { fresh.setCursor(live.device.key, live.packageName, it.journalId, it.position, it.lastId) }
                     live.epoch.id to next
                 }

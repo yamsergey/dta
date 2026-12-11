@@ -287,7 +287,7 @@ class KeepOnDiskSwitchTest {
         sw.store.closeEpoch(first.id, 5, io.yamsergey.dta.protocol.network.EpochCloseReason.ROLLED_BACK, 0)
         val again = sw.store.openEpoch(io.yamsergey.dta.daemon.store.DeviceIdentity(ArchiveFixtures.DEVICE, "emulator-5554"), ArchiveFixtures.PACKAGE, io.yamsergey.dta.daemon.store.InstallationInfo("1.4.0", 14, 100, "aa"), ArchiveFixtures.JOURNAL, 6)
         // The journal is read again from its start: ids the disk epoch holds.
-        sw.store.putEntries(again.id, sw.store.entries(old, limit = 10).map { (it as HttpEntry? ?: it).let { e -> e } })
+        sw.store.putEntries(again.id, sw.store.entries(old, limit = 10))
         sw.store.sources({ listOf(old, first.id, again.id) }).open(null).use { src ->
             val ids = src.walk(false, true, null)!!.map { it.id }.toList()
             assertEquals(ids.distinct(), ids, "no entry twice")

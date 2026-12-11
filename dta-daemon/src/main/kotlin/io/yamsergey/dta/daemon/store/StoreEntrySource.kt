@@ -175,6 +175,15 @@ class StoreEntrySource internal constructor(
         query("SELECT json FROM entry WHERE epoch_id=? AND connection_id=? AND kind='ws-message' ORDER BY seq", listOf(e, connectionId)) { decode(it.getString(1)) as WsMessageEntry }
     }
 
+    /** Feature 076: of [ids], those some epoch of this source holds. */
+    internal fun present(ids: Collection<String>): Set<String> {
+        if (ids.isEmpty() || epochs.isEmpty()) return emptySet()
+        return query(
+            "SELECT DISTINCT entry_id FROM entry WHERE entry_id IN (${ids.joinToString(",") { "?" }}) AND epoch_id IN (${epochs.joinToString(",") { "?" }})",
+            ids.toList() + epochs,
+        ) { it.getString(1) }.toSet()
+    }
+
     override fun close() = release(db)
 
     internal companion object {

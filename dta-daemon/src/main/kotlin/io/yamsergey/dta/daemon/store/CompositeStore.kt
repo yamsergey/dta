@@ -198,10 +198,11 @@ private class CompositeSources(
 
 /**
  * Feature 076 (research R4): epochs read from two stores as one walk, in epoch order, oldest store
- * first. An entry read again in a later epoch of another store (a rollback across a switch) is not
- * folded: it shows once per epoch.
+ * first. An entry read again in a later epoch of another store (a rollback across a switch, a body
+ * still to copy carried over) is given once, in its latest state, as inside one store (071). [count]
+ * adds the parts, as a store's own count adds its epochs.
  */
-internal class CompositeEntrySource(private val parts: List<io.yamsergey.dta.protocol.network.EntrySource>) : io.yamsergey.dta.protocol.network.EntrySource {
+internal class CompositeEntrySource(private val parts: List<StoreEntrySource>) : io.yamsergey.dta.protocol.network.EntrySource {
     override fun byId(id: String): NetworkEntry? = parts.asReversed().firstNotNullOfOrNull { it.byId(id) }
 
     override fun walk(newestFirst: Boolean, links: Boolean, after: String?): Sequence<NetworkEntry>? {
@@ -214,7 +215,13 @@ internal class CompositeEntrySource(private val parts: List<io.yamsergey.dta.pro
         return sequence {
             for (i in from until order.size) {
                 val walk = order[i].walk(newestFirst, links, if (i == from) after else null) ?: continue
-                yieldAll(walk)
+                // An entry a newer part holds too (read again after a switch or a rollback) is given once, as that part gives it.
+                val newer = if (newestFirst) order.subList(0, i) else order.subList(i + 1, order.size)
+                if (newer.isEmpty()) yieldAll(walk)
+                else for (chunk in walk.chunked(200)) {
+                    val shadowed = newer.flatMapTo(HashSet()) { it.present(chunk.map { e -> e.id }) }
+                    yieldAll(chunk.filter { it.id !in shadowed })
+                }
             }
         }
     }
