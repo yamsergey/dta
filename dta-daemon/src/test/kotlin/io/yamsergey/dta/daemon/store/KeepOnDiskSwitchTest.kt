@@ -58,6 +58,7 @@ class KeepOnDiskSwitchTest {
         val started = System.nanoTime()
         val moved = runBlocking { sw.on() }
         val ms = (System.nanoTime() - started) / 1_000_000
+        println("KEEP076 moved ${moved.entries} entries and ${moved.bodies} bodies in $ms ms (switch reports ${moved.ms} ms)")
         assertTrue(ms < 10_000, "SC-004: moved in $ms ms")
         assertEquals(100_000L, moved.entries)
         assertEquals(20L, moved.bodies)

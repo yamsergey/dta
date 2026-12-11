@@ -30,6 +30,18 @@ class ArchiveScaleBench {
         return block() to (System.nanoTime() - t) / 1_000_000
     }
 
+    /** Feature 076: the store on the medium `-Pstore=session|disk` names (disk by default). */
+    private val sessionKey = io.yamsergey.dta.daemon.store.SessionKey.generate()
+    private val onSession = System.getProperty("dta.bench.store") == "session"
+    private fun open(root: File) = HostStore(if (onSession) io.yamsergey.dta.daemon.store.SessionMedium(root, sessionKey) else io.yamsergey.dta.daemon.store.DiskMedium(root))
+
+    private fun median(runs: Int, block: () -> Unit): Long {
+        repeat(2) { block() }
+        return (0 until runs).map { ms { block() }.second }.sorted()[runs / 2]
+    }
+
+    private fun rssMb(): Long = ProcessBuilder("ps", "-o", "rss=", "-p", ProcessHandle.current().pid().toString()).start().inputStream.bufferedReader().readText().trim().toLong() / 1024
+
     private fun dbBytes(root: File) = listOf("dta.db", "dta.db-wal").sumOf { File(root, it).length() }
 
     @Test
@@ -38,9 +50,9 @@ class ArchiveScaleBench {
         assumeTrue(sizes != null, "DTA_BENCH not set")
         sizes!!.forEach { n ->
             val root = File(dir, "a$n")
-            val (_, fillMs) = ms { HostStore(root).use { ArchiveFixtures.fill(it, n) } }
+            val (_, fillMs) = ms { open(root).use { ArchiveFixtures.fill(it, n) } }
             val before = heapMb()
-            val store = HostStore(root)
+            val store = open(root)
             val (read, readMs) = ms { store.entries(store.liveEpoch(ArchiveFixtures.DEVICE, ArchiveFixtures.PACKAGE)!!.id).size }
             println("BENCH n=$n read epoch: $read entries in ${readMs}ms")
             val last = ArchiveFixtures.lastRecord(store)
@@ -122,6 +134,15 @@ class ArchiveScaleBench {
                 }
                 println("BENCH n=$n find archive=on «tick» every row: $all rows in ${allMs}ms, heap before=${heap0}MB peak sampled=${peak}MB after=${heapMb()}MB")
             }
+            // Feature 076 (SC-003): the medians the criterion is about, on the medium named by -Pstore.
+            val med = mapOf(
+                "first page" to median(9) { runBlocking { host.list(NetworkQuery(limit = 100)) } },
+                "status 4xx" to median(9) { runBlocking { host.list(NetworkQuery(limit = 100, filter = NetworkFilter(status = "4xx"))) } },
+                "host+POST" to median(9) { runBlocking { host.list(NetworkQuery(limit = 100, q = "host:api.example.test method:POST")) } },
+                "word item-12" to median(9) { runBlocking { host.list(NetworkQuery(limit = 100, q = "item-12")) } },
+                "word rare" to median(9) { runBlocking { host.list(NetworkQuery(limit = 100, q = "item-123460-0")) } },
+            )
+            println("BENCH076 medium=${if (onSession) "session" else "disk"} n=$n p50(9): ${med.entries.joinToString(" ") { "«${it.key}»=${it.value}ms" }} rss=${rssMb()}MB heap=${heapMb()}MB fill=${fillMs}ms index=${indexMs}ms dbMB=${dbBytes(root) shr 20}")
             store.close()
         }
     }
