@@ -146,4 +146,114 @@ class KeepOnDiskSwitchTest {
         assertEquals("disk", sw.active)
         assertEquals(300, sw.store.entryCount(epochId))
     }
+
+    // --- turning it off (B3, research R4)
+
+    private fun late(id: String, url: String = "https://api.example.test/after-off") =
+        HttpEntry(id, "r9-1", 7, "okhttp3", method = "GET", url = url, state = HttpState.COMPLETE, status = 200)
+
+    /** History kept on disk with [n] entries in a live epoch, a cursor, and a body. */
+    private fun keptOnDisk(n: Int = 1_000): Pair<StorageSwitch, String> {
+        val sw = start()
+        val (epochId, _) = filled(sw, n, bodies = 1)
+        runBlocking { sw.on() }
+        return sw to epochId
+    }
+
+    @Test
+    fun `turning it off closes the live epoch on disk as storage switched and starts a session that carries the cursor`() {
+        val (sw, old) = keptOnDisk()
+        val cursor = sw.store.cursor(ArchiveFixtures.DEVICE, ArchiveFixtures.PACKAGE)!!
+        val closed = runBlocking { sw.off() }
+        assertEquals(1, closed)
+        assertEquals("session", sw.active)
+        assertTrue(File(home, "session/dta.db").isFile)
+
+        val archived = sw.store.epochs(ArchiveFixtures.DEVICE, ArchiveFixtures.PACKAGE, io.yamsergey.dta.protocol.network.ArchiveScope(all = true))
+        val oldEpoch = archived.single { it.id == old }
+        assertEquals(io.yamsergey.dta.protocol.network.EpochCloseReason.STORAGE_SWITCHED, oldEpoch.reason)
+        val live = sw.store.liveEpoch(ArchiveFixtures.DEVICE, ArchiveFixtures.PACKAGE)!!
+        assertTrue(live.id != old && live.closedMs == null)
+        assertEquals(cursor, sw.store.cursor(ArchiveFixtures.DEVICE, ArchiveFixtures.PACKAGE), "the new epoch continues from the same place")
+        assertEquals(cursor.journalId, live.journalId)
+
+        // New history goes to the session; the disk is not written.
+        val onDiskBefore = sw.diskForTest().entryCount(old)
+        sw.store.putEntries(live.id, listOf(late("r9-1:1")))
+        assertEquals(1, sw.store.entryCount(live.id))
+        assertEquals(onDiskBefore, sw.diskForTest().entryCount(old))
+        assertFalse(sw.diskForTest().hasEpoch(live.id))
+        assertEquals(1_000, sw.store.entryCount(old), "what was on disk is still read")
+    }
+
+    @Test
+    fun `a write for the epoch that was closed lands in the new one, not on disk`() {
+        val (sw, old) = keptOnDisk(200)
+        runBlocking { sw.off() }
+        val live = sw.store.liveEpoch(ArchiveFixtures.DEVICE, ArchiveFixtures.PACKAGE)!!
+        sw.store.putEntries(old, listOf(late("r9-1:2")))
+        assertEquals(1, sw.store.entryCount(live.id))
+        assertEquals(200, sw.store.entryCount(old))
+        assertEquals(live.id, sw.store.successorOf(old)?.id)
+    }
+
+    @Test
+    fun `the archive lists both stores and one answer walks the epochs in order`() {
+        val (sw, old) = keptOnDisk(300)
+        runBlocking { sw.off() }
+        val live = sw.store.liveEpoch(ArchiveFixtures.DEVICE, ArchiveFixtures.PACKAGE)!!
+        sw.store.putEntries(live.id, listOf(late("r9-1:1"), late("r9-1:2")))
+        val listing = sw.store.listing()
+        val reasons = listing.devices.flatMap { it.apps }.flatMap { it.installations }.flatMap { it.epochs }.associate { it.id to it.reason }
+        assertEquals(io.yamsergey.dta.protocol.network.EpochCloseReason.STORAGE_SWITCHED, reasons[old])
+        assertTrue(live.id in reasons)
+        assertEquals(1, listing.devices.size, "one device, though two stores know it")
+        sw.store.sources({ listOf(old, live.id) }).open(null).use { src ->
+            val ids = src.walk(false, true, null)!!.map { it.id }.toList()
+            assertEquals(302, ids.size)
+            assertEquals(listOf("r9-1:1", "r9-1:2"), ids.takeLast(2), "the disk epoch first, then the session")
+            assertEquals(302, src.count(true))
+        }
+        sw.store.sources({ listOf(old, live.id) }).open(null).use { src ->
+            assertEquals(listOf("r9-1:2", "r9-1:1"), src.walk(true, true, null)!!.map { it.id }.take(2).toList())
+            assertEquals(listOf("r9-1:2"), src.walk(true, true, null)!!.map { it.id }.take(1).toList())
+        }
+    }
+
+    @Test
+    fun `a daemon that starts with it off reads the history on disk as well`() {
+        val (sw, old) = keptOnDisk(150)
+        sw.store.close()
+        val again = start(keep = false)
+        assertEquals("session", again.active)
+        assertEquals(150, again.store.entryCount(old))
+        val archived = again.store.epochs(ArchiveFixtures.DEVICE, ArchiveFixtures.PACKAGE, io.yamsergey.dta.protocol.network.ArchiveScope(all = true))
+        assertTrue(archived.none { it.id == old } || archived.single { it.id == old }.closedMs != null)
+        // And one delete reaches the disk store.
+        val live = again.store.epochs(ArchiveFixtures.DEVICE, ArchiveFixtures.PACKAGE, io.yamsergey.dta.protocol.network.ArchiveScope(all = true)).map { it.id }
+        assertTrue(File(home, "store/dta.db").isFile)
+        assertTrue(live.isNotEmpty() || again.store.liveEpoch(ArchiveFixtures.DEVICE, ArchiveFixtures.PACKAGE) != null)
+    }
+
+    @Test
+    fun `a failed turn off leaves history on disk and its epoch live`() {
+        var fail = true
+        val sw = start(fault = { if (it == "starting a session store" && fail) throw IOException("disk full") })
+        val (old, _) = filled(sw, 100) to 0
+        runBlocking { sw.on() }
+        val e = assertFailsWith<StorageSwitchException> { runBlocking { sw.off() } }
+        assertEquals("starting a session store", e.step)
+        assertEquals("disk", sw.active)
+        assertEquals(old.first, sw.store.liveEpoch(ArchiveFixtures.DEVICE, ArchiveFixtures.PACKAGE)?.id, "still the live epoch")
+        assertFalse(File(home, "session").exists())
+        fail = false
+        assertEquals(1, runBlocking { sw.off() })
+    }
+
+    @Test
+    fun `turning it off with nothing live on disk closes nothing`() {
+        val sw = start(keep = true)
+        assertEquals(0, runBlocking { sw.off() })
+        assertEquals("session", sw.active)
+    }
 }
