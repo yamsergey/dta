@@ -26,7 +26,7 @@ class NetworkHistoryPanelTest : BasePlatformTestCase() {
 
     private fun panel() = NetworkHistoryPanel(
         state, scope, onKeep = { sets += it }, preview = { "2 epochs, 40 entries, 5 bodies (1.0 MB)" }, delete = { deleted += "yes" },
-        ask = { asked += it; answer },
+        ask = { asked += it; answer }, ui = Dispatchers.Unconfined,
     )
 
     private fun status(keep: Boolean, disk: OnDiskHistory = OnDiskHistory(false)) =
@@ -50,11 +50,11 @@ class NetworkHistoryPanelTest : BasePlatformTestCase() {
         p.show(status(keep = false, OnDiskHistory(true, 14_900_000, 18_210, 1_796_920_800_000)))
         assertFalse(p.keep.isSelected)
         assertTrue(p.diskText, p.diskText.startsWith("On disk: 14.2 MB, saved before "))
-        assertTrue(p.delete.isVisible)
+        assertTrue(p.deleteLink.isVisible)
         p.show(status(keep = true))
         assertTrue(p.keep.isSelected)
         assertEquals("Nothing is saved on disk yet.", p.diskText)
-        assertFalse(p.delete.isVisible)
+        assertFalse(p.deleteLink.isVisible)
     }
 
     fun testTheCheckboxAsksTheDaemonAndWaitsForItsAnswer() {
@@ -71,11 +71,11 @@ class NetworkHistoryPanelTest : BasePlatformTestCase() {
         val p = panel()
         p.show(status(keep = false, OnDiskHistory(true, 1_000_000, 5, 1)))
         answer = false
-        p.deleteNow()
+        kotlinx.coroutines.runBlocking { p.deleteNow().join() }
         assertEquals(listOf("2 epochs, 40 entries, 5 bodies (1.0 MB)"), asked.map { it.lines().first { l -> "epochs" in l }.trim() })
         assertTrue("nothing is deleted without a yes", deleted.isEmpty())
         answer = true
-        p.deleteNow()
+        kotlinx.coroutines.runBlocking { p.deleteNow().join() }
         assertEquals(1, deleted.size)
     }
 

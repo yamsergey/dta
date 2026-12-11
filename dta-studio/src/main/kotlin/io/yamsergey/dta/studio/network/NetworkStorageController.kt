@@ -67,6 +67,18 @@ class NetworkStorageController(
         runCatching { c.call("network.storage.set", JsonObject(mapOf("keepOnDisk" to JsonPrimitive(on)))).result }.fold({ show(it) }, { fail(it) })
     }
 
+    /**
+     * Feature 076 (R9): "Delete history on disk…" is the archive delete of 066 FR-010 with scope everything: every
+     * closed epoch (the live one is never deleted). [confirm] false says only what it would remove.
+     */
+    suspend fun deleteAll(confirm: Boolean): io.yamsergey.dta.protocol.network.ArchiveDeleted? {
+        val c = connection() ?: return null
+        return runCatching {
+            val result = c.call("archive.delete", JsonObject(mapOf("closedBeforeMs" to JsonPrimitive(Long.MAX_VALUE), "confirm" to JsonPrimitive(confirm)))).result
+            DtaJson.decodeFromJsonElement(io.yamsergey.dta.protocol.network.ArchiveDeletion.serializer(), result).removed
+        }.onFailure { fail(it) }.getOrNull().also { if (confirm && it != null) c.call("network.storage").result.let(::show) }
+    }
+
     /** The error shown is taken: the next change starts clean. */
     fun clearError() { mutable.value = mutable.value.copy(error = null) }
 
