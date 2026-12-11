@@ -168,4 +168,29 @@ class NetworkExportTest {
         assertEquals(listOf("3f9a2c81d04e"), inFile.map { it.jsonObject["fingerprint"]!!.jsonPrimitive.content })
         assertEquals(listOf(header), result.redaction!!.masked)
     }
+
+    /** D-179: the export's scratch is under the DTA home, and nothing of it is left, whether the bodies were read or not. */
+    @Test
+    fun `the scratch is under the DTA home and removed after the export, also when a body fails after it was written`() {
+        val home = Files.createTempDirectory("har-home").toFile()
+        val scratch = io.yamsergey.dta.client.DtaHome(home).scratch
+        val seen = mutableListOf<File>()
+        fun run(fail: Boolean) {
+            val out = File(home, "s.har")
+            runBlocking {
+                NetworkExport(
+                    page = { NetworkPage(listOf(get), coverage = Coverage(searched = 1, stored = 1, persisted = true)) },
+                    entry = { NetworkEntryDetail(get) },
+                    body = { _, _, file -> seen += file; file.writeBytes("{}".toByteArray()); if (fail) error("the daemon lost the body") else null },
+                    version = "0.10.0",
+                    scratch = scratch,
+                ).export(NetworkQuery(), out)
+            }
+        }
+        run(fail = false)
+        run(fail = true)
+        val under = File(home, "tmp/export").canonicalPath + File.separator
+        assertTrue(seen.isNotEmpty() && seen.all { it.canonicalPath.startsWith(under) }, seen.toString())
+        assertEquals(emptyList(), File(home, "tmp/export").listFiles().orEmpty().toList(), "nothing is left in the scratch")
+    }
 }

@@ -75,6 +75,8 @@ class OperationDispatcher(
     private val version: String = "dev",
     /** Feature 072: the agents' setting; answers to agent kinds follow it. */
     val agents: io.yamsergey.dta.daemon.AgentSettings = io.yamsergey.dta.daemon.AgentSettings.inMemory(),
+    /** D-179: where an export's bodies are held for a moment: the daemon's home, not java.io.tmpdir. */
+    private val scratch: io.yamsergey.dta.client.DtaScratch = io.yamsergey.dta.client.DtaHome.resolve().scratch,
 ) {
     /** What one handler sees: resolved target and validated params. */
     private class Call(val serial: String?, val pkg: String?, val params: JsonObject, val kind: ClientKind? = null, val redact: Boolean = false) {
@@ -449,6 +451,7 @@ class OperationDispatcher(
             },
             version = version,
             redacted = redact,
+            scratch = scratch,
         ).export(query(params, redact), output)
     }
 
