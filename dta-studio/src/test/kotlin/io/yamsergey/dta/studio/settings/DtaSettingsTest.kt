@@ -19,10 +19,10 @@ class DtaSettingsTest : BasePlatformTestCase() {
         }
     }
 
-    fun `test the agents and protobuf pages sit under DTA`() {
+    fun `test the agents, network history and protobuf pages sit under DTA`() {
         val app = Configurable.APPLICATION_CONFIGURABLE.extensionList.filter { it.parentId == "io.yamsergey.dta.settings" }.map { it.id }
         val proj = Configurable.PROJECT_CONFIGURABLE.getExtensions(project).filter { it.parentId == "io.yamsergey.dta.settings" }.map { it.id }
-        assertEquals(listOf("io.yamsergey.dta.settings.agents"), app)
+        assertEquals(listOf("io.yamsergey.dta.settings.agents", "io.yamsergey.dta.settings.networkhistory"), app)
         assertEquals(listOf("io.yamsergey.dta.settings.protobuf"), proj)
     }
 
