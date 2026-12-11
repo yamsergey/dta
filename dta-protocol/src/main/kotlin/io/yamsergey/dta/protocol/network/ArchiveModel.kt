@@ -58,6 +58,8 @@ enum class EpochCloseReason {
     @kotlinx.serialization.SerialName("new-build") NEW_BUILD,
     /** The journal went back to an earlier state with the same id: an emulator snapshot, restored app data (feature 046). */
     @kotlinx.serialization.SerialName("rolled-back") ROLLED_BACK,
+    /** Feature 076: "Keep on disk" was turned off; the live epoch on disk stopped there and the session continues the journal in a new one. */
+    @kotlinx.serialization.SerialName("storage-switched") STORAGE_SWITCHED,
     @kotlinx.serialization.SerialName("unknown") UNKNOWN,
 }
 

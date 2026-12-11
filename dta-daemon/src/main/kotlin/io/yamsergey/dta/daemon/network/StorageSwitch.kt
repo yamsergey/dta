@@ -7,6 +7,7 @@ import io.yamsergey.dta.daemon.store.HostStore
 import io.yamsergey.dta.daemon.store.SessionKey
 import io.yamsergey.dta.daemon.store.SessionMedium
 import io.yamsergey.dta.daemon.store.StoreImportException
+import io.yamsergey.dta.protocol.network.EpochCloseReason
 import io.yamsergey.dta.protocol.network.StorageMoved
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -61,7 +62,45 @@ class StorageSwitch private constructor(
         return StorageMoved(result.entries, result.bodies, (System.nanoTime() - started) / 1_000_000)
     }
 
-    override suspend fun off(): Int = throw StorageSwitchException("starting", "turning off is not built yet")
+    internal fun diskForTest(): HostStore = disk!!
+
+    override suspend fun off(): Int = withContext(Dispatchers.IO) { store.moving { moveToSession() } }
+
+    /** Research R4: the live epochs on disk stop (STORAGE_SWITCHED); a new session continues each journal from the same cursor. */
+    private fun moveToSession(): Int {
+        val onDisk = disk?.takeIf { store.active === it } ?: return 0
+        val now = System.currentTimeMillis()
+        val fresh = step("starting a session store") {
+            io.yamsergey.dta.daemon.store.SessionStores.removeLeftover(home, remover)
+            HostStore(SessionMedium(File(home, SESSION), key), remover)
+        }
+        fun undo() {
+            runCatching { fresh.close() }
+            remover.removeLater(File(home, SESSION))
+        }
+        val closed = try {
+            step("closing live epochs") { onDisk.closeLiveEpochs(now, EpochCloseReason.STORAGE_SWITCHED) }
+        } catch (e: StorageSwitchException) {
+            undo()
+            throw e
+        }
+        val successors = try {
+            step("carrying the history over") {
+                closed.associate { live ->
+                    val next = fresh.openEpoch(live.device, live.packageName, live.installation, live.epoch.journalId, now)
+                    live.cursor?.let { fresh.setCursor(live.device.key, live.packageName, it.journalId, it.position, it.lastId) }
+                    live.epoch.id to next
+                }
+            }
+        } catch (e: StorageSwitchException) {
+            runCatching { onDisk.reopenEpochs(closed.map { it.epoch.id }) }
+            undo()
+            throw e
+        }
+        session = fresh
+        store.switchTo(fresh, listOf(fresh, onDisk), successors)
+        return closed.size
+    }
 
     private fun <T> step(name: String, block: () -> T): T = try {
         fault(name)
@@ -84,7 +123,9 @@ class StorageSwitch private constructor(
                 return StorageSwitch(home, key, remover, fault, CompositeStore(disk), null, disk)
             }
             val session = HostStore(SessionMedium(File(home, SESSION), key), remover)
-            return StorageSwitch(home, key, remover, fault, CompositeStore(session), session, null)
+            // History on disk from earlier stays readable (research R4).
+            val disk = File(home, "store").takeIf { File(it, "dta.db").isFile }?.let { HostStore(DiskMedium(it)) }
+            return StorageSwitch(home, key, remover, fault, CompositeStore(session, listOfNotNull(session, disk)), session, disk)
         }
     }
 }

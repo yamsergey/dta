@@ -26,6 +26,8 @@ class CompositeStore(active: HostStore, readable: List<HostStore> = listOf(activ
     private var state = State(active, (listOf(active) + readable).distinct())
     private val gate = ReentrantReadWriteLock()
     private val owners = ConcurrentHashMap<String, HostStore>()
+    /** An epoch closed by turning "Keep on disk" off, and the one that continues it (research R4). */
+    private val successors = ConcurrentHashMap<String, Epoch>()
 
     val active: HostStore get() = state.active
 
@@ -36,12 +38,21 @@ class CompositeStore(active: HostStore, readable: List<HostStore> = listOf(activ
     fun <T> moving(block: () -> T): T = gate.write(block)
 
     /** Makes [active] the store new history goes to, and [readable] the stores history is read from. Inside [moving]. */
-    fun switchTo(active: HostStore, readable: List<HostStore> = listOf(active)) {
+    fun switchTo(active: HostStore, readable: List<HostStore> = listOf(active), successors: Map<String, Epoch> = emptyMap()) {
+        this.successors += successors
         owners.clear()
         state = State(active, (listOf(active) + readable).distinct())
     }
 
     private fun <T> write(block: () -> T): T = gate.read(block)
+
+    /** The epoch a write meant for [epochId] belongs to now: where "Keep on disk" turned off moved its journal. */
+    private fun resolve(epochId: String): String {
+        var id = epochId
+        while (true) id = successors[id]?.id ?: return id
+    }
+
+    override fun successorOf(epochId: String): Epoch? = resolve(epochId).takeIf { it != epochId }?.let { id -> successors.values.firstOrNull { it.id == id } }
 
     private fun ownerOf(epochId: String): HostStore =
         owners[epochId] ?: (state.readable.firstOrNull { it.hasEpoch(epochId) } ?: state.active).also { owners[epochId] = it }
@@ -63,17 +74,17 @@ class CompositeStore(active: HostStore, readable: List<HostStore> = listOf(activ
     override fun liveEpoch(deviceKey: String, packageName: String): Epoch? =
         state.readable.firstNotNullOfOrNull { it.liveEpoch(deviceKey, packageName) }
 
-    override fun closeEpoch(epochId: String, closedMs: Long, reason: EpochCloseReason, neverReceived: Int) = write { ownerOf(epochId).closeEpoch(epochId, closedMs, reason, neverReceived) }
-    override fun putEntries(epochId: String, entries: List<NetworkEntry>): Set<String> = write { ownerOf(epochId).putEntries(epochId, entries) }
+    override fun closeEpoch(epochId: String, closedMs: Long, reason: EpochCloseReason, neverReceived: Int) = write { resolve(epochId).let { id -> ownerOf(id).closeEpoch(id, closedMs, reason, neverReceived) } }
+    override fun putEntries(epochId: String, entries: List<NetworkEntry>): Set<String> = write { resolve(epochId).let { id -> ownerOf(id).putEntries(id, entries) } }
     override fun entries(epochId: String, afterSeq: Long, limit: Int): List<NetworkEntry> = ownerOf(epochId).entries(epochId, afterSeq, limit)
     override fun runs(epochId: String): List<RunCount> = ownerOf(epochId).runs(epochId)
     override fun networkCount(epochId: String): Int = ownerOf(epochId).networkCount(epochId)
     override fun entryCount(epochId: String): Int = ownerOf(epochId).entryCount(epochId)
-    override fun putBody(epochId: String, entryId: String, part: BodyPart, input: InputStream): BodyRef = write { ownerOf(epochId).putBody(epochId, entryId, part, input) }
-    override fun markNotArchived(epochId: String, entryId: String, part: BodyPart, reason: String) = write { ownerOf(epochId).markNotArchived(epochId, entryId, part, reason) }
+    override fun putBody(epochId: String, entryId: String, part: BodyPart, input: InputStream): BodyRef = write { resolve(epochId).let { id -> ownerOf(id).putBody(id, entryId, part, input) } }
+    override fun markNotArchived(epochId: String, entryId: String, part: BodyPart, reason: String) = write { resolve(epochId).let { id -> ownerOf(id).markNotArchived(id, entryId, part, reason) } }
     override fun bodyRef(epochId: String, entryId: String, part: BodyPart): BodyRef? = ownerOf(epochId).bodyRef(epochId, entryId, part)
     override fun openBody(sha256: String): InputStream? = state.readable.firstNotNullOfOrNull { it.openBody(sha256) }
-    override fun partial(epochId: String, entryId: String, part: BodyPart): PartialBody = ownerOf(epochId).partial(epochId, entryId, part)
+    override fun partial(epochId: String, entryId: String, part: BodyPart): PartialBody = resolve(epochId).let { id -> ownerOf(id).partial(id, entryId, part) }
     override fun entry(epochId: String, entryId: String): NetworkEntry? = ownerOf(epochId).entry(epochId, entryId)
 
     override fun epochOf(epochIds: List<String>, entryId: String): String? =
@@ -81,8 +92,8 @@ class CompositeStore(active: HostStore, readable: List<HostStore> = listOf(activ
 
     override fun timeSpan(epochId: String): Pair<Long?, Long?> = ownerOf(epochId).timeSpan(epochId)
     override fun waitingCount(epochId: String): Int = ownerOf(epochId).waitingCount(epochId)
-    override fun dropPending(epochId: String, entryId: String, part: BodyPart): Int = write { ownerOf(epochId).dropPending(epochId, entryId, part) }
-    override fun setPending(epochId: String, entryId: String, parts: List<Pair<BodyPart, Long>>) = write { ownerOf(epochId).setPending(epochId, entryId, parts) }
+    override fun dropPending(epochId: String, entryId: String, part: BodyPart): Int = write { resolve(epochId).let { id -> ownerOf(id).dropPending(id, entryId, part) } }
+    override fun setPending(epochId: String, entryId: String, parts: List<Pair<BodyPart, Long>>) = write { resolve(epochId).let { id -> ownerOf(id).setPending(id, entryId, parts) } }
     override fun isPending(epochId: String, entryId: String, part: BodyPart): Boolean = ownerOf(epochId).isPending(epochId, entryId, part)
     override fun pendingBodies(epochId: String): List<Triple<String, BodyPart, Long>> = ownerOf(epochId).pendingBodies(epochId)
     override fun countNotArchived(epochId: String): Int = ownerOf(epochId).countNotArchived(epochId)
@@ -102,14 +113,27 @@ class CompositeStore(active: HostStore, readable: List<HostStore> = listOf(activ
     override fun findArchived(deviceKey: String, packageName: String, entryId: String): Pair<Epoch, NetworkEntry>? =
         state.readable.mapNotNull { it.findArchived(deviceKey, packageName, entryId) }.maxByOrNull { it.first.openedMs }
 
-    override fun listing(): ArchiveListing = state.readable.map { it.listing() }.reduce { a, b -> ArchiveListing(a.devices + b.devices, a.bytes + b.bytes) }
+    /** Installation ids are each store's own; the session's are shifted so the two never meet (a delete by id finds its store). */
+    private fun offset(store: HostStore) = if (store.medium is SessionMedium) SESSION_IDS else 0L
+
+    override fun listing(): ArchiveListing {
+        val lists = state.readable.map { s -> s to s.listing() }
+        if (lists.size == 1) return lists.single().second
+        val devices = lists.flatMap { (s, l) -> l.devices.map { d -> d.copy(apps = d.apps.map { a -> a.copy(installations = a.installations.map { i -> i.copy(id = i.id + offset(s)) }) }) } }
+        val merged = devices.groupBy { it.key }.map { (_, ds) ->
+            ds.first().copy(apps = ds.flatMap { it.apps }.groupBy { it.packageName }.map { (pkg, apps) -> io.yamsergey.dta.protocol.network.ArchiveApp(pkg, apps.flatMap { it.installations }) })
+        }
+        return ArchiveListing(merged, lists.sumOf { it.second.bytes })
+    }
 
     override fun delete(target: DeleteTarget, dryRun: Boolean): ArchiveDeleted {
         val stores = when (target) {
             is DeleteTarget.Epoch -> listOf(ownerOf(target.id))
+            is DeleteTarget.Installation -> listOf(state.readable.firstOrNull { offset(it) == target.id / SESSION_IDS * SESSION_IDS } ?: state.active)
             else -> state.readable
         }
-        val parts = stores.map { it.delete(target, dryRun) }
+        val local = if (target is DeleteTarget.Installation) DeleteTarget.Installation(target.id % SESSION_IDS) else target
+        val parts = stores.map { it.delete(local, dryRun) }
         return ArchiveDeleted(parts.sumOf { it.epochs }, parts.sumOf { it.entries }, parts.sumOf { it.bodiesFreed }, parts.sumOf { it.bytesFreed })
     }
 
@@ -155,6 +179,10 @@ class CompositeStore(active: HostStore, readable: List<HostStore> = listOf(activ
 
     override fun close() {
         state.readable.forEach { runCatching { it.close() } }
+    }
+
+    private companion object {
+        const val SESSION_IDS = 1_000_000_000L
     }
 }
 

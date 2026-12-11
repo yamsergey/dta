@@ -429,6 +429,31 @@ class HostStore(
         return ArchiveDeleted(ids.size, entries, freed.size, bytes)
     }
 
+    /**
+     * Feature 076 (research R4): stops every live epoch here, in one transaction, and says what each was:
+     * the device, the app, the install and the cursor, to continue the journal elsewhere.
+     */
+    @Synchronized
+    fun closeLiveEpochs(closedMs: Long, reason: EpochCloseReason): List<LiveEpoch> = tx {
+        val rows = query(
+            """SELECT e.id, e.installation_id, e.journal_id, e.opened_ms, d.key, d.serial, d.model, d.release, i.package,
+                      i.version_name, i.version_code, i.last_update_ms, i.signing_sha256, i.build_id
+               FROM epoch e JOIN installation i ON e.installation_id=i.id JOIN device d ON d.key=i.device_key WHERE e.closed_ms IS NULL""",
+        ) { r ->
+            LiveEpoch(
+                Epoch(r.getString(1), r.getLong(2), r.getString(3), r.getLong(4)),
+                DeviceIdentity(r.getString(5), r.getString(6), r.getString(7), r.getString(8)), r.getString(9),
+                InstallationInfo(r.getString(10), r.getLongOrNull(11), r.getLongOrNull(12), r.getString(13), r.getString(14)), null,
+            )
+        }
+        rows.forEach { update("UPDATE epoch SET closed_ms=?, close_reason=? WHERE id=? AND closed_ms IS NULL", closedMs, reason.name, it.epoch.id) }
+        rows.map { it.copy(cursor = cursor(it.device.key, it.packageName)) }
+    }
+
+    /** Undoes [closeLiveEpochs] for [epochIds]. */
+    @Synchronized
+    fun reopenEpochs(epochIds: List<String>) = tx { epochIds.forEach { update("UPDATE epoch SET closed_ms=NULL, close_reason=NULL WHERE id=?", it) } }
+
     /** Whether this store holds epoch [epochId]. */
     @Synchronized
     fun hasEpoch(epochId: String): Boolean = query("SELECT 1 FROM epoch WHERE id=?", epochId) { 1 }.isNotEmpty()
@@ -777,6 +802,9 @@ class HostStore(
         }
     }
 }
+
+/** A live epoch with what continues it: its device, app, install and cursor. */
+data class LiveEpoch(val epoch: Epoch, val device: DeviceIdentity, val packageName: String, val installation: InstallationInfo, val cursor: Cursor?)
 
 /** What [HostStore.importFrom] took in. */
 data class ImportResult(val entries: Long, val bodies: Long)

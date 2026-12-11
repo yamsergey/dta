@@ -136,7 +136,21 @@ class HostIndex(
     private val mutex = Mutex()
     /** Feature 068: catch-ups an answer started and did not wait for. */
     private val background = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
-    @Volatile private var epoch: Epoch? = null
+    @Volatile private var epochHeld: Epoch? = null
+
+    /**
+     * The live epoch. When "Keep on disk" was turned off its epoch on disk was closed and a session epoch
+     * continues it (feature 076): the next read takes that one, and what was read of the old one is dropped.
+     */
+    private var epoch: Epoch?
+        get() {
+            val held = epochHeld ?: return null
+            val next = store.successorOf(held.id) ?: return held
+            epochHeld = next
+            resetLive()
+            return next
+        }
+        set(value) { epochHeld = value }
     @Volatile private var context: HistoryContext? = null
     private var lag = 0L
     /** Entries the device cleared that the host never read, known when the clear went through the daemon. */

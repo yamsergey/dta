@@ -26,6 +26,9 @@ interface HistoryStore : AutoCloseable {
 
     fun openEpoch(device: DeviceIdentity, packageName: String, installation: InstallationInfo, journalId: String, openedMs: Long): Epoch
     fun liveEpoch(deviceKey: String, packageName: String): Epoch?
+    /** The epoch that continues [epochId] after "Keep on disk" was turned off (076), or null. Writes meant for [epochId] go there. */
+    fun successorOf(epochId: String): Epoch? = null
+
     fun closeEpoch(epochId: String, closedMs: Long, reason: EpochCloseReason, neverReceived: Int)
     fun putEntries(epochId: String, entries: List<NetworkEntry>): Set<String>
     fun entries(epochId: String, afterSeq: Long = 0, limit: Int = Int.MAX_VALUE): List<NetworkEntry>
