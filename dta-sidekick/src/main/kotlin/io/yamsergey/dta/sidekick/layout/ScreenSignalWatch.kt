@@ -10,7 +10,9 @@ import io.yamsergey.dta.protocol.layout.LeaseAnswer
 import io.yamsergey.dta.protocol.layout.ScreenSignal
 import io.yamsergey.dta.protocol.rpc.DtaJson
 import io.yamsergey.dta.protocol.rpc.MethodRegistry
+import io.yamsergey.dta.sidekick.layout.compose.ComposeChangeCounter
 import io.yamsergey.dta.sidekick.layout.compose.ComposePresence
+import io.yamsergey.dta.sidekick.layout.compose.RecomposerReader
 import io.yamsergey.dta.shim.ShimReflect
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.jsonPrimitive
@@ -63,7 +65,7 @@ class ScreenSignalCore(
 /**
  * Feature 057: the app method [ScreenSignal.METHOD] and what it runs while leased: a
  * global-layout listener on each window root (roots compared every 500 ms on the main thread),
- * a Compose apply observer when Compose is present, and a ticker that publishes
+ * a Recomposer change count (read by the ticker) when Compose is present, and a ticker that publishes
  * [ScreenSignal.APP_EVENT]. When the lease ends every listener is removed.
  */
 class ScreenSignalWatch(
@@ -73,7 +75,6 @@ class ScreenSignalWatch(
 ) {
     private val main = Handler(Looper.getMainLooper())
     private val roots = HashMap<View, ViewTreeObserver.OnGlobalLayoutListener>()
-    private var compose: Any? = null
     @Volatile private var ticker: Thread? = null
 
     fun install(registry: MethodRegistry) {
@@ -91,11 +92,14 @@ class ScreenSignalWatch(
     }
 
     private fun run() {
-        main.post { guard { attachCompose(); scanRoots() } }
+        main.post { guard { scanRoots() } }
+        // D-184: Compose is "a Recomposer applied changes", read here, off the main thread.
+        val composeChanges = if (presence.composePresent) ComposeChangeCounter(RecomposerReader::read) else null
         var n = 0
         while (core.leased) {
             try { Thread.sleep(TICK_MS) } catch (_: InterruptedException) { break }
             if (++n % 2 == 0) main.post { guard { scanRoots() } }
+            if (composeChanges?.poll() == true) core.mark(ScreenSignalCore.Reason.COMPOSE)
             core.tick()?.let { publish(ScreenSignal.APP_EVENT, DtaJson.encodeToJsonElement(LayoutChanged.serializer(), it)) }
         }
         main.post { guard { detach() } }
@@ -119,16 +123,6 @@ class ScreenSignalWatch(
     private fun detach() {
         roots.forEach { (v, l) -> runCatching { v.viewTreeObserver.removeOnGlobalLayoutListener(l) } }
         roots.clear()
-        compose?.let { handle -> runCatching { handle.javaClass.getMethod("dispose").invoke(handle) } }
-        compose = null
-    }
-
-    /** `Snapshot.registerApplyObserver`: called after state writes are applied; it only marks. */
-    private fun attachCompose() {
-        if (compose != null || !presence.composePresent) return
-        compose = runCatching {
-            androidx.compose.runtime.snapshots.Snapshot.registerApplyObserver { _, _ -> core.mark(ScreenSignalCore.Reason.COMPOSE) }
-        }.onFailure { Log.w(TAG, "no Compose apply observer: ${it.message}") }.getOrNull()
     }
 
     @Suppress("UNCHECKED_CAST")

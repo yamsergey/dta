@@ -1,6 +1,7 @@
 package io.yamsergey.dta.sidekick.layout
 
 import androidx.compose.runtime.BroadcastFrameClock
+import androidx.compose.runtime.ComposeCompilerApi
 import androidx.compose.runtime.Composer
 import androidx.compose.runtime.Composition
 import androidx.compose.runtime.Recomposer
@@ -83,11 +84,18 @@ class ComposeChangeSignalTest {
      * group (what the compiler emits) whose state reads are tracked, passed to setContent as the
      * Function2<Composer, Int, Unit> a `@Composable () -> Unit` compiles to.
      */
-    private fun setContent(composition: Composition, reads: () -> Unit) {
+    @OptIn(ComposeCompilerApi::class)
+    private fun setContent(composition: Composition, reads: () -> Int) {
         lateinit var body: (Composer, Int) -> Unit
         body = { c, _ ->
             c.startRestartGroup(4242)
-            reads()
+            val value = reads()
+            // A node whose property is written from the state read above: what makes a
+            // recomposition an "applied change" (a recomposition emitting nothing is not one).
+            c.startNode()
+            if (c.inserting) c.createNode { } else c.useNode()
+            c.apply<Int, Unit>(value) { }
+            c.endNode()
             c.endRestartGroup()?.updateScope { c2, _ -> body(c2, 0) }
         }
         Composition::class.java.getMethod("setContent", Function2::class.java).invoke(composition, body)
