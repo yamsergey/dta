@@ -91,6 +91,8 @@ class DtaDaemon(
      */
     private val sessionKey = io.yamsergey.dta.daemon.store.SessionKey.generate()
     private val storageSettings = io.yamsergey.dta.daemon.network.NetworkStorageSettings(dataDir, log)
+    /** History on disk opened at the start (to clear an old format): the stores use it, it is not opened again. */
+    private var earlyDisk: io.yamsergey.dta.daemon.store.HostStore? = null
 
     init {
         io.yamsergey.dta.daemon.store.SessionStores.removeLeftover(dataDir)
@@ -106,7 +108,7 @@ class DtaDaemon(
         val folder = java.io.File(dataDir, "store")
         if (storageSettings.keepOnDisk || !java.io.File(folder, "dta.db").isFile) return
         try {
-            io.yamsergey.dta.daemon.store.HostStore(folder).use { old -> old.startedOver?.let(log) }
+            earlyDisk = io.yamsergey.dta.daemon.store.HostStore(folder).also { old -> old.startedOver?.let(log) }
         } catch (e: io.yamsergey.dta.daemon.store.NewerStoreException) {
             log("history on disk not read: ${e.message}")
         } catch (e: Exception) {
@@ -116,7 +118,7 @@ class DtaDaemon(
 
     /** The stores and the switch between them: opened on first use, one per daemon. */
     private val storageSwitchOpened = lazy {
-        io.yamsergey.dta.daemon.network.StorageSwitch.start(dataDir, sessionKey, storageSettings.keepOnDisk).also { sw ->
+        io.yamsergey.dta.daemon.network.StorageSwitch.start(dataDir, sessionKey, storageSettings.keepOnDisk, openedDisk = earlyDisk).also { sw ->
             sw.store.startedOver?.let(log)
         }
     }
@@ -139,7 +141,7 @@ class DtaDaemon(
     internal fun hostStoreForTest(): io.yamsergey.dta.daemon.store.HistoryStore = hostStore
 
     internal fun closeStore() {
-        if (storageSwitchOpened.isInitialized()) runCatching { storageSwitch.store.close() }
+        if (storageSwitchOpened.isInitialized()) runCatching { storageSwitch.store.close() } else runCatching { earlyDisk?.close() }
     }
 
     /** Feature 071: why the archive was made anew when it was opened, for `daemon.status`; null when not, or not opened yet. */

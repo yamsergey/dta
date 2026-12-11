@@ -114,9 +114,10 @@ class StorageSwitch private constructor(
 
         /**
          * Opens the stores of a start: the session store with a new key, after removing any leftover;
-         * or, with [keepOnDisk], history on disk alone.
+         * or, with [keepOnDisk], history on disk alone. [openedDisk] is history on disk the caller already opened (at the
+         * daemon's start, to clear an old format): it is used, not opened again.
          */
-        fun start(home: File, key: SessionKey, keepOnDisk: Boolean, remover: DirRemover = DirRemover(), fault: (String) -> Unit = {}): StorageSwitch {
+        fun start(home: File, key: SessionKey, keepOnDisk: Boolean, remover: DirRemover = DirRemover(), fault: (String) -> Unit = {}, openedDisk: HostStore? = null): StorageSwitch {
             io.yamsergey.dta.daemon.store.SessionStores.removeLeftover(home, remover)
             if (keepOnDisk) {
                 val disk = HostStore(DiskMedium(File(home, "store")))
@@ -124,7 +125,7 @@ class StorageSwitch private constructor(
             }
             val session = HostStore(SessionMedium(File(home, SESSION), key), remover)
             // History on disk from earlier stays readable (research R4).
-            val disk = File(home, "store").takeIf { File(it, "dta.db").isFile }?.let { HostStore(DiskMedium(it)) }
+            val disk = openedDisk ?: File(home, "store").takeIf { File(it, "dta.db").isFile }?.let { HostStore(DiskMedium(it)) }
             return StorageSwitch(home, key, remover, fault, CompositeStore(session, listOfNotNull(session, disk)), session, disk)
         }
     }

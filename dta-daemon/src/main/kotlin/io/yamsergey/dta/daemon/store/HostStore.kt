@@ -107,6 +107,7 @@ class HostStore(
         private set
 
     init {
+        hostStoresOpened.incrementAndGet()
         root.mkdirs()
         ownerOnly(root, directory = true)
         remover.resume(root)
@@ -813,6 +814,9 @@ data class ImportResult(val entries: Long, val bodies: Long)
 
 /** A step of taking in another store failed; nothing of it was kept. */
 class StoreImportException(val step: String, val detail: String) : Exception("$step failed: $detail")
+
+/** Stores opened by this process (tests count what a start opens). */
+internal val hostStoresOpened = java.util.concurrent.atomic.AtomicInteger()
 
 /** Feature 070: an entry whose words are to be written; [mark] is the change read. */
 class PendingWords(val rowid: Long, val mark: Int, val epochId: String, val entry: NetworkEntry)
