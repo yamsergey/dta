@@ -257,4 +257,42 @@ class KeepOnDiskSwitchTest {
         assertEquals(0, runBlocking { sw.off() })
         assertEquals("session", sw.active)
     }
+
+    // --- bodies waiting at the switch, and entries read again across it
+
+    @Test
+    fun `bodies still to copy when it is turned off carry over, and each entry shows once`() {
+        val (sw, old) = keptOnDisk(300)
+        val waiting = sw.store.entries(old, limit = 3).map { it.id }
+        waiting.forEach { sw.store.setPending(old, it, listOf(BodyPart.RESPONSE to 5_000L)) }
+        runBlocking { sw.off() }
+        val live = sw.store.liveEpoch(ArchiveFixtures.DEVICE, ArchiveFixtures.PACKAGE)!!
+        assertEquals(waiting.toSet(), sw.store.pendingBodies(live.id).map { it.first }.toSet(), "the copy goes on in the new epoch")
+        // The copy loop finishes one: its body is stored in the session, for the entry of the new epoch.
+        sw.store.putBody(old, waiting[0], BodyPart.RESPONSE, ByteArrayInputStream(body(1)))
+        assertEquals(waiting.drop(1).toSet(), sw.store.pendingBodies(live.id).map { it.first }.toSet())
+        assertContentEquals(body(1), sw.store.openBody(sw.store.bodyRef(live.id, waiting[0], BodyPart.RESPONSE)!!.sha256!!)!!.use { it.readBytes() })
+        sw.store.sources({ listOf(old, live.id) }).open(null).use { src ->
+            val ids = src.walk(false, true, null)!!.map { it.id }.toList()
+            assertEquals(ids.distinct(), ids, "no entry twice")
+            assertEquals(300, ids.size)
+        }
+    }
+
+    @Test
+    fun `an entry read again after a rollback in the session shows once among the epochs of both stores`() {
+        val (sw, old) = keptOnDisk(50)
+        runBlocking { sw.off() }
+        val first = sw.store.liveEpoch(ArchiveFixtures.DEVICE, ArchiveFixtures.PACKAGE)!!
+        sw.store.closeEpoch(first.id, 5, io.yamsergey.dta.protocol.network.EpochCloseReason.ROLLED_BACK, 0)
+        val again = sw.store.openEpoch(io.yamsergey.dta.daemon.store.DeviceIdentity(ArchiveFixtures.DEVICE, "emulator-5554"), ArchiveFixtures.PACKAGE, io.yamsergey.dta.daemon.store.InstallationInfo("1.4.0", 14, 100, "aa"), ArchiveFixtures.JOURNAL, 6)
+        // The journal is read again from its start: ids the disk epoch holds.
+        sw.store.putEntries(again.id, sw.store.entries(old, limit = 10).map { (it as HttpEntry? ?: it).let { e -> e } })
+        sw.store.sources({ listOf(old, first.id, again.id) }).open(null).use { src ->
+            val ids = src.walk(false, true, null)!!.map { it.id }.toList()
+            assertEquals(ids.distinct(), ids, "no entry twice")
+            assertEquals(50, ids.size)
+            assertEquals(ids.reversed(), src.walk(true, true, null)!!.map { it.id }.toList())
+        }
+    }
 }
