@@ -66,10 +66,13 @@ open class RunCountersTest {
     }
 
     @Test
-    fun `an archive of format 3 is started over (the user's call, 2026-11-22)`() {
+    fun `an archive of format 3 is cleared by this build with its bodies and partial files, and the store is in version 5`() {
         val s = store()
         val e = s.openEpoch(device, "io.example", v14, "j1", 1)
         s.putEntries(e.id, (1..50).map { http(if (it <= 20) "r1" else "r2", it) })
+        s.putBody(e.id, "r1:1", io.yamsergey.dta.protocol.network.BodyPart.RESPONSE, java.io.ByteArrayInputStream(ByteArray(2_000) { 7 }))
+        s.partial(e.id, "r2:30", io.yamsergey.dta.protocol.network.BodyPart.RESPONSE).append(ByteArray(100_000) { 9 })
+        assertTrue(File(dir, "bodies").walk().any { it.isFile } && File(dir, "partial").walk().any { it.isFile }, "the old archive has bodies and a partial body")
         s.close(); stores.clear()
         medium.connect(File(dir, "dta.db")).use { c ->
             c.createStatement().use { st ->
@@ -83,6 +86,9 @@ open class RunCountersTest {
         assertEquals(0, again.entryCount(e.id))
         assertEquals(emptyList(), again.runs(e.id))
         assertNull(again.liveEpoch("dev1", "io.example"))
+        assertTrue(File(dir, "bodies").walk().none { it.isFile }, "bodies of the old archive are not served")
+        assertTrue(File(dir, "partial").walk().none { it.isFile }, "partial bodies of the old archive are removed")
+        assertEquals(5, medium.connect(File(dir, "dta.db")).use { c -> c.createStatement().use { st -> st.executeQuery("PRAGMA user_version").use { it.next(); it.getInt(1) } } }, "user_version")
         // The reason is not only the store's: `network.history` says it, with the archive's state.
         val app = io.yamsergey.dta.daemon.network.FakeJournalApp()
         val host = io.yamsergey.dta.daemon.network.HostIndex(again, device, "io.example") { app }
