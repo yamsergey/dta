@@ -73,6 +73,8 @@ class NetworkPanel(
     private val openHistory: () -> Unit = {},
     /** D-024: opens the Script tab (the script control's popup). */
     private val openScript: () -> Unit = {},
+    /** Feature 076: "Keep on disk", the switch after Export HAR; none in a panel that has no daemon connection. */
+    private val storage: io.yamsergey.dta.studio.network.NetworkStorageController? = null,
 ) : JPanel(BorderLayout()) {
     private val model = RowsModel()
     /** D-022: the Load older row, at the list's oldest edge — under the header when the oldest rows are on top, under the rows otherwise. */
@@ -314,12 +316,19 @@ class NetworkPanel(
         Act("Next Hit (Enter, F3)", AllIcons.Actions.NextOccurence, enabled = { last.applied.finds && last.hits.total > 0 }) { stepHit(forward = true) },
         com.intellij.openapi.actionSystem.Separator.getInstance(),
         ExportMenu(),
+        *listOfNotNull(storage?.let { c -> io.yamsergey.dta.studio.network.KeepOnDiskToggle(c) { text -> storageFailed(text) } }).toTypedArray(),
     ), false).apply {
         targetComponent = this@NetworkPanel
         component.isOpaque = false
         component.border = JBUI.Borders.emptyRight(2)
     }
     private var last = NetworkViewState()
+
+    /** Feature 076: a change of "Keep on disk" that failed says why and that nothing changed. */
+    private fun storageFailed(text: String) {
+        com.intellij.notification.NotificationGroupManager.getInstance().getNotificationGroup("DTA history")
+            .createNotification("Keep on disk", text, com.intellij.notification.NotificationType.WARNING).notify(project)
+    }
 
     init {
         // Switching to the tab or activating the window focuses the list, never the query line:
@@ -416,6 +425,9 @@ class NetworkPanel(
         Keyboard.bind(this, ViewKey.COPY) { copySelected() }
         Keyboard.bind(this, ViewKey.OPEN) { detail.requestFocusInWindow() }
         Keyboard.bind(this, ViewKey.BACK) { table.requestFocusInWindow() }
+
+        // Feature 076: the switch follows the daemon's setting, whoever changes it.
+        storage?.let { c -> scope.launch { c.state.collect { withContext(Dispatchers.Main) { strip.updateActionsAsync() } } } }
 
         scope.launch {
             // At most one repaint per 100 ms however fast entries arrive (SC-002): a StateFlow keeps only the latest.

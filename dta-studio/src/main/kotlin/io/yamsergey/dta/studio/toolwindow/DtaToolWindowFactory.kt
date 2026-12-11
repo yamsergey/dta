@@ -101,7 +101,7 @@ class DtaToolWindowFactory : ToolWindowFactory, DumbAware {
         dataTab = io.yamsergey.dta.studio.data.FreshTab(dataRun, { tabs.selectedComponent === dataPanel }, chosenApp) { dataPanel.load() }
         // Feature 056: Schemas live in Settings › Tools › DTA, Timeline is a feature switched there; feature 073: Agents is a tab again, its settings there.
         tabs = JBTabbedPane().apply {
-            addTab("Network", NetworkPanel(project, service.network, controller, service.scope, openHistory = { openHistory() }, openScript = { tabs.selectedComponent = scriptPanel; scriptPanel.refresh() }))
+            addTab("Network", NetworkPanel(project, service.network, controller, service.scope, openHistory = { openHistory() }, openScript = { tabs.selectedComponent = scriptPanel; scriptPanel.refresh() }, storage = io.yamsergey.dta.studio.DtaApplicationService.get().storage))
             addTab("Data", dataPanel)
             addTab("Runtime", runtimePanel)
             addTab("Links", linksPanel)

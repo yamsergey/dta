@@ -28,7 +28,7 @@ class NetworkStorageControllerTest {
     private suspend fun until(check: () -> Boolean) = withTimeout(5_000) { while (!check()) kotlinx.coroutines.delay(20) }
 
     @Test
-    fun `it follows the daemon: off at first, and watching`() = runBlocking<Unit> {
+    fun `it follows the daemon, off at first, and watching`() = runBlocking<Unit> {
         val c = NetworkStorageController({ ide.value }, scope)
         assertNull(c.state.value.status, "nothing known before the first answer")
         assertEquals(false, c.state.value.watching)
