@@ -129,6 +129,7 @@ class CompositeStore(active: HostStore, readable: List<HostStore> = listOf(activ
     override fun delete(target: DeleteTarget, dryRun: Boolean): ArchiveDeleted {
         val stores = when (target) {
             is DeleteTarget.Epoch -> listOf(ownerOf(target.id))
+            is DeleteTarget.ClosedBefore -> if (target.diskOnly) state.readable.filter { it.medium is DiskMedium } else state.readable
             is DeleteTarget.Installation -> listOf(state.readable.firstOrNull { offset(it) == target.id / SESSION_IDS * SESSION_IDS } ?: state.active)
             else -> state.readable
         }

@@ -141,7 +141,7 @@ class NetworkHistoryPanel(
     /** Asks what would go, and deletes only on a yes. */
     internal fun deleteNow(): Job = scope.launch {
         val what = preview()
-        val yes = withContext(ui) { ask("Delete all archived network history?\n$what\nThis cannot be undone. Live history is not deleted.") }
+        val yes = withContext(ui) { ask("Delete the network history kept on disk?\n$what\nThis cannot be undone. Live history is not deleted.") }
         if (yes) delete()
     }
 

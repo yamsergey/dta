@@ -57,7 +57,7 @@ object ArchiveFixtures {
     }
 
     /** Writes [count] entries into the open epoch of [store] as if they were archived from journal lines `0:1`…`0:count`. */
-    fun fill(store: HostStore, count: Int, seed: Int = 1, batch: Int = 5_000): List<String> {
+    fun fill(store: io.yamsergey.dta.daemon.store.HistoryStore, count: Int, seed: Int = 1, batch: Int = 5_000): List<String> {
         val random = Random(seed)
         val epoch = store.liveEpoch(DEVICE, PACKAGE) ?: store.openEpoch(DeviceIdentity(DEVICE, "emulator-5554"), PACKAGE, InstallationInfo("1.4.0", 14, 100, "aa"), JOURNAL, 1)
         var last = ""

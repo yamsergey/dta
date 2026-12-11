@@ -54,7 +54,7 @@ sealed interface DeleteTarget {
     /** An app's archive on every device. */
     data class Package(val packageName: String) : DeleteTarget
     /** Every epoch closed before [ms]; only [packageName]'s when given (feature 066). */
-    data class ClosedBefore(val ms: Long, val packageName: String? = null) : DeleteTarget
+    data class ClosedBefore(val ms: Long, val packageName: String? = null, val diskOnly: Boolean = false) : DeleteTarget
 }
 
 class LiveEpochException(message: String) : Exception(message)
@@ -379,6 +379,8 @@ class HostStore(
      */
     @Synchronized
     override fun delete(target: DeleteTarget, dryRun: Boolean): ArchiveDeleted {
+        // Feature 076: "history on disk only" reaches nothing in a session store.
+        if (target is DeleteTarget.ClosedBefore && target.diskOnly && medium !is DiskMedium) return ArchiveDeleted(0, 0, 0, 0)
         val ids: List<String> = when (target) {
             is DeleteTarget.Epoch -> {
                 val closed = query("SELECT closed_ms FROM epoch WHERE id=?", target.id) { it.getLongOrNull(1) }

@@ -993,6 +993,7 @@ object Catalog {
                 ParamSpec("installation", ParamType.LONG, "An install id from archive.list."),
                 ParamSpec("packageName", ParamType.STRING, "An app's whole archive, on every device."),
                 ParamSpec("closedBeforeMs", ParamType.LONG, "Every epoch closed before this epoch millisecond; with packageName, only that app's."),
+                ParamSpec("store", ParamType.STRING, "With closedBeforeMs only: \"disk\" deletes from the history kept on disk and leaves this DTA run's session store alone."),
                 ParamSpec("confirm", ParamType.BOOLEAN, "Delete for real; without it the answer only says what would go."),
             ),
         ),

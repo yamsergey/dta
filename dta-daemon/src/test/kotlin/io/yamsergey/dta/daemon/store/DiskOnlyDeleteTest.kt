@@ -22,7 +22,7 @@ class DiskOnlyDeleteTest {
         try {
             val s = d.hostStoreForTest()
             val e = s.openEpoch(DeviceIdentity(ArchiveFixtures.DEVICE, "emulator-5554"), ArchiveFixtures.PACKAGE, InstallationInfo("1.0", 1, 1, "aa"), "j1", 1)
-            ArchiveFixtures.fill(s as CompositeStore, 50)
+            ArchiveFixtures.fill(s, 50)
             runBlocking { d.storage.set(true) }
             runBlocking { d.storage.set(false) }
             // The epoch on disk is closed (storage switched); the session now holds a closed epoch of its own.

@@ -259,9 +259,10 @@ class OperationDispatcher(
                 c.string("epoch")?.let { DeleteTarget.Epoch(it) },
                 c.long("installation")?.let { DeleteTarget.Installation(it) },
                 c.string("packageName")?.takeIf { before == null }?.let { DeleteTarget.Package(it) },
-                before?.let { DeleteTarget.ClosedBefore(it, c.string("packageName")) },
+                before?.let { DeleteTarget.ClosedBefore(it, c.string("packageName"), diskOnly = c.string("store") == "disk") },
             )
             if (targets.size != 1) invalid("name exactly one of epoch, installation, packageName or closedBeforeMs")
+            if (c.string("store") != null && (c.string("store") != "disk" || before == null)) invalid("store: disk goes with closedBeforeMs")
             try {
                 encode(ArchiveDeletion.serializer(), ops.archiveDelete(targets.single(), c.bool("confirm")))
             } catch (e: LiveEpochException) {

@@ -69,12 +69,12 @@ class NetworkStorageController(
 
     /**
      * Feature 076 (R9): "Delete history on disk…" is the archive delete of 066 FR-010 with scope everything: every
-     * closed epoch (the live one is never deleted). [confirm] false says only what it would remove.
+     * closed epoch on disk (`store: disk`: the session store is not touched; the live one is never deleted). [confirm] false says only what it would remove.
      */
     suspend fun deleteAll(confirm: Boolean): io.yamsergey.dta.protocol.network.ArchiveDeleted? {
         val c = connection() ?: return null
         return runCatching {
-            val result = c.call("archive.delete", JsonObject(mapOf("closedBeforeMs" to JsonPrimitive(Long.MAX_VALUE), "confirm" to JsonPrimitive(confirm)))).result
+            val result = c.call("archive.delete", JsonObject(mapOf("closedBeforeMs" to JsonPrimitive(Long.MAX_VALUE), "store" to JsonPrimitive("disk"), "confirm" to JsonPrimitive(confirm)))).result
             DtaJson.decodeFromJsonElement(io.yamsergey.dta.protocol.network.ArchiveDeletion.serializer(), result).removed
         }.onFailure { fail(it) }.getOrNull().also { if (confirm && it != null) c.call("network.storage").result.let(::show) }
     }
