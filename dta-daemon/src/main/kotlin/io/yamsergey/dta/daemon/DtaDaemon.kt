@@ -86,14 +86,14 @@ class DtaDaemon(
 
     /**
      * Feature 076: the history of this run lives in a session store, encrypted with a key made here
-     * and held only in memory. A session folder left by an earlier run is unreadable and is removed
-     * now, before anything is written.
+     * and held only in memory, or on disk when "Keep on disk" is on. A session folder left by an
+     * earlier run is unreadable and is removed before anything is written.
      */
     private val sessionKey = io.yamsergey.dta.daemon.store.SessionKey.generate()
-    private val sessionRemover = io.yamsergey.dta.daemon.store.DirRemover()
+    private val storageSettings = io.yamsergey.dta.daemon.network.NetworkStorageSettings(dataDir, log)
 
     init {
-        io.yamsergey.dta.daemon.store.SessionStores.removeLeftover(dataDir, sessionRemover)
+        io.yamsergey.dta.daemon.store.SessionStores.removeLeftover(dataDir)
         clearOldDiskHistory(dataDir)
     }
 
@@ -104,7 +104,7 @@ class DtaDaemon(
      */
     private fun clearOldDiskHistory(dataDir: java.io.File) {
         val folder = java.io.File(dataDir, "store")
-        if (!java.io.File(folder, "dta.db").isFile) return
+        if (storageSettings.keepOnDisk || !java.io.File(folder, "dta.db").isFile) return
         try {
             io.yamsergey.dta.daemon.store.HostStore(folder).use { old -> old.startedOver?.let(log) }
         } catch (e: io.yamsergey.dta.daemon.store.NewerStoreException) {
@@ -114,24 +114,32 @@ class DtaDaemon(
         }
     }
 
-    /** The host's network store (feature 011): opened on first use, one per daemon. */
-    private val hostStoreOpened = lazy { io.yamsergey.dta.daemon.store.SessionStores.open(dataDir, sessionKey, sessionRemover) }
+    /** The stores and the switch between them: opened on first use, one per daemon. */
+    private val storageSwitchOpened = lazy {
+        io.yamsergey.dta.daemon.network.StorageSwitch.start(dataDir, sessionKey, storageSettings.keepOnDisk).also { sw ->
+            sw.store.startedOver?.let(log)
+        }
+    }
+    private val storageSwitch by storageSwitchOpened
+
+    /** Feature 076: "Keep on disk" and what it does. */
+    internal val storage: io.yamsergey.dta.daemon.network.NetworkStorage = io.yamsergey.dta.daemon.network.NetworkStorage(
+        dataDir, storageSettings,
+        object : io.yamsergey.dta.daemon.network.StorageSwitching {
+            override val active get() = if (storageSwitchOpened.isInitialized()) storageSwitch.active else if (storageSettings.keepOnDisk) "disk" else "session"
+            override suspend fun on() = storageSwitch.on()
+            override suspend fun off() = storageSwitch.off()
+        },
+    )
+
+    /** The host's network history (feature 011): opened on first use. */
+    private val hostStoreOpened = lazy { storageSwitch.store as io.yamsergey.dta.daemon.store.HistoryStore }
     private val hostStore by hostStoreOpened
 
-    /** Feature 076: "Keep on disk" and what it does (B2 gives it the switch between the stores). */
-    internal val storage: io.yamsergey.dta.daemon.network.NetworkStorage = run {
-        val settings = io.yamsergey.dta.daemon.network.NetworkStorageSettings(dataDir, log)
-        io.yamsergey.dta.daemon.network.NetworkStorage(dataDir, settings, object : io.yamsergey.dta.daemon.network.StorageSwitching {
-            override val active get() = "session"
-            override suspend fun on() = throw io.yamsergey.dta.daemon.network.StorageSwitchException("starting", "turning on is not built yet")
-            override suspend fun off() = 0
-        })
-    }
-
-    internal fun hostStoreForTest(): io.yamsergey.dta.daemon.store.HostStore = hostStore
+    internal fun hostStoreForTest(): io.yamsergey.dta.daemon.store.HistoryStore = hostStore
 
     internal fun closeStore() {
-        if (hostStoreOpened.isInitialized()) runCatching { hostStore.close() }
+        if (storageSwitchOpened.isInitialized()) runCatching { storageSwitch.store.close() }
     }
 
     /** Feature 071: why the archive was made anew when it was opened, for `daemon.status`; null when not, or not opened yet. */

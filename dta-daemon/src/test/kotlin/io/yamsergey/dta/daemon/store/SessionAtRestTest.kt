@@ -23,7 +23,7 @@ object SessionAtRestChild {
     @JvmStatic
     fun main(args: Array<String>) {
         val (home, mode) = args
-        val store: HostStore
+        val store: HistoryStore
         var daemon: DtaDaemon? = null
         if (mode == "session") {
             daemon = DtaDaemon.withoutAdb("no adb in this test", File(home))

@@ -22,6 +22,9 @@ sealed interface StoreMedium {
     /** Opens a connection to the database [file] of this medium. */
     fun connect(file: File): Connection
 
+    /** [file] as another connection of this process names it in `ATTACH DATABASE`, key included for the session. */
+    fun attachUri(file: File): String
+
     /** The bodies of this medium, by content. */
     fun bodyStore(remover: DirRemover = DirRemover()): BodyStore
 
@@ -31,6 +34,8 @@ sealed interface StoreMedium {
 
 class DiskMedium(override val root: File) : StoreMedium {
     override fun connect(file: File): Connection = DriverManager.getConnection("jdbc:sqlite:${file.path}")
+
+    override fun attachUri(file: File): String = file.path
 
     override fun bodyStore(remover: DirRemover): BodyStore = FileBodyStore(File(root, "bodies"), remover)
 
@@ -47,6 +52,8 @@ class SessionMedium(override val root: File, private val key: SessionKey) : Stor
         // The driver may name the URL in its message; the key is never in a message.
         throw SQLException(e.message.orEmpty().replace(key.hexForUrl(), "<key>"), e.sqlState, e.errorCode).also { it.stackTrace = e.stackTrace }
     }
+
+    override fun attachUri(file: File): String = "file:${file.path}?cipher=aegis&key=x'${key.hexForUrl()}'"
 
     override fun bodyStore(remover: DirRemover): BodyStore = EncryptedBodyStore(File(root, "bodies"), key, remover)
 

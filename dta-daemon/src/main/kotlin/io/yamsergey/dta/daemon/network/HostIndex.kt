@@ -50,7 +50,7 @@ import kotlinx.serialization.json.put
  * An app without storage answers itself, as before (memory-only fallback, FR-011).
  */
 class HostIndex(
-    private val store: HostStore,
+    private val store: io.yamsergey.dta.daemon.store.HistoryStore,
     private val device: DeviceIdentity,
     private val packageName: String,
     private val clock: () -> Long = System::currentTimeMillis,

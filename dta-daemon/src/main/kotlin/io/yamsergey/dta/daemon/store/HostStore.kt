@@ -80,14 +80,14 @@ internal const val WAITING_SQL =
  * one; closed epochs are the archive, kept until deleted. Owner-only on disk (FR-021).
  */
 class HostStore(
-    private val medium: StoreMedium,
+    internal val medium: StoreMedium,
     private val remover: DirRemover = DirRemover(),
     private val bodies: BodyStore = medium.bodyStore(remover),
 ) : HistoryStore {
     /** History on disk under [root], as before feature 076. */
     constructor(root: File, bodies: BodyStore = FileBodyStore(File(root, "bodies")), remover: DirRemover = DirRemover()) : this(DiskMedium(root), remover, bodies)
 
-    private val root: File get() = medium.root
+    internal val root: File get() = medium.root
     private val db: Connection
 
     /** Feature 066: this DTA home's stable id, told to devices with what it archived. */
@@ -429,6 +429,98 @@ class HostStore(
         return ArchiveDeleted(ids.size, entries, freed.size, bytes)
     }
 
+    /** Whether this store holds epoch [epochId]. */
+    @Synchronized
+    fun hasEpoch(epochId: String): Boolean = query("SELECT 1 FROM epoch WHERE id=?", epochId) { 1 }.isNotEmpty()
+
+    /** Writes the WAL into the database file and empties it (feature 076, before the file is read by another connection). */
+    @Synchronized
+    fun checkpoint() {
+        db.createStatement().use { it.execute("PRAGMA wal_checkpoint(TRUNCATE)") }
+    }
+
+    /**
+     * Feature 076 (research R5): takes in everything [source] holds: devices, installations, epochs
+     * (live ones stay live), entries, bodies by content, the cursors. The source is read through an
+     * attached connection (its key in the attach name); its words are not copied, its entries are left
+     * pending for the word indexer. It is one transaction: a failure at any [step] leaves this store as
+     * it was, and removes the body files that came with the attempt. [at] hears each step's name first.
+     */
+    @Synchronized
+    fun importFrom(source: HostStore, at: (step: String) -> Unit = {}): ImportResult {
+        fun <T> step(name: String, block: () -> T): T {
+            try {
+                at(name)
+                return block()
+            } catch (e: StoreImportException) {
+                throw e
+            } catch (e: Exception) {
+                throw StoreImportException(name, e.message ?: e.javaClass.simpleName)
+            }
+        }
+        step("checkpointing the session") { source.checkpoint() }
+        val uri = source.medium.attachUri(File(source.root, "dta.db"))
+        step("attaching the session") { db.prepareStatement("ATTACH DATABASE ? AS s").use { it.setString(1, uri); it.execute() } }
+        val fresh = mutableListOf<String>()
+        try {
+            db.autoCommit = false
+            try {
+                val entries = step("copying entries") { copyTables() }
+                val bodyCount = step("copying bodies") {
+                    val shas = query("SELECT sha256 FROM s.body") { it.getString(1) }
+                    shas.forEach { sha ->
+                        if (bodies.open(sha)?.also { it.close() } != null) return@forEach
+                        val stream = source.openBody(sha) ?: throw IOException("the session has no body file $sha")
+                        val stored = stream.use { bodies.put(it) }
+                        fresh += stored.sha256
+                        if (stored.sha256 != sha) throw IOException("a body file did not hold what its address says")
+                    }
+                    shas.size
+                }
+                step("committing") { db.commit() }
+                return ImportResult(entries, bodyCount.toLong())
+            } catch (e: Throwable) {
+                runCatching { db.rollback() }
+                fresh.forEach { runCatching { bodies.delete(it) } }
+                throw e
+            } finally {
+                db.autoCommit = true
+            }
+        } finally {
+            runCatching { db.createStatement().use { it.execute("DETACH DATABASE s") } }
+        }
+    }
+
+    /** The tables of the attached session, into this store; returns the entries copied. Epoch and run counts come from the triggers. */
+    private fun copyTables(): Long {
+        update("INSERT INTO device(key, serial, model, release) SELECT key, serial, model, release FROM s.device WHERE true ON CONFLICT(key) DO UPDATE SET serial=excluded.serial, model=excluded.model, release=excluded.release")
+        update(
+            """INSERT INTO installation(device_key, package, version_name, version_code, last_update_ms, signing_sha256, build_id)
+               SELECT i.device_key, i.package, i.version_name, i.version_code, i.last_update_ms, i.signing_sha256, i.build_id FROM s.installation i
+               WHERE NOT EXISTS (SELECT 1 FROM main.installation m WHERE m.device_key=i.device_key AND m.package=i.package AND m.version_name IS i.version_name
+                 AND m.version_code IS i.version_code AND m.last_update_ms IS i.last_update_ms AND m.signing_sha256 IS i.signing_sha256)""",
+        )
+        update(
+            """INSERT INTO epoch(id, installation_id, journal_id, opened_ms, closed_ms, close_reason, never_received, entries, links, body_bytes, not_archived)
+               SELECT e.id, (SELECT m.id FROM main.installation m JOIN s.installation i ON i.id=e.installation_id
+                             WHERE m.device_key=i.device_key AND m.package=i.package AND m.version_name IS i.version_name AND m.version_code IS i.version_code
+                               AND m.last_update_ms IS i.last_update_ms AND m.signing_sha256 IS i.signing_sha256),
+                      e.journal_id, e.opened_ms, e.closed_ms, e.close_reason, e.never_received, 0, 0, 0, 0
+               FROM s.epoch e""",
+        )
+        val entries = update(
+            """INSERT INTO entry(epoch_id, entry_id, seq, time_ms, kind, url, status, method, host, connection_id, direction, library, run_id, state, has_body, derived, json)
+               SELECT epoch_id, entry_id, seq, time_ms, kind, url, status, method, host, connection_id, direction, library, run_id, state, has_body, derived, json
+               FROM s.entry ORDER BY epoch_id, seq""",
+        )
+        update("INSERT OR REPLACE INTO pending_body(epoch_id, entry_id, part, bytes) SELECT epoch_id, entry_id, part, bytes FROM s.pending_body")
+        update("INSERT INTO body(sha256, bytes, ref_count) SELECT sha256, bytes, ref_count FROM s.body WHERE true ON CONFLICT(sha256) DO UPDATE SET ref_count=ref_count+excluded.ref_count")
+        update("INSERT OR REPLACE INTO body_ref(epoch_id, entry_id, part, sha256, bytes, not_archived) SELECT epoch_id, entry_id, part, sha256, bytes, not_archived FROM s.body_ref")
+        update("INSERT OR REPLACE INTO cursor(device_key, package, journal_id, position, last_id) SELECT device_key, package, journal_id, position, last_id FROM s.cursor")
+        update("INSERT OR REPLACE INTO word_generation(device_key, package, fingerprint) SELECT device_key, package, fingerprint FROM s.word_generation")
+        return entries.toLong()
+    }
+
     // --- Feature 070: the word index (research R5, R8)
 
     /** Entries of [epochIds] whose words are to be (re)written, newest first, with the change mark read. */
@@ -686,11 +778,17 @@ class HostStore(
     }
 }
 
+/** What [HostStore.importFrom] took in. */
+data class ImportResult(val entries: Long, val bodies: Long)
+
+/** A step of taking in another store failed; nothing of it was kept. */
+class StoreImportException(val step: String, val detail: String) : Exception("$step failed: $detail")
+
 /** Feature 070: an entry whose words are to be written; [mark] is the change read. */
 class PendingWords(val rowid: Long, val mark: Int, val epochId: String, val entry: NetworkEntry)
 
-/** Feature 070: the words of one pending entry ([text] normalised; [cut] when it holds only part of them). */
-data class WordWrite(val rowid: Long, val mark: Int, val text: String, val cut: Boolean)
+/** Feature 070: the words of one pending entry ([text] normalised; [cut] when it holds only part of them). 076: [epochId] says which store the rowid belongs to. */
+data class WordWrite(val rowid: Long, val mark: Int, val text: String, val cut: Boolean, val epochId: String? = null)
 
 /** Feature 071: one process run of an epoch as counted by the store. */
 data class RunCount(val runId: String, val entries: Int, val links: Int, val firstSeq: Long, val firstMs: Long)

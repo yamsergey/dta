@@ -1,6 +1,7 @@
 package io.yamsergey.dta.daemon.store
 
 import io.yamsergey.dta.daemon.network.ArchiveFixtures
+import io.yamsergey.dta.daemon.network.StorageSwitch
 import io.yamsergey.dta.daemon.network.StorageSwitchException
 import io.yamsergey.dta.protocol.network.BodyPart
 import io.yamsergey.dta.protocol.network.HttpEntry
@@ -17,7 +18,6 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
-import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /** Feature 076 B2 (research R5, SC-004): turning "Keep on disk" on moves the session into history on disk. */
@@ -100,9 +100,7 @@ class KeepOnDiskSwitchTest {
         val sw = start(fault = { step ->
             if (step == "copying entries" && writer == null) {
                 writer = Thread {
-                    start@ run {
-                        opened.last().store.putEntries(epochId, listOf(HttpEntry("r9-1:1", "r9-1", 5, "okhttp3", method = "GET", url = "https://api.example.test/late", state = HttpState.COMPLETE, status = 200)))
-                    }
+                    opened.last().store.putEntries(epochId, listOf(HttpEntry("r9-1:1", "r9-1", 5, "okhttp3", method = "GET", url = "https://api.example.test/late", state = HttpState.COMPLETE, status = 200)))
                 }.also { it.start() }
                 Thread.sleep(300)
                 assertTrue(writer!!.isAlive, "the write waits for the move")
@@ -147,6 +145,5 @@ class KeepOnDiskSwitchTest {
         assertEquals(300L, moved.entries)
         assertEquals("disk", sw.active)
         assertEquals(300, sw.store.entryCount(epochId))
-        assertNull(HostStore::class.java.let { null })
     }
 }
