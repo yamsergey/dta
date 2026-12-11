@@ -40,8 +40,7 @@ class NetworkPanelKeepOnDiskTest : BasePlatformTestCase() {
 
     private fun layout(c: Component) { c.doLayout(); (c as? Container)?.components?.forEach(::layout) }
 
-    private fun strip(p: NetworkPanel): ActionToolbar = UIUtil.findComponentsOfType(p, javax.swing.JComponent::class.java).filterIsInstance<ActionToolbar>()
-        .single { t -> t.actions.any { it is KeepOnDiskToggle } }
+    private fun strip(p: NetworkPanel): ActionToolbar = p.strip
 
     private fun until(check: () -> Boolean) {
         val end = System.currentTimeMillis() + 5_000
@@ -49,7 +48,7 @@ class NetworkPanelKeepOnDiskTest : BasePlatformTestCase() {
     }
 
     fun testTheSwitchIsInTheStripAfterExport() {
-        val actions = strip(panel()).actions
+        val actions = panel().stripActions.getChildren(null).toList()
         val keep = actions.indexOfFirst { it is KeepOnDiskToggle }
         val export = actions.indexOfFirst { it.javaClass.simpleName == "ExportMenu" }
         assertTrue("export=$export keep=$keep", export >= 0 && keep == export + 1)
@@ -58,7 +57,7 @@ class NetworkPanelKeepOnDiskTest : BasePlatformTestCase() {
 
     fun testItFollowsTheDaemonsSetting() {
         val p = panel()
-        val toggle = strip(p).actions.filterIsInstance<KeepOnDiskToggle>().single()
+        val toggle = p.stripActions.getChildren(null).filterIsInstance<KeepOnDiskToggle>().single()
         storage.follow()
         until { storage.state.value.watching }
         assertFalse(toggle.isSelected(TestActionEvent.createTestEvent(toggle)))
@@ -73,7 +72,7 @@ class NetworkPanelKeepOnDiskTest : BasePlatformTestCase() {
         p.setSize(900, 260)
         layout(p)
         val bar = strip(p).component
-        assertNotNull("the strip scrolls when the list is short instead of hiding buttons", UIUtil.getParentOfType(JScrollPane::class.java, bar)?.takeIf { it !== UIUtil.getParentOfType(JScrollPane::class.java, p) || true })
+        assertSame("the strip scrolls when the list is short instead of hiding buttons", p.stripScroll, UIUtil.getParentOfType(JScrollPane::class.java, bar))
         val needed = bar.preferredSize.height
         assertTrue("the strip is laid out whole: height ${bar.height} of $needed", bar.height >= needed)
     }
