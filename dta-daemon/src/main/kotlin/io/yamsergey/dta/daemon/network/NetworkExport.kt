@@ -15,7 +15,6 @@ import io.yamsergey.dta.protocol.network.WsMessageEntry
 import io.yamsergey.dta.protocol.rpc.DtaJson
 import kotlinx.serialization.json.JsonObject
 import java.io.File
-import java.nio.file.Files
 import java.util.Base64
 
 /**
@@ -33,6 +32,8 @@ class NetworkExport(
     /** Feature 072: the file is redacted (the entries and bodies come redacted); it says so, and what was masked. */
     private val redacted: Boolean = false,
     private val pageSize: Int = NetworkQuery.MAX_LIMIT,
+    /** D-179: the bodies are written here for a moment, under the DTA home; never java.io.tmpdir. */
+    private val scratch: io.yamsergey.dta.client.DtaScratch = io.yamsergey.dta.client.DtaHome.resolve().scratch,
 ) {
     suspend fun export(query: NetworkQuery, output: File): NetworkExportResult {
         val listed = mutableListOf<NetworkEntry>()
@@ -46,7 +47,7 @@ class NetworkExport(
             cursor = p.next
         } while (cursor != null && p.entries.isNotEmpty())
 
-        val scratch = Files.createTempDirectory("dta-export").toFile()
+        val work = scratch.directory("export", "dta-export")
         var bodies = 0
         var omitted = 0
         var messages = 0
@@ -63,7 +64,7 @@ class NetworkExport(
                 return Har.Content(info.contentType, 0, null, comment = "body not stored ($note)")
             }
             return try {
-                val file = File(scratch, "${id.replace(Regex("[^A-Za-z0-9]"), "_")}-${part.name}")
+                val file = File(work, "${id.replace(Regex("[^A-Za-z0-9]"), "_")}-${part.name}")
                 masks(body(id, part, file))
                 val bytes = file.readBytes().also { file.delete() }
                 bodies++
@@ -99,7 +100,7 @@ class NetworkExport(
                 out += socket.timeMs to Har.webSocket(socket, carried)
             }
         } finally {
-            scratch.deleteRecursively()
+            work.deleteRecursively()
         }
 
         output.absoluteFile.parentFile?.mkdirs()

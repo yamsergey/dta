@@ -83,7 +83,7 @@ class McpHttpServer(
         thread.contextClassLoader = McpHttpServer::class.java.classLoader
         try {
             val connection = DaemonConnection(connect, log)
-            val tools = McpTools(call = connection::call, bound = bound, unusable = { connection.fatal }, find = connection::find)
+            val tools = McpTools(call = connection::call, bound = bound, unusable = { connection.fatal }, find = connection::find, scratch = io.yamsergey.dta.client.DtaHome.resolve().scratch)
             val cancels = McpCancels(bySession = true)
             val mapper = JacksonMcpJsonMapper(JsonMapper.builder().build())
             val transport = HttpServletStreamableServerTransportProvider.builder().jsonMapper(mapper).mcpEndpoint(ENDPOINT).build()

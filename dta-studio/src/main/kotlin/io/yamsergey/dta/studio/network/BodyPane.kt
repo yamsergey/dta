@@ -10,6 +10,7 @@ import com.intellij.ui.components.JBLabel
 import com.intellij.ui.components.JBScrollPane
 import com.intellij.util.ui.JBUI
 import io.yamsergey.dta.client.DaemonClient
+import io.yamsergey.dta.client.DtaHome
 import io.yamsergey.dta.present.network.BodyContent
 import io.yamsergey.dta.present.network.BodyMode
 import io.yamsergey.dta.present.network.BodyRef
@@ -83,6 +84,7 @@ class BodyPane(
         }
         val loaded = result.getOrNull()?.let(BodyView::of)
         bytes = (loaded?.content as? BodyContent.File)?.takeIf { !loaded.tooLarge }?.let { runCatching { Files.readAllBytes(File(it.path).toPath()) }.getOrNull() }
+        if (bytes != null) fetched?.delete()
         withContext(Dispatchers.Main) { show(loaded, result.exceptionOrNull()?.message) }
     }
 
@@ -192,6 +194,7 @@ class BodyPane(
     }
 
     private fun openInEditor(path: String) {
+        openedInEditor = true
         val file = LocalFileSystem.getInstance().refreshAndFindFileByIoFile(File(path)) ?: return
         file.isWritable = false
         FileEditorManager.getInstance(project).openFile(file, true)
@@ -203,10 +206,25 @@ class BodyPane(
         val target = wrapper.save("${entryId.replace(':', '-')}-${ref.part}") ?: return
         val out = target.file
         val file = (v.content as? BodyContent.File)?.path
-        if (file != null) File(file).copyTo(out, overwrite = true) else out.writeText(v.text ?: "")
+        val held = bytes
+        if (held != null) out.writeBytes(held) else if (file != null) File(file).copyTo(out, overwrite = true) else out.writeText(v.text ?: "")
     }
 
-    private fun tempFile(extension: String = ".bin"): File = File.createTempFile("dta-body-", extension).apply { deleteOnExit() }
+    /**
+     * D-179: the body file is made under the DTA home (`tmp/plugin-bodies`), never in java.io.tmpdir. It goes as soon
+     * as the bytes are read into memory; one too large to read stays for the editor tab, and goes when this
+     * pane closes (unless it was opened in the editor, which reads it from the disk; the daemon's sweep takes it after a day).
+     */
+    private fun tempFile(extension: String = ".bin"): File =
+        DtaHome.resolve().scratch.file("plugin-bodies", "dta-body-", extension).also { fetched = it }
+
+    @Volatile private var fetched: File? = null
+    @Volatile private var openedInEditor = false
+
+    override fun removeNotify() {
+        super.removeNotify()
+        if (!openedInEditor) fetched?.delete()
+    }
 
     /** The editor picks its highlighting from the extension. */
     private fun extension(): String {

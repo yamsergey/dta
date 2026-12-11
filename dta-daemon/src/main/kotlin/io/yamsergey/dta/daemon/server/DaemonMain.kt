@@ -43,6 +43,14 @@ object DaemonMain {
             DtaDaemon.withoutAdb(e.message ?: "adb not found", home, ::log)
         }
         // Feature 072: the fingerprints of masked values are made under this home's key; the setting lives in the same home.
+        // D-179: short-lived files live in <home>/tmp; what a use left behind goes after a day, at start and every hour.
+        val scratch = io.yamsergey.dta.client.DtaHome(home).scratch
+        thread(name = "dta-scratch-sweep", isDaemon = true) {
+            while (!stopping.get()) {
+                runCatching { scratch.sweep() }.onSuccess { if (it > 0) log("scratch: removed $it old entries from ${scratch.root}") }
+                Thread.sleep(io.yamsergey.dta.client.DtaScratch.SWEEP_EVERY.toMillis())
+            }
+        }
         val agents = io.yamsergey.dta.daemon.AgentSettings(home)
         io.yamsergey.dta.protocol.network.Redactor.use(agents.key)
         val ops = LibraryOperations(daemon)
@@ -60,7 +68,7 @@ object DaemonMain {
         server = DaemonServer(
             identity = identity,
             stateFile = StateFile(File(home, "daemon")),
-            dispatcher = OperationDispatcher(ops, selector, identity.version, agents, daemon.storage),
+            dispatcher = OperationDispatcher(ops, selector, identity.version, agents, storage = daemon.storage, scratch = scratch),
             ops = ops,
             selector = selector,
             status = { clients ->

@@ -77,6 +77,8 @@ class OperationDispatcher(
     val agents: io.yamsergey.dta.daemon.AgentSettings = io.yamsergey.dta.daemon.AgentSettings.inMemory(),
     /** Feature 076: where history is kept; only the plugin changes it. */
     val storage: io.yamsergey.dta.daemon.network.NetworkStorage = io.yamsergey.dta.daemon.network.NetworkStorage.inMemory(),
+    /** D-179: where an export's bodies are held for a moment: the daemon's home, not java.io.tmpdir. */
+    private val scratch: io.yamsergey.dta.client.DtaScratch = io.yamsergey.dta.client.DtaHome.resolve().scratch,
 ) {
     /** What one handler sees: resolved target and validated params. */
     private class Call(val serial: String?, val pkg: String?, val params: JsonObject, val kind: ClientKind? = null, val redact: Boolean = false) {
@@ -456,6 +458,7 @@ class OperationDispatcher(
             },
             version = version,
             redacted = redact,
+            scratch = scratch,
         ).export(query(params, redact), output)
     }
 
