@@ -28,8 +28,15 @@ class NetworkStorageController(
     /** How long a call waits for the connection to be there (the page may open before the daemon connects). */
     private val waitMs: Long = 10_000,
 ) {
-    /** [status] null until the daemon has said; [watching] while the watch delivers; [error] the last failure, cleared by the next success. */
-    data class State(val status: NetworkStorageStatus? = null, val watching: Boolean = false, val error: String? = null, val busy: Boolean = false)
+    /**
+     * [status] null until the daemon has said; [watching] while the watch delivers; [error] the last failure, cleared by the
+     * next success (shown in place on the settings page). [failedChange] only a change the developer asked for that failed:
+     * the one thing the Network switch notifies about (no daemon while nobody clicked is not news).
+     */
+    data class State(
+        val status: NetworkStorageStatus? = null, val watching: Boolean = false, val error: String? = null, val busy: Boolean = false,
+        val failedChange: String? = null,
+    )
 
     private val mutable = MutableStateFlow(State())
     val state: StateFlow<State> = mutable
@@ -62,9 +69,10 @@ class NetworkStorageController(
 
     /** Turns "Keep on disk" on or off. A move may take seconds: [State.busy] says so; a refusal or a failed move is [State.error]. */
     fun set(on: Boolean) = scope.launch {
-        val c = connection() ?: return@launch
+        val c = connection() ?: run { mutable.value = mutable.value.copy(failedChange = mutable.value.error); return@launch }
         mutable.value = mutable.value.copy(busy = true)
-        runCatching { c.call("network.storage.set", JsonObject(mapOf("keepOnDisk" to JsonPrimitive(on)))).result }.fold({ show(it) }, { fail(it) })
+        runCatching { c.call("network.storage.set", JsonObject(mapOf("keepOnDisk" to JsonPrimitive(on)))).result }
+            .fold({ show(it) }, { fail(it); mutable.value = mutable.value.copy(failedChange = mutable.value.error) })
     }
 
     /**
@@ -80,7 +88,7 @@ class NetworkStorageController(
     }
 
     /** The error shown is taken: the next change starts clean. */
-    fun clearError() { mutable.value = mutable.value.copy(error = null) }
+    fun clearError() { mutable.value = mutable.value.copy(error = null, failedChange = null) }
 
     private suspend fun connection(): DaemonClient? {
         var c = client()
@@ -119,7 +127,12 @@ class KeepOnDiskToggle(
         val s = controller.state.value
         e.presentation.isEnabled = s.watching && !s.busy
         e.presentation.description = TOOLTIP
-        s.error?.let { report(it); controller.clearError() }
+        reportFailedChange()
+    }
+
+    /** Notifies once about a change the developer asked for that failed; background failures (no daemon yet) stay quiet. */
+    fun reportFailedChange() {
+        controller.state.value.failedChange?.let { report(it); controller.clearError() }
     }
 
     companion object {
