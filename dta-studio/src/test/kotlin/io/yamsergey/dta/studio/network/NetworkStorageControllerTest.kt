@@ -80,4 +80,24 @@ class NetworkStorageControllerTest {
         assertEquals("Keep on disk", KeepOnDiskToggle.TEXT)
         assertEquals("Keep on disk: also save this history in the DTA home, so it survives DTA restarts. Off: kept only while DTA runs.", KeepOnDiskToggle.TOOLTIP)
     }
+
+    @Test
+    fun `with no daemon the switch says nothing until the developer clicks it`() = runBlocking<Unit> {
+        val reported = mutableListOf<String>()
+        val c = NetworkStorageController({ null }, scope, waitMs = 50)
+        val toggle = KeepOnDiskToggle(c) { reported += it }
+        c.refresh().join()
+        val follow = c.follow()
+        kotlinx.coroutines.delay(200)
+        follow.cancel()
+        repeat(3) { toggle.reportFailedChange() }
+        assertTrue(reported.isEmpty(), "no notification without a click: $reported")
+        assertNull(c.state.value.failedChange)
+
+        c.set(true).join()
+        toggle.reportFailedChange()
+        assertEquals(1, reported.size, "a click with no daemon is told once: $reported")
+        toggle.reportFailedChange()
+        assertEquals(1, reported.size)
+    }
 }
