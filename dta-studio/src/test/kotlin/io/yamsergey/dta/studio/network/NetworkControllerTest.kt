@@ -402,11 +402,14 @@ class NetworkControllerTest {
         session.start()
         await { it.list.rows.size == 3 && it.watching }
         network.setQuery("-host:t.example.test status:2xx ACME")
+        // D-183: the daemon records a query when its walk begins, so a walk of the line typed before Enter, begun late on a loaded
+        // runner, is recorded after the one that asks with what is left: "the last query" is not the newest one. Asked at all, after Enter.
+        val asked = daemon.ops.queries.size
         assertTrue(network.commitLine("-host:t.example.test status:2xx ACME"))
         val saved = await { it.saved.saved == listOf("-host:t.example.test", "status:2xx") }
         assertEquals("ACME", saved.line.text)
         assertEquals(listOf("-host:t.example.test", "status:2xx"), daemon.ops.savedWords.toList())
-        until { daemon.ops.queries.last().second.q == "ACME" }
+        until { daemon.ops.queries.drop(asked).any { it.second.q == "ACME" } }
         assertEquals(false, network.commitLine("ACME"), "only search words: nothing to save")
     }
 

@@ -163,8 +163,16 @@ class DaemonClient private constructor(private val timeout: Duration) {
         // answer at once, before a collector started afterwards would be listening.
         val early = kotlinx.coroutines.channels.Channel<Event>(kotlinx.coroutines.channels.Channel.UNLIMITED)
         val listening = launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { events.flow.collect { early.send(it) } }
-        val subscribed = DtaJson.decodeFromJsonElement(Selected.serializer(), request(subscribe, params))
+        // D-183: a collector cancelled while the daemon answers must still learn the subscription's id and end it: the daemon
+        // registered it before it answered, and a cancelled request leaves no id to unsubscribe (the watch ran for nobody).
+        // The request is bounded by its own timeout.
+        val subscribed = kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { DtaJson.decodeFromJsonElement(Selected.serializer(), request(subscribe, params)) }
         val id = (subscribed.result.jsonObject["subscription"] as JsonPrimitive).content
+        if (!kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]!!.isActive) {
+            listening.cancel()
+            runCatching { send(DtaJson.encodeToString(Message.serializer(), Request(ids.incrementAndGet(), unsubscribe, buildJsonObject { put("subscription", id) }))) }
+            throw kotlinx.coroutines.CancellationException("cancelled while subscribing")
+        }
         send(buildJsonObject { put("selection", DtaJson.encodeToJsonElement(Selected.serializer(), subscribed)) })
         val job = launch {
             for (event in early) {
