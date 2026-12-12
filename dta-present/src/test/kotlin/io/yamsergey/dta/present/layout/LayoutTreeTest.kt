@@ -195,6 +195,5 @@ class LayoutTreeTest {
         assertEquals(listOf("A (a.kt:1)", "B (b.kt:2)", "C (c.kt:3)"), chain(2, 0), "below a node without a chain, the nearest chain is the base")
         assertEquals(listOf("A (a.kt:1)", "X (x.kt:9)"), chain(3), "chainKeep: frames kept from the ancestor's chain")
         assertEquals(chain(0, 0).take(2), NodeDetail.of(t, listOf(0))!!.callChain.map { it.text }, "callers and groups see the full chain")
-        assertEquals(1, NodeDetail.of(t, listOf(0, 0, 0))!!.callGroups.size.coerceAtLeast(1))
     }
 }

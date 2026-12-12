@@ -53,7 +53,11 @@ class Runner(
     private val formatters: (Globals) -> Formatters = Cli::formatters,
 ) {
     fun run(spec: OperationSpec, params: JsonObject, globals: Globals): Int = runBlocking {
-        val full = JsonObject(params + listOfNotNull(globals.device?.let { "device" to JsonPrimitive(it) }, globals.app?.let { "app" to JsonPrimitive(it) }))
+        val full = JsonObject(
+            params + listOfNotNull(globals.device?.let { "device" to JsonPrimitive(it) }, globals.app?.let { "app" to JsonPrimitive(it) }) +
+                // 077 R13: the text form of a layout is the overview; `--json` stays the complete tree.
+                (if (!globals.json && spec.name == "layout.tree" && "form" !in params) mapOf("form" to JsonPrimitive("concise")) else emptyMap()),
+        )
         var client: DaemonClient? = null
         try {
             if (spec.name == "daemon.stop") {

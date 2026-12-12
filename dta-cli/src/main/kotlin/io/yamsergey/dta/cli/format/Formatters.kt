@@ -311,7 +311,8 @@ class Formatters(private val style: Style) {
             "Screen ${screen?.long("widthPx")}×${screen?.long("heightPx")} px" +
                 (screen?.str("activity")?.let { "  $it" } ?: "") +
                 "  source ${o.str("source")}" + (o.obj("detail")?.let { "  detail ${it.str("delivered")}" } ?: "") +
-                (o.long("mainThreadMs")?.let { "  $it ms on the app's main thread" } ?: "  main-thread time not reported"),
+                (o.long("mainThreadMs")?.let { "  $it ms on the app's main thread" } ?: "  main-thread time not reported") +
+                (o.obj("capture")?.str("taken")?.let { t -> runCatching { "  captured " + java.time.LocalDateTime.ofInstant(Instant.parse(t), ZoneId.systemDefault()).withNano(0).toString().replace('T', ' ') }.getOrNull() } ?: ""),
         )
         o.obj("screenImage")?.let { appendLine(screenLine(it)) }
         o["screenWindows"]?.let { list ->
@@ -330,10 +331,22 @@ class Formatters(private val style: Style) {
         } else {
             o.arr("windows").forEach { w ->
                 appendLine("window ${w.obj.str("type")}${w.obj.str("title")?.let { " \"$it\"" } ?: ""}")
-                tree(w.obj.obj("root")!!, 1)
+                // 077 FR-016: chains come as deltas; the text shows each node's whole chain.
+                tree(io.yamsergey.dta.protocol.layout.ChainDelta.rebuild(w.obj.obj("root")!!), 1)
             }
+            leftOut(o)?.let { appendLine(style.paint(it, Token.INK_MUTED)) }
         }
+        if (o["matches"] is JsonArray && (o["matches"] as JsonArray).isEmpty()) o.str("how")?.let { appendLine(it) }
     }.trimEnd()
+
+    /** 077 R4: what an overview or opening left out, in this command line's words (the answer's own `how` speaks of MCP parameters). */
+    private fun leftOut(o: JsonObject): String? {
+        val branches = o.arr("omitted").map { it.obj }.filter { it.str("kind") == "children" }
+        if (branches.isEmpty()) return null
+        val nodes = branches.sumOf { it.long("count") ?: 0 }
+        return "Left out: $nodes nodes in ${branches.size} branch${if (branches.size == 1) "" else "es"}. " +
+            "Open one with --node <id> [--depth N] (ids are on the lines above); --form detailed, or --json, gives the whole tree."
+    }
 
     /** Feature 014: where the image went and how the bounds line up with it. */
     private fun screenLine(image: JsonObject): String {
@@ -351,7 +364,17 @@ class Formatters(private val style: Style) {
     }
 
     private fun StringBuilder.tree(node: JsonObject, depth: Int) {
-        appendLine("  ".repeat(depth) + nodeLine(node))
+        val below = if (node["childrenOmitted"]?.jsonPrimitive?.content == "true") {
+            val id = node.long("id")
+            "  " + style.paint("[${(node.long("subtreeSize") ?: 1) - 1} nodes below" + (id?.let { ", open with --node $it" } ?: "") + "]", Token.INK_MUTED)
+        } else ""
+        appendLine("  ".repeat(depth) + nodeLine(node) + below)
+        val chain = node.arr("callChain")
+        if (chain.isNotEmpty()) {
+            appendLine("  ".repeat(depth + 1) + style.paint("↳ " + chain.joinToString(" › ") { f ->
+                f.obj.let { "${it.str("name")}" + (it.str("sourceFile")?.let { file -> " ($file:${it.long("lineNumber") ?: "?"})" } ?: "") }
+            }, Token.INK_MUTED))
+        }
         node.arr("children").forEach { tree(it.obj, depth + 1) }
     }
 

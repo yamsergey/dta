@@ -232,6 +232,8 @@ class LayoutController(
             val params = JsonObject(
                 listOfNotNull("device" to JsonPrimitive(device), s.app?.let { "app" to JsonPrimitive(it) }).toMap() +
                     ("detail" to JsonPrimitive("composition")) +
+                    // 077 R4: the plugin reads the whole tree, with chains as deltas that dta-present rebuilds.
+                    ("form" to JsonPrimitive("detailed")) +
                     (if (s.screenShown) mapOf("screen" to JsonPrimitive(true)) else emptyMap()),
             )
             runCatching { client.call("layout.tree", params).result.jsonObject }
