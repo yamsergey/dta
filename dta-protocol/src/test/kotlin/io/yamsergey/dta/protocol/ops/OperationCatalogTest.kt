@@ -1,5 +1,6 @@
 package io.yamsergey.dta.protocol.ops
 
+import io.yamsergey.dta.protocol.answers.AnswerForm
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
@@ -95,10 +96,10 @@ class OperationCatalogTest {
     @Test
     fun `heap instances and fields`() {
         assertEquals(listOf("runtime", "heap", "instances"), Catalog["runtime.heap.instances"].cliPath)
-        assertEquals(listOf("class", "offset", "limit"), Catalog["runtime.heap.instances"].params.map { it.name })
+        assertEquals(listOf("class", "offset", "limit", "form", "fields", "output"), Catalog["runtime.heap.instances"].params.map { it.name })
         assertTrue(Catalog["runtime.heap.instances"].param("class")!!.positional && Catalog["runtime.heap.instances"].param("class")!!.required)
         assertEquals(listOf("runtime", "heap", "fields"), Catalog["runtime.heap.fields"].cliPath)
-        assertEquals(listOf("instance", "values"), Catalog["runtime.heap.fields"].params.map { it.name })
+        assertEquals(listOf("instance", "values", "form"), Catalog["runtime.heap.fields"].params.map { it.name })
         assertTrue(Catalog["runtime.heap.fields"].description.contains("values"))
     }
 
@@ -267,5 +268,57 @@ class OperationCatalogTest {
         val q = Catalog["network.list"].param("q")!!.description
         assertTrue("redacted:#" in q && "fingerprint" in q, q)
         assertTrue("no per-call way to turn it off" in Catalog["agents.redaction"].description, Catalog["agents.redaction"].description)
+    }
+
+    /** 077 A2 (research R11, contracts/answers.md "Shared parameters"): FR-004 and FR-006 operations share form, fields and output. */
+    private val fr004 = listOf("layout.tree", "runtime.viewmodels", "runtime.heap.fields", "runtime.heap.instances", "runtime.di")
+    private val fr006 = listOf(
+        "timeline.events", "timeline.sequence", "network.list", "network.search", "layout.tree", "runtime.viewmodels",
+        "runtime.heap.instances", "runtime.di", "data.db.query", "data.files.read", "network.script.logs",
+    )
+
+    @Test
+    fun `077 every FR-004 and FR-006 operation offers form, concise or detailed`() {
+        for (name in (fr004 + fr006).distinct()) {
+            val form = Catalog[name].param("form") ?: error("$name has no form")
+            assertEquals(ParamType.ENUM, form.type, name)
+            assertEquals(listOf("concise", "detailed"), form.enumValues, name)
+        }
+    }
+
+    @Test
+    fun `077 every FR-006 operation takes output, and the listing ones fields`() {
+        for (name in fr006) {
+            val output = Catalog[name].param("output") ?: error("$name has no output")
+            assertEquals(ParamType.STRING, output.type, name)
+            assertTrue(output.path, "$name output is a path on this machine, made absolute by the CLI")
+        }
+        for (name in listOf("timeline.events", "timeline.sequence", "network.list", "network.search", "runtime.viewmodels", "runtime.heap.instances", "runtime.di", "data.db.query", "network.script.logs")) {
+            val fields = Catalog[name].param("fields") ?: error("$name has no fields")
+            assertEquals(ParamType.STRING_LIST, fields.type, name)
+        }
+        assertEquals(1, Catalog["data.files.read"].params.count { it.name == "output" }, "an existing output is not added twice")
+        assertEquals(1, Catalog["network.export"].params.count { it.name == "output" })
+    }
+
+    @Test
+    fun `077 the MCP schema lists the shared params and the CLI has their flags`() {
+        for (name in fr006.distinct()) {
+            val props = Catalog[name].inputSchema()["properties"]!!.jsonObject
+            assertTrue("form" in props && "output" in props, name)
+        }
+        for (name in fr006.distinct()) {
+            val cli = Catalog.cliCommands.single { it.name == name }
+            assertTrue(cli.params.filter { it.name in setOf("form", "output") }.none { it.cliHidden }, "$name: --form and --output exist on the command line")
+        }
+    }
+
+    @Test
+    fun `077 the form default follows the client kind`() {
+        assertEquals("detailed", AnswerForm.defaultFor(ClientKind.IDE))
+        assertEquals("detailed", AnswerForm.defaultFor(ClientKind.CLI))
+        assertEquals("concise", AnswerForm.defaultFor(ClientKind.MCP))
+        assertEquals("concise", AnswerForm.defaultFor(ClientKind.MCP_HTTP))
+        assertEquals("concise", AnswerForm.defaultFor(null), "an unknown connection is treated as an agent")
     }
 }
