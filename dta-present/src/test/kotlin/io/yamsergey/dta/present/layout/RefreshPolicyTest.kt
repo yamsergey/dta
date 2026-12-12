@@ -24,7 +24,7 @@ class RefreshPolicyTest {
         val p = auto()
         p.captureStarted(5_000); p.captureDone(5_040, 30)
         p.changed(5_100, listOf("layout"))
-        assertEquals(6_000, p.due(5_200))
+        assertEquals(6_040, p.due(5_200), "a second after the last capture ended")
     }
 
     @Test
@@ -84,5 +84,54 @@ class RefreshPolicyTest {
         assertTrue(p.line(0).first.contains("no DTA inside"))
         p.signal = RefreshPolicy.Signal.WATCHING
         assertFalse(p.line(0).second)
+    }
+
+    /** The Auto loop as the controller runs it: the signal arrives every [tickMs], a due capture runs [captureMs]; a fake clock. */
+    private class Run(val p: RefreshPolicy, val tickMs: Long, val captureMs: Long) {
+        val starts = mutableListOf<Long>()
+        val ends = mutableListOf<Long>()
+        val lines = mutableListOf<String>()
+        fun play(fromMs: Long, toMs: Long) {
+            var inFlightUntil = -1L
+            var t = fromMs
+            while (t <= toMs) {
+                if (inFlightUntil in 0..t) { p.captureDone(inFlightUntil, 20); ends += inFlightUntil; inFlightUntil = -1 }
+                if ((t - fromMs) % tickMs == 0L) p.changed(t, listOf("compose"))
+                val due = if (inFlightUntil < 0) p.due(t) else null
+                if (due != null && due <= t) { p.captureStarted(t); starts += t; inFlightUntil = t + captureMs }
+                lines += p.line(t).first
+                t += 10
+            }
+        }
+    }
+
+    // D-191 (057 FR-004, US2-AS3b): a screen that keeps changing is captured at most once a second, and says so.
+    @Test
+    fun `a ticking screen is never captured closer than a second and the line says it keeps changing`() {
+        val p = RefreshPolicy().apply { mode = RefreshPolicy.Mode.AUTO; shown = true; signal = RefreshPolicy.Signal.WATCHING }
+        val run = Run(p, tickMs = 250, captureMs = 40)
+        run.play(0, 16_000)
+        assertTrue(run.starts.size >= 3, "it does capture: ${run.starts}")
+        run.starts.zipWithNext().forEach { (a, b) -> assertTrue(b - a >= 1_000, "gap ${b - a} ms: ${run.starts}") }
+        run.ends.zip(run.starts.drop(1)).forEach { (end, next) -> assertTrue(next - end >= 1_000, "end to next start ${next - end} ms") }
+        assertTrue(run.lines.any { it.startsWith("The screen keeps changing") }, "never said: ${run.lines.distinct()}")
+    }
+
+    @Test
+    fun `a signal every 520 ms still counts as a screen that keeps changing`() {
+        val p = RefreshPolicy().apply { mode = RefreshPolicy.Mode.AUTO; shown = true; signal = RefreshPolicy.Signal.WATCHING }
+        val run = Run(p, tickMs = 520, captureMs = 40)
+        run.play(0, 16_000)
+        run.starts.zipWithNext().forEach { (a, b) -> assertTrue(b - a >= 1_000, "gap ${b - a} ms: ${run.starts}") }
+        assertTrue(run.lines.any { it.startsWith("The screen keeps changing") }, "never said: ${run.lines.distinct()}")
+        assertTrue(run.starts.zipWithNext().last().let { (a, b) -> b - a >= 3_000 }, "Auto slows to the steady gap: ${run.starts}")
+    }
+
+    @Test
+    fun `a screen that settles is not called changing`() {
+        val p = RefreshPolicy().apply { mode = RefreshPolicy.Mode.AUTO; shown = true; signal = RefreshPolicy.Signal.WATCHING }
+        p.changed(1_000, listOf("layout")); p.changed(1_300, listOf("layout"))
+        assertFalse(p.keepsChanging(1_400))
+        assertFalse(p.line(2_000).first.startsWith("The screen keeps changing"))
     }
 }
