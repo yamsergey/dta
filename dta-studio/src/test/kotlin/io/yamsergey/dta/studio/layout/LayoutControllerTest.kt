@@ -178,6 +178,26 @@ class LayoutControllerTest {
         assertTrue(back.reason.first.startsWith("Follows the app"), back.reason.first)
     }
 
+    /** D-189 (057 timeout edge): the app answered but the capture timed out: the capture failed; the app does have DTA. */
+    @Test
+    fun `a capture that timed out is a failed capture, not an app without DTA, and auto goes on`() = runBlocking<Unit> {
+        shown()
+        layout.setRefreshMode(io.yamsergey.dta.present.layout.RefreshPolicy.Mode.AUTO)
+        val before = layout.state.value.tree
+        daemon.ops.capture = screen(button(2, "Pay")).copy(
+            source = CaptureSource.UIAUTOMATOR, fallbackReason = "layout capture exceeded 5000ms on the main thread",
+        )
+        layout.refresh()
+        val failed = await { it.error != null && !it.loading }
+        assertTrue("exceeded 5000ms" in failed.error!!, failed.error)
+        assertEquals(before, failed.tree, "the last good capture stays shown")
+        assertTrue(!failed.reason.first.contains("no DTA inside"), failed.reason.first)
+        assertEquals(io.yamsergey.dta.present.layout.RefreshPolicy.Mode.AUTO, failed.refresh, "Auto keeps going")
+        daemon.ops.capture = screen(button(2, "Pay"))
+        layout.refresh()
+        await { it.error == null && !it.loading && it.tree != null }
+    }
+
     @Test
     fun `a hidden view watches nothing`() = runBlocking<Unit> {
         shown()
