@@ -180,11 +180,7 @@ class LayoutPanel(
             if (shared != null) publish.restart()
         }
         // Feature 055: Esc clears the whole selection, as "Clear selection" does.
-        tree.addKeyListener(object : KeyAdapter() {
-            override fun keyPressed(e: KeyEvent) {
-                if (e.keyCode == KeyEvent.VK_ESCAPE && !tree.isSelectionEmpty) { tree.clearSelection(); e.consume() }
-            }
-        })
+        io.yamsergey.dta.studio.ui.EscClears.install(tree)
         shared?.let { sh ->
             scope.launch { sh.state.collect { sel -> withContext(Dispatchers.Main) { showSelection(sel) } } }
             scope.launch { sh.fromOthers.collect { sel -> withContext(Dispatchers.Main) { applyShared(sel) } } }
