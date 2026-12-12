@@ -27,7 +27,7 @@ class CappedStack(content: JComponent, private val reserve: () -> Int) : JBScrol
     override fun getPreferredSize(): Dimension {
         val natural = viewport.view.preferredSize.height + insets.top + insets.bottom
         val parentHeight = parent?.height ?: 0
-        val cap = Int.MAX_VALUE // stub: no cap yet (D-211 red)
+        val cap = if (parentHeight > 0) maxOf(MIN, parentHeight - reserve()) else Int.MAX_VALUE
         return Dimension(super.getPreferredSize().width, minOf(natural, cap))
     }
 

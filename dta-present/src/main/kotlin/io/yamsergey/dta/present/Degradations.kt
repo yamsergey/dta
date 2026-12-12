@@ -132,6 +132,9 @@ object Degradations {
     /** The sentence for [code]; null for a code this client does not know. */
     fun explain(code: String?): String? = code?.let { TEXT[it] }
 
+    /** The known code a reason is, or starts with before a colon (`code: specifics`); null when it is none. */
+    fun codeOf(reason: String?): String? = reason?.let { r -> TEXT.keys.filter { r == it || r.startsWith("$it:") }.maxByOrNull { it.length } }
+
     /** The first known code that [text] mentions, as a capability reason may. */
     fun codeIn(text: String?): String? = text?.let { t -> TEXT.keys.firstOrNull { it in t } }
 }
