@@ -40,6 +40,7 @@ import io.yamsergey.dta.protocol.network.ScriptStatus
 import io.yamsergey.dta.protocol.network.WsMessageEntry
 import io.yamsergey.dta.protocol.answers.AnswerForm
 import io.yamsergey.dta.protocol.layout.CaptureInfo
+import io.yamsergey.dta.protocol.layout.withChildren
 import io.yamsergey.dta.protocol.layout.CaptureSource
 import io.yamsergey.dta.daemon.layout.LayoutOverview
 import java.time.Instant
@@ -108,7 +109,7 @@ class OperationDispatcher(
         fun required(name: String): String = string(name) ?: throw InvalidParamsException("missing required parameter '$name'")
 
         /** The operation's own params, for a sidekick method that takes them as they are (027). */
-        fun forward(): JsonObject = JsonObject(params.filterKeys { it != "device" && it != "app" })
+        fun forward(): JsonObject = JsonObject(params.filterKeys { it != "device" && it != "app" && it != "output" && it != "form" && it != "fields" })
     }
 
     private val handlers: Map<String, suspend (Call) -> JsonElement> = mapOf(
@@ -126,9 +127,9 @@ class OperationDispatcher(
             encode(io.yamsergey.dta.protocol.network.NetworkStorageStatus.serializer(), storage.set(c.bool("keepOnDisk")))
         },
         "capability.report" to { c -> encode(IdentityReport.serializer(), ops.capabilityReport(c.device, c.app)) },
-        "layout.tree" to { c -> encode(LayoutCapture.serializer(), layout(c)) },
-        "network.list" to { c -> encode(NetworkPage.serializer(), ops.network(c.device, c.app, query(c.params, c.redact), c.string("view"))) },
-        "network.search" to { c -> encode(io.yamsergey.dta.protocol.network.SearchPage.serializer(), ops.networkSearch(c.device, c.app, query(c.params, c.redact), c.string("view"))) },
+        "layout.tree" to { c -> layoutTree(c) },
+        "network.list" to { c -> pagedRows(c, "network.list", query(c.params, c.redact), NetworkPage.serializer(), { q -> ops.network(c.device, c.app, q, c.string("view")) }, { it.next }) },
+        "network.search" to { c -> pagedRows(c, "network.search", query(c.params, c.redact), io.yamsergey.dta.protocol.network.SearchPage.serializer(), { q -> ops.networkSearch(c.device, c.app, q, c.string("view")) }, { it.next }) },
         "network.entry" to { c -> encode(NetworkEntryDetail.serializer(), ops.networkEntry(c.device, c.app, c.required("id"), c.redact)) },
         "network.body" to { c -> encode(BodyResult.serializer(), body(c)) },
         "network.clear" to { c -> encode(ClearResult.serializer(), ops.networkClear(c.device, c.app)) },
@@ -174,18 +175,7 @@ class OperationDispatcher(
             if (!ops.networkFiltersRemove(c.app, word)) notFound("saved filter", word)
             encode(io.yamsergey.dta.protocol.network.SavedFilters.serializer(), ops.networkFilters(c.app))
         },
-        "timeline.events" to { c ->
-            // 077: a file target takes the whole range from the cursor, not one page; compact is one line per event.
-            val file = c.string("output")
-            val limit = c.long("limit")?.toInt() ?: 100
-            val page = ops.timelineEvents(
-                c.device, c.app, c.string("since"), c.long("sinceMs"),
-                c.strings("sources").orEmpty().toSet(), c.strings("kinds").orEmpty().toSet(), if (file != null) Int.MAX_VALUE else limit.coerceIn(1, 500),
-                c.bool("ignoreSavedFilters"), spans = c.kind != ClientKind.IDE,
-            ).let { if (c.redact) io.yamsergey.dta.protocol.timeline.TimelineRedaction.page(it) else it }
-            // Redaction is done before any line or file is made from the events.
-            encode(io.yamsergey.dta.protocol.timeline.TimelinePage.serializer(), timelineShaped(page, c.bool("compact"), file))
-        },
+        "timeline.events" to { c -> timelineEvents(c) },
         "timeline.hidden" to { c ->
             encode(io.yamsergey.dta.protocol.timeline.TimelineHidden.serializer(), ops.timelineHidden(c.device, c.app, c.bool("ignoreSavedFilters")))
         },
@@ -205,19 +195,7 @@ class OperationDispatcher(
                 notFound("event", e.id)
             }
         },
-        "timeline.sequence" to { c ->
-            val file = c.string("output")
-            val limit = c.long("limit")?.toInt() ?: io.yamsergey.dta.daemon.timeline.SequenceBuilder.DEFAULT_LIMIT
-            if (file == null && limit !in 1..io.yamsergey.dta.daemon.timeline.SequenceBuilder.MAX_LIMIT) invalid("limit must be within 1..${io.yamsergey.dta.daemon.timeline.SequenceBuilder.MAX_LIMIT}, was $limit")
-            val flow = c.string("flow")
-            knownFlow(flow) {
-                val page = ops.timelineSequence(
-                    c.device, c.app, if (file != null) Int.MAX_VALUE else limit, c.string("q"), c.long("sinceMs"), flow, c.bool("ignoreSavedFilters"), c.redact,
-                    c.strings("kinds").orEmpty().toSet(), spans = c.kind != ClientKind.IDE,
-                )
-                encode(io.yamsergey.dta.protocol.timeline.SequencePage.serializer(), if (file != null) sequenceToFile(page, file) else page)
-            }
-        },
+        "timeline.sequence" to { c -> timelineSequence(c) },
         "timeline.flow.start" to { c -> encode(io.yamsergey.dta.protocol.timeline.FlowStarted.serializer(), ops.timelineFlowStart(c.device, c.app, c.string("name"))) },
         "timeline.flow.end" to { c -> encode(io.yamsergey.dta.protocol.timeline.Flow.serializer(), ops.timelineFlowEnd(c.device, c.app)) },
         "timeline.flow.list" to { c -> encode(io.yamsergey.dta.protocol.timeline.FlowList.serializer(), ops.timelineFlowList(c.device, c.app)) },
@@ -263,7 +241,7 @@ class OperationDispatcher(
         "state.path" to { c ->
             encode(io.yamsergey.dta.protocol.timeline.StatePath.serializer(), ops.statePath(c.device, c.app, c.required("from"), c.string("to"), c.strings("facets")).let { if (c.redact) io.yamsergey.dta.protocol.timeline.TimelineRedaction.path(it) else it })
         },
-        "links.list" to { c -> encode(NetworkPage.serializer(), ops.network(c.device, c.app, linksQuery(c.params, c.redact))) },
+        "links.list" to { c -> pagedRows(c, "links.list", linksQuery(c.params, c.redact), NetworkPage.serializer(), { q -> ops.network(c.device, c.app, q) }, { it.next }) },
         "links.entry" to { c -> encode(NetworkEntryDetail.serializer(), ops.networkEntry(c.device, c.app, c.required("id"), c.redact)) },
         "links.open" to { c ->
             try {
@@ -306,7 +284,13 @@ class OperationDispatcher(
         "data.proto.read" to { c ->
             val proto = ops.data(c.device, c.app).protoRead(c.required("store"), c.string("type"))
             if (c.redact) io.yamsergey.dta.protocol.data.ValueRedaction.proto(proto).let { (m, i) -> withRedaction(encode(io.yamsergey.dta.protocol.data.ProtoContent.serializer(), m), i) }
-            else encode(io.yamsergey.dta.protocol.data.ProtoContent.serializer(), proto)
+            else {
+                // 077 G1: the raw bytes are the answer's other copy of the message: they stay in the file target, not in an agent's overview.
+                val shown = if (c.params["output"] == null && c.form == AnswerForm.CONCISE && proto.base64.length > 2048)
+                    proto.copy(base64 = "", decodeNote = (proto.decodeNote?.let { "$it; " } ?: "") + "the raw bytes (${proto.sizeBytes}, base64) are not shown here: output=<file> has them")
+                else proto
+                encode(io.yamsergey.dta.protocol.data.ProtoContent.serializer(), shown)
+            }
         },
         "data.proto.write" to { c ->
             encode(io.yamsergey.dta.protocol.data.DataWriteResult.serializer(), ops.data(c.device, c.app).protoWrite(c.required("store"), c.required("type"), c.required("json")))
@@ -332,7 +316,7 @@ class OperationDispatcher(
         "runtime.saved.set" to { c -> rt(c, "runtime_saved_set", io.yamsergey.dta.protocol.data.DataWriteResult.serializer()) },
         "runtime.memory" to { c -> rt(c, "runtime_memory", io.yamsergey.dta.protocol.data.MemoryState.serializer()) },
         "runtime.threads" to { c -> rt(c, "runtime_threads", io.yamsergey.dta.protocol.data.ThreadList.serializer()) },
-        "runtime.di" to { c -> rt(c, "runtime_di", io.yamsergey.dta.protocol.data.DiReport.serializer()) },
+        "runtime.di" to { c -> di(c) },
         "runtime.functions" to { c -> rt(c, "runtime_functions", io.yamsergey.dta.protocol.data.FunctionList.serializer()) },
         "runtime.heap.snapshot" to { c ->
             encode(io.yamsergey.dta.protocol.data.HeapSnapshotAnswer.serializer(), heapArgs { heap.snapshot(c.app, heapSidekick(c), c.string("name"), c.bool("gc"), c.string("maxPause")?.let { io.yamsergey.dta.protocol.data.HeapLimits.parseDurationMs(it) }) })
@@ -382,7 +366,8 @@ class OperationDispatcher(
         val agent = client != ClientKind.IDE
         val redact = agents.redactsFor(client)
         val result = try {
-            handler(Call(resolution.serial, resolution.pkg, own, client, redact, key ?: ClientKey.of(client, "direct", null)))
+            val call = Call(resolution.serial, resolution.pkg, own, client, redact, key ?: ClientKey.of(client, "direct", null))
+            shape(method, call, handler(call))
         } catch (e: kotlinx.coroutines.CancellationException) {
             // D-114 (071 FR-008): a cancelled call is the server's to answer (CANCELLED); only a superseded view has its own code.
             throw if (e is io.yamsergey.dta.daemon.network.HostIndex.SupersededException) translate(e, resolution.pkg) else e
@@ -390,6 +375,24 @@ class OperationDispatcher(
             throw translate(e, resolution.pkg)
         }
         return Selected(resolution.statement, if (agent && method in REDACTING) statedForAgents(result, redact) else result)
+    }
+
+    /**
+     * 077 G1 (FR-001, FR-011): the answers that can hold a long list. `output` writes the whole answer as JSON Lines; an agent's concise
+     * read gets what fits the budget and a statement of what is left out and how to read it ([AnswerFit]); detailed is whole.
+     */
+    private fun shape(method: String, c: Call, answer: JsonElement): JsonElement {
+        val spec = FITS[method] ?: return answer
+        val obj = answer as? JsonObject ?: return answer
+        if (c.params["output"] != null) {
+            if (spec.ownFile) return answer
+            val header = buildJsonObject { put("op", method); put("device", c.device); put("app", c.app); put("time", java.time.Instant.now().toString()) }
+            val target = try {
+                io.yamsergey.dta.daemon.answers.AnswerFit.write(answerFiles, c.string("output"), method, header, obj, spec)
+            } catch (e: IllegalArgumentException) { invalid(e.message ?: "the file cannot be written") }
+            return io.yamsergey.dta.daemon.answers.AnswerFit.fileAnswer(target, obj, spec)
+        }
+        return if (c.form == io.yamsergey.dta.protocol.answers.AnswerForm.CONCISE) io.yamsergey.dta.daemon.answers.AnswerFit.fit(method, obj, spec) else obj
     }
 
     /** An answer to an agent kind says whether redaction was applied: what masked it, or that the setting is off (FR-004). */
@@ -445,6 +448,84 @@ class OperationDispatcher(
 
     /** The library query of [params]; [redact] is the connection's, never a param. */
     private val answerFiles = io.yamsergey.dta.daemon.files.AnswerFile()
+
+    /**
+     * 077 G1: [first] read again with fewer rows when it is over the budget for an agent's concise read, the way the service pages
+     * (its cursor stays exact); the answer says how many rows that left out and how to read on. [json] is the answer as JSON.
+     */
+    private suspend fun <P> fitRead(op: String, limit: Int, first: P, read: suspend (Int) -> P, rows: (P) -> Int, json: (P) -> JsonObject, list: String, cursor: (P) -> String?, spec: io.yamsergey.dta.daemon.answers.AnswerFit.Spec): JsonObject {
+        fun bytes(o: JsonObject) = DtaJson.encodeToString(JsonObject.serializer(), o).toByteArray(Charsets.UTF_8).size
+        var page = first
+        var out = json(first)
+        var k = limit
+        var tries = 0
+        while (bytes(out) > io.yamsergey.dta.daemon.answers.AnswerFit.BUDGET && k > 1 && tries++ < 8) {
+            k = (k.toLong() * io.yamsergey.dta.daemon.answers.AnswerFit.BUDGET * 85 / 100 / bytes(out)).toInt().coerceIn(1, k - 1)
+            page = read(k)
+            out = json(page)
+        }
+        val left = rows(first) - rows(page)
+        return if (left <= 0) out else io.yamsergey.dta.daemon.answers.AnswerFit.statement(op, out, listOf(io.yamsergey.dta.daemon.answers.AnswerFit.Left(list, left, rows(first), cursor(page))), spec)
+    }
+
+    private val eventsSpec = io.yamsergey.dta.daemon.answers.AnswerFit.Spec(listOf("events"), "kinds, sources or sinceMs, a smaller limit, or compact", cursorParam = "since")
+    private val sequenceSpec = io.yamsergey.dta.daemon.answers.AnswerFit.Spec(listOf("steps"), "sinceMs, q, kinds or a smaller limit", keepTail = true)
+
+    /** 077: a file target takes the whole range from the cursor, not one page; compact is one line per event; an agent's concise page fits the budget. */
+    private suspend fun timelineEvents(c: Call): JsonElement {
+        val file = c.string("output")
+        val limit = c.long("limit")?.toInt() ?: 100
+        suspend fun read(n: Int) = ops.timelineEvents(
+            c.device, c.app, c.string("since"), c.long("sinceMs"),
+            c.strings("sources").orEmpty().toSet(), c.strings("kinds").orEmpty().toSet(), n,
+            c.bool("ignoreSavedFilters"), spans = c.kind != ClientKind.IDE,
+        ).let { if (c.redact) io.yamsergey.dta.protocol.timeline.TimelineRedaction.page(it) else it }
+        val compact = c.bool("compact")
+        val fields = c.strings("fields")
+        timelineFields(JsonObject(emptyMap()), fields) // an unknown field is refused before anything is read
+        // Redaction is done before any line or file is made from the events.
+        if (file != null) {
+            val whole = ops.timelineEvents(
+                c.device, c.app, c.string("since"), c.long("sinceMs"),
+                c.strings("sources").orEmpty().toSet(), c.strings("kinds").orEmpty().toSet(), Int.MAX_VALUE,
+                c.bool("ignoreSavedFilters"), spans = c.kind != ClientKind.IDE,
+            ).let { if (c.redact) io.yamsergey.dta.protocol.timeline.TimelineRedaction.page(it) else it }
+            return encode(io.yamsergey.dta.protocol.timeline.TimelinePage.serializer(), timelineShaped(whole, compact, file))
+        }
+        val n = limit.coerceIn(1, 500)
+        fun json(p: io.yamsergey.dta.protocol.timeline.TimelinePage) =
+            timelineFields(encode(io.yamsergey.dta.protocol.timeline.TimelinePage.serializer(), timelineShaped(p, compact, null)) as JsonObject, fields)
+        val first = read(n)
+        if (c.form != io.yamsergey.dta.protocol.answers.AnswerForm.CONCISE) return json(first)
+        return fitRead("timeline.events", n, first, ::read, { if (compact) it.lines?.size ?: 0 else it.events.size }, ::json, if (compact) "lines" else "events", { it.next }, eventsSpec)
+    }
+
+    /** 077 R13.5: only the chosen fields of each event, and always its `id`; an unknown field is refused naming the ones there are. */
+    private fun timelineFields(page: JsonObject, fields: List<String>?): JsonObject = io.yamsergey.dta.daemon.timeline.TimelineFields.events(page, fields)
+
+    private suspend fun timelineSequence(c: Call): JsonElement {
+        val file = c.string("output")
+        val limit = c.long("limit")?.toInt() ?: io.yamsergey.dta.daemon.timeline.SequenceBuilder.DEFAULT_LIMIT
+        if (file == null && limit !in 1..io.yamsergey.dta.daemon.timeline.SequenceBuilder.MAX_LIMIT) invalid("limit must be within 1..${io.yamsergey.dta.daemon.timeline.SequenceBuilder.MAX_LIMIT}, was $limit")
+        val flow = c.string("flow")
+        val fields = c.strings("fields")
+        io.yamsergey.dta.daemon.timeline.TimelineFields.steps(JsonObject(emptyMap()), fields)
+        return knownFlow(flow) {
+            suspend fun read(n: Int) = ops.timelineSequence(
+                c.device, c.app, n, c.string("q"), c.long("sinceMs"), flow, c.bool("ignoreSavedFilters"), c.redact,
+                c.strings("kinds").orEmpty().toSet(), spans = c.kind != ClientKind.IDE,
+            )
+            fun json(p: io.yamsergey.dta.protocol.timeline.SequencePage) =
+                io.yamsergey.dta.daemon.timeline.TimelineFields.steps(encode(io.yamsergey.dta.protocol.timeline.SequencePage.serializer(), p) as JsonObject, fields)
+            if (file != null) {
+                encode(io.yamsergey.dta.protocol.timeline.SequencePage.serializer(), sequenceToFile(read(Int.MAX_VALUE), file))
+            } else {
+                val first = read(limit)
+                if (c.form != io.yamsergey.dta.protocol.answers.AnswerForm.CONCISE) json(first)
+                else fitRead("timeline.sequence", limit, first, ::read, { it.steps.size }, ::json, "steps", { null }, sequenceSpec)
+            }
+        }
+    }
 
     /** 077 T017: the page as one line per event (`compact`), or its whole range written to [file] (an empty path: under the DTA home). */
     private fun timelineShaped(page: io.yamsergey.dta.protocol.timeline.TimelinePage, compact: Boolean, file: String?): io.yamsergey.dta.protocol.timeline.TimelinePage = when {
@@ -509,8 +590,71 @@ class OperationDispatcher(
         val keep = c.pkg != null && capture.source != CaptureSource.UIAUTOMATOR
         if (keep) captures.put(key, c.device, c.pkg!!, capture.copy(screenImage = null, screenWindows = null), taken.toEpochMilli())
         val info = CaptureInfo(taken.truncatedTo(ChronoUnit.MILLIS).toString())
-        val answer = if (keep && (c.form == AnswerForm.CONCISE || depth != null)) LayoutOverview.overview(capture, depth, packages) else LayoutOverview.whole(capture, packages)
+        // A file target is the whole tree (FR-006), whatever the form.
+        val answer = if (keep && c.params["output"] == null && (c.form == AnswerForm.CONCISE || depth != null)) LayoutOverview.overview(capture, depth, packages) else LayoutOverview.whole(capture, packages)
         return answer.copy(capture = info)
+    }
+
+    /** The tree as the call asks: in the answer, or with `output` whole in a file, one node a line (JSON Lines), the rest of the capture in the header. */
+    private suspend fun layoutTree(c: Call): JsonElement {
+        val capture = layout(c)
+        if (c.params["output"] == null) return encode(LayoutCapture.serializer(), capture)
+        val head = encode(LayoutCapture.serializer(), capture.copy(windows = emptyList(), screenImage = null, screenWindows = null)) as JsonObject
+        val header = buildJsonObject {
+            put("op", "layout.tree"); put("device", c.device); c.pkg?.let { put("app", it) }; put("time", java.time.Instant.now().toString())
+            head.forEach { (k, v) -> put(k, v) }
+        }
+        fun nodes(): Sequence<JsonElement> = capture.windows.asSequence().flatMapIndexed { w, window ->
+            sequence {
+                suspend fun SequenceScope<JsonElement>.visit(node: io.yamsergey.dta.protocol.layout.Node, parent: Long?) {
+                    val flat = DtaJson.encodeToJsonElement(io.yamsergey.dta.protocol.layout.Node.serializer(), node.withChildren(emptyList())) as JsonObject
+                    yield(JsonObject(mapOf("window" to JsonPrimitive(w), "parent" to (parent?.let { JsonPrimitive(it) } ?: kotlinx.serialization.json.JsonNull), "node" to flat)))
+                    node.children.forEach { visit(it, node.id) }
+                }
+                visit(window.root, null)
+            }
+        }
+        val target = try {
+            answerFiles.writeLines(c.string("output"), "layout.tree", header, nodes())
+        } catch (e: IllegalArgumentException) { invalid(e.message ?: "the file cannot be written") }
+        return JsonObject(head + ("file" to DtaJson.encodeToJsonElement(io.yamsergey.dta.protocol.answers.FileTarget.serializer(), target)))
+    }
+
+    /**
+     * A network page (list, search, links): as one page, or with `output` every page of the query's cursor chain written to a file,
+     * one row a line with its own hits, 1000 rows at a time (077 FR-006). The page's other statements are the file answer's header.
+     */
+    private suspend fun <P> pagedRows(c: Call, op: String, query: NetworkQuery, serializer: KSerializer<P>, fetch: suspend (NetworkQuery) -> P, next: (P) -> String?): JsonElement {
+        if (c.params["output"] == null) return encode(serializer, fetch(query))
+        val pending = try { answerFiles.begin(c.string("output"), op, "jsonl") } catch (e: IllegalArgumentException) { invalid(e.message ?: "the file cannot be written") }
+        try {
+            var count = 0
+            var q = query.copy(limit = 1000)
+            var summary: JsonObject? = null
+            fun line(e: JsonElement) { pending.out.write(DtaJson.encodeToString(JsonElement.serializer(), e).toByteArray(Charsets.UTF_8)); pending.out.write('\n'.code) }
+            while (true) {
+                val page = fetch(q)
+                val json = encode(serializer, page) as JsonObject
+                val rowMaps = listOf("archived", "hits", "matches", "fields")
+                if (summary == null) {
+                    summary = JsonObject(json.filterKeys { it != "entries" && it != "next" && it !in rowMaps })
+                    line(JsonObject(buildJsonObject { put("op", op); put("device", c.device); put("app", c.app); put("time", java.time.Instant.now().toString()) } + summary))
+                }
+                for (row in json["entries"] as? JsonArray ?: JsonArray(emptyList())) {
+                    val id = ((row as? JsonObject)?.get("id") as? JsonPrimitive)?.content
+                    val extra = rowMaps.mapNotNull { m -> ((json[m] as? JsonObject)?.get(id ?: "")?.let { m to it }) }.toMap()
+                    line(if (extra.isEmpty()) row else JsonObject((row as JsonObject) + extra))
+                    count++
+                }
+                val more = next(page) ?: break
+                q = q.copy(before = more)
+            }
+            val target = pending.commit(count)
+            return JsonObject(summary!! + ("file" to DtaJson.encodeToJsonElement(io.yamsergey.dta.protocol.answers.FileTarget.serializer(), target)) + ("entries" to JsonPrimitive(count)))
+        } catch (e: Throwable) {
+            pending.abort()
+            throw e
+        }
     }
 
     private fun openNode(c: Call, key: ClientKey, node: Long, depth: Int?, packages: List<String>?): LayoutCapture {
@@ -716,6 +860,52 @@ class OperationDispatcher(
     }
 
     companion object {
+        private fun spec(vararg keys: String, narrowing: String? = null, param: String? = null, field: String? = null, cursor: ((JsonObject, String, List<JsonElement>) -> String?)? = null) =
+            io.yamsergey.dta.daemon.answers.AnswerFit.Spec(keys.toList(), narrowing, cursorParam = param, cursor = cursor, cursorField = field)
+
+        /** The most rows of one `data.db.query` page (G1); a file takes the whole result [DB_FILE_PAGE] rows at a time. */
+        const val DB_MAX_PAGE = 1000
+        private const val DB_FILE_PAGE = 500
+
+        /** The first bytes of a long text file an agent's concise read shows (G1); more of it goes to a file. */
+        private const val FILE_HEAD = 24 * 1024
+
+        private val DI = io.yamsergey.dta.daemon.answers.AnswerFit.Spec(
+            listOf("bindings"), "filter by a graph name or a type, or open one binding with binding=<id> (what it depends on and what uses it)",
+        )
+
+        private val ROWS = io.yamsergey.dta.daemon.answers.AnswerFit.Spec(
+            listOf("rows"), "a smaller limit, fewer columns, a where clause", cursorParam = "offset",
+            cursor = { a, _, kept -> (((a["offset"] as? JsonPrimitive)?.longOrNull ?: 0L) + kept.size).toString() },
+        )
+
+        /** A network page's rows: cut with their per-row maps, and read on with `before` = the last row kept (D-049, 071 FR-003). */
+        private fun pageSpec() = io.yamsergey.dta.daemon.answers.AnswerFit.Spec(
+            listOf("entries"), "narrow the filters or the query line, or a smaller limit", cursorParam = "before", cursorField = "next",
+            cursor = { _, _, kept -> ((kept.lastOrNull() as? JsonObject)?.get("id") as? JsonPrimitive)?.content },
+            byRow = listOf("archived", "hits", "matches", "fields"), ownFile = true,
+        )
+
+        /** 077 G1: the operations whose answer is a list (or lists) cut to the budget for an agent, and written whole to `output`. */
+        private val FITS: Map<String, io.yamsergey.dta.daemon.answers.AnswerFit.Spec> = mapOf(
+            "data.list" to spec("stores"),
+            "data.db.schema" to spec("objects"),
+            "data.prefs.read" to spec("entries"),
+            "data.proto.read" to spec("decoded", narrowing = "type decodes with a schema of the app, by name"),
+            "data.files.list" to spec("entries", narrowing = "path names a smaller folder", param = "offset") { a, _, kept ->
+                ((a["offset"] as? JsonPrimitive)?.longOrNull ?: 0L).plus(kept.size).toString()
+            },
+            "runtime.threads" to spec("threads", narrowing = "filter by a name, stacks=false leaves the stacks off"),
+            "runtime.functions" to spec("functions"),
+            "runtime.activities" to spec("activities"),
+            "runtime.navigation" to spec("hosts"),
+            "state.graph" to spec("nodes", "transitions", narrowing = "facets, fewer facets give coarser states, or minHoldMs"),
+            "state.path" to spec("steps", narrowing = "facets"),
+            "timeline.causes" to spec("nodes", "links", narrowing = "a smaller depth"),
+            "network.list" to pageSpec(), "network.search" to pageSpec(), "links.list" to pageSpec(),
+            "network.script.logs" to spec("lines", param = "since", field = "next") { _, _, kept -> ((kept.lastOrNull() as? JsonObject)?.get("seq") as? JsonPrimitive)?.content },
+        )
+
         /** The operations whose answers carry secrets: to an agent kind they carry a redaction statement (feature 072). */
         private val REDACTING = setOf(
             "network.list", "network.search", "network.entry", "network.body", "network.export", "links.list", "links.entry",
@@ -771,26 +961,59 @@ class OperationDispatcher(
         return withRedaction(encode(s, masked), info)
     }
 
-    /** 077 F1: rows masked for agents; `output` writes the whole (masked) result as JSON Lines, one row a line. */
+    /**
+     * 077 F1, G1: rows masked for agents. A page is at most [DB_MAX_PAGE] rows; an agent's concise page also fits the budget (the rows that fit,
+     * `omitted`, and the `offset` to read on at). `output` writes the whole result, page after page, as JSON Lines: a header, then a row of cells a line.
+     */
     private suspend fun dbQuery(c: Call): JsonElement {
-        val page = ops.data(c.device, c.app).query(JsonObject(c.forward().filterKeys { it != "output" && it != "fields" }))
-        val (shown, info) = if (c.redact) io.yamsergey.dta.protocol.data.ValueRedaction.query(page) else page to null
-        val answer = encode(io.yamsergey.dta.protocol.data.QueryPage.serializer(), shown)
-        val withInfo = info?.let { withRedaction(answer, it) } ?: answer
-        if (c.params["output"] == null) return withInfo
+        val data = ops.data(c.device, c.app)
+        c.long("limit")?.let { if (it !in 1..DB_MAX_PAGE) invalid("limit is the rows of one page, 1 to $DB_MAX_PAGE (was $it): read on with offset, or give output=<file> for the whole result") }
+        if (c.params["output"] == null) {
+            val page = data.query(c.forward())
+            val (shown, info) = if (c.redact) io.yamsergey.dta.protocol.data.ValueRedaction.query(page) else page to null
+            val answer = encode(io.yamsergey.dta.protocol.data.QueryPage.serializer(), shown)
+            val withInfo = (info?.let { withRedaction(answer, it) } ?: answer) as JsonObject
+            if (c.form != AnswerForm.CONCISE) return withInfo
+            val fitted = io.yamsergey.dta.daemon.answers.AnswerFit.fit("data.db.query", withInfo, ROWS)
+            // A page that fits still says that the result goes on, and where.
+            val left = (shown.total ?: 0) - shown.offset - shown.rows.size
+            if (fitted !== withInfo || left <= 0) return fitted
+            return io.yamsergey.dta.daemon.answers.AnswerFit.statement(
+                "data.db.query", fitted, listOf(io.yamsergey.dta.daemon.answers.AnswerFit.Left("rows", left, shown.total!! - shown.offset, (shown.offset + shown.rows.size).toString())), ROWS,
+            )
+        }
+        val start = c.long("offset")?.toInt() ?: 0
+        fun pageAt(offset: Int) = JsonObject(c.forward() + ("offset" to JsonPrimitive(offset)) + ("limit" to JsonPrimitive(DB_FILE_PAGE)))
+        var page = data.query(pageAt(start))
+        val (first, info) = if (c.redact) io.yamsergey.dta.protocol.data.ValueRedaction.query(page) else page to null
         val header = buildJsonObject {
             put("op", "data.db.query"); put("device", c.device); put("app", c.app); put("time", java.time.Instant.now().toString())
-            put("store", shown.store); put("columns", kotlinx.serialization.json.JsonArray(shown.columns.map { JsonPrimitive(it) })); shown.total?.let { put("total", it) }
+            put("store", first.store); put("columns", JsonArray(first.columns.map { JsonPrimitive(it) })); first.total?.let { put("total", it) }
             info?.let { put("redaction", DtaJson.encodeToJsonElement(io.yamsergey.dta.protocol.network.RedactionInfo.serializer(), it)) }
         }
-        val target = try {
-            runtimeFiles.writeLines(c.string("output"), "data.db.query", header, shown.rows.asSequence().map { row -> encode(ListSerializer(io.yamsergey.dta.protocol.data.Cell.serializer()), row) })
-        } catch (e: IllegalArgumentException) { invalid(e.message ?: "the file cannot be written") }
-        return buildJsonObject {
-            put("file", DtaJson.encodeToJsonElement(io.yamsergey.dta.protocol.answers.FileTarget.serializer(), target))
-            put("store", shown.store); put("columns", kotlinx.serialization.json.JsonArray(shown.columns.map { JsonPrimitive(it) }))
-            shown.total?.let { put("total", it) }
-            (withInfo as JsonObject)["redaction"]?.let { put("redaction", it) }
+        val pending = try { runtimeFiles.begin(c.string("output"), "data.db.query", "jsonl") } catch (e: IllegalArgumentException) { invalid(e.message ?: "the file cannot be written") }
+        try {
+            fun line(e: JsonElement) { pending.out.write(DtaJson.encodeToString(JsonElement.serializer(), e).toByteArray(Charsets.UTF_8)); pending.out.write('\n'.code) }
+            line(header)
+            var count = 0
+            var shown = first
+            while (true) {
+                for (row in shown.rows) { line(encode(ListSerializer(io.yamsergey.dta.protocol.data.Cell.serializer()), row)); count++ }
+                val at = start + count
+                if (page.rows.size < DB_FILE_PAGE || (page.total != null && at >= page.total!!) || page.rows.isEmpty()) break
+                page = data.query(pageAt(at))
+                shown = if (c.redact) io.yamsergey.dta.protocol.data.ValueRedaction.query(page).first else page
+            }
+            val target = pending.commit(count)
+            return buildJsonObject {
+                put("file", DtaJson.encodeToJsonElement(io.yamsergey.dta.protocol.answers.FileTarget.serializer(), target))
+                put("store", first.store); put("columns", JsonArray(first.columns.map { JsonPrimitive(it) }))
+                first.total?.let { put("total", it) }
+                info?.let { put("redaction", DtaJson.encodeToJsonElement(io.yamsergey.dta.protocol.network.RedactionInfo.serializer(), it)) }
+            }
+        } catch (e: Throwable) {
+            pending.abort()
+            throw e
         }
     }
 
@@ -798,7 +1021,23 @@ class OperationDispatcher(
     private suspend fun filesRead(c: Call): JsonElement {
         val data = ops.data(c.device, c.app)
         val path = c.required("path")
-        if (!c.redact) return encode(io.yamsergey.dta.protocol.data.FileContent.serializer(), data.filesRead(path, c.string("output")))
+        if (!c.redact) {
+            if (c.string("output") == null && c.form == AnswerForm.CONCISE) {
+                // 077 G1: a long text file is its first part, with what is left out and how to get the rest; the file as a whole goes to `output`.
+                var keep = FILE_HEAD
+                while (true) {
+                    val head = data.filesHead(path, keep) ?: break
+                    val answer = encode(io.yamsergey.dta.protocol.data.FileContent.serializer(), head) as JsonObject
+                    val said = JsonObject(
+                        answer + ("omitted" to JsonArray(listOf(DtaJson.encodeToJsonElement(io.yamsergey.dta.protocol.answers.OmittedItem.serializer(), io.yamsergey.dta.protocol.answers.OmittedItem.items((head.sizeBytes - (head.text?.toByteArray()?.size ?: 0)).toInt(), null, "bytes"))))) +
+                            ("how" to JsonPrimitive("data.files.read shows the first ${head.text?.toByteArray()?.size} of ${head.sizeBytes} bytes of $path: give output=<file> to save the whole file on this machine")),
+                    )
+                    if (DtaJson.encodeToString(JsonObject.serializer(), said).toByteArray().size <= io.yamsergey.dta.daemon.answers.AnswerFit.BUDGET || keep < 1024) return said
+                    keep /= 2
+                }
+            }
+            return encode(io.yamsergey.dta.protocol.data.FileContent.serializer(), data.filesRead(path, c.string("output")))
+        }
         val content = try {
             data.filesRead(path, null)
         } catch (e: InvalidParamsException) {
@@ -813,6 +1052,62 @@ class OperationDispatcher(
             io.yamsergey.dta.protocol.data.FileContent(path, target.sizeBytes, output = target.path, sha256 = target.sha256)
         }
         return withRedaction(encode(io.yamsergey.dta.protocol.data.FileContent.serializer(), shown), info)
+    }
+
+    /**
+     * 077 G1 (FR-004): the dependency-injection graphs as an overview for an agent: every graph with its binding count and one line a binding
+     * (id, type, kind, created), as many as fit the budget; `binding` opens one binding by its id with what it depends on and what uses it;
+     * `output` writes every binding, one a line. Detailed (the plugin, the command line) is the whole report.
+     */
+    private suspend fun di(c: Call): JsonElement {
+        val report = ops.data(c.device, c.app).runtime("runtime_di", io.yamsergey.dta.protocol.data.DiReport.serializer(), c.forward().let { JsonObject(it - "binding") })
+        c.string("binding")?.let { return diBinding(report, it) }
+        if (c.params["output"] == null && c.form != AnswerForm.CONCISE) return encode(io.yamsergey.dta.protocol.data.DiReport.serializer(), report)
+        fun graphRef(g: io.yamsergey.dta.protocol.data.DiGraph) = buildJsonObject { put("framework", g.framework); put("name", g.name) }
+        val graphs = JsonArray(report.graphs.map { g ->
+            buildJsonObject { put("framework", g.framework); put("name", g.name); put("bindings", g.bindings.size); g.note?.let { put("note", it) } }
+        })
+        val note = report.note
+        if (c.params["output"] != null) {
+            val header = buildJsonObject {
+                put("op", "runtime.di"); put("device", c.device); put("app", c.app); put("time", java.time.Instant.now().toString())
+                put("graphs", graphs); note?.let { put("note", it) }
+            }
+            val items = report.graphs.asSequence().flatMap { g -> g.bindings.asSequence().map { b ->
+                JsonObject(mapOf("graph" to graphRef(g), "binding" to encode(io.yamsergey.dta.protocol.data.DiBinding.serializer(), b)))
+            } }
+            val target = try { runtimeFiles.writeLines(c.string("output"), "runtime.di", header, items) } catch (e: IllegalArgumentException) { invalid(e.message ?: "the file cannot be written") }
+            return buildJsonObject {
+                put("file", DtaJson.encodeToJsonElement(io.yamsergey.dta.protocol.answers.FileTarget.serializer(), target))
+                put("graphs", graphs); put("bindings", report.graphs.sumOf { it.bindings.size }); note?.let { put("note", it) }
+            }
+        }
+        val lines = JsonArray(report.graphs.flatMap { g ->
+            g.bindings.map { b ->
+                buildJsonObject {
+                    b.id?.let { put("id", it) }; put("type", b.type); b.kind?.let { put("kind", it) }; put("created", b.created); put("graph", g.name)
+                }
+            }
+        })
+        val answer = buildJsonObject {
+            put("graphs", graphs); put("bindings", lines); note?.let { put("note", it) }
+        }
+        return io.yamsergey.dta.daemon.answers.AnswerFit.fit("runtime.di", answer, DI)
+    }
+
+    /** One binding in full, from the report: where it is, what it depends on and what depends on it (each as an id, type and kind to open next). */
+    private fun diBinding(report: io.yamsergey.dta.protocol.data.DiReport, id: String): JsonElement {
+        val all = report.graphs.flatMap { g -> g.bindings.map { g to it } }
+        val (graph, binding) = all.firstOrNull { it.second.id == id }
+            ?: throw ClientException(ClientErrorCodes.NOT_FOUND, "binding $id is not in the report (the app restarted, or the id was mistyped); list the bindings again with runtime.di")
+        fun ref(b: io.yamsergey.dta.protocol.data.DiBinding) = buildJsonObject { b.id?.let { put("id", it) }; put("type", b.type); b.kind?.let { put("kind", it) }; put("created", b.created) }
+        return buildJsonObject {
+            put("graph", buildJsonObject { put("framework", graph.framework); put("name", graph.name) })
+            put("binding", encode(io.yamsergey.dta.protocol.data.DiBinding.serializer(), binding))
+            put("dependsOn", JsonArray(binding.dependsOn.map { d -> all.firstOrNull { it.second.id == d }?.second?.let(::ref) ?: buildJsonObject { put("id", d) } }))
+            put("usedBy", JsonArray(all.filter { id in it.second.dependsOn }.map { ref(it.second) }))
+            graph.note?.let { put("note", it) }
+        }
     }
 
     private suspend fun <T> rt(c: Call, method: String, s: KSerializer<T>): JsonElement = encode(s, ops.data(c.device, c.app).runtime(method, s, c.forward()))

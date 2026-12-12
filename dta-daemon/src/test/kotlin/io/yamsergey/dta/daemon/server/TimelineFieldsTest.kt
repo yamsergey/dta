@@ -30,7 +30,7 @@ import kotlin.test.assertTrue
  * says how to read on; detailed gives the page as asked.
  */
 class TimelineFieldsTest {
-    private val events = (1..400).map { i ->
+    private val allEvents = (1..400).map { i ->
         TimelineEvent("e:$i", i.toLong(), i * 10L, 1_700_000_000_000 + i, "ui", "ui/toast", title = "Toast number $i with a text that says what happened on the screen at that moment")
     }
     private val steps = (1..400).map { i ->
@@ -39,7 +39,7 @@ class TimelineFieldsTest {
 
     private val fake = object : FakeOperations() {
         override suspend fun timelineEvents(serial: String, pkg: String, since: String?, sinceMs: Long?, sources: Set<String>, kinds: Set<String>, limit: Int, ignoreSavedFilters: Boolean, spans: Boolean) =
-            TimelinePage(events.take(limit), next = "s:$limit", more = events.size > limit)
+            TimelinePage(allEvents.take(limit), next = "s:$limit", more = allEvents.size > limit)
         override suspend fun timelineSequence(serial: String, pkg: String, limit: Int, q: String?, sinceMs: Long?, flow: String?, ignoreSavedFilters: Boolean, redact: Boolean, kinds: Set<String>, spans: Boolean) =
             SequencePage(steps.takeLast(limit), steps.size, listOf(SequenceLane("app", "App"), SequenceLane("server", "Server")))
     }

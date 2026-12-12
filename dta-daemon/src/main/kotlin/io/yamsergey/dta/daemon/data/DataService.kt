@@ -139,6 +139,30 @@ class DataService(
         return FileContent(path, first.sizeBytes, text = text, base64 = if (text == null) Base64.getEncoder().encodeToString(bytes) else null, sha256 = sha)
     }
 
+    /**
+     * 077 G1: the first [maxBytes] of a file bigger than that, as text (cut where a character ends); null when the file is no bigger, so
+     * [filesRead] gives it whole. A binary file is refused naming `output`: its first bytes say nothing.
+     */
+    suspend fun filesHead(path: String, maxBytes: Int): FileContent? {
+        val first = chunk(path, 0)
+        if (first.sizeBytes <= maxBytes) return null
+        val head = java.io.ByteArrayOutputStream()
+        var chunk = first
+        while (head.size() < maxBytes) {
+            val bytes = Base64.getDecoder().decode(chunk.base64)
+            head.write(bytes)
+            val next = chunk.offset + bytes.size
+            if (bytes.isEmpty() || next >= chunk.sizeBytes) break
+            chunk = chunk(path, next)
+        }
+        var cut = minOf(maxBytes, head.size())
+        val all = head.toByteArray()
+        // Back off to the end of a character (a UTF-8 continuation byte starts with 10).
+        while (cut > 0 && cut < all.size && (all[cut].toInt() and 0xC0) == 0x80) cut--
+        val text = textOrNull(all.copyOf(cut)) ?: throw InvalidParamsException("$path is ${first.sizeBytes} bytes of binary data: give output=<file> to save it on this machine")
+        return FileContent(path, first.sizeBytes, text = text)
+    }
+
     private suspend fun chunk(path: String, offset: Long): FileChunk =
         call("data_files_read", FileChunk.serializer(), buildJsonObject { put("path", path); put("offset", offset); put("length", CHUNK) })
 

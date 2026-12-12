@@ -15,6 +15,8 @@ data class OmittedItem(
     val cause: String? = null,
     val gapSource: String? = null,
     val part: String? = null,
+    /** `items`: the list of the answer the items were left out of (`threads`, `rows`, …). */
+    val list: String? = null,
 ) {
     companion object {
         const val CHILDREN = "children"
@@ -26,7 +28,7 @@ data class OmittedItem(
         fun children(id: Long, count: Int) = OmittedItem(CHILDREN, id = id, count = count)
 
         /** [count] list items not in the answer; [next] is the cursor of the next page. */
-        fun items(count: Int, next: String?) = OmittedItem(ITEMS, count = count, next = next)
+        fun items(count: Int, next: String?, list: String? = null) = OmittedItem(ITEMS, count = count, next = next, list = list)
 
         /** [count] pause gaps of [cause] on [gapSource] excluded from the answer. */
         fun gaps(cause: String, gapSource: String, count: Int) = OmittedItem(GAPS, cause = cause, gapSource = gapSource, count = count)

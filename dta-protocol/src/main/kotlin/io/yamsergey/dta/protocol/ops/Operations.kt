@@ -289,6 +289,9 @@ object Catalog {
     private val WITH_OUTPUT = setOf(
         "timeline.events", "timeline.sequence", "network.list", "network.search", "layout.tree", "runtime.viewmodels",
         "runtime.heap.instances", "runtime.di", "data.db.query", "data.files.read", "network.script.logs",
+        // FR-011 (G1): the other operations whose answer is a list that can outgrow the overview: they too can write the whole answer to a file.
+        "links.list", "timeline.causes", "state.graph", "state.path", "data.list", "data.db.schema", "data.prefs.read", "data.proto.read",
+        "data.files.list", "runtime.threads", "runtime.functions", "runtime.activities", "runtime.navigation",
     )
     private val WITH_FIELDS = setOf(
         "timeline.events", "timeline.sequence", "network.list", "network.search", "runtime.viewmodels", "runtime.heap.instances",
@@ -802,7 +805,7 @@ object Catalog {
                 ParamSpec("sql", ParamType.STRING, "The query.", required = true, positional = true),
                 ParamSpec("args", ParamType.STRING_LIST, "Values for ? placeholders, in order (bound as text; SQLite converts by column affinity)."),
                 ParamSpec("offset", ParamType.INT, "First row of the page (default 0)."),
-                ParamSpec("limit", ParamType.INT, "Rows per page (default 100)."),
+                ParamSpec("limit", ParamType.INT, "Rows per page, 1..1000 (default 100). An agent's page also stops where its answer would outgrow the overview and says where to read on (offset); output writes every row."),
                 ParamSpec("blobs", ParamType.ENUM, "prefix (default): size and first 32 bytes as hex; full: whole blobs as base64.", enumValues = listOf("prefix", "full")),
                 PASSPHRASE,
             ),
@@ -973,9 +976,12 @@ object Catalog {
         ),
         OperationSpec(
             "runtime.di",
-            "The app's dependency-injection graphs — Hilt components (and what Hilt injected into live activities and ViewModels), Metro graphs, Dagger components, Koin — each binding's type, kind (singleton, factory, scoped, instance, injected, assisted), qualifier, the runtime class of its instance and whether it was created yet. Nothing is created by reading.",
+            "The app's dependency-injection graphs (an overview for agents: each graph with its binding count and one line a binding, the id of each to open with binding) — Hilt components (and what Hilt injected into live activities and ViewModels), Metro graphs, Dagger components, Koin — each binding's type, kind (singleton, factory, scoped, instance, injected, assisted), qualifier, the runtime class of its instance and whether it was created yet. Nothing is created by reading.",
             Scope.APP,
-            listOf(ParamSpec("filter", ParamType.STRING, "Only graphs or bindings whose framework, graph name or type contains this.", positional = true)),
+            listOf(
+                ParamSpec("filter", ParamType.STRING, "Only graphs or bindings whose framework, graph name or type contains this.", positional = true),
+                ParamSpec("binding", ParamType.STRING, "Open one binding by the id the overview gives: its type, kind, qualifier, runtime class and creation, what it depends on and what uses it (each with its own id)."),
+            ),
         ),
         OperationSpec(
             "runtime.functions",
