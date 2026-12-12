@@ -737,9 +737,23 @@ class HostIndex(
         return fromAppJournal(DtaJson.decodeFromJsonElement(NetworkEntryDetail.serializer(), askApp!!.request("network_entry", buildJsonObject { put("id", id) })))
     }
 
-    /** D-190 (decision 2026-12-12): what only the app still holds (deleted from DTA's history, or not copied yet) is said to come from there. */
-    private fun fromAppJournal(d: NetworkEntryDetail) = d.copy(degraded = d.degraded.orEmpty() + io.yamsergey.dta.protocol.rpc.DegradationMarker(
-        "history", "from the app's journal on the device; DTA's history does not hold it (deleted, or not copied yet)"))
+    /** D-190: the highest journal number this host ever stored per run: what lies at or below it was once DTA's history. */
+    private val covered = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+    private fun seqOf(id: String) = id.substringAfterLast(':').toLongOrNull()
+
+    private fun noteCovered(records: List<NetworkEntry>) = records.forEach { r -> seqOf(r.id)?.let { n -> covered.merge(r.runId, n, ::maxOf) } }
+
+    /**
+     * D-190 (decision 2026-12-12): an entry only the app still holds is said to come from its journal when DTA's history once held
+     * it (it is at or below what this host stored for its run: deleted since). One above that is just not copied yet: normal flow, no marker.
+     */
+    private fun fromAppJournal(d: NetworkEntryDetail): NetworkEntryDetail {
+        val n = seqOf(d.entry.id) ?: return d
+        if (n > (covered[d.entry.runId] ?: return d)) return d
+        return d.copy(degraded = d.degraded.orEmpty() + io.yamsergey.dta.protocol.rpc.DegradationMarker(
+            "history", "from the app's journal on the device; DTA's history no longer has it (deleted)"))
+    }
 
     /** Under the mutex: the answer this computer has, or the app to ask (outside it). */
     private suspend fun entryLocked(id: String): Pair<NetworkEntryDetail?, AppConnection?> = mutex.withLock {
@@ -902,7 +916,7 @@ class HostIndex(
             }
             read++
             if (records.isNotEmpty()) {
-                val created = store.putEntries(current.id, records)
+                val created = store.putEntries(current.id, records).also { noteCovered(records) }
                 // Feature 068: small bodies come with their records; nothing is asked for them.
                 storeBodies(current.id, page.bodies)
                 putLive(current.id, records, created)
@@ -1024,7 +1038,7 @@ class HostIndex(
         }
         var lastId = saved.lastId
         if (batch.records.isNotEmpty()) {
-            val created = store.putEntries(current.id, batch.records)
+            val created = store.putEntries(current.id, batch.records).also { noteCovered(batch.records) }
             storeBodies(current.id, batch.bodies)
             putLive(current.id, batch.records, created)
             lastId = batch.records.last().id
