@@ -14,14 +14,22 @@ import io.yamsergey.dta.shim.ShimReflect
  * text). Shared by clicks (016) and scrolls (064).
  */
 internal object ComposeTargets {
-    class Found(val owner: View, val layoutNode: Any, val target: InputEvents.Target)
+    /** What [resolve] made of a modifier node: the element, or why it could not be read (077 FR-021). */
+    sealed interface Resolution
 
-    fun of(modifierNode: Any, windowIdOf: (View) -> String?, fallbackClass: String, fallbackRole: String?): Found? {
-        val coordinator = ShimReflect.field(modifierNode, "coordinator") ?: return null
-        val layoutNode = coordinator.javaClass.getMethod("getLayoutNode").invoke(coordinator) ?: return null
+    class Found(val owner: View, val layoutNode: Any, val target: InputEvents.Target) : Resolution
+
+    class Unresolved(val reason: String) : Resolution
+
+    fun of(modifierNode: Any, windowIdOf: (View) -> String?, fallbackClass: String, fallbackRole: String?): Found? =
+        resolve(modifierNode, windowIdOf, fallbackClass, fallbackRole) as? Found
+
+    fun resolve(modifierNode: Any, windowIdOf: (View) -> String?, fallbackClass: String, fallbackRole: String?): Resolution {
+        val coordinator = ShimReflect.field(modifierNode, "coordinator") ?: return Unresolved("the modifier node is not attached to a layout (no coordinator)")
+        val layoutNode = coordinator.javaClass.getMethod("getLayoutNode").invoke(coordinator) ?: return Unresolved("the coordinator has no layout node")
         val id = layoutNode.javaClass.getMethod("getSemanticsId").invoke(layoutNode) as Int
-        val owner = ShimReflect.field(layoutNode, "owner") as? View ?: return null
-        val semantics = io.yamsergey.dta.sidekick.util.NoArgMethods.call(owner, "getSemanticsOwner") as? SemanticsOwner ?: return null
+        val owner = ShimReflect.field(layoutNode, "owner") as? View ?: return Unresolved("the layout node has no host view (it is detached)")
+        val semantics = io.yamsergey.dta.sidekick.util.NoArgMethods.call(owner, "getSemanticsOwner") as? SemanticsOwner ?: return Unresolved("the host view has no semantics owner")
         val window = runCatching { owner.rootView.layoutParams as? WindowManager.LayoutParams }.getOrNull()
         val secure = window != null && (window.flags and WindowManager.LayoutParams.FLAG_SECURE) != 0
         val target = ComposeClicks.target(tree(semantics.rootSemanticsNode), id, secure, windowIdOf(owner.rootView))
