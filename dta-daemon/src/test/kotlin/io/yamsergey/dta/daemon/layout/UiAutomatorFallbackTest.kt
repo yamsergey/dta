@@ -113,7 +113,7 @@ class UiAutomatorFallbackTest {
     @Test
     fun `a failed dump is stated and the old file is not served`() {
         val dev = FakeDevice(dumpExit = 137, stale = staleXml, fresh = freshXml)
-        val error = kotlin.runCatching { UiAutomatorFallback(dev::run).capture("s", 1080, 2400) }.exceptionOrNull()
+        val error = kotlin.runCatching { UiAutomatorFallback(dev::run, pause = {}).capture("s", 1080, 2400) }.exceptionOrNull()
         assertTrue(error != null, "capture must fail, not return a tree")
         assertTrue(error.message!!.contains("uiautomator dump failed"), error.message)
         assertTrue(error.message!!.contains("137"), error.message)
@@ -125,5 +125,46 @@ class UiAutomatorFallbackTest {
         val root = UiAutomatorFallback(dev::run).capture("s", 1080, 2400)
         val texts = root.flatten().mapNotNull { it.text }
         assertTrue("FRESH" in texts && "STALE" !in texts)
+    }
+
+    // D-207 (057 US4-AS3): two dumps at once make the second die with 137 (UiAutomationService already registered).
+    private class ExclusiveDevice(private val fresh: String, private val busyDumps: Int = 0) {
+        val running = java.util.concurrent.atomic.AtomicInteger()
+        val dumps = java.util.concurrent.atomic.AtomicInteger()
+        @Volatile var overlapped = false
+        fun run(cmd: List<String>): io.yamsergey.dta.daemon.adb.AdbExec.Result {
+            val args = cmd.drop(2)
+            return when {
+                args.take(2) == listOf("shell", "uiautomator") -> {
+                    val n = dumps.incrementAndGet()
+                    if (running.incrementAndGet() > 1) overlapped = true
+                    try {
+                        Thread.sleep(60)
+                        if (overlapped || n <= busyDumps) io.yamsergey.dta.daemon.adb.AdbExec.Result(137, "", "UiAutomationService already registered") else io.yamsergey.dta.daemon.adb.AdbExec.Result(0, "", "")
+                    } finally { running.decrementAndGet() }
+                }
+                args.take(2) == listOf("shell", "cat") -> io.yamsergey.dta.daemon.adb.AdbExec.Result(0, fresh, "")
+                else -> io.yamsergey.dta.daemon.adb.AdbExec.Result(0, "", "")
+            }
+        }
+    }
+
+    @Test
+    fun `two captures at once are serialized and both succeed`() {
+        val dev = ExclusiveDevice(freshXml)
+        val fallback = UiAutomatorFallback(dev::run)
+        val results = java.util.concurrent.ConcurrentLinkedQueue<Result<Node>>()
+        val threads = List(3) { Thread { results += runCatching { fallback.capture("s", 1080, 2400) } } }
+        threads.forEach { it.start() }; threads.forEach { it.join() }
+        assertEquals(3, results.count { it.isSuccess }, results.mapNotNull { it.exceptionOrNull()?.message }.toString())
+        assertTrue(!dev.overlapped, "no two dumps ran at the same time")
+    }
+
+    @Test
+    fun `a dump that meets another uiautomator client is retried`() {
+        val dev = ExclusiveDevice(freshXml, busyDumps = 2)
+        val root = UiAutomatorFallback(dev::run, pause = {}).capture("s", 1080, 2400)
+        assertTrue("FRESH" in root.flatten().mapNotNull { it.text })
+        assertEquals(3, dev.dumps.get())
     }
 }

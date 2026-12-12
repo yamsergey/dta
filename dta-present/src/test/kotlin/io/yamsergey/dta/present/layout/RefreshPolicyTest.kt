@@ -55,6 +55,20 @@ class RefreshPolicyTest {
         assertEquals(1_000, p.gapMs)
     }
 
+    // D-197 (057 decision 3): a failed (slow) capture doubles the gap; the line never names a main-thread time under 100 ms or "null".
+    @Test
+    fun `a failed capture states the wait without a main-thread time under the threshold`() {
+        val first = auto()
+        first.captureStarted(0); first.captureFailed(slow = true)
+        val l1 = first.line(0).first
+        assertTrue(l1.contains("2.0 s") && !l1.contains("null") && !l1.contains(" ms"), l1)
+        val fast = auto()
+        fast.captureStarted(0); fast.captureDone(0, 30)
+        fast.captureStarted(1); fast.captureFailed(slow = true)
+        val l2 = fast.line(1).first
+        assertTrue(l2.contains("2.0 s") && !l2.contains("30 ms") && !l2.contains("null"), l2)
+    }
+
     @Test
     fun `a screen that never settles is captured every three seconds and said`() {
         val p = auto()

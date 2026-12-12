@@ -22,6 +22,8 @@ object WindowDump {
         val displayId: Int,
         /** Rounded-corner and cutout overlays: transparent, drawn over everything. */
         val decoration: Boolean,
+        /** `touchable region=SkRegion(…)`: where the window takes touches; null when not printed, empty when it takes none. */
+        val touchable: List<Rect>? = null,
     )
 
     data class Policy(val keyguardShowing: Boolean?, val screenOn: Boolean?)
@@ -30,6 +32,8 @@ object WindowDump {
     private val owner = Regex("""\bpackage=(\S+)""")
     private val type = Regex("""\bty=([A-Z_0-9]+)""")
     private val frame = Regex("""\bframe=\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]""")
+    private val touchableLine = Regex("""^\s*touchable region=SkRegion\((.*)\)\s*$""")
+    private val regionRect = Regex("""\((-?\d+),(-?\d+),(-?\d+),(-?\d+)\)""")
     private val display = Regex("""\bmDisplayId=(\d+)""")
 
     fun parse(text: String): List<Dumped> {
@@ -52,6 +56,9 @@ object WindowDump {
                 secure = "SECURE" in flags,
                 visible = lines.any { it.trim() == "isVisible=true" },
                 displayId = display.find(body)?.groupValues?.get(1)?.toInt() ?: 0,
+                touchable = lines.firstNotNullOfOrNull { touchableLine.matchEntire(it) }?.let { m ->
+                    regionRect.findAll(m.groupValues[1]).map { r -> Rect(r.groupValues[1].toInt(), r.groupValues[2].toInt(), r.groupValues[3].toInt(), r.groupValues[4].toInt()) }.toList()
+                },
                 decoration = "IS_ROUNDED_CORNERS_OVERLAY" in privateFlags || "IS_SCREEN_DECOR" in privateFlags,
             )
         }
@@ -75,6 +82,8 @@ object WindowDump {
                 bounds = w.bounds!!,
                 secure = w.secure,
                 zOrder = z,
+                // D-208: only a region that says something: not printed or empty keeps the frame.
+                touchable = w.touchable?.takeIf { it.isNotEmpty() && it != listOf(w.bounds) },
             )
         }
     }

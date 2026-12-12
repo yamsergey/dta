@@ -108,3 +108,51 @@ class RedactorFingerprintTest {
         assertFalse(token in redacted.toString())
     }
 }
+
+/** D-196 (072 edge "a body not copied yet"): a value the preview cuts off shows no fingerprint and no length. */
+class RedactorCutPreviewTest {
+    private val key = FingerprintKey(ByteArray(32) { it.toByte() })
+    @BeforeTest fun install() = Redactor.use(key)
+    @AfterTest fun reset() = Redactor.use(null)
+
+    private fun entry(preview: String, size: Long) = HttpEntry("r1-1:1", "r1-1", 1_001, "okhttp3", method = "GET", url = "https://h/p", state = HttpState.COMPLETE, status = 200,
+        responseBody = BodyInfo(BodyPart.RESPONSE, size, contentType = "application/json", completeness = Completeness.COMPLETE, preview = preview))
+
+    @Test
+    fun `a value cut off by the preview shows no fingerprint, no length and none of its characters`() {
+        val whole = "SEED-PRE-111"
+        val head = """{"token":"$whole","pad":""" + "\"" + "p".repeat(100) + "\",\"access_token\":\""
+        val preview = (head + "SEED-CUT-" + "9".repeat(200)).take(BodyInfo.PREVIEW_CHARS)
+        val (shown, info) = Redactor.entry(entry(preview, 300_000))
+        val text = (shown as HttpEntry).responseBody!!.preview!!
+        assertFalse("SEED" in text, text)
+        val whole1 = info.masked.single { it.place.endsWith("token") && "access" !in it.place }
+        assertEquals(whole.length, whole1.length)
+        assertTrue(whole1.fingerprint != null)
+        val cut = info.masked.single { "access_token" in it.place }
+        val fp: String? = cut.fingerprint
+        val len: Int? = cut.length
+        assertEquals(null, fp, info.masked.toString())
+        assertEquals(null, len, info.masked.toString())
+        assertEquals(listOf("[redacted len=${whole.length} #${key.of(whole)}]"), Regex("""\[redacted[^\]]*]""").findAll(text).map { it.value }.filter { "len=" in it }.toList())
+    }
+
+    @Test
+    fun `a complete preview keeps the fingerprint of its last value`() {
+        val body = """{"access_token":"abc-123"}"""
+        val (_, info) = Redactor.entry(entry(body, body.length.toLong()))
+        assertEquals(7, info.masked.single().length)
+    }
+}
+
+class RedactorCutTextTest {
+    @Test
+    fun `a value that runs to the end of a cut text is masked bare, a whole one keeps its length`() {
+        assertEquals(6, Redactor.body("token=abc-12", "text/plain", "e", cut = false).masked.single().length)
+        val cut = Redactor.body("""{"x":1,"token":"abc-12""", "text/plain", "e", cut = true)
+        assertEquals(Redactor.CUT_MASK, Regex("""\[redacted[^\]]*]""").find(cut.text!!)!!.value)
+        assertEquals(null, cut.masked.single().length)
+        val closed = Redactor.body("""{"x":1,"token":"abc-12","y":""", "text/plain", "e", cut = true)
+        assertEquals(6, closed.masked.single().length, "a closed value is whole even in a cut text")
+    }
+}

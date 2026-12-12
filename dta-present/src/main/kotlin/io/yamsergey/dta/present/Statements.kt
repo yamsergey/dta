@@ -298,8 +298,12 @@ object Statements {
 
     fun markers(element: JsonElement?): List<Statement> = (element as? JsonArray).orEmpty().map { m ->
         val marker = m.asObj()
-        Statement(StatementKind.DEGRADED, detail = "${marker.str("capability")}: ${marker.str("reason")}", code = marker.str("reason"),
-            explanation = Degradations.explain(marker.str("reason")))
+        val reason = marker.str("reason")
+        // D-211 (V3): a reason may be "code: what changed": the code's sentence, then what changed.
+        val code = Degradations.codeOf(reason)
+        val specifics = if (code != null && reason != code) reason!!.substring(code.length).trimStart(':', ' ').takeIf { it.isNotBlank() } else null
+        Statement(StatementKind.DEGRADED, detail = "${marker.str("capability")}: $reason", code = code ?: reason,
+            explanation = Degradations.explain(code)?.let { sentence -> if (specifics != null) "$sentence What changed: ${specifics.trimEnd('.')}." else sentence })
     }
 
     /** The statement of an answer's `redaction` (072 FR-004): what was masked for agents, or that the setting is off. */

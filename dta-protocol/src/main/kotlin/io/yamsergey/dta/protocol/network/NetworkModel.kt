@@ -540,8 +540,10 @@ data class RedactionInfo(
 @Serializable
 data class MaskedLocation(
     val place: String,
-    val fingerprint: String,
-    val length: Int,
+    /** Null for a value a body's preview cuts off: the fingerprint of its prefix would equal no fingerprint of the value (072 edge). */
+    val fingerprint: String?,
+    /** Null for a cut-off value: the length of its prefix is not the value's. */
+    val length: Int?,
     /** A JWT's readable parts, and the fingerprints of the rest (072 FR-008). */
     val jwt: JwtParts? = null,
 )

@@ -427,4 +427,9 @@ data class ScreenWindow(
     val zOrder: Int,
     /** Index into [LayoutCapture.windows] when this window is in the tree. */
     val treeWindow: Int? = null,
+    /**
+     * D-208: where the window takes touches when that is smaller than [bounds] (the keyboard's frame is the
+     * whole screen, its touchable region the keys); null when it takes touches over all of [bounds].
+     */
+    val touchable: List<Rect>? = null,
 )

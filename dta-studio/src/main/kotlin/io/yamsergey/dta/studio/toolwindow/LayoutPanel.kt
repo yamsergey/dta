@@ -52,6 +52,9 @@ import javax.swing.tree.DefaultTreeModel
 import javax.swing.tree.TreePath
 import javax.swing.tree.TreeSelectionModel
 
+/** D-211: the rows the tree keeps whatever the rows above it hold. */
+private const val TREE_MIN_PX = 140
+
 /**
  * The Layout view (US2, contracts/tool-window.md): the capture's banners, the windows' Views and
  * composables in one tree with search, and the selected node's detail. Everything shown comes
@@ -136,15 +139,17 @@ class LayoutPanel(
             add(screenToggle)
         }
         val master = JPanel(BorderLayout()).apply {
-            add(JPanel().apply {
+            val below = JPanel(BorderLayout()).apply { add(selectionRow, BorderLayout.NORTH); add(status, BorderLayout.SOUTH) }
+            // D-211 (V3): the rows above the tree scroll past what leaves the tree its rows (a long warning at 420 px took them all).
+            add(io.yamsergey.dta.studio.ui.CappedStack(JPanel().apply {
                 layout = BoxLayout(this, BoxLayout.Y_AXIS)
                 listOf(front, toolbar, reason, options, banners, summary.apply { border = JBUI.Borders.empty(2, 8) }).forEach { c ->
                     (c as javax.swing.JComponent).alignmentX = java.awt.Component.LEFT_ALIGNMENT
                     add(c)
                 }
-            }, BorderLayout.NORTH)
+            }) { JBUI.scale(TREE_MIN_PX) + below.preferredSize.height }, BorderLayout.NORTH)
             add(JBScrollPane(tree), BorderLayout.CENTER)
-            add(JPanel(BorderLayout()).apply { add(selectionRow, BorderLayout.NORTH); add(status, BorderLayout.SOUTH) }, BorderLayout.SOUTH)
+            add(below, BorderLayout.SOUTH)
         }
         splitter.firstComponent = master
         inner.firstComponent = screenPanel
@@ -180,11 +185,7 @@ class LayoutPanel(
             if (shared != null) publish.restart()
         }
         // Feature 055: Esc clears the whole selection, as "Clear selection" does.
-        tree.addKeyListener(object : KeyAdapter() {
-            override fun keyPressed(e: KeyEvent) {
-                if (e.keyCode == KeyEvent.VK_ESCAPE && !tree.isSelectionEmpty) { tree.clearSelection(); e.consume() }
-            }
-        })
+        io.yamsergey.dta.studio.ui.EscClears.install(tree)
         shared?.let { sh ->
             scope.launch { sh.state.collect { sel -> withContext(Dispatchers.Main) { showSelection(sel) } } }
             scope.launch { sh.fromOthers.collect { sel -> withContext(Dispatchers.Main) { applyShared(sel) } } }

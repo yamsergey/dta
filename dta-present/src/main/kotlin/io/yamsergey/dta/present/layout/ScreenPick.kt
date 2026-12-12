@@ -65,7 +65,8 @@ object ScreenPick {
             for (w in tree.windows.reversed()) hit(tree, w.root, tx, ty)?.let { return it }
             return ScreenHit.Outside
         }
-        val window = windows.firstOrNull { it.bounds.contains(x, y) } ?: return ScreenHit.Outside
+        // D-208 (055): the platform's hit test: a window answers where it takes touches (the keyboard's frame may be the whole screen).
+        val window = windows.firstOrNull { w -> w.touchable?.any { it.contains(x, y) } ?: w.bounds.contains(x, y) } ?: return ScreenHit.Outside
         if (!window.app) return ScreenHit.Foreign(window)
         val roots = window.treeWindow?.let { listOfNotNull(tree.windows.getOrNull(it)) } ?: tree.windows.reversed()
         for (w in roots) hit(tree, w.root, tx, ty)?.let { return it }

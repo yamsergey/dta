@@ -97,7 +97,7 @@ class FingerprintSearchEquivalenceTest {
     /** What the redactor masks in [e], by fingerprint (the whole token's and a JWT's parts'). */
     private fun fingerprintsOf(e: NetworkEntry, bodies: Map<Pair<String, BodyPart>, String>): Set<String> =
         (Redactor.entry(e).second.masked + bodies.filterKeys { it.first == e.id }.values.flatMap { Redactor.body(it, "application/json", "").masked }).flatMap { m ->
-            listOf(m.fingerprint) + listOfNotNull(m.jwt?.sub, m.jwt?.signature) + m.jwt?.claims?.values.orEmpty()
+            listOfNotNull(m.fingerprint) + listOfNotNull(m.jwt?.sub, m.jwt?.signature) + m.jwt?.claims?.values.orEmpty()
         }.toSet()
 
     private fun ids(page: NetworkPage) = page.entries.map { it.id }.toSet()

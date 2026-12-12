@@ -57,8 +57,15 @@ object Redactor {
      */
     fun plain(text: String): String = if (MASK_PREFIX in text) MASK_IN_TEXT.replace(text) { m -> MASK_PREFIX + " ".repeat(m.value.length - MASK_PREFIX.length - 1) + "]" } else text
 
-    /** Masks [credential] and lists the place with its fingerprint and length. */
-    internal fun hide(credential: String, place: String, masked: MutableList<MaskedLocation>): String {
+    /** The mask of a value a body's preview cuts off (072 edge): no fingerprint, no length, so nothing of the prefix claims to be the value. */
+    const val CUT_MASK = "$MASK_PREFIX]"
+
+    /** Masks [credential] and lists the place with its fingerprint and length; a [cut] value (a preview ends inside it) shows neither. */
+    internal fun hide(credential: String, place: String, masked: MutableList<MaskedLocation>, cut: Boolean = false): String {
+        if (cut) {
+            masked += MaskedLocation("$place (cut off by the preview)", null, null)
+            return CUT_MASK
+        }
         val (mask, jwt) = describe(credential)
         masked += MaskedLocation(place, key().of(credential), credential.length, jwt)
         return mask
@@ -144,11 +151,11 @@ object Redactor {
         return if (value.isEmpty() || isMasked(value)) pair else pair.substring(0, eq + 1) + hide(value, place, masked)
     }
 
-    fun url(url: String, location: String): Pair<String, List<MaskedLocation>> {
+    fun url(url: String, location: String, cut: Boolean = false): Pair<String, List<MaskedLocation>> {
         val q = url.indexOf('?')
         if (q < 0) return url to emptyList()
         val fragment = url.indexOf('#', q).takeIf { it >= 0 } ?: url.length
-        val (query, masked) = pairs(url.substring(q + 1, fragment), "$location url.query")
+        val (query, masked) = pairs(url.substring(q + 1, fragment), "$location url.query", cut && fragment == url.length)
         return url.substring(0, q + 1) + query + url.substring(fragment) to masked
     }
 
@@ -172,13 +179,14 @@ object Redactor {
      * name is sensitive (`token=…`, `password: …`, `"api_key":"…"`) and the content of elements
      * so named (`<password>…</password>`). The rest of the text is kept.
      */
-    fun text(text: String, location: String): Pair<String, List<MaskedLocation>> {
+    fun text(text: String, location: String, cut: Boolean = false): Pair<String, List<MaskedLocation>> {
         if (!mayChangeWords(text) && "://" !in text) return text to emptyList()
         val masked = mutableListOf<MaskedLocation>()
-        var result = if ("://" in text) URL_IN_TEXT.replace(text) { m -> url(m.value, location).also { (_, l) -> masked += l }.first } else text
-        result = textPairs(result, location, masked)
+        // [cut]: the text is a body's preview that ends mid-way; a value that runs to its end may go on beyond it.
+        var result = if ("://" in text) URL_IN_TEXT.replace(text) { m -> url(m.value, location, cut && m.range.last + 1 == text.length).also { (_, l) -> masked += l }.first } else text
+        result = textPairs(result, location, masked, cut)
         result = CREDENTIAL_IN_TEXT.replace(result) { m ->
-            "${m.groupValues[1]} ${hide(m.groupValues[2], "$location text credential ${m.groupValues[1]}", masked)}"
+            "${m.groupValues[1]} ${hide(m.groupValues[2], "$location text credential ${m.groupValues[1]}", masked, cut && m.range.last + 1 == result.length)}"
         }
         result = ELEMENT_IN_TEXT.replace(result) { m ->
             if (!isSensitive(m.groupValues[2]) || m.groupValues[4].isEmpty() || isMasked(m.groupValues[4])) return@replace m.value
@@ -188,7 +196,7 @@ object Redactor {
     }
 
     /** [PAIR_IN_TEXT] over [text]: a pair whose name is not sensitive is passed over at its separator, so `failed: token=…` is still found. */
-    private fun textPairs(text: String, location: String, masked: MutableList<MaskedLocation>): String {
+    private fun textPairs(text: String, location: String, masked: MutableList<MaskedLocation>, cut: Boolean = false): String {
         val out = StringBuilder()
         var at = 0
         var from = 0
@@ -203,17 +211,18 @@ object Redactor {
             }
             val open = value.takeWhile { it == '"' || it == '\'' }.take(1)
             val close = if (open.isNotEmpty() && value.length > 1 && value.endsWith(open)) open else ""
-            out.append(text, at, m.groups[4]!!.range.first).append(open).append(hide(bare, "$location text $name", masked)).append(close)
+            out.append(text, at, m.groups[4]!!.range.first).append(open).append(hide(bare, "$location text $name", masked, cut && close.isEmpty() && m.range.last + 1 == text.length)).append(close)
             at = m.range.last + 1
             from = at
         }
         return out.append(text, at, text.length).toString()
     }
 
-    fun body(text: String, contentType: String?, location: String): BodyRedaction {
+    /** [cut]: [text] is a preview that ends where the body goes on (a value it ends in shows no fingerprint, no length). */
+    fun body(text: String, contentType: String?, location: String, cut: Boolean = false): BodyRedaction {
         val type = contentType?.substringBefore(';')?.trim()?.lowercase()
         if (type == "application/x-www-form-urlencoded") {
-            val (redacted, masked) = pairs(text, "$location form")
+            val (redacted, masked) = pairs(text, "$location form", cut)
             return BodyRedaction(redacted, masked, null)
         }
         val parsed = if (type == null || "json" in type) runCatching { json.parseToJsonElement(text) }.getOrNull() else null
@@ -222,7 +231,7 @@ object Redactor {
             return BodyRedaction(redactJson(parsed, "$", location, masked).toString(), masked, null)
         }
         // Decision 2026-11-22: text of any other format (plain, XML, a frame protocol, a cut preview) by the free-text rules.
-        val (masked, where) = text(text, location)
+        val (masked, where) = text(text, location, cut)
         return BodyRedaction(masked, where, null)
     }
 
@@ -233,7 +242,7 @@ object Redactor {
         val at = "entry ${entry.id}"
         fun preview(info: BodyInfo?, name: String): BodyInfo? {
             val text = info?.preview ?: return info
-            val r = body(text, info.contentType, "$at $name preview")
+            val r = body(text, info.contentType, "$at $name preview", cut = text.length >= BodyInfo.PREVIEW_CHARS)
             masked += r.masked
             r.withheld?.let { withheld += it }
             return info.copy(preview = r.text)
@@ -300,14 +309,15 @@ object Redactor {
         return redacted to RedactionInfo(masked = masked, withheld = withheld)
     }
 
-    private fun pairs(encoded: String, location: String): Pair<String, List<MaskedLocation>> {
+    private fun pairs(encoded: String, location: String, cutLast: Boolean = false): Pair<String, List<MaskedLocation>> {
         val masked = mutableListOf<MaskedLocation>()
-        val result = encoded.split('&').joinToString("&") { pair ->
+        val parts = encoded.split('&')
+        val result = parts.withIndex().joinToString("&") { (i, pair) ->
             val eq = pair.indexOf('=')
             val name = if (eq < 0) pair else pair.substring(0, eq)
             if (eq >= 0 && isSensitive(name) && !isMasked(pair.substring(eq + 1))) {
                 // The credential is the value as it reads decoded (R5): a token has one fingerprint in a query and in a header.
-                "$name=${hide(percentDecode(pair.substring(eq + 1)), "$location $name", masked)}"
+                "$name=${hide(percentDecode(pair.substring(eq + 1)), "$location $name", masked, cutLast && i == parts.lastIndex)}"
             } else pair
         }
         return result to masked
