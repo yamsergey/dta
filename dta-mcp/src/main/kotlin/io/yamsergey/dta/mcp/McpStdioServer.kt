@@ -48,6 +48,7 @@ object McpStdioServer {
             System.setErr(log)
         }
 
+        BoundHits.shared.log = log::println
         val version = VersionInfo.current()
         val unusable = javaUnusable()
         val connection = DaemonConnection(connect, log::println)

@@ -27,6 +27,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /** Features 015/016 (T015): every tool answer says what the app did since the last call, from every source. */
+@org.junit.jupiter.api.extension.ExtendWith(NoBoundHits::class)
 class McpTimelineSummaryTest {
     private val journal = Timeline(session = "j")
     private val uiCalls = mutableListOf<JsonObject>()

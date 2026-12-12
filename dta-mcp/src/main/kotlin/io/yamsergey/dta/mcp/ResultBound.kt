@@ -14,12 +14,19 @@ import kotlinx.serialization.json.put
  * boundaries, layout trees at a depth, and the result says what was left out and how to get
  * it. Never cuts silently.
  */
-class ResultBound(private val maxBytes: Int = DEFAULT_MAX_BYTES) {
+class ResultBound(val maxBytes: Int = DEFAULT_MAX_BYTES, private val hits: BoundHits = BoundHits.shared) {
 
     fun apply(operation: String, selected: Selected): String {
         val full = encode(selected, null)
-        if (full.toByteArray().size <= maxBytes) return full
+        val size = full.toByteArray().size
+        if (size <= maxBytes) return full
         val result = selected.result as? JsonObject
+        val structural = result != null && (
+            result["entries"] is JsonArray || result["windows"] is JsonArray || result["matches"] is JsonArray ||
+                (result["comparison"] as? JsonObject)?.get("rows") is JsonArray || result["instances"] is JsonArray ||
+                (result["fields"] as? JsonObject)?.get("fields") is JsonArray || result["lines"] is JsonArray
+            )
+        hits.record(operation, size, maxBytes, if (structural) "structural" else "fallback")
         return when {
             result != null && result["entries"] is JsonArray && operation in PAGED -> cutList(selected, result, "entries", "call again with before = next (the page goes on there), or use narrower filters", paged = true)
             result != null && result["entries"] is JsonArray -> cutList(selected, result, "entries", "use limit with before (the page cursor), sinceMs, or narrower filters")
@@ -29,13 +36,7 @@ class ResultBound(private val maxBytes: Int = DEFAULT_MAX_BYTES) {
             result != null && result["instances"] is JsonArray -> cutList(selected, result, "instances", "call again with offset = the number of instances kept, and a smaller limit")
             result != null && (result["fields"] as? JsonObject)?.get("fields") is JsonArray -> cutNested(selected, result, "fields", "fields", "leave values off (names, types and lengths only), or read a smaller object")
             result != null && result["lines"] is JsonArray -> cutList(selected, result, "lines", "call again with since set to the last line's seq")
-            else -> {
-                val text = full.take(maxBytes / 2)
-                encode(
-                    Selected(selected.selection, JsonPrimitive(text)),
-                    truncated("everything after the first ${text.length} characters of $operation's result", "request less (filters), or for bodies use output to write a file"),
-                )
-            }
+            else -> encode(Selected(selected.selection, tooLarge(operation, size)), null)
         }
     }
 
@@ -104,6 +105,15 @@ class ResultBound(private val maxBytes: Int = DEFAULT_MAX_BYTES) {
 
     private fun count(nodes: JsonArray): Int = nodes.sumOf { n -> 1 + ((n as? JsonObject)?.get("children") as? JsonArray)?.let(::count).let { it ?: 0 } }
 
+    /**
+     * An answer of a shape with no structural cut that does not fit (077 R3): a complete small answer that says so and asks for a file,
+     * never a fragment of the text.
+     */
+    private fun tooLarge(operation: String, bytes: Int) = buildJsonObject {
+        put("tooLarge", buildJsonObject { put("bytes", bytes); put("bound", maxBytes) })
+        put("how", "$operation's answer is $bytes bytes, over this server's bound of $maxBytes; narrow it (filters, fields, a smaller limit) or give output=<file> to write the whole answer to a file")
+    }
+
     private fun truncated(omitted: String, how: String) = buildJsonObject { put("omitted", omitted); put("how", how) }
 
     private fun encode(selected: Selected, truncated: JsonObject?): String {
@@ -120,6 +130,8 @@ class ResultBound(private val maxBytes: Int = DEFAULT_MAX_BYTES) {
         /** A network page's maps by row id (NetworkPage, SearchPage): cut with the rows. */
         private val BY_ROW = listOf("archived", "hits", "matches", "fields")
 
-        fun fromEnv(env: Map<String, String> = System.getenv()) = ResultBound(env["DTA_MCP_MAX_BYTES"]?.toIntOrNull() ?: DEFAULT_MAX_BYTES)
+        /** The one reader of `DTA_MCP_MAX_BYTES`, for the stdio and the HTTP server alike. */
+        fun fromEnv(env: Map<String, String> = System.getenv(), hits: BoundHits = BoundHits.shared) =
+            ResultBound(env["DTA_MCP_MAX_BYTES"]?.toIntOrNull() ?: DEFAULT_MAX_BYTES, hits)
     }
 }

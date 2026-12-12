@@ -41,7 +41,9 @@ class McpHttpServer(
     val port: Int,
     private val credential: String,
     private val connect: suspend () -> DaemonLauncher.Connected,
-    private val bound: ResultBound = ResultBound(),
+    /** The environment `DTA_MCP_MAX_BYTES` is read from (077 A3: the same bound as the stdio server). */
+    env: Map<String, String> = System.getenv(),
+    private val bound: ResultBound = ResultBound.fromEnv(env),
     private val log: (String) -> Unit = {},
     /** The projects `app_run` may run without a `project` argument: the IDE's open Android projects. */
     private val projects: () -> List<java.io.File> = { emptyList() },
@@ -77,6 +79,7 @@ class McpHttpServer(
     @Synchronized
     fun start() {
         check(jetty == null) { "already started" }
+        BoundHits.shared.log = log
         // The SDK finds its JSON mapper through ServiceLoader on the context classloader; in the IDE that is not ours.
         val thread = Thread.currentThread()
         val previous = thread.contextClassLoader

@@ -26,6 +26,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /** Feature 071 (FR-003, FR-006, FR-008): network_search streams on the daemon, reports progress, and stops on the agent's cancel. */
+@org.junit.jupiter.api.extension.ExtendWith(NoBoundHits::class)
 class McpFindTest {
     @Test
     fun `a cancel names its call by JSON-RPC id, also when it comes before the call starts`() {

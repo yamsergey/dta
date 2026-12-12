@@ -27,6 +27,8 @@ data class ToolOutcome(val text: String, val isError: Boolean, val images: List<
 class McpTools(
     private val call: suspend (operation: String, params: JsonObject) -> Selected,
     private val bound: ResultBound = ResultBound(),
+    /** 077 A3: the counter `daemon.status` reports as `boundHits` (this server's own cuts). */
+    private val hits: BoundHits = BoundHits.shared,
     /** D-179: where a body too large for the answer is written, for the agent to read: the DTA home's scratch, never java.io.tmpdir. */
     private val scratch: io.yamsergey.dta.client.DtaScratch = io.yamsergey.dta.client.DtaHome.resolve().scratch,
     /** Set when the daemon cannot be used at all (version conflict, old Java): every call answers it. */
@@ -66,6 +68,13 @@ class McpTools(
         return JsonObject(answer + ("redaction" to JsonObject(said + ("statement" to JsonPrimitive(statement)))))
     }
 
+    /** 077 A3: `daemon.status` also says how often this server's bound cut an answer, per operation (an empty map when never). */
+    private fun withBoundHits(operation: String, result: kotlinx.serialization.json.JsonElement): kotlinx.serialization.json.JsonElement {
+        if (operation != "daemon.status") return result
+        val answer = result as? JsonObject ?: return result
+        return JsonObject(answer + ("boundHits" to JsonObject(hits.counts().mapValues { JsonPrimitive(it.value) })))
+    }
+
     private class Ran(val toolOutcome: ToolOutcome, val selection: Pair<String?, String?>? = null)
 
     private val summary = TimelineSummary(call)
@@ -85,8 +94,8 @@ class McpTools(
                 if (spec.name == "layout.tree") ScreenImageBound.split(s.result).let { (r, i) -> s.copy(result = r) to i } else s to null
             }
             if (spec.name == TimelineSummary.OPERATION) summary.read(arguments, result.result)
-            val text = bound.apply(spec.name, result.copy(result = withStatement(result.result)))
-            if (spec.name == "network.body" && "truncated" in text && arguments["output"] == null) {
+            val text = bound.apply(spec.name, result.copy(result = withBoundHits(spec.name, withStatement(result.result))))
+            if (spec.name == "network.body" && ("truncated" in text || "\"tooLarge\"" in text) && arguments["output"] == null) {
                 // A body too large for the response goes to a file instead (contract mcp.md).
                 val file = scratch.file(BODY_USE, "dta-body-", ".bin")
                 val written = call(spec.name, JsonObject(arguments + ("output" to JsonPrimitive(file.absolutePath))))

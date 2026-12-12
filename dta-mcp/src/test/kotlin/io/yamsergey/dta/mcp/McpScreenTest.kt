@@ -23,6 +23,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /** Feature 014 (T009, research R6): the screen as one image item, only when asked, bounded. */
+@org.junit.jupiter.api.extension.ExtendWith(NoBoundHits::class)
 class McpScreenTest {
     private fun png(w: Int, h: Int, noisy: Boolean = false): ByteArray {
         val image = BufferedImage(w, h, BufferedImage.TYPE_INT_RGB)

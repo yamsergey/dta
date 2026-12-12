@@ -27,6 +27,7 @@ dependencies {
     // An in-process daemon with canned answers, shared by the CLI's and the plugin's tests.
     testFixturesApi(project(":dta-daemon"))
     testFixturesApi(project(":dta-client"))
+    testFixturesImplementation(libs.junit.jupiter)
 
     testImplementation(kotlin("test"))
     testImplementation(libs.junit.jupiter)

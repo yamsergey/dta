@@ -8,6 +8,7 @@ import kotlin.test.Test
 import kotlin.test.assertTrue
 
 /** D-113, 072 FR-004: an MCP answer to an agent carries the redaction statement as text (in `redaction.statement`), and is still one JSON. */
+@org.junit.jupiter.api.extension.ExtendWith(NoBoundHits::class)
 class McpRedactionStatementTest {
     private fun answer(redaction: String) = McpTools(call = { _, _ ->
         Selected(null, Json.parseToJsonElement("""{"entry":{"id":"r1:1"},"redaction":$redaction}""") as JsonObject)

@@ -33,6 +33,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /** The agent server over HTTP (feature 009 US4, contract agent-server.md), against an in-process daemon. */
+@org.junit.jupiter.api.extension.ExtendWith(NoBoundHits::class)
 class McpHttpServerTest {
 
     private val daemon = TestDaemon()
@@ -47,8 +48,8 @@ class McpHttpServerTest {
 
     private fun freePort(): Int = ServerSocket(0, 0, InetAddress.getLoopbackAddress()).use { it.localPort }
 
-    private fun server(port: Int = freePort()) =
-        McpHttpServer(port = port, credential = credential, connect = { daemon.connect(ClientKind.MCP_HTTP) }).also { started += it }
+    private fun server(port: Int = freePort(), env: Map<String, String> = emptyMap()) =
+        McpHttpServer(port = port, credential = credential, connect = { daemon.connect(ClientKind.MCP_HTTP) }, env = env).also { started += it }
 
     private fun client(server: McpHttpServer, token: String? = credential, name: String = "test-agent", version: String = "1.0"): McpSyncClient {
         val transport = HttpClientStreamableHttpTransport.builder("http://127.0.0.1:${server.port}")
@@ -108,6 +109,20 @@ class McpHttpServerTest {
             assertFalse(result.isError() ?: false)
             assertEquals(stdioText.text, (result.content().single() as McpSchema.TextContent).text())
         }
+    }
+
+    @Test
+    fun `077 A3 the HTTP server honours DTA_MCP_MAX_BYTES like stdio`() {
+        BoundHits.shared.reset()
+        val server = server(env = mapOf("DTA_MCP_MAX_BYTES" to "700")).apply { start() }
+        client(server).use { client ->
+            val result = client.callTool(McpSchema.CallToolRequest.builder().name("network_list").arguments(emptyMap<String, Any>()).build())
+            val text = (result.content().single() as McpSchema.TextContent).text()
+            assertTrue(text.toByteArray().size <= 700, "within the stated bound: ${text.length} bytes")
+            assertTrue("truncated" in text || "tooLarge" in text, "the cut is stated: $text")
+        }
+        assertEquals(listOf("network.list"), BoundHits.shared.records().map { it.op })
+        BoundHits.shared.reset()
     }
 
     @Test
