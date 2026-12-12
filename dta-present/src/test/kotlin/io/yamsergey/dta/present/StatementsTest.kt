@@ -323,4 +323,16 @@ class StatementsTest {
         assertTrue(shown.any { it.word == "archived" }, "earlier histories not shown")
         assertTrue(shown.any { it.code == "network-history-evicted" })
     }
+
+    // D-211 (V3): a marker whose reason is "code: what changed" shows the code's sentence, then what changed - never the raw code first.
+    @Test
+    fun `a marker reason with specifics after its code reads as the code's sentence`() {
+        val result = kotlinx.serialization.json.Json.parseToJsonElement(
+            """{"degraded":[{"capability":"layout","reason":"screen-changed-during-capture: Splash Screen pkg closed; the app's pixels changed in [0,0][1080,2400]"}]}""",
+        ) as kotlinx.serialization.json.JsonObject
+        val line = Statements.forCapture(result).single().line
+        assertTrue(line.startsWith("The screen changed while the tree was captured"), line)
+        assertTrue("Splash Screen pkg closed; the app's pixels changed in [0,0][1080,2400]" in line, line)
+        assertTrue(!line.startsWith("Layout: screen-changed"), line)
+    }
 }
