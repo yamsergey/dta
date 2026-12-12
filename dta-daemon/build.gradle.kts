@@ -49,3 +49,14 @@ tasks.test {
     // Feature 076: `-Pstore=session|disk` picks the medium ArchiveScaleBench runs on.
     (findProperty("store") as? String)?.let { systemProperty("dta.bench.store", it) }
 }
+
+// 077 T007: the agent server's tests (dta-mcp) drive the dispatcher through the daemon's FakeOperations and FakeSidekick.
+val testClassesJar = tasks.register<Jar>("testClassesJar") {
+    archiveClassifier.set("test-classes")
+    from(sourceSets.test.get().output)
+}
+configurations.create("testClasses") {
+    isCanBeConsumed = true
+    isCanBeResolved = false
+    outgoing.artifact(testClassesJar)
+}
