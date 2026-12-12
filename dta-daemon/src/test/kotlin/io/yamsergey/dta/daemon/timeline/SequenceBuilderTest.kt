@@ -408,4 +408,59 @@ class SequenceBuilderTest {
         assertEquals(null, page.saved)
         assertEquals(2, page.steps.size)
     }
+
+    // --- 077 US4 (T016): pause gaps in the sequence
+
+    private fun pause(ms: Long, source: String = Sources.UI) = ev(ms, Sources.TIMELINE, Kinds.GAP) {
+        copy(
+            ui = UiEvent("g$ms", 0, 0, ms, UiEventKind.GAP, UiSource.ELEMENT),
+            gapFromMs = ms, gapToMs = ms + 5_000, gapSource = source,
+            completeness = listOf(io.yamsergey.dta.protocol.rpc.DegradationMarker("ui", "ui-backed-off: too many changes")),
+        )
+    }
+
+    private fun lost(ms: Long) = ev(ms, Sources.TIMELINE, Kinds.GAP) {
+        copy(gapCount = 4, completeness = listOf(io.yamsergey.dta.protocol.rpc.DegradationMarker("timeline", "ui-events-dropped: 4 events")))
+    }
+
+    private fun build(events: List<TimelineEvent>, kinds: Set<String> = emptySet(), spans: Boolean = true) =
+        SequenceBuilder().build(events, emptyList(), kinds = kinds, spans = spans)
+
+    @Test
+    fun `an agent's read shows repeated pause gaps as one row with their count, the first one's id`() {
+        val first = pause(1_000)
+        val page = build(listOf(tap(900, "a"), first, pause(6_000), pause(11_000), tap(12_000, "b")))
+        assertEquals(listOf("tap a", "UI comparison paused ×3", "tap b"), page.steps.map { it.label })
+        assertEquals(first.id, page.steps[1].eventId)
+        assertEquals(emptyList(), page.gapsOmitted)
+    }
+
+    @Test
+    fun `the plugin's read is as before, the element back-off is not stated`() {
+        assertEquals(listOf("tap a", "tap b"), build(listOf(tap(900, "a"), pause(1_000), pause(6_000), tap(12_000, "b")), spans = false).steps.map { it.label })
+    }
+
+    @Test
+    fun `leaving the gap kind out drops pause gaps, counted per cause and source, and keeps loss gaps`() {
+        val page = build(listOf(tap(900, "a"), pause(1_000), pause(6_000), lost(7_000), pause(8_000, Sources.APP), tap(12_000, "b")), kinds = setOf(Kinds.CLICK))
+        assertEquals(listOf("tap a", "events may be missing", "tap b"), page.steps.map { it.label })
+        assertEquals(
+            setOf(Triple("ui-backed-off", Sources.UI, 2), Triple("ui-backed-off", Sources.APP, 1)),
+            page.gapsOmitted.map { Triple(it.cause!!, it.gapSource!!, it.count!!) }.toSet(),
+        )
+        assertTrue(page.how!!.contains("timeline/gap"))
+    }
+
+    @Test
+    fun `kinds keep only those rows, process boundaries and loss gaps stay`() {
+        val page = build(listOf(tap(900, "a"), nav(1_000, "x.Home"), req(1_100, "/a"), lost(1_200)), kinds = setOf(Kinds.CLICK))
+        assertEquals(listOf("tap a", "events may be missing"), page.steps.map { it.label })
+    }
+
+    @Test
+    fun `with the gap kind named, the pause gaps come as spans and nothing is omitted`() {
+        val page = build(listOf(pause(1_000), pause(6_000)), kinds = setOf(Kinds.GAP))
+        assertEquals(listOf("UI comparison paused ×2"), page.steps.map { it.label })
+        assertEquals(emptyList(), page.gapsOmitted)
+    }
 }
