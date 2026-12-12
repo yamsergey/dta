@@ -62,7 +62,11 @@ class RefreshPolicy {
         gapMs = if (mainThreadMs != null && mainThreadMs > SLOW_MS) (gapMs * 2).coerceAtMost(MAX_GAP_MS) else MIN_GAP_MS
     }
 
-    fun captureFailed() { inFlight = false }
+    /** [slow]: the app did not answer in time; the gap doubles (up to [MAX_GAP_MS]) and Auto tries again then. */
+    fun captureFailed(slow: Boolean = false) {
+        inFlight = false
+        if (slow) gapMs = (gapMs * 2).coerceAtMost(MAX_GAP_MS)
+    }
 
     /** The screen keeps changing: signals have come without a pause for [STEADY_MS] (also across captures, D-191). */
     fun keepsChanging(now: Long): Boolean {

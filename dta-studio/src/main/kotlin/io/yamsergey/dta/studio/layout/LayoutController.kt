@@ -236,6 +236,17 @@ class LayoutController(
                     val moving = (result["degraded"] as? kotlinx.serialization.json.JsonArray)?.any {
                         ((it as? JsonObject)?.get("reason") as? JsonPrimitive)?.content?.startsWith(io.yamsergey.dta.protocol.layout.DegradationCodes.SCREEN_CHANGED_DURING_CAPTURE) == true
                     } == true
+                    // D-189 (057 timeout edge): the daemon fell back to uiautomator because the app's own capture failed (a
+                    // timeout on a blocked main thread): the app has DTA and answered. That is a failed capture, not "no DTA".
+                    val failedReason = (result["fallbackReason"] as? JsonPrimitive)?.content
+                        ?.takeIf { result["source"]?.let { (it as JsonPrimitive).content } == "uiautomator" && context.state.value.connection != io.yamsergey.dta.present.context.Connection.NO_DTA }
+                    if (failedReason != null) {
+                        synchronized(policy) { policy.captureFailed(slow = true) }
+                        mutable.update { it.copy(loading = false, error = failedReason) }
+                        reason()
+                        schedule()
+                        return@onSuccess
+                    }
                     synchronized(policy) {
                         policy.captureDone(at, mainMs)
                         // The app's own capture (sidekick) ends what a capture by uiautomator said (D-143): the app has DTA.
