@@ -34,6 +34,10 @@ class ConnectAgentBlock(
     }
     /** The command in a box that scrolls sideways when a line is wider than the room, never wrapping inside a line. */
     val commandView = com.intellij.ui.components.JBScrollPane(command).apply {
+        // D-192: a line wider than the box ends in "…" and the tooltip holds the whole command (masked).
+        val view = command
+        setViewport(io.yamsergey.dta.studio.ui.OverflowCue())
+        viewport.view = view
         horizontalScrollBarPolicy = javax.swing.ScrollPaneConstants.HORIZONTAL_SCROLLBAR_AS_NEEDED
         verticalScrollBarPolicy = javax.swing.ScrollPaneConstants.VERTICAL_SCROLLBAR_NEVER
         border = JBUI.Borders.customLine(JBColor.border())

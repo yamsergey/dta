@@ -320,16 +320,10 @@ class NetworkPanel(
     )
     internal val strip = ActionManager.getInstance().createActionToolbar("DtaNetworkList", stripActions, false).apply {
         targetComponent = this@NetworkPanel
-        // No chevron hiding buttons at a short height (the Keep on disk switch is the last of nine): the strip scrolls instead.
-        layoutStrategy = com.intellij.openapi.actionSystem.toolbarLayout.ToolbarLayoutStrategy.NOWRAP_STRATEGY
+        // D-192: buttons that do not fit at a short height go to the toolbar's own overflow (the IDE's "more" button), as in the
+        // Logcat and Run views: a scroll pane hid the last of them (the Keep on disk switch) behind an invisible overlay scroll bar.
         component.isOpaque = false
         component.border = JBUI.Borders.emptyRight(2)
-    }
-    /** The strip in a scroll pane: when the list is short the strip scrolls, never loses a button. */
-    internal val stripScroll = com.intellij.ui.components.JBScrollPane(strip.component, javax.swing.ScrollPaneConstants.VERTICAL_SCROLLBAR_AS_NEEDED, javax.swing.ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER).apply {
-        border = JBUI.Borders.empty()
-        isOpaque = false
-        viewport.isOpaque = false
     }
     private var last = NetworkViewState()
 
@@ -376,7 +370,7 @@ class NetworkPanel(
         bindQuery()
         val master = JPanel(BorderLayout()).apply {
             add(JPanel(BorderLayout()).apply { add(toolbar, BorderLayout.NORTH); add(statements, BorderLayout.CENTER); add(webStatus, BorderLayout.SOUTH) }, BorderLayout.NORTH)
-            add(stripScroll, BorderLayout.WEST)
+            add(strip.component, BorderLayout.WEST)
             add(JPanel(BorderLayout()).apply { add(scroll, BorderLayout.CENTER); add(olderBottom, BorderLayout.SOUTH) }, BorderLayout.CENTER)
             // Feature 043: what the list shows and what the filters hid sit under it.
             // In one line when it fits, else "N new below" under the caption: never over it.

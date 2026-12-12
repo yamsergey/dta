@@ -15,6 +15,10 @@ class CappedBlock(private val parts: List<JComponent>, private val fraction: Dou
     ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER,
 ) {
     init {
+        // D-192: a block that scrolls shows "…" where text is out of sight, and the tooltip holds all of it.
+        val page = viewport.view
+        setViewport(OverflowCue())
+        viewport.view = page
         border = null
         viewportBorder = null
         isOpaque = false

@@ -265,7 +265,7 @@ class MemoryPanelTest : BasePlatformTestCase() {
         return c.text
     }
 
-    /** At 900 light the link column showed "Ac": a link label is whole or not shown (its tooltip and the link under the list say it), never a stub. */
+    /** At 900 light the link column showed "Ac": a link label is whole or "…" (its tooltip and the link under the list say it), never a stub. */
     fun testTheLinkTextOfAnInstanceRowIsWholeOrLeftOutNeverAStub() {
         snapshots = true
         val p = panel()
@@ -278,7 +278,8 @@ class MemoryPanelTest : BasePlatformTestCase() {
         // From a room that holds the id and the state but not the link, down to nothing: never a part of the link's word.
         for (room in (metrics.stringWidth(base) + 8) until metrics.stringWidth(line) + 8 step 3) {
             val text = rowText(p, room)
-            val ok = text == line || text == base || text.endsWith("…")
+            // D-192 (074 FR-011a): a line that does not fit ends in "…": the link is whole or "…", never dropped without a sign.
+            val ok = text == line || text.endsWith("…")
             assertTrue("room $room px: '$text'", ok && !(text.contains("Ac") && !text.contains("Activities")))
         }
     }
