@@ -99,13 +99,18 @@ class DaemonServer(
 
     private val connectionIds = AtomicLong(0)
 
+    private val followingAppEnds = AtomicBoolean(false)
+
+    /** 077 A4: an app process that ended takes every client's capture of it; followed from the first dispatched request on. */
+    private fun followAppEnds() {
+        if (followingAppEnds.compareAndSet(false, true)) scope.launch { ops.appEvents(null).collect { if (it.state == "ended") captures.ended(it.device, it.app) } }
+    }
+
     /** Listens, then publishes `daemon.json` (clients may connect from that moment). */
     fun start() {
         token = stateFile.newToken()
         serverSocket = ServerSocket(0, 50, InetAddress.getLoopbackAddress())
         thread(name = "dta-daemon-accept", isDaemon = true) { acceptLoop() }
-        // 077 A4: an app process that ended takes every client's capture of it.
-        scope.launch { ops.appEvents(null).collect { if (it.state == "ended") captures.ended(it.device, it.app) } }
         stateFile.write(DaemonState(pid, port, identity.version, identity.build, identity.protocolVersion, clock(), identity.content))
     }
 
@@ -341,6 +346,7 @@ class DaemonServer(
                     try {
                         // 077 A4: whose request this is; the hidden session field is not a parameter of the operation.
                         val agentSession = (request.params?.get(io.yamsergey.dta.protocol.ops.RequestFields.AGENT_SESSION) as? JsonPrimitive)?.content
+                        followAppEnds()
                         captures.note(ClientKey.of(hello?.client, connectionId, agentSession))
                         val own = request.params?.let { JsonObject(it - io.yamsergey.dta.protocol.ops.RequestFields.AGENT_SESSION) }
                         val params = if (request.method == "network.list" || request.method == "network.search") withView(own) else own

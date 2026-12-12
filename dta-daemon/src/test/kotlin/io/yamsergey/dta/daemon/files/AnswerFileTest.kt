@@ -42,6 +42,12 @@ class AnswerFileTest {
     }
 
     @Test
+    fun `an empty path counts as none`() {
+        val t = writer.write("", "timeline.events", "jsonl", "x".toByteArray())
+        assertEquals(File(answers, "timeline.events-20261212-101112345.jsonl").absolutePath, t.path)
+    }
+
+    @Test
     fun `the write is atomic - no temp file is left and an existing file is replaced whole`() {
         val target = File(home, "a.txt").apply { writeText("old old old old") }
         writer.write(target.path, "x", "txt", "new".toByteArray())
