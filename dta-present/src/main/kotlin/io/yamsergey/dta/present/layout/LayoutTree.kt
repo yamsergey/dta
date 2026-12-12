@@ -1,6 +1,7 @@
 package io.yamsergey.dta.present.layout
 
 import io.yamsergey.dta.present.Statement
+import io.yamsergey.dta.protocol.layout.ChainDelta
 import io.yamsergey.dta.present.Statements
 import io.yamsergey.dta.present.network.arr
 import io.yamsergey.dta.present.network.bool
@@ -143,7 +144,8 @@ data class LayoutTree(
             ).joinToString(" · ")
             val windows = capture.arr("windows").mapIndexed { i, w ->
                 val window = w as JsonObject
-                WindowRow(i, "window ${window.str("type")}" + (window.str("title")?.let { " \"$it\"" } ?: ""), build(window.obj("root")!!, listOf(i)))
+                // 077 FR-016: chains arrive as deltas; the tree holds full ones, so node detail and callers see whole chains.
+                WindowRow(i, "window ${window.str("type")}" + (window.str("title")?.let { " \"$it\"" } ?: ""), build(ChainDelta.rebuild(window.obj("root")!!), listOf(i)))
             }
             return LayoutTree(summary, Statements.forCapture(capture), windows, ScreenInfo.of(capture))
         }

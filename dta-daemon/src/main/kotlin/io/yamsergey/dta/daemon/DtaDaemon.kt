@@ -292,7 +292,8 @@ class DtaDaemon(
                 { params ->
                     val conn = connections.connect(ConnectionKey(serial, p))
                     val result = conn.request("layout_tree", params.toJson())
-                    DtaJson.decodeFromJsonElement(LayoutCapture.serializer(), result)
+                    // 077 R5: the sidekick sends chains as deltas; the daemon keeps and serves full ones.
+                    DtaJson.decodeFromJsonElement(LayoutCapture.serializer(), result).let { c -> c.copy(windows = c.windows.map { it.copy(root = io.yamsergey.dta.protocol.layout.ChainDelta.rebuild(it.root)) }) }
                 }
             },
             uiautomatorCapture = { s ->
