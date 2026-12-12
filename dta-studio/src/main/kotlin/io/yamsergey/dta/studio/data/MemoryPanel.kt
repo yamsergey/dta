@@ -221,7 +221,8 @@ class MemoryPanel(
     internal fun cell(row: Int, col: Int): String = tableModel.rows[row].cells[col]
 
     internal lateinit var boardScroll: io.yamsergey.dta.studio.ui.ScrollWhenShort
-    internal val splitter = JBSplitter(false, "dta.memory.split", 0.62f)
+    // D-211 (V1): half and half, so an instance line at 900 px holds its link ("@100000000  destroyed  Activities ›") instead of "…".
+    internal val splitter = JBSplitter(false, "dta.memory.split", 0.5f)
 
     init {
         add(vbar(), BorderLayout.WEST)
