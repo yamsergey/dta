@@ -960,7 +960,7 @@ object Catalog {
         ),
         OperationSpec(
             "runtime.heap.instances",
-            "The live instances of one class, now: id, shallow bytes, a link to DTA's own view when DTA has one (activity, ViewModel, NavController, DI binding) and its state where known (an activity that is destroyed but still held). It lists objects as they are at this call, not as they were at a snapshot. Ids last while the object lives and until the class is listed again by another heap read. Takes no snapshot. Not known: who keeps an instance alive, retained size.",
+            "The live instances of one class, now: id, shallow bytes, a link to DTA's own view when DTA has one (activity, ViewModel, NavController, DI binding) and its state where known (an activity that is destroyed but still held). It lists objects as they are at this call, not as they were at a snapshot. Ids last while the object lives. Takes no snapshot. Not known: who keeps an instance alive, retained size.",
             Scope.APP,
             listOf(
                 ParamSpec("class", ParamType.STRING, "The class name as the snapshot shows it (com.example.Foo, byte[]).", required = true, positional = true),

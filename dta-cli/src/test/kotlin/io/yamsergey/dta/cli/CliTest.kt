@@ -222,7 +222,7 @@ class CliTest {
             screenImage = io.yamsergey.dta.protocol.layout.ScreenImage(
                 state = io.yamsergey.dta.protocol.layout.ScreenImageState.PRESENT, widthPx = 1080, heightPx = 2400,
                 alignment = io.yamsergey.dta.protocol.layout.Alignment(io.yamsergey.dta.protocol.layout.AlignmentKind.ALIGNED),
-                file = io.yamsergey.dta.protocol.layout.FileRef("/work/shot.png", 36_167, "ab"),
+                file = io.yamsergey.dta.protocol.answers.FileTarget("/work/shot.png", 36_167, "ab"),
             ),
             degraded = listOf(io.yamsergey.dta.protocol.rpc.DegradationMarker("layout", "screen-changed-during-capture: Toast appeared")),
         )

@@ -71,7 +71,9 @@ class NetworkExportTest {
     fun `every listed entry once, with headers, bodies and its socket's messages`() = runBlocking {
         val out = File(Files.createTempDirectory("har").toFile(), "s.har")
         val result = export.export(NetworkQuery(), out)
-        assertEquals(NetworkExportResult(out.path, entries = 4, webSocketMessages = 2, bodies = 4, bodiesOmitted = 1, messagesNotExported = 1), result)
+        // 077 A1: the export is written by the one file writer, so it states size and sha256 like every other file target.
+        val sha = java.security.MessageDigest.getInstance("SHA-256").digest(out.readBytes()).joinToString("") { "%02x".format(it) }
+        assertEquals(NetworkExportResult(out.path, entries = 4, webSocketMessages = 2, bodies = 4, bodiesOmitted = 1, messagesNotExported = 1, sizeBytes = out.length(), sha256 = sha), result)
         assertEquals(listOf(Order.OLDEST_FIRST), queries.map { it.order }.distinct())
         assertEquals(listOf(null, "2", "4"), queries.map { it.before })
 

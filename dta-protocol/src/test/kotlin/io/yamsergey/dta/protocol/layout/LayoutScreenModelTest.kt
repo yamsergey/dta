@@ -32,7 +32,7 @@ class LayoutScreenModelTest {
                 rotation = 1,
                 takenAtMs = 1_793_000_000_000,
                 alignment = Alignment(AlignmentKind.OFFSET, dx = 121, dy = 0),
-                file = FileRef("/tmp/s.png", 36_167, "ab12"),
+                file = io.yamsergey.dta.protocol.answers.FileTarget("/tmp/s.png", 36_167, "ab12"),
                 scale = 0.5f,
             ),
             screenWindows = listOf(
