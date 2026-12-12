@@ -75,6 +75,12 @@ data class SequencePage(
     val flowsNote: String? = null,
     /** Feature 065: what Network's saved filters hid (network rows only); null when none apply. */
     val saved: io.yamsergey.dta.protocol.network.SavedFiltersApplied? = null,
+    /** 077 FR-017: the pause gaps left out because the kinds did not name `timeline/gap`, per cause and gap source. */
+    val gapsOmitted: List<io.yamsergey.dta.protocol.answers.OmittedItem> = emptyList(),
+    /** 077: how to read what was left out; present with [gapsOmitted]. */
+    val how: String? = null,
+    /** 077 FR-006: with `output`, the file the whole sequence went to (in place of [steps]). */
+    val file: io.yamsergey.dta.protocol.answers.FileTarget? = null,
     /** Present iff redaction was asked (decision 2026-11-22): what was masked. */
     val redaction: io.yamsergey.dta.protocol.network.RedactionInfo? = null,
 )

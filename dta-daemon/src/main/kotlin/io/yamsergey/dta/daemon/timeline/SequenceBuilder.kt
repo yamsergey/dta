@@ -1,5 +1,6 @@
 package io.yamsergey.dta.daemon.timeline
 
+import io.yamsergey.dta.protocol.layout.DegradationCodes
 import io.yamsergey.dta.protocol.network.Direction
 import io.yamsergey.dta.protocol.network.EntryKind
 import io.yamsergey.dta.protocol.network.NetworkEntry
@@ -14,6 +15,7 @@ import io.yamsergey.dta.protocol.rpc.InvalidParamsException
 import io.yamsergey.dta.protocol.timeline.Basis
 import io.yamsergey.dta.protocol.timeline.Facets
 import io.yamsergey.dta.protocol.timeline.Flow
+import io.yamsergey.dta.protocol.timeline.GapClass
 import io.yamsergey.dta.protocol.timeline.InputAction
 import io.yamsergey.dta.protocol.timeline.Kinds
 import io.yamsergey.dta.protocol.timeline.NetworkPhase
@@ -66,6 +68,13 @@ class SequenceBuilder {
         flowsNote: String? = null,
         /** Feature 065: Network's saved filters, judging network rows by entry id; nothing else is touched. */
         judgement: io.yamsergey.dta.daemon.network.Judgement = io.yamsergey.dta.daemon.network.Judgement.NONE,
+        /**
+         * 077 R6: kinds to keep (process boundaries and loss gaps always stay). Not naming `timeline/gap` leaves pause gaps out,
+         * counted in `gapsOmitted`; none named keeps every row, as before.
+         */
+        kinds: Set<String> = emptySet(),
+        /** 077 FR-018 (an agent's or the command line's read): pause gaps are rows, repeated ones one row with their count. */
+        spans: Boolean = false,
     ): SequencePage {
         val query = parse(q)
         val oldest = (events.map { it.wallMs } + sockets.map { it.timeMs }).minOrNull()
@@ -82,7 +91,11 @@ class SequenceBuilder {
         val hosts = hostLanes(visible)
         val messages = shownSockets.filterIsInstance<WsMessageEntry>().sortedBy { it.timeMs }
         val connections = shownSockets.filterIsInstance<WsConnectionEntry>()
-        val ordered = (eventRows(visible, hosts) + socketRows(messages, connections)).sortedBy { it.step.wallMs }
+        val excludesPause = kinds.isNotEmpty() && Kinds.GAP !in kinds
+        val kindOf = visible.associate { it.id to it.kind }
+        val ordered = (eventRows(visible, hosts, spans && !excludesPause) + socketRows(messages, connections)).sortedBy { it.step.wallMs }
+            .filter { r -> keepKind(r, kinds, kindOf) }
+        val gapsOmitted = if (excludesPause) pauseGapsOmitted(visible, sinceMs) else emptyList()
         val rows = joinReceived(ordered, flows.flatMap { listOfNotNull(it.startMs, it.endMs) }.toSortedSet()).map { r ->
             val holding = flows.filter { it.holds(r.step.wallMs) }.map { it.id }
             if (holding.isEmpty()) r else r.withStep(r.step.copy(flows = holding))
@@ -124,6 +137,8 @@ class SequenceBuilder {
             flows = listed,
             onlyFlow = only?.id,
             flowsNote = flowsNote,
+            gapsOmitted = gapsOmitted,
+            how = io.yamsergey.dta.protocol.answers.Omitted.of(gapsOmitted)?.how,
             saved = judgement.summary(
                 hidden = hiddenAt.count { (sinceMs == null || it >= sinceMs) && (only == null || only.holds(it)) },
                 notJudged = notJudged,
@@ -131,8 +146,26 @@ class SequenceBuilder {
         )
     }
 
-    private fun eventRows(events: List<TimelineEvent>, hosts: Hosts): List<Row> {
+    /** Rows of [kinds]: a row of an event by its kind; boundaries (process ends, loss gaps) stay; socket rows when a network kind is named. */
+    private fun keepKind(r: Row, kinds: Set<String>, kindOf: Map<String, String>): Boolean = when {
+        kinds.isEmpty() || r.step.boundary -> true
+        r.step.eventId != null -> kindOf[r.step.eventId] in kinds
+        else -> kinds.any { it.startsWith("network/") }
+    }
+
+    /** The pause gaps the sequence leaves out when its kinds do not name the gap kind, per cause and gap source. */
+    private fun pauseGapsOmitted(events: List<TimelineEvent>, sinceMs: Long?): List<io.yamsergey.dta.protocol.answers.OmittedItem> {
+        val counts = LinkedHashMap<Pair<String, String>, Int>()
+        for (e in events.sortedBy { it.wallMs }) {
+            if (GapClass.of(e) != GapClass.PAUSE || (sinceMs != null && e.wallMs < sinceMs)) continue
+            counts.merge((GapClass.causeOf(e) ?: "") to (e.gapSource ?: Sources.TIMELINE), 1, Int::plus)
+        }
+        return counts.map { (k, n) -> io.yamsergey.dta.protocol.answers.OmittedItem.gaps(k.first, k.second, n) }
+    }
+
+    private fun eventRows(events: List<TimelineEvent>, hosts: Hosts, spans: Boolean): List<Row> {
         val sorted = events.sortedBy { it.wallMs }
+        val groups = if (spans) GapSpans.group(sorted) else null
         val kept = sorted.mapTo(HashSet()) { it.id }
         val owners = sorted.mapNotNull { it.ui?.window?.owner }.associateBy { it.substringAfterLast('.') }
         val exchanges = HashMap<String, Exchange>()
@@ -160,8 +193,15 @@ class SequenceBuilder {
                 }
             }
             if (e.kind == Kinds.GAP) {
+                val group = groups?.get(e)
+                if (group != null) {
+                    // 077: a span is one row at its first gap; the others are in its count.
+                    if (group.first() === e) out += Row(SequenceStep(e.wallMs, SequenceLanes.APP, label = pauseLabel(group), eventId = e.id, detail = pauseDetail(group)))
+                    continue
+                }
                 // Elements are not drawn, so their back-off says nothing about what is.
-                if (e.ui?.source != UiSource.ELEMENT) out += Row(SequenceStep(e.wallMs, SequenceLanes.APP, label = "events may be missing", boundary = true, eventId = e.id))
+                val pause = GapClass.of(e) == GapClass.PAUSE || e.ui?.source == UiSource.ELEMENT
+                if (!pause) out += Row(SequenceStep(e.wallMs, SequenceLanes.APP, label = "events may be missing", boundary = true, eventId = e.id))
                 continue
             }
             if (e.nav != null) screens.destination = e.nav!!.destination
@@ -171,6 +211,16 @@ class SequenceBuilder {
             out += row
         }
         return out
+    }
+
+    private fun pauseLabel(group: List<TimelineEvent>): String {
+        val what = if (GapClass.causeOf(group.first()) == DegradationCodes.UI_BACKED_OFF) "UI comparison paused" else "observation paused"
+        return if (group.size > 1) "$what ×${group.size}" else what
+    }
+
+    private fun pauseDetail(group: List<TimelineEvent>): String {
+        val merged = GapSpans.merged(group).gap!!
+        return "${merged.cause}: ${group.size} times, ${(merged.to - merged.from) / 1000} s from the first start to the last end"
     }
 
     /** The screen in this process so far; what the first navigation left is its value before any is kept. */

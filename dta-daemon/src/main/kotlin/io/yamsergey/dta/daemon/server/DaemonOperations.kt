@@ -102,13 +102,13 @@ interface DaemonOperations {
     /** Replaces one origin's schema set and derived mappings (feature 013). */
     fun networkSchemaSync(pkg: String, origin: io.yamsergey.dta.daemon.network.proto.SchemaOrigin, files: Map<String, String>, mappings: List<io.yamsergey.dta.daemon.network.proto.DerivedMapping>, notes: List<String>): io.yamsergey.dta.daemon.network.proto.SyncResult
     /** The app's timeline (features 015/016). */
-    suspend fun timelineEvents(serial: String, pkg: String, since: String?, sinceMs: Long?, sources: Set<String>, kinds: Set<String>, limit: Int, ignoreSavedFilters: Boolean): io.yamsergey.dta.protocol.timeline.TimelinePage
+    suspend fun timelineEvents(serial: String, pkg: String, since: String?, sinceMs: Long?, sources: Set<String>, kinds: Set<String>, limit: Int, ignoreSavedFilters: Boolean, spans: Boolean = false): io.yamsergey.dta.protocol.timeline.TimelinePage
     fun timelineWatch(serial: String, pkg: String, history: Boolean, sources: Set<String>, kinds: Set<String>, ignoreSavedFilters: Boolean): Flow<io.yamsergey.dta.daemon.timeline.TimelineWatchItem>
 
     /** Feature 057: the app's screen-change signal, leased while collected. */
     fun layoutSignal(serial: String, pkg: String): Flow<io.yamsergey.dta.daemon.layout.LayoutSignalWatch.Update>
     suspend fun timelineCauses(serial: String, pkg: String, event: String, direction: io.yamsergey.dta.protocol.timeline.ChainDirection, depth: Int, inferred: Boolean, ignoreSavedFilters: Boolean): io.yamsergey.dta.protocol.timeline.CauseChain
-    suspend fun timelineSequence(serial: String, pkg: String, limit: Int, q: String?, sinceMs: Long?, flow: String?, ignoreSavedFilters: Boolean, redact: Boolean): io.yamsergey.dta.protocol.timeline.SequencePage
+    suspend fun timelineSequence(serial: String, pkg: String, limit: Int, q: String?, sinceMs: Long?, flow: String?, ignoreSavedFilters: Boolean, redact: Boolean, kinds: Set<String> = emptySet(), spans: Boolean = false): io.yamsergey.dta.protocol.timeline.SequencePage
     suspend fun timelineHidden(serial: String, pkg: String, ignoreSavedFilters: Boolean): io.yamsergey.dta.protocol.timeline.TimelineHidden
     /** Named flows over the sequence (feature 049). */
     suspend fun timelineFlowStart(serial: String, pkg: String, name: String?): io.yamsergey.dta.protocol.timeline.FlowStarted
@@ -141,14 +141,14 @@ interface DaemonOperations {
 
 /** Adapts [DtaDaemon] (whose methods carry defaults) to [DaemonOperations]. */
 class LibraryOperations(private val daemon: DtaDaemon) : DaemonOperations {
-    override suspend fun timelineEvents(serial: String, pkg: String, since: String?, sinceMs: Long?, sources: Set<String>, kinds: Set<String>, limit: Int, ignoreSavedFilters: Boolean) =
-        daemon.timelineEvents(serial, pkg, since, sinceMs, sources, kinds, limit, ignoreSavedFilters)
+    override suspend fun timelineEvents(serial: String, pkg: String, since: String?, sinceMs: Long?, sources: Set<String>, kinds: Set<String>, limit: Int, ignoreSavedFilters: Boolean, spans: Boolean) =
+        daemon.timelineEvents(serial, pkg, since, sinceMs, sources, kinds, limit, ignoreSavedFilters, spans)
     override fun timelineWatch(serial: String, pkg: String, history: Boolean, sources: Set<String>, kinds: Set<String>, ignoreSavedFilters: Boolean) =
         daemon.timelineWatch(serial, pkg, history, sources, kinds, ignoreSavedFilters)
     override fun layoutSignal(serial: String, pkg: String) = daemon.layoutSignal(serial, pkg)
     override suspend fun timelineCauses(serial: String, pkg: String, event: String, direction: io.yamsergey.dta.protocol.timeline.ChainDirection, depth: Int, inferred: Boolean, ignoreSavedFilters: Boolean) =
         daemon.timelineCauses(serial, pkg, event, direction, depth, inferred, ignoreSavedFilters)
-    override suspend fun timelineSequence(serial: String, pkg: String, limit: Int, q: String?, sinceMs: Long?, flow: String?, ignoreSavedFilters: Boolean, redact: Boolean) = daemon.timelineSequence(serial, pkg, limit, q, sinceMs, flow, ignoreSavedFilters, redact)
+    override suspend fun timelineSequence(serial: String, pkg: String, limit: Int, q: String?, sinceMs: Long?, flow: String?, ignoreSavedFilters: Boolean, redact: Boolean, kinds: Set<String>, spans: Boolean) = daemon.timelineSequence(serial, pkg, limit, q, sinceMs, flow, ignoreSavedFilters, redact, kinds, spans)
     override suspend fun timelineHidden(serial: String, pkg: String, ignoreSavedFilters: Boolean) = daemon.timelineHidden(serial, pkg, ignoreSavedFilters)
     override suspend fun timelineFlowStart(serial: String, pkg: String, name: String?) = daemon.timelineFlowStart(serial, pkg, name)
     override suspend fun timelineFlowEnd(serial: String, pkg: String) = daemon.timelineFlowEnd(serial, pkg)
