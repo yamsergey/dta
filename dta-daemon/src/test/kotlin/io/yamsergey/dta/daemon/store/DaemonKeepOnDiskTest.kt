@@ -60,4 +60,28 @@ class DaemonKeepOnDiskTest {
         assertEquals(1, again.hostStoreForTest().entryCount(e.id), "history on disk is read after a start with it off")
         again.closeStore()
     }
+
+    // D-190 (066 FR-010, 076 contract): after "Delete history on disk" nothing is on disk, and the setting says so at once.
+    @Test
+    fun `deleting history on disk empties onDisk and says so to the watchers`() {
+        val d = DtaDaemon.withoutAdb("no adb in this test", home)
+        val s = d.hostStoreForTest()
+        val e = s.openEpoch(DeviceIdentity("dev1", "emulator-5554"), "io.example", InstallationInfo("1.0", 1, 1, "aa"), "j1", 1)
+        s.putEntries(e.id, listOf(HttpEntry("r1-1:1", "r1-1", 1, "okhttp3", method = "GET", url = "https://api.example.test/kept", state = HttpState.COMPLETE, status = 200)))
+        runBlocking { d.storage.set(true) }
+        runBlocking { d.storage.set(false) }
+        val told = mutableListOf<io.yamsergey.dta.protocol.network.NetworkStorageStatus>()
+        d.storage.onChange { told += it }
+        assertTrue(d.storage.status().onDisk.exists)
+
+        val deleted = d.archiveDelete(DeleteTarget.ClosedBefore(Long.MAX_VALUE, null, diskOnly = true), confirm = true)
+        assertEquals(1, deleted.removed.entries)
+
+        val after = d.storage.status()
+        assertFalse(after.onDisk.exists, "nothing readable is left on disk: $after")
+        assertEquals("History is kept only while DTA runs.", after.statement)
+        assertEquals(1, told.size, "watchers are told once")
+        assertFalse(told.single().onDisk.exists)
+        d.closeStore()
+    }
 }
