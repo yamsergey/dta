@@ -23,7 +23,7 @@ object RuntimeAnswers {
     val VIEWMODEL_FIELDS = listOf("id", "className", "key", "owner", "properties", "savedState")
 
     /** [list] as the answer: only [fields] of each ViewModel when given (and its `id`), a note when nothing matched [filter]. */
-    fun viewModels(list: ViewModelList, fields: List<String>?, filter: String? = null): JsonObject {
+    fun viewModels(list: ViewModelList, fields: List<String>?, filter: String? = null, redaction: JsonElement? = null): JsonObject {
         if (fields != null) {
             val unknown = fields.filter { it !in VIEWMODEL_FIELDS }
             if (unknown.isNotEmpty()) throw InvalidParamsException("fields: ${unknown.joinToString { "'$it'" }} is not a field of a ViewModel; they are ${VIEWMODEL_FIELDS.joinToString()}")
@@ -37,7 +37,8 @@ object RuntimeAnswers {
             filter != null -> "nothing matched '$filter' (a ViewModel whose class name contains it) among the live ViewModels; runtime.viewmodels without a filter lists them all"
             else -> "no ViewModel is alive in the app"
         }
-        return if (note == null) picked else JsonObject(picked + ("note" to JsonPrimitive(note)))
+        val noted = if (note == null) picked else JsonObject(picked + ("note" to JsonPrimitive(note)))
+        return if (redaction == null) noted else JsonObject(noted + ("redaction" to redaction))
     }
 
     /** The items of the listing as a file: one ViewModel a line. */

@@ -195,6 +195,15 @@ object Catalog {
         "timeline.events", "timeline.watch", "timeline.causes", "timeline.sequence", "state.current", "state.graph", "state.path",
     )
 
+    /** Feature 077 (FR-027): what an agent reads in every description whose answer shows the app's own values. */
+    private const val APP_VALUES_NOTE = "The app's values (state, arguments, extras, preferences, rows, text files) are masked while redaction for agents is on (the default; the answer's redaction says): [redacted len=N #fingerprint]; names, keys, types, ids and counts stay readable, and a binary file is not given. Writes by id take your values as you give them."
+
+    /** Feature 077: the operations whose answers show the app's values and are masked for agents. */
+    private val APP_VALUES_REDACTED = setOf(
+        "runtime.viewmodels", "runtime.viewmodel", "runtime.navigation", "runtime.activities", "runtime.heap.fields",
+        "data.prefs.read", "data.db.query", "data.files.read", "data.proto.read",
+    )
+
     /** Decision 2026-11-22: typo tolerance is asked for, never the default. */
     private val TYPOS = ParamSpec("typos", ParamType.BOOLEAN, "Search words and phrases also match one typo away, in words of 5+ letters (as typos:on in q); off by default: exact, case and separators ignored. body: text is always exact.")
 
@@ -1075,6 +1084,7 @@ object Catalog {
             cliOnly = true,
         ),
     ).map(::withSharedParams).map { op -> if (op.name in REDACTED_FOR_AGENTS) op.copy(description = "${op.description} $REDACTION_NOTE") else op }
+        .map { op -> if (op.name in APP_VALUES_REDACTED) op.copy(description = "${op.description} $APP_VALUES_NOTE") else op }
 
     private val byName = all.associateBy { it.name }
 

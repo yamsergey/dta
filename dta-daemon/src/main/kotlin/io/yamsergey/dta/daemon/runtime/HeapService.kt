@@ -15,7 +15,7 @@ import io.yamsergey.dta.protocol.data.HeapFieldsAnswer
 import io.yamsergey.dta.protocol.data.HeapFieldsRead
 import io.yamsergey.dta.protocol.data.HeapInstancesAnswer
 import io.yamsergey.dta.protocol.data.HeapInstancesPage
-import io.yamsergey.dta.protocol.data.HeapRedaction
+import io.yamsergey.dta.protocol.data.ValueRedaction
 import io.yamsergey.dta.protocol.data.HeapWalk
 import io.yamsergey.dta.protocol.network.RedactionInfo
 import kotlin.time.Duration.Companion.milliseconds
@@ -131,7 +131,7 @@ class HeapService(private val store: HeapSnapshotStore = HeapSnapshotStore()) {
         if (!values) f = f.copy(fields = f.fields.map { it.copy(value = null) })
         var info: RedactionInfo? = null
         if (redact) {
-            if (values) HeapRedaction.apply(f).let { (masked, i) -> f = masked; info = i } else info = RedactionInfo()
+            if (values) ValueRedaction.heapFields(f).let { (masked, i) -> f = masked; info = i } else info = RedactionInfo()
         }
         val note = when {
             !values -> "Field values are not shown unless asked for (values); names, types and the lengths of strings and arrays are."

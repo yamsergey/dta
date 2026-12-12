@@ -68,7 +68,7 @@ class AppValuesMaskingTest {
                 buildJsonObject { put("path", p["path"]!!.jsonPrimitive.content); put("offset", 0); put("base64", Base64.getEncoder().encodeToString(bytes)); put("sizeBytes", bytes.size.toLong()) }
             }
             "data_proto_read" -> {
-                val raw = byteArrayOf(0x0a, 0x10) + "SEED-PROTO-6e5d82".take(16).toByteArray()
+                val raw = byteArrayOf(0x0a, 0x11) + "SEED-PROTO-6e5d82".toByteArray()
                 buildJsonObject { put("store", "datastore:seed_profile.pb"); put("base64", Base64.getEncoder().encodeToString(raw)); put("sizeBytes", raw.size); put("access", "file"); put("accessNote", "n") }
             }
             "runtime_vm_set" -> json("""{"store":"viewmodel v11","change":"CounterViewModel.count = ${p["value"]!!.jsonPrimitive.content}","access":"live"}""")
@@ -81,7 +81,7 @@ class AppValuesMaskingTest {
     private val dir = Files.createTempDirectory("masking").toFile()
 
     private fun call(op: String, kind: ClientKind?, vararg params: Pair<String, Any>): JsonObject = runBlocking {
-        dispatcher.dispatch(op, buildJsonObject { params.forEach { (k, v) -> if (v is Number) put(k, v) else put(k, v.toString()) } }, kind).result.jsonObject
+        dispatcher.dispatch(op, buildJsonObject { params.forEach { (k, v) -> when (v) { is Boolean -> put(k, v); is Number -> put(k, v); else -> put(k, v.toString()) } } }, kind).result.jsonObject
     }
 
     /** Every FR-027 operation, as asked in the sweep; the ones with `output` write to [dir]. */

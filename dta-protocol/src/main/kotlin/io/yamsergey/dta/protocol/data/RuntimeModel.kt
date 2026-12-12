@@ -26,6 +26,8 @@ data class ActivityInfo(
     val task: Int,
     val focused: Boolean = false,
     val intent: String? = null,
+    /** The intent's extras by key, each value as text (077: masked for agents, the keys stay). */
+    val intentExtras: Map<String, String> = emptyMap(),
     val fragments: List<FragmentInfo> = emptyList(),
     val fragmentsNote: String? = null,
 )

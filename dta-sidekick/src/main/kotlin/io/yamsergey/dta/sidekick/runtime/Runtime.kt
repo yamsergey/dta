@@ -51,7 +51,7 @@ internal class Runtime(private val context: Context) {
             val state = lifecycleState(a)
                 ?: when { a.isDestroyed -> "destroyed"; stopped -> "stopped"; paused -> "paused"; else -> "resumed" }
             val (fragments, note) = fragments(a)
-            ActivityInfo(id(a), a.javaClass.name, state, a.taskId, a.hasWindowFocus(), a.intent?.let { describe(it) }, fragments, note)
+            ActivityInfo(id(a), a.javaClass.name, state, a.taskId, a.hasWindowFocus(), a.intent?.let { describe(it) }, a.intent?.let { extras(it) }.orEmpty(), fragments, note)
         })
     }
 
@@ -59,6 +59,12 @@ internal class Runtime(private val context: Context) {
     private fun lifecycleState(owner: Any): String? = runCatching {
         (Reflect.call(Reflect.call(owner, "getLifecycle")!!, "getCurrentState") as Enum<*>).name.lowercase()
     }.getOrNull()
+
+    /** Feature 077: the intent's extras, each value as text; one that cannot be read (a custom Parcelable) is named so. */
+    private fun extras(i: android.content.Intent): Map<String, String> = runCatching {
+        val b = i.extras ?: return emptyMap()
+        b.keySet().associateWith { k -> runCatching { @Suppress("DEPRECATION") b.get(k).toString().take(200) }.getOrDefault("(unreadable)") }
+    }.getOrDefault(emptyMap())
 
     private fun describe(i: android.content.Intent) = listOfNotNull(i.action, i.data?.toString(), i.component?.shortClassName).joinToString(" ")
 

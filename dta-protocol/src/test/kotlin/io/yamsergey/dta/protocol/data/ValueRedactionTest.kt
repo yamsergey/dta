@@ -14,7 +14,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /** Feature 074 (B3): field values for agents follow 072 — every string and primitive value masked by value, `[redacted len=N #fp12]`. */
-class HeapRedactionTest {
+class ValueRedactionTest {
     private val mask = Regex("""\[redacted len=(\d+) #([0-9a-f]{12})]""")
 
     @BeforeTest fun key() { Redactor.use(FingerprintKey(ByteArray(32) { it.toByte() })) }
@@ -26,7 +26,7 @@ class HeapRedactionTest {
     private fun fields(vararg f: HeapField) = HeapFields(7, "com.x.Session", f.toList())
 
     @Test fun everyStringAndPrimitiveIsMaskedByValueNotByName() {
-        val (r, info) = HeapRedaction.apply(fields(
+        val (r, info) = ValueRedaction.heapFields(fields(
             field("title", JsonPrimitive("Home")),
             field("MODE_PRIVATE", JsonPrimitive(0), type = "int", static = true),
             field("enabled", JsonPrimitive(true), type = "boolean"),
@@ -41,7 +41,7 @@ class HeapRedactionTest {
     }
 
     @Test fun namesTypesStaticAndLengthsStayReadable() {
-        val (r, _) = HeapRedaction.apply(fields(field("title", JsonPrimitive("Home"), length = 4, static = true)))
+        val (r, _) = ValueRedaction.heapFields(fields(field("title", JsonPrimitive("Home"), length = 4, static = true)))
         assertEquals("title", r.fields[0].name)
         assertEquals("java.lang.String", r.fields[0].type)
         assertEquals(4, r.fields[0].length)
@@ -49,7 +49,7 @@ class HeapRedactionTest {
     }
 
     @Test fun nullsAndMissingValuesStayAndAreNotListed() {
-        val (r, info) = HeapRedaction.apply(fields(field("a", JsonNull), field("b", null, length = 8)))
+        val (r, info) = ValueRedaction.heapFields(fields(field("a", JsonNull), field("b", null, length = 8)))
         assertEquals(JsonNull, r.fields[0].value)
         assertNull(r.fields[1].value)
         assertEquals(8, r.fields[1].length)
@@ -58,7 +58,7 @@ class HeapRedactionTest {
 
     @Test fun nestedValuesAreMaskedLeafByLeafAndKeysStay() {
         val v = JsonObject(mapOf("user" to JsonPrimitive("ann"), "tags" to JsonArray(listOf(JsonPrimitive("x"), JsonNull)), "n" to JsonPrimitive(3)))
-        val (r, info) = HeapRedaction.apply(fields(field("state", v, type = "com.x.State")))
+        val (r, info) = ValueRedaction.heapFields(fields(field("state", v, type = "com.x.State")))
         val o = r.fields[0].value as JsonObject
         assertEquals(setOf("user", "tags", "n"), o.keys)
         assertTrue(mask.matches((o["user"] as JsonPrimitive).content))
@@ -68,7 +68,7 @@ class HeapRedactionTest {
     }
 
     @Test fun maskIsKeyedAndStableAcrossFields() {
-        val (r, info) = HeapRedaction.apply(fields(field("a", JsonPrimitive("same")), field("b", JsonPrimitive("same")), field("c", JsonPrimitive("other"))))
+        val (r, info) = ValueRedaction.heapFields(fields(field("a", JsonPrimitive("same")), field("b", JsonPrimitive("same")), field("c", JsonPrimitive("other"))))
         val v = r.fields.map { (it.value as JsonPrimitive).content }
         assertEquals(v[0], v[1])
         assertTrue(v[0] != v[2])
@@ -79,8 +79,8 @@ class HeapRedactionTest {
 
     @Test fun veryManyMaskedPlacesAreCappedAndSaid() {
         val big = JsonArray((1..500).map { JsonPrimitive("v$it") })
-        val (r, info) = HeapRedaction.apply(fields(field("items", big, type = "java.util.List")))
-        assertEquals(HeapRedaction.MAX_LISTED, info.masked.size)
-        assertTrue(r.notes.any { it.contains("${500 - HeapRedaction.MAX_LISTED} more") }, r.notes.toString())
+        val (r, info) = ValueRedaction.heapFields(fields(field("items", big, type = "java.util.List")))
+        assertEquals(ValueRedaction.MAX_LISTED, info.masked.size)
+        assertTrue(r.notes.any { it.contains("${500 - ValueRedaction.MAX_LISTED} more") }, r.notes.toString())
     }
 }
