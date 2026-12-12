@@ -38,6 +38,14 @@ import io.yamsergey.dta.protocol.network.NetworkQuery
 import io.yamsergey.dta.protocol.network.ScriptLogPage
 import io.yamsergey.dta.protocol.network.ScriptStatus
 import io.yamsergey.dta.protocol.network.WsMessageEntry
+import io.yamsergey.dta.protocol.answers.AnswerForm
+import io.yamsergey.dta.protocol.layout.CaptureInfo
+import io.yamsergey.dta.protocol.layout.CaptureSource
+import io.yamsergey.dta.daemon.layout.LayoutOverview
+import java.time.Instant
+import java.time.LocalTime
+import java.time.ZoneId
+import java.time.temporal.ChronoUnit
 import io.yamsergey.dta.protocol.ops.AppList
 import io.yamsergey.dta.protocol.ops.ClientKind
 import io.yamsergey.dta.protocol.ops.Catalog
@@ -83,7 +91,7 @@ class OperationDispatcher(
     val captures: io.yamsergey.dta.daemon.layout.ClientCaptures = io.yamsergey.dta.daemon.layout.ClientCaptures(),
 ) {
     /** What one handler sees: resolved target and validated params. */
-    private class Call(val serial: String?, val pkg: String?, val params: JsonObject, val kind: ClientKind? = null, val redact: Boolean = false) {
+    private class Call(val serial: String?, val pkg: String?, val params: JsonObject, val kind: ClientKind? = null, val redact: Boolean = false, val key: ClientKey? = null) {
         /** Who asks, as a record of changes names them (feature 055). */
         val client: String? get() = kind?.let { who(it) }
         val device: String get() = serial!!
@@ -338,7 +346,7 @@ class OperationDispatcher(
     val handled: Set<String> get() = handlers.keys
 
     /** [client]: who asks (the hello's kind); none is treated as an agent. */
-    suspend fun dispatch(method: String, params: JsonObject?, client: ClientKind? = null): Selected {
+    suspend fun dispatch(method: String, params: JsonObject?, client: ClientKind? = null, key: ClientKey? = null): Selected {
         val spec = Catalog.find(method)
         val handler = handlers[method]
         if (spec == null || handler == null) {
@@ -358,7 +366,7 @@ class OperationDispatcher(
         val agent = client != ClientKind.IDE
         val redact = agents.redactsFor(client)
         val result = try {
-            handler(Call(resolution.serial, resolution.pkg, own, client, redact))
+            handler(Call(resolution.serial, resolution.pkg, own, client, redact, key ?: ClientKey.of(client, "direct", null)))
         } catch (e: kotlinx.coroutines.CancellationException) {
             // D-114 (071 FR-008): a cancelled call is the server's to answer (CANCELLED); only a superseded view has its own code.
             throw if (e is io.yamsergey.dta.daemon.network.HostIndex.SupersededException) translate(e, resolution.pkg) else e
@@ -437,11 +445,54 @@ class OperationDispatcher(
         return NetworkQuery.parse(raw).copy(redact = redact).also { it.resolved() } // a bad query line is refused here, naming each problem
     }
 
+    /**
+     * `layout.tree` (077 R4, R5). A capture is the asking client's own: an unfiltered one is kept for it, and `node` opens a
+     * subtree of it without taking another. Concise answers (the default over MCP) are an overview; detailed (the plugin,
+     * the command line's `--json`) are the whole tree. Chains are always deltas.
+     */
     private suspend fun layout(c: Call): LayoutCapture {
+        val key = c.key!!
+        val packages = c.strings("framePackages")?.filter { it.isNotBlank() }?.takeIf { it.isNotEmpty() }
+        val node = c.long("node")
+        val depth = c.long("depth")?.toInt()?.also { if (it < 0) invalid("depth is how many levels to return: 0 or more") }
         val filter = LayoutFilter(c.string("text"), c.string("type"), c.string("resourceId"), c.long("rootId"))
+        if (node != null) {
+            val given = listOf("text", "type", "resourceId", "rootId", "screen", "screenOutput").filter { c.params.containsKey(it) }
+            if (given.isNotEmpty()) invalid("node opens a part of your last capture; it does not take ${given.joinToString(", ")} (those search a new capture)")
+            return openNode(c, key, node, depth, packages)
+        }
         val detail = c.string("detail")?.let { d -> DetailLevel.entries.first { it.name.lowercase() == d } } ?: DetailLevel.SEMANTIC
         val screen = if (c.bool("screen") || c.string("screenOutput") != null) io.yamsergey.dta.daemon.layout.ScreenRequest(c.string("screenOutput")) else null
-        return ops.layout(c.device, c.pkg, filter.takeUnless { it.isEmpty }, detail, c.bool("frameworkFrames"), screen)
+        // A package filter names library packages too, so the library frames are asked for; the filter keeps what it names.
+        val capture = ops.layout(c.device, c.pkg, filter.takeUnless { it.isEmpty }, detail, c.bool("frameworkFrames") || packages != null, screen)
+        if (capture.filtersApplied || capture.matches != null) {
+            val matched = LayoutOverview.matched(capture, packages)
+            return if (matched.matches.isNullOrEmpty()) matched.copy(how = nothingMatched(c, filter)) else matched
+        }
+        val taken = Instant.now()
+        // The fallback's nodes carry no stable ids: nothing to open, so it is always whole.
+        val keep = c.pkg != null && capture.source != CaptureSource.UIAUTOMATOR
+        if (keep) captures.put(key, c.device, c.pkg!!, capture.copy(screenImage = null, screenWindows = null), taken.toEpochMilli())
+        val info = CaptureInfo(taken.truncatedTo(ChronoUnit.MILLIS).toString())
+        val answer = if (keep && (c.form == AnswerForm.CONCISE || depth != null)) LayoutOverview.overview(capture, depth, packages) else LayoutOverview.whole(capture, packages)
+        return answer.copy(capture = info)
+    }
+
+    private fun openNode(c: Call, key: ClientKey, node: Long, depth: Int?, packages: List<String>?): LayoutCapture {
+        val pkg = c.pkg ?: invalid("node opens a part of your last capture of an app; name the app (the app parameter) or call layout.tree for a new overview")
+        val taken = captures.get(key, c.device, pkg)
+            ?: throw ClientException(ClientErrorCodes.NOT_FOUND, "node $node: you have no capture of $pkg to open it in (you took none, or its app process ended or restarted since); call layout.tree for a new overview")
+        val opened = LayoutOverview.open(taken.capture, node, depth, packages)
+            ?: throw ClientException(ClientErrorCodes.NOT_FOUND, "node $node is not in your last capture of $pkg (taken ${LocalTime.ofInstant(Instant.ofEpochMilli(taken.takenAt), ZoneId.systemDefault()).withNano(0)}); call layout.tree for a new overview")
+        return opened.copy(capture = CaptureInfo(Instant.ofEpochMilli(taken.takenAt).toString()))
+    }
+
+    /** A filter that found nothing says what was searched (an empty list alone reads as a failure). */
+    private fun nothingMatched(c: Call, filter: LayoutFilter): String {
+        val searched = listOfNotNull(
+            filter.text?.let { "text=\"$it\"" }, filter.type?.let { "type=$it" }, filter.resourceId?.let { "resourceId=$it" }, filter.rootId?.let { "under node $it" },
+        ).joinToString(", ")
+        return "no node matched $searched in the windows of ${c.pkg ?: "the screen"}; loosen the filter, or call layout.tree without one for an overview"
     }
 
     /** Feature 026: the list's selection as one HAR file; bodies through `network.body`'s path, redaction alike. */

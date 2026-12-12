@@ -347,10 +347,11 @@ class DaemonServer(
                         // 077 A4: whose request this is; the hidden session field is not a parameter of the operation.
                         val agentSession = (request.params?.get(io.yamsergey.dta.protocol.ops.RequestFields.AGENT_SESSION) as? JsonPrimitive)?.content
                         followAppEnds()
-                        captures.note(ClientKey.of(hello?.client, connectionId, agentSession))
+                        val key = ClientKey.of(hello?.client, connectionId, agentSession)
+                        captures.note(key)
                         val own = request.params?.let { JsonObject(it - io.yamsergey.dta.protocol.ops.RequestFields.AGENT_SESSION) }
                         val params = if (request.method == "network.list" || request.method == "network.search") withView(own) else own
-                        val selected = dispatcher.dispatch(request.method, params, hello?.client)
+                        val selected = dispatcher.dispatch(request.method, params, hello?.client, key)
                         respond(request.id, DtaJson.encodeToJsonElement(Selected.serializer(), selected))
                         if (request.method == "network.clear") {
                             val device = selected.selection?.device

@@ -316,11 +316,15 @@ object Catalog {
         ),
         OperationSpec(
             "layout.tree",
-            "Capture the screen as a tree of windows and nodes (Views and Compose in one tree). Without DTA in the app the system fallback captures it and the result says so. Filters return matching nodes with their ancestors.",
+            "Capture the screen as a tree of windows and nodes (Views and Compose in one tree). Without DTA in the app the system fallback captures it and the result says so. Filters return matching nodes with their ancestors. " +
+                "Form concise (the default over MCP) answers an overview of the first levels (every node with childCount and subtreeSize); detailed (the default of the command line's --json and the plugin) the whole tree. What an overview leaves out is listed under omitted with the node id to open it with (node). Call chains come as deltas: a node's callChain holds the frames added since its nearest ancestor with a chain (chainBase: the full chain; empty: same as the ancestor's; chainKeep: frames kept from the ancestor's first).",
             Scope.APP_OR_FALLBACK,
             listOf(
                 ParamSpec("detail", ParamType.ENUM, "Compose detail: semantic (default), layout (adds containers) or composition (adds call chains).", enumValues = listOf("semantic", "layout", "composition")),
                 ParamSpec("frameworkFrames", ParamType.BOOLEAN, "Include framework composables in call chains (composition detail)."),
+                ParamSpec("framePackages", ParamType.STRING_LIST, "Keep only call-chain frames from these packages (a package or one below it); chains say they are filtered. With it, frameworkFrames does not matter. Also applies when opening a node."),
+                ParamSpec("node", ParamType.LONG, "Open this node's subtree from your last capture of the app (an id from an earlier layout answer, listed under omitted); no new capture is taken."),
+                ParamSpec("depth", ParamType.INT, "Levels below the roots (or below node) to return. Without it an overview shows as many levels as fit, and an opening three."),
                 ParamSpec("text", ParamType.STRING, "Match nodes whose text, content description or hint contains this (case-insensitive)."),
                 ParamSpec("type", ParamType.STRING, "Match by simple class name (View) or composable name (Compose)."),
                 ParamSpec("resourceId", ParamType.STRING, "Match by full resource id (android:id/content)."),

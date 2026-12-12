@@ -160,7 +160,7 @@ class LayoutOverviewTest {
     }
 
     @Test
-    fun `the answer is the client's own capture: another client's capture, the plugin's refresh included, changes nothing for it`() {
+    fun `the answer is the client's own capture, and another client's capture (the plugin's refresh included) changes nothing for it`() {
         val mine = capture(ask(agent))
         val id = mine.omitted!!.first().id!!
         screen = weather
@@ -171,7 +171,7 @@ class LayoutOverviewTest {
         val opened = capture(ask(agent, "node" to id, "depth" to 40))
         assertEquals(mine.capture?.taken, opened.capture?.taken, "from the capture the overview came from")
         assertEquals(mine.omitted!!.first().count!! + 1, nodes(opened).size)
-        assertEquals(1, asked - 5, "an opening takes no capture (5 captures were taken before it)")
+        assertEquals(6, asked, "an opening takes no capture (6 were taken before it)")
     }
 
     @Test
@@ -209,7 +209,7 @@ class LayoutOverviewTest {
     }
 
     @Test
-    fun `form decides for a client: concise gives the overview to the command line, detailed the whole tree to an agent`() {
+    fun `form decides for a client, concise gives the overview to the command line and detailed the whole tree to an agent`() {
         assertNotNull(capture(ask(cli, "form" to "concise")).omitted)
         assertNull(capture(ask(agent, "form" to "detailed")).omitted)
     }
