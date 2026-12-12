@@ -981,6 +981,7 @@ class DtaDaemon(
     /** Deletes archived history; without [confirm] says what would go. The live history is refused. */
     fun archiveDelete(target: io.yamsergey.dta.daemon.store.DeleteTarget, confirm: Boolean): io.yamsergey.dta.protocol.network.ArchiveDeletion =
         io.yamsergey.dta.protocol.network.ArchiveDeletion(confirm, hostStore.delete(target, dryRun = !confirm))
+            .also { if (confirm) storage.changed() }
 
     suspend fun shutdown() {
         // Feature 060: held pages are released and DevTools forwards removed.
