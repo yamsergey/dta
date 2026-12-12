@@ -163,6 +163,25 @@ class LayoutControllerTest {
         withTimeout(4_000) { while (daemon.ops.layoutRequests.size == before) kotlinx.coroutines.delay(20) }
     }
 
+    /** D-194b (057 edge case, decision 2026-12-12): Manual captures exactly once after an app restart, and still nothing else by itself. */
+    @Test
+    fun `manual captures once when the app is reachable again after a restart, and not for a plain change`() = runBlocking<Unit> {
+        shown()
+        withTimeout(5_000) { while (daemon.ops.signalWatchers.get() == 0) kotlinx.coroutines.delay(20) }
+        kotlinx.coroutines.delay(1_100)
+        val before = daemon.ops.layoutRequests.size
+        daemon.ops.signal.tryEmit(io.yamsergey.dta.daemon.layout.LayoutSignalWatch.Update.State(io.yamsergey.dta.protocol.layout.ScreenSignal.WATCHING))
+        kotlinx.coroutines.delay(300)
+        assertEquals(before, daemon.ops.layoutRequests.size, "watching again with no restart captures nothing")
+        daemon.ops.signal.tryEmit(io.yamsergey.dta.daemon.layout.LayoutSignalWatch.Update.State(io.yamsergey.dta.protocol.layout.ScreenSignal.RECONNECTING))
+        kotlinx.coroutines.delay(300)
+        assertEquals(before, daemon.ops.layoutRequests.size, "nothing while unreachable")
+        daemon.ops.signal.tryEmit(io.yamsergey.dta.daemon.layout.LayoutSignalWatch.Update.State(io.yamsergey.dta.protocol.layout.ScreenSignal.WATCHING))
+        withTimeout(4_000) { while (daemon.ops.layoutRequests.size == before) kotlinx.coroutines.delay(20) }
+        kotlinx.coroutines.delay(1_500)
+        assertEquals(before + 1, daemon.ops.layoutRequests.size, "exactly one")
+    }
+
     /** V4 (D-143): the line that Auto cannot follow a capture of an app without DTA goes when the app with DTA is captured again. */
     @Test
     fun `the line that auto cannot follow goes when the app's own capture comes back`() = runBlocking<Unit> {
