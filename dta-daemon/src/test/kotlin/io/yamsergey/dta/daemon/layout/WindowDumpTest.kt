@@ -96,4 +96,33 @@ class WindowDumpTest {
         assertNull(p.keyguardShowing)
         assertNull(p.screenOn)
     }
+
+    // D-208: the keyboard's frame is the whole screen; where it takes touches is its touchable region.
+    @Test
+    fun `a window's touchable region is kept when it is smaller than its frame`() {
+        val text = """
+            |  Window #0 Window{3ed2333 u0 InputMethod}:
+            |    mDisplayId=0 mSession=Session{1c23203 1678:u0a10168}
+            |    mOwnerUid=10168 showForAllUsers=false package=ime appop=NONE
+            |    mAttrs={(0,0)(fillxfill) ty=INPUT_METHOD fmt=TRANSPARENT
+            |    touchable region=SkRegion((0,1517,1080,2400)(10,1400,200,1517))
+            |    Frames: parent=[0,121][1080,2400] display=[0,121][1080,2400] frame=[0,121][1080,2400] last=[0,121][1080,2400] insetsChanged=false
+            |    isVisible=true
+            |  Window #1 Window{1 u0 Taskbar}:
+            |    mDisplayId=0 package=android
+            |    mAttrs={(0,0)(fillxfill) ty=NAVIGATION_BAR_PANEL
+            |    touchable region=SkRegion()
+            |    Frames: parent=[0,0][1080,100] display=[0,0][1080,100] frame=[0,0][1080,100] last=[0,0][1080,100] insetsChanged=false
+            |    isVisible=true
+            |  Window #2 Window{2 u0 $pkg/$pkg.MainActivity}:
+            |    mDisplayId=0 package=$pkg
+            |    mAttrs={(0,0)(fillxfill) ty=BASE_APPLICATION
+            |    Frames: parent=[0,0][1080,2400] display=[0,0][1080,2400] frame=[0,0][1080,2400] last=[0,0][1080,2400] insetsChanged=false
+            |    isVisible=true
+        """.trimMargin()
+        val list = WindowDump.screenWindows(WindowDump.parse(text), pkg)
+        assertEquals(listOf(Rect(0, 1517, 1080, 2400), Rect(10, 1400, 200, 1517)), list[0].touchable)
+        assertNull(list[1].touchable, "an empty region says nothing about where it takes touches")
+        assertNull(list[2].touchable, "no region printed: the whole frame")
+    }
 }

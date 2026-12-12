@@ -97,6 +97,15 @@ class ScreenPickTest {
         assertEquals("not the app: system StatusBar", assertIs<ScreenHit.Foreign>(ScreenPick.at(tree(windows), 10.0, 10.0)).statement)
     }
 
+    // D-208 (055): the pick is the platform's hit test: the keyboard's frame can be the whole screen, it takes touches on its keys only.
+    @Test
+    fun `a window answers only where it takes touches`() {
+        val keyboard = ScreenWindow("InputMethod", "ime", false, ScreenWindowKind.KEYBOARD, "INPUT_METHOD", Rect(0, 0, 1080, 2400), zOrder = 1, touchable = listOf(Rect(0, 2274, 1080, 2400)))
+        val list = listOf(windows[0], keyboard, windows[2].copy(zOrder = 2), windows[3].copy(zOrder = 3)).filter { it.name != "Toast" }
+        assertEquals(listOf(0, 0, 0), paths(ScreenPick.at(tree(list), 150.0, 250.0)).first(), "the app's node above the keys")
+        assertEquals("not the app: keyboard InputMethod", assertIs<ScreenHit.Foreign>(ScreenPick.at(tree(list), 500.0, 2300.0)).statement)
+    }
+
     @Test
     fun `a point no window covers is outside the app's windows`() {
         val split = listOf(w("pkg/.Main", ScreenWindowKind.ACTIVITY, true, Rect(0, 0, 1080, 1200), 0, tree = 0))
