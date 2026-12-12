@@ -67,13 +67,14 @@ class NetworkPanelKeepOnDiskTest : BasePlatformTestCase() {
         until { !toggle.isSelected(TestActionEvent.createTestEvent(toggle)) }
     }
 
-    fun testEveryButtonOfTheStripIsReachableAtAShortHeight() {
+    // D-192: what does not fit at a short height is behind the toolbar's own overflow button, not behind a scroll pane that shows no bar.
+    fun testTheStripKeepsAnOverflowButtonAtAShortHeight() {
         val p = panel()
         p.setSize(900, 260)
         layout(p)
         val bar = strip(p).component
-        assertSame("the strip scrolls when the list is short instead of hiding buttons", p.stripScroll, UIUtil.getParentOfType(JScrollPane::class.java, bar))
-        val needed = bar.preferredSize.height
-        assertTrue("the strip is laid out whole: height ${bar.height} of $needed", bar.height >= needed)
+        assertNull("no scroll pane around the strip", UIUtil.getParentOfType(JScrollPane::class.java, bar))
+        assertNotSame("the strip does not use the no-wrap layout", com.intellij.openapi.actionSystem.toolbarLayout.ToolbarLayoutStrategy.NOWRAP_STRATEGY, strip(p).layoutStrategy)
+        assertTrue("the strip is laid out within its parent: height ${bar.height} of ${bar.parent.height}", bar.height <= bar.parent.height)
     }
 }

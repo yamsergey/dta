@@ -730,11 +730,29 @@ class HostIndex(
         }
         // D-009/D-033: with the feed live, an entry this computer holds nowhere may still be on its way in a batch:
         // the app answers for it, asked without a catch-up and without the mutex (it reads its whole journal for it).
-        if (feedSub != null) return DtaJson.decodeFromJsonElement(NetworkEntryDetail.serializer(), connection().request("network_entry", buildJsonObject { put("id", id) }))
+        if (feedSub != null) return fromAppJournal(DtaJson.decodeFromJsonElement(NetworkEntryDetail.serializer(), connection().request("network_entry", buildJsonObject { put("id", id) })))
         // D-033: what only the app can answer is asked after the mutex is let go: it reads its whole journal.
         val (detail, askApp) = entryLocked(id)
         detail?.let { return it }
-        return DtaJson.decodeFromJsonElement(NetworkEntryDetail.serializer(), askApp!!.request("network_entry", buildJsonObject { put("id", id) }))
+        return fromAppJournal(DtaJson.decodeFromJsonElement(NetworkEntryDetail.serializer(), askApp!!.request("network_entry", buildJsonObject { put("id", id) })))
+    }
+
+    /** D-190: the highest journal number this host ever stored per run: what lies at or below it was once DTA's history. */
+    private val covered = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+    private fun seqOf(id: String) = id.substringAfterLast(':').toLongOrNull()
+
+    private fun noteCovered(records: List<NetworkEntry>) = records.forEach { r -> seqOf(r.id)?.let { n -> covered.merge(r.runId, n, ::maxOf) } }
+
+    /**
+     * D-190 (decision 2026-12-12): an entry only the app still holds is said to come from its journal when DTA's history once held
+     * it (it is at or below what this host stored for its run: deleted since). One above that is just not copied yet: normal flow, no marker.
+     */
+    private fun fromAppJournal(d: NetworkEntryDetail): NetworkEntryDetail {
+        val n = seqOf(d.entry.id) ?: return d
+        if (n > (covered[d.entry.runId] ?: return d)) return d
+        return d.copy(degraded = d.degraded.orEmpty() + io.yamsergey.dta.protocol.rpc.DegradationMarker(
+            "history", "from the app's journal on the device; DTA's history no longer has it (deleted)"))
     }
 
     /** Under the mutex: the answer this computer has, or the app to ask (outside it). */
@@ -898,7 +916,7 @@ class HostIndex(
             }
             read++
             if (records.isNotEmpty()) {
-                val created = store.putEntries(current.id, records)
+                val created = store.putEntries(current.id, records).also { noteCovered(records) }
                 // Feature 068: small bodies come with their records; nothing is asked for them.
                 storeBodies(current.id, page.bodies)
                 putLive(current.id, records, created)
@@ -1020,7 +1038,7 @@ class HostIndex(
         }
         var lastId = saved.lastId
         if (batch.records.isNotEmpty()) {
-            val created = store.putEntries(current.id, batch.records)
+            val created = store.putEntries(current.id, batch.records).also { noteCovered(batch.records) }
             storeBodies(current.id, batch.bodies)
             putLive(current.id, batch.records, created)
             lastId = batch.records.last().id

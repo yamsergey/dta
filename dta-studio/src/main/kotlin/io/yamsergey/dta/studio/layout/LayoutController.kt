@@ -181,7 +181,11 @@ class LayoutController(
                             }
                             // D-155: the app is reachable again after it was not (a new process: `am start -S`). Its screen was drawn before the
                             // watch was armed, so no change will be signalled: the shown capture is the old process's. Reaching it again is a change.
-                            if (was == RefreshPolicy.Signal.RECONNECTING && policy.signal == RefreshPolicy.Signal.WATCHING) policy.changed(clock(), listOf("the app is reachable again"))
+                            if (was == RefreshPolicy.Signal.RECONNECTING && policy.signal == RefreshPolicy.Signal.WATCHING) {
+                                policy.changed(clock(), listOf("the app is reachable again"))
+                                // D-194b (057, decision 2026-12-12): an app restart is the one change Manual captures for, once.
+                                if (policy.mode == RefreshPolicy.Mode.MANUAL) restartCapture = true
+                            }
                         } else {
                             // D-149: when the signal reached this computer, not the device's `at` (another clock: an emulator's was 359 ms ahead,
                             // which added that much to the debounce, and a clock behind made the change look older than the last capture).
@@ -191,11 +195,13 @@ class LayoutController(
                         }
                     }
                     reason()
-                    schedule()
+                    if (restartCapture) { restartCapture = false; refresh() } else schedule()
                 }
             }
         }
     }
+
+    @Volatile private var restartCapture = false
 
     /** Arms the next Auto capture when one is due. */
     private fun schedule() {
@@ -236,6 +242,17 @@ class LayoutController(
                     val moving = (result["degraded"] as? kotlinx.serialization.json.JsonArray)?.any {
                         ((it as? JsonObject)?.get("reason") as? JsonPrimitive)?.content?.startsWith(io.yamsergey.dta.protocol.layout.DegradationCodes.SCREEN_CHANGED_DURING_CAPTURE) == true
                     } == true
+                    // D-189 (057 timeout edge): the daemon fell back to uiautomator because the app's own capture failed (a
+                    // timeout on a blocked main thread): the app has DTA and answered. That is a failed capture, not "no DTA".
+                    val failedReason = (result["fallbackReason"] as? JsonPrimitive)?.content
+                        ?.takeIf { result["source"]?.let { (it as JsonPrimitive).content } == "uiautomator" && context.state.value.connection != io.yamsergey.dta.present.context.Connection.NO_DTA }
+                    if (failedReason != null) {
+                        synchronized(policy) { policy.captureFailed(slow = true) }
+                        mutable.update { it.copy(loading = false, error = failedReason) }
+                        reason()
+                        schedule()
+                        return@onSuccess
+                    }
                     synchronized(policy) {
                         policy.captureDone(at, mainMs)
                         // The app's own capture (sidekick) ends what a capture by uiautomator said (D-143): the app has DTA.

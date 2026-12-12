@@ -174,11 +174,16 @@ class MemoryPanel(
                 isOpaque = true
                 val metrics = getFontMetrics(font)
                 val room = (io.yamsergey.dta.studio.ui.VisibleWidth.of(list) - JBUI.scale(8)).coerceAtLeast(JBUI.scale(40))
-                // The link's label is whole or left out (the tooltip and the link under the list say it): never "Ac…".
                 val measure = { t: String -> metrics.stringWidth(t) }
                 val whole = instanceLine(row)
                 val base = "${row.label}   ${row.state}"
-                text = if (measure(whole) <= room) whole else io.yamsergey.dta.studio.ui.ClassNameFit.end(base, measure, room)
+                // D-192 (074 FR-011a): a line that does not fit ends in "…" (the identifying label first, the link last); the tooltip has all of it.
+                // The link is whole or stands for itself as "…" (never a stub of its word, "Ac").
+                text = when {
+                    measure(whole) <= room -> whole
+                    row.linkText != null && measure("$base   …") <= room -> "$base   …"
+                    else -> { var n = base.length; while (n > 0 && measure(base.take(n) + "…") > room) n--; base.take(n) + "…" }
+                }
                 background = if (selected) JBUI.CurrentTheme.List.background(true, true) else JBUI.CurrentTheme.List.background(false, false)
             }
         }

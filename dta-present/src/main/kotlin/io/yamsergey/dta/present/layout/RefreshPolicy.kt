@@ -24,6 +24,9 @@ class RefreshPolicy {
     private var startedAt = Long.MIN_VALUE / 2
     private var firstChange: Long? = null
     private var lastChange: Long? = null
+    /** D-191: a run of signals with no pause of [QUIET_MS]; captures do not end it (they only reset first/lastChange). */
+    private var burstStart: Long? = null
+    private var lastSignal: Long? = null
     private var reasons = linkedSetOf<String>()
     private var lastMainMs: Long? = null
 
@@ -34,7 +37,7 @@ class RefreshPolicy {
     /** Another device or app: nothing of the old one counts. */
     fun reset() {
         inFlight = false; capturedAt = null; startedAt = Long.MIN_VALUE / 2
-        firstChange = null; lastChange = null; reasons.clear(); lastMainMs = null
+        firstChange = null; lastChange = null; burstStart = null; lastSignal = null; reasons.clear(); lastMainMs = null
         gapMs = MIN_GAP_MS; signal = Signal.WAITING
     }
 
@@ -42,6 +45,8 @@ class RefreshPolicy {
         if (capturedAt != null && at < capturedAt!!) return
         if (firstChange == null) firstChange = at
         lastChange = at
+        if (lastSignal == null || at - lastSignal!! > QUIET_MS) burstStart = at
+        lastSignal = at
         reasons += why
     }
 
@@ -57,13 +62,17 @@ class RefreshPolicy {
         gapMs = if (mainThreadMs != null && mainThreadMs > SLOW_MS) (gapMs * 2).coerceAtMost(MAX_GAP_MS) else MIN_GAP_MS
     }
 
-    fun captureFailed() { inFlight = false }
+    /** [slow]: the app did not answer in time; the gap doubles (up to [MAX_GAP_MS]) and Auto tries again then. */
+    fun captureFailed(slow: Boolean = false) {
+        inFlight = false
+        if (slow) gapMs = (gapMs * 2).coerceAtMost(MAX_GAP_MS)
+    }
 
-    /** The screen keeps changing: changes have not paused for [STEADY_MS]. */
+    /** The screen keeps changing: signals have come without a pause for [STEADY_MS] (also across captures, D-191). */
     fun keepsChanging(now: Long): Boolean {
-        val first = firstChange ?: return false
-        val last = lastChange ?: return false
-        return now - first >= STEADY_MS && now - last < DEBOUNCE_MS
+        val first = burstStart ?: return false
+        val last = lastSignal ?: return false
+        return now - first >= STEADY_MS && now - last < QUIET_MS
     }
 
     /** When to capture next (epoch ms), or null when nothing is due. */
@@ -73,7 +82,8 @@ class RefreshPolicy {
         val last = lastChange ?: return null
         val gap = if (keepsChanging(now)) maxOf(gapMs, STEADY_GAP_MS) else gapMs
         val settled = minOf(last + DEBOUNCE_MS, first + STEADY_MS)
-        return maxOf(settled, startedAt + gap)
+        // D-191: the gap runs from the end of the last capture, so two captures are never closer than it by the app's clock.
+        return maxOf(settled, maxOf(startedAt, capturedAt ?: Long.MIN_VALUE / 2) + gap)
     }
 
     /** The line under the Refresh choice, and whether it is a caveat. */
@@ -101,6 +111,8 @@ class RefreshPolicy {
 
     companion object {
         const val DEBOUNCE_MS = 500L
+        /** The app sends at most two signals a second: a longer pause ends a run of changes. */
+        const val QUIET_MS = 1_000L
         const val MIN_GAP_MS = 1_000L
         const val MAX_GAP_MS = 8_000L
         const val SLOW_MS = 100L

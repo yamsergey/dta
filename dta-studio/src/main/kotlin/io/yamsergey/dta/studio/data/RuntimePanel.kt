@@ -71,8 +71,11 @@ class RuntimePanel(
     val tree = object : Tree(treeModel) {
         /** Truncation rules, rule 4: class, id and owner of a ViewModel, whatever the row shows of them. */
         override fun getToolTipText(e: java.awt.event.MouseEvent): String? {
-            val item = (getPathForLocation(e.x, e.y)?.lastPathComponent as? DefaultMutableTreeNode)?.userObject as? Item ?: return null
-            val vm = item.vm ?: return null
+            val node = (getPathForLocation(e.x, e.y)?.lastPathComponent as? DefaultMutableTreeNode)?.userObject
+            // D-192: a section name or an item that the pane cuts has its whole text in the tooltip.
+            if (node is Section) return node.label
+            val item = node as? Item ?: return null
+            val vm = item.vm ?: return (item.label + item.detail.takeIf { it.isNotEmpty() }?.let { "  $it" }.orEmpty())
             return listOfNotNull(vm.className, vm.id, vm.owner).joinToString(" · ")
         }
     }.also { javax.swing.ToolTipManager.sharedInstance().registerComponent(it) }
@@ -129,7 +132,13 @@ class RuntimePanel(
         tree.cellRenderer = object : ColoredTreeCellRenderer() {
             override fun customizeCellRenderer(t: javax.swing.JTree, value: Any?, selected: Boolean, expanded: Boolean, leaf: Boolean, row: Int, hasFocus: Boolean) {
                 when (val o = (value as? DefaultMutableTreeNode)?.userObject) {
-                    is Section -> append(o.label, SimpleTextAttributes.REGULAR_BOLD_ATTRIBUTES)
+                    is Section -> {
+                        // D-192: a section name wider than the pane ends in "…" (the tooltip has it whole), never a hard cut.
+                        val m = t.getFontMetrics(font.deriveFont(java.awt.Font.BOLD))
+                        val x = ((value as? DefaultMutableTreeNode)?.level ?: 1).let { (it - (if (t.isRootVisible) 0 else 1)) * (((t.ui as? javax.swing.plaf.basic.BasicTreeUI)?.leftChildIndent ?: 0) + ((t.ui as? javax.swing.plaf.basic.BasicTreeUI)?.rightChildIndent ?: 0)) } + JBUI.scale(20)
+                        val room = io.yamsergey.dta.studio.ui.VisibleWidth.of(t) - x - JBUI.scale(24)
+                        append(if (room <= 0 || m.stringWidth(o.label) <= room) o.label else io.yamsergey.dta.studio.ui.ClassNameFit.end(o.label, { m.stringWidth(it) }, room), SimpleTextAttributes.REGULAR_BOLD_ATTRIBUTES)
+                    }
                     is Item -> {
                         val labelMetrics = t.getFontMetrics(font)
                         val labelX = (((value as? DefaultMutableTreeNode)?.level ?: 1) - (if (t.isRootVisible) 0 else 1)) *
@@ -172,7 +181,11 @@ class RuntimePanel(
         })
         body.add(splitter, BorderLayout.CENTER)
         add(body, BorderLayout.CENTER)
-        splitter.firstComponent = JBScrollPane(tree)
+        // D-192: the navigator never gets narrower than its section names need (it was ~130 px at 900 px, "Dependency inj" cut).
+        splitter.firstComponent = object : JBScrollPane(tree) {
+            override fun getMinimumSize() = java.awt.Dimension(JBUI.scale(150), super.getMinimumSize().height)
+        }
+        splitter.setHonorComponentsMinimumSize(true)
         splitter.secondComponent = right
         sectionCombo.name = "runtime.sections"
         sectionCombo.renderer = javax.swing.ListCellRenderer { list, value, _, selected, _ ->

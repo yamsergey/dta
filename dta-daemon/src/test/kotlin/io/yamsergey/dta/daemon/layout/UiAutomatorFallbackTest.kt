@@ -85,4 +85,45 @@ class UiAutomatorFallbackTest {
 
     private fun wrap(inner: String) =
         """<?xml version='1.0'?><hierarchy rotation="0"><node class="android.widget.FrameLayout" bounds="[0,0][1080,2400]">$inner</node></hierarchy>"""
+
+    // D-187 (002 FR-008): a failed dump never serves the file an earlier dump left behind.
+    private class FakeDevice(var dumpExit: Int, val stale: String?, val fresh: String) {
+        var file: String? = stale
+        val calls = mutableListOf<List<String>>()
+        fun run(args: List<String>): io.yamsergey.dta.daemon.adb.AdbExec.Result {
+            calls += args
+            val cmd = args.drop(3)
+            return when {
+                cmd.take(1) == listOf("rm") -> { file = null; io.yamsergey.dta.daemon.adb.AdbExec.Result(0, "", "") }
+                cmd.take(2) == listOf("uiautomator", "dump") -> {
+                    if (dumpExit == 0) file = fresh
+                    io.yamsergey.dta.daemon.adb.AdbExec.Result(dumpExit, "", if (dumpExit == 0) "" else "Killed")
+                }
+                cmd.take(1) == listOf("cat") ->
+                    file?.let { io.yamsergey.dta.daemon.adb.AdbExec.Result(0, it, "") }
+                        ?: io.yamsergey.dta.daemon.adb.AdbExec.Result(1, "", "No such file")
+                else -> io.yamsergey.dta.daemon.adb.AdbExec.Result(0, "", "")
+            }
+        }
+    }
+
+    private val staleXml = wrap("""<node class="android.widget.TextView" text="STALE" bounds="[0,0][100,100]" />""")
+    private val freshXml = wrap("""<node class="android.widget.TextView" text="FRESH" bounds="[0,0][100,100]" />""")
+
+    @Test
+    fun `a failed dump is stated and the old file is not served`() {
+        val dev = FakeDevice(dumpExit = 137, stale = staleXml, fresh = freshXml)
+        val error = kotlin.runCatching { UiAutomatorFallback(dev::run).capture("s", 1080, 2400) }.exceptionOrNull()
+        assertTrue(error != null, "capture must fail, not return a tree")
+        assertTrue(error.message!!.contains("uiautomator dump failed"), error.message)
+        assertTrue(error.message!!.contains("137"), error.message)
+    }
+
+    @Test
+    fun `a successful dump serves the fresh file`() {
+        val dev = FakeDevice(dumpExit = 0, stale = staleXml, fresh = freshXml)
+        val root = UiAutomatorFallback(dev::run).capture("s", 1080, 2400)
+        val texts = root.flatten().mapNotNull { it.text }
+        assertTrue("FRESH" in texts && "STALE" !in texts)
+    }
 }

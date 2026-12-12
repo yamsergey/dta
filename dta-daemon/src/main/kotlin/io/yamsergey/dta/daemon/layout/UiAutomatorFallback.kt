@@ -15,9 +15,17 @@ class UiAutomatorFallback(private val runAdb: (List<String>) -> AdbExec.Result) 
 
     /** Runs `uiautomator dump` on the device and returns the pruned root. */
     fun capture(serial: String, screenWidth: Int, screenHeight: Int): Node {
-        runAdb(listOf("-s", serial, "shell", "uiautomator", "dump", DUMP_PATH))
-        val xml = runAdb(listOf("-s", serial, "shell", "cat", DUMP_PATH)).stdout
-        return parseAndPrune(xml, screenWidth, screenHeight)
+        // D-187 (002 FR-008): no old file may ever answer for a new capture.
+        runAdb(listOf("-s", serial, "shell", "rm", "-f", DUMP_PATH))
+        val dump = runAdb(listOf("-s", serial, "shell", "uiautomator", "dump", DUMP_PATH))
+        if (dump.exitCode != 0) {
+            throw IllegalStateException("uiautomator dump failed (exit ${dump.exitCode}): ${dump.stderr.trim().ifEmpty { dump.stdout.trim() }.ifEmpty { "no output" }}")
+        }
+        val read = runAdb(listOf("-s", serial, "shell", "cat", DUMP_PATH))
+        if (read.exitCode != 0 || read.stdout.isBlank()) {
+            throw IllegalStateException("uiautomator dump failed: the dump file could not be read (exit ${read.exitCode})")
+        }
+        return parseAndPrune(read.stdout, screenWidth, screenHeight)
     }
 
     companion object {

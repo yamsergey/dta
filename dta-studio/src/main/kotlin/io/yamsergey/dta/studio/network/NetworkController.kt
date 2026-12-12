@@ -750,6 +750,19 @@ class NetworkController(private val context: ContextController, private val scop
      * D-057: after a clear the list is asked again: the caption's counts are the daemon's (not the run's
      * count before the clear), and what the history still holds (the Archive switch on) is listed.
      */
+    /**
+     * D-190 (066 FR-010): history was deleted on the daemon: the list is read again and replaced, so a row the daemon
+     * no longer lists does not stay (a merge would keep it).
+     */
+    fun historyDeleted() {
+        val client = context.client ?: return
+        scope.launch {
+            runCatching { client.call("network.list", params(mutable.value)).result.jsonObject }
+                .onSuccess { page -> mutable.update { it.copy(list = it.list.reduce(LiveEvent.Loaded(page, quiet = true)), savedApplied = applied(page)).withPageScope(page) } }
+                .onFailure { e -> if (e is kotlinx.coroutines.CancellationException) throw e; if (!superseded(e)) mutable.update { it.copy(error = e.message ?: e.javaClass.simpleName) } }
+        }
+    }
+
     private fun afterClear(client: DaemonClient) {
         scope.launch {
             runCatching { client.call("network.list", params(mutable.value)).result.jsonObject }

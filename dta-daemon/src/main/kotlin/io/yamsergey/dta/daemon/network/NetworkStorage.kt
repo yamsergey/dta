@@ -53,6 +53,12 @@ class NetworkStorage(
         return NetworkStorageStatus(keep, switch.active, disk, statement, moved, closed)
     }
 
+    /** D-190: something outside the setting changed what is on disk (history deleted): the watchers are told the new state. */
+    fun changed() {
+        val s = status()
+        listeners.forEach { runCatching { it(s) } }
+    }
+
     suspend fun set(keepOnDisk: Boolean): NetworkStorageStatus = mutex.withLock {
         if (keepOnDisk == settings.keepOnDisk) return status()
         var moved: StorageMoved? = null
@@ -77,6 +83,8 @@ class NetworkStorage(
                 c.createStatement().use { st -> st.executeQuery("SELECT count(*), max(time_ms) FROM entry").use { r -> r.next(); r.getLong(1) to r.getLong(2).takeUnless { r.wasNull() } } }
             }
         }.getOrDefault(0L to null)
+        // D-190 (066 FR-010): a store with no entry left (everything deleted) holds no history: it is gone as far as anyone reads.
+        if (entries == 0L) return OnDiskHistory(false)
         return OnDiskHistory(true, bytes, entries, newest)
     }
 

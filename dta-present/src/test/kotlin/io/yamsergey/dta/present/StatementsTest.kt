@@ -177,6 +177,20 @@ class StatementsTest {
         assertEquals("detail full reduced to basic", statements[2].detail)
     }
 
+    // D-193 (057 US4-AS4): the next step is stated once, also when the reason already says it.
+    @Test
+    fun `the fallback banner says build it with DTA once`() {
+        val reason = "com.android.settings is running on emulator-5554 without DTA — build it with DTA"
+        val capture = kotlinx.serialization.json.buildJsonObject { put("fallbackReason", kotlinx.serialization.json.JsonPrimitive(reason)) }
+        val sentence = Statements.forCapture(capture).single().sentence
+        assertEquals(1, Regex("build it with DTA", RegexOption.IGNORE_CASE).findAll(sentence).count(), sentence)
+        assertTrue(sentence.startsWith("Layout from the system fallback: $reason"), sentence)
+        assertTrue("Compose names and source lines" in sentence, sentence)
+        // A reason that does not say it still gets the next step, once.
+        val other = Statements.forCapture(kotlinx.serialization.json.buildJsonObject { put("fallbackReason", kotlinx.serialization.json.JsonPrimitive("layout capture exceeded 5000ms")) }).single().sentence
+        assertEquals(1, Regex("build it with DTA", RegexOption.IGNORE_CASE).findAll(other).count(), other)
+    }
+
     @Test
     fun `every degradation code says what is missing and what to do`() {
         val codes = io.yamsergey.dta.protocol.layout.DegradationCodes::class.java.declaredFields
