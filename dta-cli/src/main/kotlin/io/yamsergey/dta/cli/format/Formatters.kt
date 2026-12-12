@@ -130,7 +130,9 @@ class Formatters(private val style: Style) {
         }
         "runtime.activities" -> io.yamsergey.dta.present.data.RuntimeText.activities(decode(io.yamsergey.dta.protocol.data.RuntimeActivities.serializer(), result))
         "runtime.navigation" -> io.yamsergey.dta.present.data.RuntimeText.navigation(decode(io.yamsergey.dta.protocol.data.NavigationState.serializer(), result))
-        "runtime.viewmodels" -> io.yamsergey.dta.present.data.RuntimeText.viewModels(decode(io.yamsergey.dta.protocol.data.ViewModelList.serializer(), result))
+        "runtime.viewmodels" -> result.obj["file"]?.let { f -> "Saved ${result.obj.long("viewModels")} ViewModels to ${(f as JsonObject).str("path")} (${f.long("sizeBytes")} bytes, sha256 ${f.str("sha256")})." }
+            ?: io.yamsergey.dta.present.data.RuntimeText.viewModels(decode(io.yamsergey.dta.protocol.data.ViewModelList.serializer(), result))
+        "runtime.viewmodel" -> io.yamsergey.dta.present.data.RuntimeText.viewModelPart(decode(io.yamsergey.dta.protocol.data.ViewModelPart.serializer(), result))
         "runtime.memory" -> io.yamsergey.dta.present.data.RuntimeText.memory(decode(io.yamsergey.dta.protocol.data.MemoryState.serializer(), result))
         "runtime.heap.snapshot" -> io.yamsergey.dta.present.data.HeapText.snapshot(decode(io.yamsergey.dta.protocol.data.HeapSnapshotAnswer.serializer(), result))
         "runtime.heap.snapshots" -> io.yamsergey.dta.present.data.HeapText.list(decode(io.yamsergey.dta.protocol.data.HeapListAnswer.serializer(), result))

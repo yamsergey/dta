@@ -301,7 +301,8 @@ class OperationDispatcher(
             rt(c, "runtime_navigate", io.yamsergey.dta.protocol.data.DataWriteResult.serializer())
         },
         "runtime.back" to { c -> rt(c, "runtime_back", io.yamsergey.dta.protocol.data.DataWriteResult.serializer()) },
-        "runtime.viewmodels" to { c -> rt(c, "runtime_viewmodels", io.yamsergey.dta.protocol.data.ViewModelList.serializer()) },
+        "runtime.viewmodels" to { c -> viewModels(c) },
+        "runtime.viewmodel" to { c -> rt(c, "runtime_viewmodel", io.yamsergey.dta.protocol.data.ViewModelPart.serializer()) },
         "runtime.vm.set" to { c -> rt(c, "runtime_vm_set", io.yamsergey.dta.protocol.data.DataWriteResult.serializer()) },
         "runtime.saved.set" to { c -> rt(c, "runtime_saved_set", io.yamsergey.dta.protocol.data.DataWriteResult.serializer()) },
         "runtime.memory" to { c -> rt(c, "runtime_memory", io.yamsergey.dta.protocol.data.MemoryState.serializer()) },
@@ -640,6 +641,22 @@ class OperationDispatcher(
         const val STORAGE_SETTING_TEXT = "Only the DTA plugin can change where history is kept (Settings › Tools › DTA › Network history)."
         const val AGENTS_SETTING_TEXT = "changed from the plugin's settings (Agents/MCP)"
     }
+
+    /** 077 D1: the listing in the call's form (concise for agents), `fields` chosen, or the whole listing in a file (`output`). */
+    private suspend fun viewModels(c: Call): JsonElement {
+        val file = c.params["output"] != null
+        val forward = JsonObject(c.forward().filterKeys { it != "output" && it != "fields" } + ("form" to JsonPrimitive(if (file) io.yamsergey.dta.protocol.answers.AnswerForm.DETAILED else c.form)))
+        val list = ops.data(c.device, c.app).runtime("runtime_viewmodels", io.yamsergey.dta.protocol.data.ViewModelList.serializer(), forward)
+        if (file) {
+            val header = buildJsonObject { put("op", "runtime.viewmodels"); put("device", c.device); put("app", c.app); put("time", java.time.Instant.now().toString()) }
+            return try {
+                io.yamsergey.dta.daemon.runtime.RuntimeAnswers.viewModelsFile(runtimeFiles, c.string("output"), header, list)
+            } catch (e: IllegalArgumentException) { invalid(e.message ?: "the file cannot be written") }
+        }
+        return io.yamsergey.dta.daemon.runtime.RuntimeAnswers.viewModels(list, c.strings("fields"), c.string("filter"))
+    }
+
+    private val runtimeFiles = io.yamsergey.dta.daemon.files.AnswerFile()
 
     private suspend fun <T> rt(c: Call, method: String, s: KSerializer<T>): JsonElement = encode(s, ops.data(c.device, c.app).runtime(method, s, c.forward()))
 

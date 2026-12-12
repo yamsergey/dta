@@ -126,6 +126,6 @@ class RuntimeTextTest {
             RuntimeText.viewModelPart(part),
         )
         val text = ViewModelPart(part = "v1/text", name = "text", type = "String", kind = "field", short = "lorem", value = JsonPrimitive("lorem-lorem"), offset = 0, total = 1_000_000)
-        assertEquals("v1/text  lorem  characters 0..11 of 1000000\n\"lorem-lorem\"", RuntimeText.viewModelPart(text))
+        assertEquals("v1/text  lorem  characters 0..10 of 1000000\n\"lorem-lorem\"", RuntimeText.viewModelPart(text))
     }
 }

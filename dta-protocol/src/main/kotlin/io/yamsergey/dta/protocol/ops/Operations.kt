@@ -909,9 +909,20 @@ object Catalog {
         ),
         OperationSpec(
             "runtime.viewmodels",
-            "The app's live ViewModels: class, key, owner, and their properties (StateFlow, LiveData, Compose State, fields) with values as JSON, and SavedStateHandle entries; editable ones are marked.",
+            "The app's live ViewModels: class, key, owner, and their properties (StateFlow, LiveData, Compose State, fields) and SavedStateHandle entries; editable ones are marked. Concise form (agents): each property in one line (`short`) with the `part` that opens it with runtime.viewmodel. Detailed form: values as JSON.",
             Scope.APP,
             listOf(ParamSpec("filter", ParamType.STRING, "Only ViewModels whose class name contains this.", positional = true)),
+        ),
+        OperationSpec(
+            "runtime.viewmodel",
+            "Open a ViewModel or a part of its state by the id runtime.viewmodels gives (`part`): a ViewModel id, or <id>/<property>/<path inside> (cart/items/3/price). The answer is detailed: the value to `depth` (default 2), and each child with its own part where there is more. A list or map opens a page by `offset` and `limit` and states its total; a long text opens a window of characters the same way.",
+            Scope.APP,
+            listOf(
+                ParamSpec("part", ParamType.STRING, "The ViewModel id or a part from runtime.viewmodels or from an opened part.", required = true, positional = true),
+                ParamSpec("depth", ParamType.INT, "Levels of the value to include (default 2)."),
+                ParamSpec("offset", ParamType.INT, "First item of a list or map, or first character of a text (default 0)."),
+                ParamSpec("limit", ParamType.INT, "Items (default 50) or characters (default 2000) to return."),
+            ),
         ),
         OperationSpec(
             "runtime.vm.set",
@@ -1003,6 +1014,7 @@ object Catalog {
                 ParamSpec("class", ParamType.STRING, "The class name as the snapshot shows it (com.example.Foo, byte[]).", required = true, positional = true),
                 ParamSpec("offset", ParamType.INT, "Skip this many instances (default 0)."),
                 ParamSpec("limit", ParamType.INT, "At most this many (default 50)."),
+                ParamSpec("subclasses", ParamType.BOOLEAN, "Also the instances of the class's subclasses (and of an interface's implementations); each instance then states its own class."),
             ),
             cliPathOverride = listOf("runtime", "heap", "instances"),
         ),

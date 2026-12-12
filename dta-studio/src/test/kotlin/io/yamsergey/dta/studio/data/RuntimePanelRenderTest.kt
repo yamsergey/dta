@@ -87,6 +87,16 @@ class RuntimePanelRenderTest : BasePlatformTestCase() {
         assertEquals(1, calls.count { it.first == "runtime.vm.set" })
     }
 
+    /** 077 D2: the plugin's own connection gets detailed values by kind; the tab asks for no form or fields, and shows values whole. */
+    fun `test the ViewModel listing is asked for without a form and its values are shown whole`() {
+        val p = panel()
+        p.load()
+        select(p, "CartViewModel")
+        val asked = calls.filter { it.first == "runtime.viewmodels" }.map { it.second }
+        assertTrue(asked.toString(), asked.isNotEmpty() && asked.all { it.isEmpty() })
+        assertEquals(3, p.propsTable.rowCount)
+    }
+
     fun `test the navigation host and memory show as text with their actions`() {
         val p = panel()
         p.load()
