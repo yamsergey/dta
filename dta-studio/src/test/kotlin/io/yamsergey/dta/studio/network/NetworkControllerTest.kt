@@ -55,6 +55,18 @@ class NetworkControllerTest {
         assertEquals(4, updated.list.rows.size)
     }
 
+    /** D-190: history deleted behind the list's back: the rows the daemon no longer lists leave the plugin's list too. */
+    @Test
+    fun `rows the daemon no longer lists leave the list when history was deleted`() = runBlocking<Unit> {
+        val all = daemon.ops.listed
+        session.start()
+        await { it.list.rows.size == 3 && it.watching }
+        daemon.ops.listed = { q -> all(q).drop(1) }
+        network.historyDeleted()
+        val after = await { it.list.rows.size == 2 }
+        assertEquals(2, after.list.rows.size)
+    }
+
     /**
      * 070 (EAP .133 on another machine): a list the daemon abandoned for a newer query of the tab
      * said «SupersededException: superseded by a newer query of view …» and ended the live list.
