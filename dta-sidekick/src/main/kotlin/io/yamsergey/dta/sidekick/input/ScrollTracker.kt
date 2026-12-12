@@ -34,6 +34,16 @@ class ScrollTracker(private val emit: (Gesture) -> Unit) {
 
     private val open = IdentityHashMap<Any, Open>()
 
+    /** The last gestures that ended: start and end, for a question about a touch that came before they were known to end. */
+    private val recent = ArrayDeque<LongArray>()
+
+    /**
+     * 077 R7: whether a scroll was going on for a touch that went down at [down] and lifted at [up]: a gesture still open that began
+     * before the lift (a drag ending, or a fling the touch stopped), or one that ended after the touch went down.
+     */
+    fun touching(down: Long, up: Long): Boolean =
+        open.values.any { it.startMono <= up } || recent.any { it[0] <= up && it[1] >= down }
+
     /** A drag started on [node]; one still settling there ends as stopped by this touch. */
     fun started(node: Any, mono: Long, position: ScrollPosition?, vertical: Boolean) {
         open[node]?.takeIf { it.settling }?.let { end(node, it, mono, position, stoppedByTouch = true) }
@@ -58,6 +68,8 @@ class ScrollTracker(private val emit: (Gesture) -> Unit) {
 
     private fun end(node: Any, g: Open, mono: Long, to: ScrollPosition?, stoppedByTouch: Boolean) {
         open.remove(node)
+        recent.addLast(longArrayOf(g.startMono, mono))
+        while (recent.size > RECENT) recent.removeFirst()
         val direction = direction(g.from, to, g.vertical)
         if (direction == null && g.from != null && to != null) return
         emit(Gesture(node, g.startMono, mono, g.from, to, direction, g.moving, stoppedByTouch))
@@ -65,6 +77,7 @@ class ScrollTracker(private val emit: (Gesture) -> Unit) {
 
     companion object {
         const val CHECK_MS = 100L
+        private const val RECENT = 8
         /** 3 s: a fling longer than that is ended where it is. */
         const val MAX_CHECKS = 30
 
