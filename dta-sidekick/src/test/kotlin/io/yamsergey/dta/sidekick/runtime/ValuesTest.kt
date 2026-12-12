@@ -2,6 +2,7 @@ package io.yamsergey.dta.sidekick.runtime
 
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
+import io.yamsergey.dta.protocol.rpc.InvalidParamsException
 import kotlinx.serialization.json.jsonObject
 import kotlinx.coroutines.flow.asStateFlow
 import kotlin.test.Test
@@ -98,4 +99,121 @@ class ValuesTest {
         val (_, deep) = Values.renderChecked(Deep(Deep(Deep(Deep(null)))), maxDepth = 2)
         assertTrue("nested deeper than 2" in deep!!, deep)
     }
+
+    // --- 077 D1 (R8): short forms and parts ---
+
+    data class Item(val id: Int, val name: String, val tags: List<String>)
+    data class Cart(val items: List<Item>, val coupon: String?, val total: Double)
+
+    private fun cart(n: Int) = Cart((0 until n).map { Item(it, "item-$it", listOf("t$it-a", "t$it-b")) }, null, 12.5)
+
+    @Test
+    fun `short forms are one line of at most 120 characters`() {
+        assertEquals(ValueParts.Short("hello", true), ValueParts.short("hello"))
+        assertEquals(ValueParts.Short("42", true), ValueParts.short(42))
+        assertEquals(ValueParts.Short("DARK", true), ValueParts.short(Mode.DARK))
+        assertEquals(ValueParts.Short("null", false), ValueParts.short(null))
+        assertEquals(ValueParts.Short("List<Item> (12)", false), ValueParts.short((0 until 12).map { Item(it, "n", emptyList()) }))
+        assertEquals(ValueParts.Short("List (0)", false), ValueParts.short(emptyList<Item>()))
+        assertEquals(ValueParts.Short("Map (3)", false), ValueParts.short(mapOf("a" to 1, "b" to 2, "c" to 3)))
+        assertEquals(ValueParts.Short("int[] (3)", false), ValueParts.short(intArrayOf(1, 2, 3)))
+        val c = ValueParts.short(cart(12))
+        assertEquals(ValueParts.Short("Cart{items=List<Item> (12), coupon=null, total=12.5}", true), c)
+        val long = ValueParts.short("x".repeat(500) + "\nsecond line")
+        assertTrue(long.text.length <= 120 && '\n' !in long.text && long.text.endsWith("…"), long.text)
+        val wide = ValueParts.short(Item(1, "n".repeat(300), (1..40).map { "t$it" }))
+        assertTrue(wide.text.length <= 120 && '\n' !in wide.text, wide.text)
+    }
+
+    @Test
+    fun `only values that have more are openable`() {
+        assertTrue(!ValueParts.openable(5) && !ValueParts.openable("short") && !ValueParts.openable(null) && !ValueParts.openable(emptyList<Int>()))
+        assertTrue(ValueParts.openable(listOf(1)) && ValueParts.openable(cart(1)) && ValueParts.openable("x".repeat(500)) && ValueParts.openable(mapOf(1 to 2)))
+    }
+
+    @Test
+    fun `a part is found by path through lists, maps, objects and state holders`() {
+        val root = mapOf("cart" to kotlinx.coroutines.flow.MutableStateFlow(cart(5)))
+        assertEquals(Item(3, "item-3", listOf("t3-a", "t3-b")), ValueParts.resolve(root, listOf("cart", "items", "3")))
+        assertEquals("t3-b", ValueParts.resolve(root, listOf("cart", "items", "3", "tags", "1")))
+        assertEquals(12.5, ValueParts.resolve(root, listOf("cart", "total")))
+        val e = assertFailsWith<InvalidParamsException> { ValueParts.resolve(root, listOf("cart", "items", "9")) }
+        assertTrue("items" in e.message!! && "9" in e.message!!, e.message)
+        assertFailsWith<InvalidParamsException> { ValueParts.resolve(root, listOf("cart", "nothing")) }
+    }
+
+    @Test
+    fun `names with a slash are escaped in a part and read back`() {
+        assertEquals("a%2Fb", ValueParts.segment("a/b"))
+        assertEquals("a/b", ValueParts.unsegment("a%2Fb"))
+        assertEquals("100%25", ValueParts.segment("100%"))
+        assertEquals("100%", ValueParts.unsegment("100%25"))
+        assertEquals("v1/a%2Fb/x", ValueParts.part("v1", listOf("a/b", "x")))
+        assertEquals(listOf("v1", "a/b", "x"), ValueParts.split("v1/a%2Fb/x"))
+    }
+
+    @Test
+    fun `a list opens a page by offset and limit, with its total and what is left`() {
+        val node = ValueParts.open(cart(500).items, "v1/items", "items", depth = 2, offset = 100, limit = 50)
+        assertEquals(500, node.total)
+        assertEquals(100, node.offset)
+        assertEquals(50, node.children.size)
+        assertEquals("100", node.children.first().name)
+        assertEquals("v1/items/100", node.children.first().part)
+        assertTrue("item-100" in node.children.first().short!!, node.children.first().short)
+        assertEquals(1, node.omitted.size)
+        assertEquals(350, node.omitted.single().count)
+        assertTrue("offset=150" in node.how!!, node.how)
+        // The page's value is the same elements, to the depth asked.
+        assertEquals(50, (node.value as kotlinx.serialization.json.JsonArray).size)
+    }
+
+    @Test
+    fun `the last page says nothing is left`() {
+        val node = ValueParts.open(cart(500).items, "v1/items", "items", depth = 2, offset = 450, limit = 50)
+        assertEquals(50, node.children.size)
+        assertTrue(node.omitted.isEmpty() && node.how == null)
+    }
+
+    @Test
+    fun `a text larger than the answer comes as a window with its whole length`() {
+        val text = "lorem-".repeat(200_000)
+        val node = ValueParts.open(text, "v1/text", "text", depth = 2, offset = 0, limit = ValueParts.TEXT_WINDOW)
+        assertEquals(1_200_000, node.total)
+        assertEquals(ValueParts.TEXT_WINDOW, (node.value as JsonPrimitive).content.length)
+        assertEquals(1_200_000 - ValueParts.TEXT_WINDOW, node.omitted.single().count)
+        assertEquals("v1/text", node.omitted.single().part)
+        assertTrue("offset=${ValueParts.TEXT_WINDOW}" in node.how!!, node.how)
+        val next = ValueParts.open(text, "v1/text", "text", depth = 2, offset = ValueParts.TEXT_WINDOW, limit = 12)
+        assertEquals(text.substring(ValueParts.TEXT_WINDOW, ValueParts.TEXT_WINDOW + 12), (next.value as JsonPrimitive).content)
+    }
+
+    @Test
+    fun `an object opens its fields, each deeper child with its own part, the value to the depth asked`() {
+        val node = ValueParts.open(cart(3), "v1/cart", "cart", depth = 1, offset = 0, limit = 50)
+        assertEquals(listOf("items", "coupon", "total"), node.children.map { it.name })
+        assertEquals("v1/cart/items", node.children.first().part)
+        assertEquals(null, node.children[1].part)
+        // depth 1: the children as their short forms.
+        assertEquals("List<Item> (3)", (node.value as kotlinx.serialization.json.JsonObject)["items"]!!.let { (it as JsonPrimitive).content })
+        val deep = ValueParts.open(cart(3), "v1/cart", "cart", depth = 3, offset = 0, limit = 50)
+        val items = (deep.value as kotlinx.serialization.json.JsonObject)["items"] as kotlinx.serialization.json.JsonArray
+        assertEquals(3, items.size)
+        assertEquals(JsonPrimitive("item-1"), (items[1] as kotlinx.serialization.json.JsonObject)["name"])
+    }
+
+    @Test
+    fun `20 ViewModels with large state list within the overview budget (SC-002)`() {
+        val vms = (1..20).map { cart(500) }
+        val props = vms.flatMapIndexed { n, vm ->
+            listOf("items" to vm.items, "coupon" to vm.coupon, "all" to vm, "text" to "x".repeat(1_000_000), "map" to (0 until 300).associate { "k$it" to it })
+                .map { (name, v) -> ValueParts.concise("vm%02d".format(n), name, "field", v) }
+        }
+        val json = io.yamsergey.dta.protocol.rpc.DtaJson.encodeToString(kotlinx.serialization.builtins.ListSerializer(io.yamsergey.dta.protocol.data.PropertyInfo.serializer()), props)
+        assertTrue(json.length <= 32 * 1024, "${json.length} bytes")
+        assertTrue(props.all { it.value == null && it.short!!.length <= 120 })
+        assertTrue(props.first { it.name == "items" }.part == "vm00/items")
+        assertEquals(null, props.first { it.name == "coupon" }.part)
+    }
 }
+

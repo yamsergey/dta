@@ -1,0 +1,62 @@
+package io.yamsergey.dta.daemon.runtime
+
+import io.yamsergey.dta.protocol.data.PropertyInfo
+import io.yamsergey.dta.protocol.data.ViewModelInfo
+import io.yamsergey.dta.protocol.data.ViewModelList
+import io.yamsergey.dta.protocol.rpc.InvalidParamsException
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
+
+/** 077 D1: `fields` on the ViewModel listing (R13.5: the id always stays) and the listing as a file. */
+class RuntimeAnswersTest {
+    private val list = ViewModelList(
+        (1..3).map { n ->
+            ViewModelInfo(
+                "id$n", "app.Vm$n", "vm-0$n", "activity Main",
+                listOf(PropertyInfo("p", "field", "String", null, false, name = "p", short = "x", part = "id$n/p")),
+            )
+        },
+    )
+
+    @Test
+    fun `fields keeps only the chosen ones and the id`() {
+        val picked = RuntimeAnswers.viewModels(list, listOf("className", "properties"))
+        val vms = picked["viewModels"]!!.jsonArray.map { it.jsonObject }
+        assertEquals(3, vms.size)
+        assertEquals(setOf("id", "className", "properties"), vms.flatMap { it.keys }.toSet())
+        assertEquals("app.Vm2", vms[1]["className"]!!.let { (it as JsonPrimitive).content })
+    }
+
+    @Test
+    fun `no fields keeps the whole listing`() {
+        val whole = RuntimeAnswers.viewModels(list, null)
+        assertEquals(setOf("id", "className", "key", "owner", "properties"), whole["viewModels"]!!.jsonArray.first().jsonObject.keys)
+    }
+
+    @Test
+    fun `an unknown field is refused naming the ones there are`() {
+        val e = assertFailsWith<InvalidParamsException> { RuntimeAnswers.viewModels(list, listOf("classname")) }
+        assertTrue("classname" in e.message!! && "className" in e.message!! && "properties" in e.message!!, e.message)
+    }
+
+    @Test
+    fun `a listing names nothing matched when it is empty, and what was searched`() {
+        val none = RuntimeAnswers.viewModels(ViewModelList(emptyList()), null, filter = "QaNoSuchVm")
+        assertTrue("QaNoSuchVm" in none["note"]!!.let { (it as JsonPrimitive).content } && "nothing matched" in (none["note"] as JsonPrimitive).content.lowercase(), none.toString())
+        assertEquals(JsonArray(emptyList()), none["viewModels"])
+    }
+
+    @Test
+    fun `file lines are one ViewModel each`() {
+        val lines = RuntimeAnswers.fileItems(list).toList()
+        assertEquals(3, lines.size)
+        assertEquals("id1", (lines[0] as JsonObject)["id"]!!.let { (it as JsonPrimitive).content })
+    }
+}
