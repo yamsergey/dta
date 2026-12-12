@@ -247,7 +247,7 @@ class NetworkService(
         val location = "entry $id ${part.name.lowercase()} body"
         val decoding = structured.info
         // The summary travels with the body: its preview is the body's first characters, redacted alike (or dropped).
-        val shown = info.copy(preview = info.preview?.let { Redactor.body(it, info.contentType, location).text })
+        val shown = info.copy(preview = info.preview?.let { Redactor.body(it, info.contentType, location, cut = it.length >= BodyInfo.PREVIEW_CHARS).text })
         fun withheld(why: String) = BodyResult(
             shown, bytes = 0,
             redaction = RedactionInfo(withheld = listOf(why)),

@@ -119,7 +119,7 @@ object Har {
                 put("redaction", buildJsonObject {
                     put("applied", redaction.applied)
                     if (redaction.applied) {
-                        put("masked", JsonArray(redaction.masked.map { m -> buildJsonObject { put("place", m.place); put("fingerprint", m.fingerprint); put("length", m.length) } }))
+                        put("masked", JsonArray(redaction.masked.map { m -> buildJsonObject { put("place", m.place); m.fingerprint?.let { put("fingerprint", it) }; m.length?.let { put("length", it) } } }))
                         if (redaction.more > 0) put("moreMasked", redaction.more)
                     }
                 })

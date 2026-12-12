@@ -144,3 +144,15 @@ class RedactorCutPreviewTest {
         assertEquals(7, info.masked.single().length)
     }
 }
+
+class RedactorCutTextTest {
+    @Test
+    fun `a value that runs to the end of a cut text is masked bare, a whole one keeps its length`() {
+        assertEquals(6, Redactor.body("token=abc-12", "text/plain", "e", cut = false).masked.single().length)
+        val cut = Redactor.body("""{"x":1,"token":"abc-12""", "text/plain", "e", cut = true)
+        assertEquals(Redactor.CUT_MASK, Regex("""\[redacted[^\]]*]""").find(cut.text!!)!!.value)
+        assertEquals(null, cut.masked.single().length)
+        val closed = Redactor.body("""{"x":1,"token":"abc-12","y":""", "text/plain", "e", cut = true)
+        assertEquals(6, closed.masked.single().length, "a closed value is whole even in a cut text")
+    }
+}
