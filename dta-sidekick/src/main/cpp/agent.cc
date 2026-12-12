@@ -388,13 +388,23 @@ namespace {
 std::mutex g_instances_mutex;
 jlong g_next_tag = 1;
 
+// Every object gets its own temporary tag base + index; the tag it had (0, or a persistent heap id from 2^32 up,
+// feature 077 E0) is kept at that index and put back when the objects are read.
+struct TempTags {
+  jlong base;
+  std::vector<jlong> olds;
+};
+
 jint JNICALL TagInstance(jlong, jlong, jlong* tag_ptr, jint, void* user_data) {
-  *tag_ptr = *reinterpret_cast<jlong*>(user_data);
+  auto* t = static_cast<TempTags*>(user_data);
+  jlong index = static_cast<jlong>(t->olds.size());
+  t->olds.push_back(*tag_ptr);
+  *tag_ptr = t->base + index;
   return 0;
 }
 
 jvmtiIterationControl JNICALL TagInstanceQ(jlong, jlong, jlong* tag_ptr, void* user_data) {
-  *tag_ptr = *reinterpret_cast<jlong*>(user_data);
+  TagInstance(0, 0, tag_ptr, 0, user_data);
   return JVMTI_ITERATION_CONTINUE;
 }
 }  // namespace
@@ -404,13 +414,14 @@ Java_io_yamsergey_dta_sidekick_hooks_NativeAgent_nativeInstances(JNIEnv* env, jc
                                                                  jclass target) {
   if (g_jvmti == nullptr) return nullptr;
   std::lock_guard<std::mutex> lock(g_instances_mutex);
-  jlong tag = g_next_tag++;
+  TempTags temp{g_next_tag, {}};
+  jlong tag_base = temp.base;
   jvmtiError error = JVMTI_ERROR_NONE;
   jboolean is_interface = JNI_FALSE;
   g_jvmti->IsInterface(target, &is_interface);
   if (android_get_device_api_level() >= 29 && !is_interface) {
     error = g_jvmti->IterateOverInstancesOfClass(target, JVMTI_HEAP_OBJECT_EITHER,
-                                                TagInstanceQ, &tag);
+                                                TagInstanceQ, &temp);
   } else {
     // Below Q (and for interfaces): IterateThroughHeap filters by exact class, so every loaded
     // class assignable to the target is walked.
@@ -425,26 +436,34 @@ Java_io_yamsergey_dta_sidekick_hooks_NativeAgent_nativeInstances(JNIEnv* env, jc
         jboolean iface = JNI_FALSE;
         g_jvmti->IsInterface(classes[i], &iface);
         if (!iface && env->IsAssignableFrom(classes[i], target)) {
-          error = g_jvmti->IterateThroughHeap(0, classes[i], &callbacks, &tag);
+          error = g_jvmti->IterateThroughHeap(0, classes[i], &callbacks, &temp);
         }
       }
       g_jvmti->Deallocate(reinterpret_cast<unsigned char*>(classes));
     }
   }
+  g_next_tag += static_cast<jlong>(temp.olds.size());
+  std::vector<jlong> temp_tags(temp.olds.size());
+  for (size_t i = 0; i < temp_tags.size(); i++) temp_tags[i] = tag_base + static_cast<jlong>(i);
   if (error != JVMTI_ERROR_NONE) {
     LOGW("instances not found: %s", JvmtiErrorName(error).c_str());
     return nullptr;
   }
   jint count = 0;
   jobject* objects = nullptr;
-  error = g_jvmti->GetObjectsWithTags(1, &tag, &count, &objects, nullptr);
+  if (temp_tags.empty()) return env->NewObjectArray(0, env->FindClass("java/lang/Object"), nullptr);
+  error = g_jvmti->GetObjectsWithTags(static_cast<jint>(temp_tags.size()), temp_tags.data(), &count,
+                                      &objects, nullptr);
   if (error != JVMTI_ERROR_NONE) {
     LOGW("tagged instances not read: %s", JvmtiErrorName(error).c_str());
     return nullptr;
   }
   jobjectArray result = env->NewObjectArray(count, env->FindClass("java/lang/Object"), nullptr);
   for (jint i = 0; i < count; i++) {
-    g_jvmti->SetTag(objects[i], 0);
+    jlong temp_tag = 0;
+    g_jvmti->GetTag(objects[i], &temp_tag);
+    jlong index = temp_tag - tag_base;
+    g_jvmti->SetTag(objects[i], index >= 0 && index < static_cast<jlong>(temp.olds.size()) ? temp.olds[index] : 0);
     if (result != nullptr) env->SetObjectArrayElement(result, i, objects[i]);
     env->DeleteLocalRef(objects[i]);
   }
