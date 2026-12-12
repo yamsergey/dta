@@ -133,7 +133,8 @@ data class ContextState(
             foreground == app -> copy(appRule = foreground?.let { AppRule.FOREGROUND }, inFront = null)
             else -> switched(device, deviceRule, foreground, foreground?.let { AppRule.FOREGROUND }).copy(inFront = null)
         }
-        val hasDta = next.app != null && next.app in withDta
+        // D-210: an app the daemon has told a connection of is not "without DTA" while its new process (am start -S) is not listed yet.
+        val hasDta = next.app != null && (next.app in withDta || (next.device to next.app) in knownConnections)
         return when {
             next.app != null && !hasDta -> next.copy(connection = Connection.NO_DTA, connectionReason = null)
             next.connection == Connection.NO_DTA -> next.copy(connection = Connection.UNKNOWN)
