@@ -29,6 +29,7 @@ class SessionRegistry(private val idleMs: Long = 30 * 60_000L, private val clock
     private class Record(val name: ClientName, val since: Long, var lastSeen: Long)
 
     private val records = LinkedHashMap<String, Record>()
+    private val ended = mutableListOf<String>()
 
     @Synchronized
     fun start(id: String, name: ClientName) {
@@ -38,7 +39,11 @@ class SessionRegistry(private val idleMs: Long = 30 * 60_000L, private val clock
 
     /** True when [id] was a session that is now ended. */
     @Synchronized
-    fun end(id: String): Boolean = records.remove(id) != null
+    fun end(id: String): Boolean = (records.remove(id) != null).also { if (it) ended += id }
+
+    /** 077 A4: the sessions that ended since the last call, once: the daemon drops their per-client state. */
+    @Synchronized
+    fun drainEnded(): List<String> = ended.toList().also { ended.clear() }
 
     /** A request of [id]; true when it is a known session. */
     @Synchronized

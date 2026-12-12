@@ -67,9 +67,10 @@ class McpHttpServer(
         runCatching {
             executor.execute {
                 val now = sessions.snapshot()
-                if (now == reported) return@execute
+                val ended = sessions.drainEnded()
+                if (now == reported && ended.isEmpty()) return@execute
                 reported = now
-                val params = DtaJson.encodeToJsonElement(io.yamsergey.dta.protocol.ops.ClientSessions.serializer(), io.yamsergey.dta.protocol.ops.ClientSessions(now, url)).jsonObject
+                val params = DtaJson.encodeToJsonElement(io.yamsergey.dta.protocol.ops.ClientSessions.serializer(), io.yamsergey.dta.protocol.ops.ClientSessions(now, url, ended)).jsonObject
                 runBlocking { conn.announce(DaemonMethods.CLIENT_SESSIONS, params) }
             }
         }

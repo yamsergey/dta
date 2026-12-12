@@ -110,7 +110,18 @@ data class ClientSession(val name: String, val version: String? = null, val sinc
 
 /** Feature 073: `client.sessions` params: every live session of the reporting server (a report replaces the last). */
 @Serializable
-data class ClientSessions(val sessions: List<ClientSession>, val server: String? = null)
+data class ClientSessions(
+    val sessions: List<ClientSession>,
+    val server: String? = null,
+    /** 077 A4: the `Mcp-Session-Id`s of sessions that ended since the last report (their per-client state goes with them). */
+    val ended: List<String> = emptyList(),
+)
+
+/** 077 A4: fields a server adds to a request that are not parameters of the operation (the daemon takes them off before dispatch). */
+object RequestFields {
+    /** The agent session (`Mcp-Session-Id`) an MCP-HTTP call is for; one connection carries many. */
+    const val AGENT_SESSION = "_agentSession"
+}
 
 /** Feature 073: `client.name` params: the stdio MCP client's name, from its `initialize`. */
 @Serializable

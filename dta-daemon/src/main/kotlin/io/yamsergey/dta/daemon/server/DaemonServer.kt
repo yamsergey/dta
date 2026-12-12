@@ -94,11 +94,18 @@ class DaemonServer(
 
     val port: Int get() = serverSocket.localPort
 
+    /** 077 A4: each client's last capture (the dispatcher's). */
+    val captures: io.yamsergey.dta.daemon.layout.ClientCaptures get() = dispatcher.captures
+
+    private val connectionIds = AtomicLong(0)
+
     /** Listens, then publishes `daemon.json` (clients may connect from that moment). */
     fun start() {
         token = stateFile.newToken()
         serverSocket = ServerSocket(0, 50, InetAddress.getLoopbackAddress())
         thread(name = "dta-daemon-accept", isDaemon = true) { acceptLoop() }
+        // 077 A4: an app process that ended takes every client's capture of it.
+        scope.launch { ops.appEvents(null).collect { if (it.state == "ended") captures.ended(it.device, it.app) } }
         stateFile.write(DaemonState(pid, port, identity.version, identity.build, identity.protocolVersion, clock(), identity.content))
     }
 
@@ -149,6 +156,9 @@ class DaemonServer(
         private val subscriptionIds = AtomicLong(0)
         /** Feature 067: this client's live views are its own (another client may use the same names). */
         val viewPrefix = "c${java.util.UUID.randomUUID()}:"
+
+        /** 077 A4: this connection's id in client keys. */
+        val connectionId = "k${connectionIds.incrementAndGet()}"
 
         /** A client's view name made this session's. */
         private fun withView(params: JsonObject?): JsonObject? {
@@ -268,6 +278,7 @@ class DaemonServer(
                 return
             }
             reported = p.sessions
+            p.ended.forEach { captures.dropAgentSession(connectionId, it) }
             if (p.server != null) reportedServer = p.server
             respond(request.id, buildJsonObject { put("sessions", p.sessions.size) })
             clientsChanged()
@@ -328,7 +339,11 @@ class DaemonServer(
                 }
                 else -> scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
                     try {
-                        val params = if (request.method == "network.list" || request.method == "network.search") withView(request.params) else request.params
+                        // 077 A4: whose request this is; the hidden session field is not a parameter of the operation.
+                        val agentSession = (request.params?.get(io.yamsergey.dta.protocol.ops.RequestFields.AGENT_SESSION) as? JsonPrimitive)?.content
+                        captures.note(ClientKey.of(hello?.client, connectionId, agentSession))
+                        val own = request.params?.let { JsonObject(it - io.yamsergey.dta.protocol.ops.RequestFields.AGENT_SESSION) }
+                        val params = if (request.method == "network.list" || request.method == "network.search") withView(own) else own
                         val selected = dispatcher.dispatch(request.method, params, hello?.client)
                         respond(request.id, DtaJson.encodeToJsonElement(Selected.serializer(), selected))
                         if (request.method == "network.clear") {
@@ -369,7 +384,7 @@ class DaemonServer(
          * `network.found` events — waiting, searching with rows, and one final state. Nothing follows it.
          */
         private suspend fun find(request: Request) {
-            val params = request.params ?: JsonObject(emptyMap())
+            val params = JsonObject((request.params ?: JsonObject(emptyMap())) - io.yamsergey.dta.protocol.ops.RequestFields.AGENT_SESSION)
             try {
                 val resolution = selector.resolve(Scope.APP, (params["device"] as? JsonPrimitive)?.content, (params["app"] as? JsonPrimitive)?.content)
                 val serial = resolution.serial!!
@@ -854,6 +869,7 @@ class DaemonServer(
 
         fun closed() {
             sessions -= this
+            captures.dropConnection(connectionId)
             clientsChanged()
             subscriptions.values.forEach { it.cancel() }
             subscriptions.clear()

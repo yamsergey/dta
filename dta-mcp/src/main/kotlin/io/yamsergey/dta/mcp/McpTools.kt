@@ -51,7 +51,7 @@ class McpTools(
     suspend fun invoke(toolName: String, arguments: JsonObject, session: String? = null, progress: (Int) -> Unit = {}): ToolOutcome {
         unusable()?.let { return ToolOutcome(it, isError = true) }
         val spec = byTool(toolName) ?: return ToolOutcome("Unknown tool '$toolName'. Tools: ${tools.joinToString(", ") { it.toolName }}", true)
-        val outcome = runTool(spec, arguments, progress)
+        val outcome = runTool(spec, forSession(arguments, session), progress)
         if (spec.name == TimelineSummary.OPERATION) return outcome.toolOutcome
         val line = summary.after(session, outcome.selection ?: selectionOf(arguments))
         return if (line == null) outcome.toolOutcome else outcome.toolOutcome.copy(text = outcome.toolOutcome.text + "\n\n" + line)
@@ -73,6 +73,15 @@ class McpTools(
         if (operation != "daemon.status") return result
         val answer = result as? JsonObject ?: return result
         return JsonObject(answer + ("boundHits" to JsonObject(hits.counts().mapValues { JsonPrimitive(it.value) })))
+    }
+
+    /**
+     * 077 A4: an HTTP session's calls say which agent they are for (a hidden field the daemon takes off before dispatch), since one
+     * daemon connection carries every session. The field is ours: an agent cannot name another session's.
+     */
+    private fun forSession(arguments: JsonObject, session: String?): JsonObject {
+        val own = JsonObject(arguments - io.yamsergey.dta.protocol.ops.RequestFields.AGENT_SESSION)
+        return if (session == null) own else JsonObject(own + (io.yamsergey.dta.protocol.ops.RequestFields.AGENT_SESSION to JsonPrimitive(session)))
     }
 
     private class Ran(val toolOutcome: ToolOutcome, val selection: Pair<String?, String?>? = null)
