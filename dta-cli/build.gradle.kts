@@ -30,6 +30,8 @@ dependencies {
     implementation(libs.clikt)
 
     testImplementation(testFixtures(project(":dta-mcp")))
+    // 077 T008: the daemon's FakeOperations and FakeSidekick.
+    testImplementation(project(mapOf("path" to ":dta-daemon", "configuration" to "testClasses")))
     testImplementation(kotlin("test"))
     testImplementation(libs.junit.jupiter)
     testImplementation(libs.kotlinx.coroutines.test)
