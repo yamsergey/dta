@@ -143,6 +143,21 @@ class ContextStateTest {
         assertEquals("● no DTA", noDta.connectionLine?.text, "what the app itself is (no DTA inside) does not depend on the daemon")
     }
 
+    // D-210 (D-143 V4): an app DTA has seen connect is not "without DTA" while its new process has not connected yet (am start -S).
+    @Test
+    fun `an app that connected before is not without DTA while its restarted process is not on the list yet`() {
+        val connected = ready(ContextEvent.AppConnection(AppConnectionEvent("emulator-5554", "com.example.shop", "connected")))
+        val restarting = connected
+            .reduce(ContextEvent.AppConnection(AppConnectionEvent("emulator-5554", "com.example.shop", "ended")))
+            .reduce(ContextEvent.Apps(AppList("emulator-5554", "com.example.shop", emptyList())))
+        assertTrue(restarting.connection != Connection.NO_DTA, "an app seen with DTA is starting again: ${restarting.connection}")
+        val back = restarting.reduce(ContextEvent.Apps(shop))
+        assertTrue(back.connection != Connection.NO_DTA)
+        // an app never seen with DTA that is not on the list is without it
+        val never = ready().reduce(ContextEvent.Apps(AppList("emulator-5554", "com.example.plain", emptyList())))
+        assertEquals(Connection.NO_DTA, never.connection)
+    }
+
     @Test
     fun `changing device or app resets what depended on the old one`() {
         val before = ready(
