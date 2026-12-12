@@ -1,5 +1,6 @@
 package io.yamsergey.dta.protocol.ops
 
+import io.yamsergey.dta.protocol.answers.AnswerForm
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
@@ -258,6 +259,42 @@ object Catalog {
             "A mocked entry has no wire side: request and response hold the app's request and the scripted answer. Default response (message for WebSocket messages).",
         enumValues = listOf("request", "response", "message", "app-request", "app-response", "app-message"),
     )
+
+    /** 077 (contracts/answers.md "Shared parameters"): concise or detailed, by the connection's kind unless the call says. */
+    private val FORM = ParamSpec(
+        "form", ParamType.ENUM,
+        "concise (default over MCP): an overview with an id for every part not shown, to open one by id; detailed (default for the command line and the plugin): everything. An opened part is always detailed.",
+        enumValues = AnswerForm.ALL,
+    )
+
+    private val FIELDS = ParamSpec("fields", ParamType.STRING_LIST, "Only these fields of every item in the list.")
+
+    private val OUTPUT = ParamSpec(
+        "output", ParamType.STRING,
+        "Write the whole answer to this file (JSON Lines: a header line, then one item per line) and return its path, size, sha256 and item count. Without a path the file goes under the DTA home, answers/.",
+        path = true, cliShort = "-o",
+    )
+
+    /** FR-004: tree or nested values read as an overview, parts opened by id. FR-006: answers that can be long take a file target. FR-008: both offer the two forms. */
+    private val WITH_FORM = setOf("layout.tree", "runtime.viewmodels", "runtime.heap.fields", "runtime.heap.instances", "runtime.di")
+    private val WITH_OUTPUT = setOf(
+        "timeline.events", "timeline.sequence", "network.list", "network.search", "layout.tree", "runtime.viewmodels",
+        "runtime.heap.instances", "runtime.di", "data.db.query", "data.files.read", "network.script.logs",
+    )
+    private val WITH_FIELDS = setOf(
+        "timeline.events", "timeline.sequence", "network.list", "network.search", "runtime.viewmodels", "runtime.heap.instances",
+        "runtime.di", "data.db.query", "network.script.logs",
+    )
+
+    /** [op] with the shared params it takes; one an op already has (data.files.read's output) is not added twice. */
+    private fun withSharedParams(op: OperationSpec): OperationSpec {
+        val shared = buildList {
+            if (op.name in WITH_FORM || op.name in WITH_OUTPUT) add(FORM)
+            if (op.name in WITH_FIELDS) add(FIELDS)
+            if (op.name in WITH_OUTPUT) add(OUTPUT)
+        }.filter { p -> op.param(p.name) == null }
+        return if (shared.isEmpty()) op else op.copy(params = op.params + shared)
+    }
 
     val all: List<OperationSpec> = listOf(
         OperationSpec(
@@ -1025,7 +1062,7 @@ object Catalog {
             listOf(ParamSpec("redaction", ParamType.BOOLEAN, "true to mask secrets in answers to agents (the default), false to show them.", required = true)),
             cliOnly = true,
         ),
-    ).map { op -> if (op.name in REDACTED_FOR_AGENTS) op.copy(description = "${op.description} $REDACTION_NOTE") else op }
+    ).map(::withSharedParams).map { op -> if (op.name in REDACTED_FOR_AGENTS) op.copy(description = "${op.description} $REDACTION_NOTE") else op }
 
     private val byName = all.associateBy { it.name }
 

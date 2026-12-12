@@ -87,6 +87,9 @@ class OperationDispatcher(
         val device: String get() = serial!!
         val app: String get() = pkg!!
 
+        /** 077 R11: the call's `form`, else the default of the connection's kind (MCP concise; the command line and the plugin detailed). */
+        val form: String get() = string("form") ?: io.yamsergey.dta.protocol.answers.AnswerForm.defaultFor(kind)
+
         fun string(name: String): String? = (params[name] as? JsonPrimitive)?.content
         fun bool(name: String): Boolean = (params[name] as? JsonPrimitive)?.booleanOrNull ?: false
         fun boolOrNull(name: String): Boolean? = (params[name] as? JsonPrimitive)?.let { it.booleanOrNull ?: it.content.toBooleanStrictOrNull() }
