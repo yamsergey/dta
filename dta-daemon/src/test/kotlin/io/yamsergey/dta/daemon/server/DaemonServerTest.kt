@@ -308,4 +308,90 @@ class DaemonServerTest {
         assertEquals(50, results.size)
         client.close()
     }
+
+    // --- 077 A4: the client key (research R1) ---
+
+    private fun agentSession(id: String) = buildJsonObject { put(io.yamsergey.dta.protocol.ops.RequestFields.AGENT_SESSION, id) }
+
+    private fun keys() = server.captures.keys()
+
+    private fun awaitKeys(what: String, expected: Set<ClientKey>) {
+        val deadline = System.currentTimeMillis() + 5_000
+        while (keys() != expected && System.currentTimeMillis() < deadline) Thread.sleep(25)
+        assertEquals(expected, keys(), what)
+    }
+
+    @Test
+    fun `077 each request is keyed by its connection's kind, MCP-HTTP sessions are separate and CLI commands share one`() = runBlocking<Unit> {
+        val ide = connect(ClientKind.IDE)
+        val mcp = connect(ClientKind.MCP)
+        val http = connect(ClientKind.MCP_HTTP)
+        val cliA = connect(ClientKind.CLI)
+        val cliB = connect(ClientKind.CLI)
+        ide.call("network.clear")
+        mcp.call("network.clear")
+        http.call("network.clear", agentSession("s1"))
+        http.call("network.clear", agentSession("s2"))
+        http.call("network.clear", agentSession("s1"))
+        cliA.call("network.clear")
+        cliB.call("network.clear")
+        val byKind = keys().groupBy { it.kind }
+        assertEquals(1, byKind[ClientKind.IDE]!!.size)
+        assertEquals(1, byKind[ClientKind.MCP]!!.size)
+        assertEquals(setOf("s1", "s2"), byKind[ClientKind.MCP_HTTP]!!.map { it.agentSession }.toSet())
+        assertEquals(1, byKind[ClientKind.MCP_HTTP]!!.map { it.connection }.toSet().size, "both sessions came over one connection")
+        assertEquals(listOf(ClientKey(ClientKind.CLI, null, null)), byKind[ClientKind.CLI])
+        listOf(ide, mcp, http, cliA, cliB).forEach { it.close() }
+    }
+
+    @Test
+    fun `077 the hidden session field is not a parameter of the operation`() = runBlocking<Unit> {
+        val http = connect(ClientKind.MCP_HTTP)
+        // network.clear validates its params: a hidden field that reached the handler as a param would be invalid.
+        assertEquals(3, http.call("network.clear", agentSession("s1")).result.jsonObject["clearedEntries"]!!.jsonPrimitive.content.toInt())
+        http.close()
+    }
+
+    @Test
+    fun `077 a closed connection drops its keys, the CLI key stays, an ended MCP session drops only its own`() = runBlocking<Unit> {
+        val ide = connect(ClientKind.IDE)
+        val http = connect(ClientKind.MCP_HTTP)
+        val cli = connect(ClientKind.CLI)
+        ide.call("network.clear")
+        http.call("network.clear", agentSession("s1"))
+        http.call("network.clear", agentSession("s2"))
+        cli.call("network.clear")
+        assertEquals(4, keys().size)
+
+        // The agent server reports a session that ended (its DELETE): that session's key goes, the other stays.
+        http.request(
+            io.yamsergey.dta.protocol.ops.DaemonMethods.CLIENT_SESSIONS,
+            buildJsonObject {
+                put("sessions", kotlinx.serialization.json.JsonArray(emptyList()))
+                put("ended", kotlinx.serialization.json.JsonArray(listOf(kotlinx.serialization.json.JsonPrimitive("s1"))))
+            },
+        )
+        awaitKeys("s1 ended", keys().filterNot { it.agentSession == "s1" }.toSet())
+        assertTrue(keys().any { it.agentSession == "s2" })
+
+        ide.close()
+        cli.close()
+        http.close()
+        awaitKeys("connections closed", setOf(ClientKey(ClientKind.CLI, null, null)))
+    }
+
+    @Test
+    fun `077 an app process that ends drops every client's capture of it`() = runBlocking<Unit> {
+        val http = connect(ClientKind.MCP_HTTP)
+        http.call("network.clear", agentSession("s1"))
+        val key = keys().single()
+        val capture = io.yamsergey.dta.protocol.layout.LayoutCapture(io.yamsergey.dta.protocol.layout.Screen(1, 1, 1f), io.yamsergey.dta.protocol.layout.CaptureSource.SIDEKICK, emptyList())
+        server.captures.put(key, "emulator-5554", "com.example.shop", capture, at = 1)
+        assertNotNull(server.captures.get(key, "emulator-5554", "com.example.shop"))
+        fake.appEventFlow.emit(io.yamsergey.dta.protocol.ops.AppConnectionEvent("emulator-5554", "com.example.shop", "ended", null))
+        val deadline = System.currentTimeMillis() + 5_000
+        while (server.captures.get(key, "emulator-5554", "com.example.shop") != null && System.currentTimeMillis() < deadline) Thread.sleep(25)
+        assertNull(server.captures.get(key, "emulator-5554", "com.example.shop"))
+        http.close()
+    }
 }
