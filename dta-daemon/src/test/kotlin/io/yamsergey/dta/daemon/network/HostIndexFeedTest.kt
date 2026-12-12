@@ -282,17 +282,22 @@ class HostIndexFeedTest {
         assertEquals("r1-1:4", host.entry("r1-1:4").entry.id)
     }
 
-    /** D-190 (decision 2026-12-12): an entry only the app's journal still holds says so; one the host holds says nothing. */
+    /** D-190 (decision 2026-12-12): only an entry DTA's history once held and no longer does says it comes from the app's journal. */
     @Test
-    fun `an entry answered from the apps journal says that DTA's history does not hold it`() = runBlocking<Unit> {
+    fun `an entry deleted from DTA's history says it comes from the app's journal, a new one says nothing`() = runBlocking<Unit> {
         val app = FakeJournalApp()
         repeat(3) { http(app) }
         val host = index(app)
         assertNotNull(host.openFeed()?.subscription)
         assertNull(host.entry("r1-1:2").degraded, "held by the host: no statement")
-        http(app) // only the app has it
-        val fromApp = host.entry("r1-1:4")
-        assertTrue(fromApp.degraded.orEmpty().any { it.reason.contains("app's journal") && it.reason.contains("DTA's history") }, "${fromApp.degraded}")
+        http(app) // written by the app, its batch not here yet: normal flow
+        assertNull(host.entry("r1-1:4").degraded, "not copied yet is no warning")
+        val store = stores.last()
+        store.closeLiveEpochs(System.currentTimeMillis(), io.yamsergey.dta.protocol.network.EpochCloseReason.STORAGE_SWITCHED)
+        store.delete(io.yamsergey.dta.daemon.store.DeleteTarget.ClosedBefore(Long.MAX_VALUE), dryRun = false)
+        val gone = host.entry("r1-1:2")
+        assertTrue(gone.degraded.orEmpty().any { it.reason.contains("app's journal") && it.reason.contains("DTA's history") }, "${gone.degraded}")
+        assertNull(host.entry("r1-1:4").degraded, "still not copied: still no warning")
     }
 
     /** D-033 (as measured: the CLI asked for an id that is not an entry): the app's own lookup never holds the feed. */
