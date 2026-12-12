@@ -195,6 +195,15 @@ object Catalog {
         "timeline.events", "timeline.watch", "timeline.causes", "timeline.sequence", "state.current", "state.graph", "state.path",
     )
 
+    /** Feature 077 (FR-027): what an agent reads in every description whose answer shows the app's own values. */
+    private const val APP_VALUES_NOTE = "The app's values (state, arguments, extras, preferences, rows, text files) are masked while redaction for agents is on (the default; the answer's redaction says): [redacted len=N #fingerprint]; names, keys, types, ids and counts stay readable, and a binary file is not given. Writes by id take your values as you give them."
+
+    /** Feature 077: the operations whose answers show the app's values and are masked for agents. */
+    private val APP_VALUES_REDACTED = setOf(
+        "runtime.viewmodels", "runtime.viewmodel", "runtime.navigation", "runtime.activities", "runtime.heap.fields",
+        "data.prefs.read", "data.db.query", "data.files.read", "data.proto.read",
+    )
+
     /** Decision 2026-11-22: typo tolerance is asked for, never the default. */
     private val TYPOS = ParamSpec("typos", ParamType.BOOLEAN, "Search words and phrases also match one typo away, in words of 5+ letters (as typos:on in q); off by default: exact, case and separators ignored. body: text is always exact.")
 
@@ -913,9 +922,20 @@ object Catalog {
         ),
         OperationSpec(
             "runtime.viewmodels",
-            "The app's live ViewModels: class, key, owner, and their properties (StateFlow, LiveData, Compose State, fields) with values as JSON, and SavedStateHandle entries; editable ones are marked.",
+            "The app's live ViewModels: class, key, owner, and their properties (StateFlow, LiveData, Compose State, fields) and SavedStateHandle entries; editable ones are marked. Concise form (agents): each property in one line (`short`) with the `part` that opens it with runtime.viewmodel. Detailed form: values as JSON.",
             Scope.APP,
             listOf(ParamSpec("filter", ParamType.STRING, "Only ViewModels whose class name contains this.", positional = true)),
+        ),
+        OperationSpec(
+            "runtime.viewmodel",
+            "Open a ViewModel or a part of its state by the id runtime.viewmodels gives (`part`): a ViewModel id, or <id>/<property>/<path inside> (cart/items/3/price). The answer is detailed: the value to `depth` (default 2), and each child with its own part where there is more. A list or map opens a page by `offset` and `limit` and states its total; a long text opens a window of characters the same way.",
+            Scope.APP,
+            listOf(
+                ParamSpec("part", ParamType.STRING, "The ViewModel id or a part from runtime.viewmodels or from an opened part.", required = true, positional = true),
+                ParamSpec("depth", ParamType.INT, "Levels of the value to include (default 2)."),
+                ParamSpec("offset", ParamType.INT, "First item of a list or map, or first character of a text (default 0)."),
+                ParamSpec("limit", ParamType.INT, "Items (default 50) or characters (default 2000) to return."),
+            ),
         ),
         OperationSpec(
             "runtime.vm.set",
@@ -1007,6 +1027,7 @@ object Catalog {
                 ParamSpec("class", ParamType.STRING, "The class name as the snapshot shows it (com.example.Foo, byte[]).", required = true, positional = true),
                 ParamSpec("offset", ParamType.INT, "Skip this many instances (default 0)."),
                 ParamSpec("limit", ParamType.INT, "At most this many (default 50)."),
+                ParamSpec("subclasses", ParamType.BOOLEAN, "Also the instances of the class's subclasses (and of an interface's implementations); each instance then states its own class."),
             ),
             cliPathOverride = listOf("runtime", "heap", "instances"),
         ),
@@ -1067,6 +1088,7 @@ object Catalog {
             cliOnly = true,
         ),
     ).map(::withSharedParams).map { op -> if (op.name in REDACTED_FOR_AGENTS) op.copy(description = "${op.description} $REDACTION_NOTE") else op }
+        .map { op -> if (op.name in APP_VALUES_REDACTED) op.copy(description = "${op.description} $APP_VALUES_NOTE") else op }
 
     private val byName = all.associateBy { it.name }
 

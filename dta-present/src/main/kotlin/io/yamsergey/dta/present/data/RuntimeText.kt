@@ -8,7 +8,10 @@ import io.yamsergey.dta.protocol.data.NavDestinationInfo
 import io.yamsergey.dta.protocol.data.NavigationState
 import io.yamsergey.dta.protocol.data.RuntimeActivities
 import io.yamsergey.dta.protocol.data.ThreadList
+import io.yamsergey.dta.protocol.data.PropertyInfo
 import io.yamsergey.dta.protocol.data.ViewModelList
+import io.yamsergey.dta.protocol.data.ViewModelPart
+import kotlinx.serialization.json.JsonPrimitive
 
 /** Feature 028: the running process as text (CLI), from the results agents get as JSON. */
 object RuntimeText {
@@ -48,18 +51,45 @@ object RuntimeText {
     }
 
     fun viewModels(l: ViewModelList): String = buildString {
-        if (l.viewModels.isEmpty()) append("No ViewModels alive.")
+        if (l.viewModels.isEmpty()) append(l.note ?: "No ViewModels alive.")
         l.viewModels.forEachIndexed { i, vm ->
             if (i > 0) append("\n\n")
             append("${vm.className.substringAfterLast('.')}  ${vm.id}")
             vm.owner?.let { append("  ($it)") }
-            vm.properties.forEach { p -> append("\n  ${if (p.editable) "✎" else " "} ${p.path}  ${p.kind}  ${p.value}") }
+            vm.properties.forEach { p -> append("\n  ${if (p.editable) "✎" else " "} ${p.path}  ${p.kind}  ${shown(p)}") }
             vm.savedState?.let { saved ->
                 append("\n  saved state")
-                saved.forEach { p -> append("\n  ✎ ${p.path}  ${p.value}") }
+                saved.forEach { p -> append("\n  ✎ ${p.path}  ${shown(p)}") }
             }
         }
         l.completeness.forEach { append("\nDegraded: ${it.reason}") }
+    }
+
+    /** A property's value: the whole JSON (detailed), or its one line and the part that opens it (concise, 077). */
+    private fun shown(p: PropertyInfo): String = when {
+        p.value != null -> p.value.toString()
+        else -> (p.short ?: "") + (p.part?.let { "  [part $it]" } ?: "")
+    }
+
+    /** Feature 077: an opened ViewModel part: its line, its children each with the part that opens it, what is left. */
+    fun viewModelPart(p: ViewModelPart): String = buildString {
+        append(p.part).append("  ").append(p.short)
+        val offset = p.offset
+        if (p.total != null && offset != null) {
+            val shownCount = if (p.children.isNotEmpty()) p.children.size else (p.value as? JsonPrimitive)?.content?.length ?: 0
+            val unit = if (p.children.isEmpty() && p.value is JsonPrimitive) "characters" else "items"
+            append("  $unit $offset..${offset + shownCount - 1} of ${p.total}")
+        }
+        p.className?.let { append("\n  class $it") }
+        p.key?.let { append("\n  key $it") }
+        p.owner?.let { append("\n  owner $it") }
+        if (p.children.isEmpty() && p.value != null) append("\n").append(p.value.toString())
+        p.children.forEach { c ->
+            append("\n  ${if (c.editable) "✎ " else ""}${c.name ?: c.path}  ${c.short ?: c.value?.toString() ?: ""}")
+            c.part?.let { append("  [part $it]") }
+        }
+        p.note?.let { append("\n").append(it) }
+        p.omitted.sumOf { it.count ?: 0 }.takeIf { it > 0 }?.let { n -> append("\n$n more ${if (p.children.isEmpty()) "characters" else "items"}; ${p.how}") }
     }
 
     fun memory(m: MemoryState): String = "Java heap ${Units.bytes(m.javaUsedBytes)} of ${Units.bytes(m.javaMaxBytes)} · native ${Units.bytes(m.nativeAllocatedBytes)}" +

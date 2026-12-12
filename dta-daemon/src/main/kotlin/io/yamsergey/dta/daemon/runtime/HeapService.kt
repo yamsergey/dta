@@ -15,7 +15,7 @@ import io.yamsergey.dta.protocol.data.HeapFieldsAnswer
 import io.yamsergey.dta.protocol.data.HeapFieldsRead
 import io.yamsergey.dta.protocol.data.HeapInstancesAnswer
 import io.yamsergey.dta.protocol.data.HeapInstancesPage
-import io.yamsergey.dta.protocol.data.HeapRedaction
+import io.yamsergey.dta.protocol.data.ValueRedaction
 import io.yamsergey.dta.protocol.data.HeapWalk
 import io.yamsergey.dta.protocol.network.RedactionInfo
 import kotlin.time.Duration.Companion.milliseconds
@@ -23,7 +23,7 @@ import kotlin.time.Duration.Companion.milliseconds
 /** The sidekick's two heap methods, as the service needs them. */
 interface HeapSidekick {
     suspend fun run(): HeapRunInfo
-    suspend fun instances(className: String, offset: Int, limit: Int): HeapInstancesPage
+    suspend fun instances(className: String, offset: Int, limit: Int, subclasses: Boolean = false): HeapInstancesPage
     suspend fun fields(instance: Long, values: Boolean): HeapFieldsRead
     suspend fun walk(maxPauseMs: Long, gc: Boolean, timeout: kotlin.time.Duration): HeapWalk
 }
@@ -110,11 +110,11 @@ class HeapService(private val store: HeapSnapshotStore = HeapSnapshotStore()) {
     }
 
     /** Live instances of [className] at this call; never takes a snapshot, never needs one. */
-    suspend fun instances(app: String, sidekick: HeapSidekick, className: String, offset: Int?, limit: Int?): HeapInstancesAnswer {
+    suspend fun instances(app: String, sidekick: HeapSidekick, className: String, offset: Int?, limit: Int?, subclasses: Boolean = false): HeapInstancesAnswer {
         require(className.isNotBlank()) { "give a class name" }
         require(offset == null || offset >= 0) { "offset must not be negative" }
         require(limit == null || limit in 1..1000) { "limit is 1 to 1000" }
-        val page = sidekick.instances(className, offset ?: 0, limit ?: 50)
+        val page = sidekick.instances(className, offset ?: 0, limit ?: 50, subclasses)
         page.refusal?.let { throw HeapRefusal(it) }
         return HeapInstancesAnswer(
             page.className, page.total, page.offset, page.instances,
@@ -131,7 +131,7 @@ class HeapService(private val store: HeapSnapshotStore = HeapSnapshotStore()) {
         if (!values) f = f.copy(fields = f.fields.map { it.copy(value = null) })
         var info: RedactionInfo? = null
         if (redact) {
-            if (values) HeapRedaction.apply(f).let { (masked, i) -> f = masked; info = i } else info = RedactionInfo()
+            if (values) ValueRedaction.heapFields(f).let { (masked, i) -> f = masked; info = i } else info = RedactionInfo()
         }
         val note = when {
             !values -> "Field values are not shown unless asked for (values); names, types and the lengths of strings and arrays are."

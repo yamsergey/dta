@@ -285,31 +285,40 @@ class OperationDispatcher(
         // Feature 027: the app's stores.
         "data.list" to { c -> encode(io.yamsergey.dta.protocol.data.StoreList.serializer(), ops.data(c.device, c.app).list()) },
         "data.db.schema" to { c -> encode(io.yamsergey.dta.protocol.data.DbSchema.serializer(), ops.data(c.device, c.app).schema(c.forward())) },
-        "data.db.query" to { c -> encode(io.yamsergey.dta.protocol.data.QueryPage.serializer(), ops.data(c.device, c.app).query(c.forward())) },
+        "data.db.query" to { c -> dbQuery(c) },
         "data.db.exec" to { c -> encode(io.yamsergey.dta.daemon.data.DbExecOutcome.serializer(), ops.data(c.device, c.app).exec(c.forward())) },
-        "data.prefs.read" to { c -> encode(io.yamsergey.dta.protocol.data.PrefsContent.serializer(), ops.data(c.device, c.app).prefsRead(c.forward())) },
+        "data.prefs.read" to { c ->
+            val page = ops.data(c.device, c.app).prefsRead(c.forward())
+            if (c.redact) io.yamsergey.dta.protocol.data.ValueRedaction.prefs(page).let { (m, i) -> withRedaction(encode(io.yamsergey.dta.protocol.data.PrefsContent.serializer(), m), i) }
+            else encode(io.yamsergey.dta.protocol.data.PrefsContent.serializer(), page)
+        },
         "data.prefs.set" to { c -> encode(io.yamsergey.dta.protocol.data.DataWriteResult.serializer(), ops.data(c.device, c.app).prefsSet(c.forward())) },
         "data.prefs.remove" to { c -> encode(io.yamsergey.dta.protocol.data.DataWriteResult.serializer(), ops.data(c.device, c.app).prefsRemove(c.forward())) },
-        "data.proto.read" to { c -> encode(io.yamsergey.dta.protocol.data.ProtoContent.serializer(), ops.data(c.device, c.app).protoRead(c.required("store"), c.string("type"))) },
+        "data.proto.read" to { c ->
+            val proto = ops.data(c.device, c.app).protoRead(c.required("store"), c.string("type"))
+            if (c.redact) io.yamsergey.dta.protocol.data.ValueRedaction.proto(proto).let { (m, i) -> withRedaction(encode(io.yamsergey.dta.protocol.data.ProtoContent.serializer(), m), i) }
+            else encode(io.yamsergey.dta.protocol.data.ProtoContent.serializer(), proto)
+        },
         "data.proto.write" to { c ->
             encode(io.yamsergey.dta.protocol.data.DataWriteResult.serializer(), ops.data(c.device, c.app).protoWrite(c.required("store"), c.required("type"), c.required("json")))
         },
         "data.files.list" to { c -> encode(io.yamsergey.dta.protocol.data.FileListing.serializer(), ops.data(c.device, c.app).filesList(c.forward())) },
-        "data.files.read" to { c -> encode(io.yamsergey.dta.protocol.data.FileContent.serializer(), ops.data(c.device, c.app).filesRead(c.required("path"), c.string("output"))) },
+        "data.files.read" to { c -> filesRead(c) },
         "data.files.write" to { c ->
             encode(io.yamsergey.dta.protocol.data.DataWriteResult.serializer(), ops.data(c.device, c.app).filesWrite(c.required("path"), c.string("text"), c.string("base64"), c.string("input")))
         },
         "data.files.mkdir" to { c -> encode(io.yamsergey.dta.protocol.data.DataWriteResult.serializer(), ops.data(c.device, c.app).mkdir(c.required("path"))) },
         "data.files.delete" to { c -> encode(io.yamsergey.dta.protocol.data.DataWriteResult.serializer(), ops.data(c.device, c.app).delete(c.required("path"))) },
         // Feature 028: the running process.
-        "runtime.activities" to { c -> rt(c, "runtime_activities", io.yamsergey.dta.protocol.data.RuntimeActivities.serializer()) },
-        "runtime.navigation" to { c -> rt(c, "runtime_navigation", io.yamsergey.dta.protocol.data.NavigationState.serializer()) },
+        "runtime.activities" to { c -> rtMasked(c, "runtime_activities", io.yamsergey.dta.protocol.data.RuntimeActivities.serializer(), io.yamsergey.dta.protocol.data.ValueRedaction::activities) },
+        "runtime.navigation" to { c -> rtMasked(c, "runtime_navigation", io.yamsergey.dta.protocol.data.NavigationState.serializer(), io.yamsergey.dta.protocol.data.ValueRedaction::navigation) },
         "runtime.navigate" to { c ->
             if (c.string("route") == null && c.string("uri") == null) invalid("give a route or uri")
             rt(c, "runtime_navigate", io.yamsergey.dta.protocol.data.DataWriteResult.serializer())
         },
         "runtime.back" to { c -> rt(c, "runtime_back", io.yamsergey.dta.protocol.data.DataWriteResult.serializer()) },
-        "runtime.viewmodels" to { c -> rt(c, "runtime_viewmodels", io.yamsergey.dta.protocol.data.ViewModelList.serializer()) },
+        "runtime.viewmodels" to { c -> viewModels(c) },
+        "runtime.viewmodel" to { c -> rtMasked(c, "runtime_viewmodel", io.yamsergey.dta.protocol.data.ViewModelPart.serializer(), io.yamsergey.dta.protocol.data.ValueRedaction::viewModelPart) },
         "runtime.vm.set" to { c -> rt(c, "runtime_vm_set", io.yamsergey.dta.protocol.data.DataWriteResult.serializer()) },
         "runtime.saved.set" to { c -> rt(c, "runtime_saved_set", io.yamsergey.dta.protocol.data.DataWriteResult.serializer()) },
         "runtime.memory" to { c -> rt(c, "runtime_memory", io.yamsergey.dta.protocol.data.MemoryState.serializer()) },
@@ -326,9 +335,7 @@ class OperationDispatcher(
                 heapArgs { heap.compare(c.app, c.required("a"), c.required("b"), c.string("origin"), c.string("package"), c.long("top")?.toInt(), heapSidekick(c)) },
             )
         },
-        "runtime.heap.instances" to { c ->
-            encode(io.yamsergey.dta.protocol.data.HeapInstancesAnswer.serializer(), heapArgs { heap.instances(c.app, heapSidekick(c), c.required("class"), c.long("offset")?.toInt(), c.long("limit")?.toInt()) })
-        },
+        "runtime.heap.instances" to { c -> heapInstances(c) },
         "runtime.heap.fields" to { c ->
             // Feature 072: who is redacted is the connection's kind and the agents' setting (c.redact), never the call.
             encode(io.yamsergey.dta.protocol.data.HeapFieldsAnswer.serializer(), heapArgs { heap.fields(c.app, heapSidekick(c), c.long("instance") ?: invalid("give instance"), c.bool("values"), c.redact) })
@@ -665,9 +672,9 @@ class OperationDispatcher(
     private fun heapSidekick(c: Call) = object : io.yamsergey.dta.daemon.runtime.HeapSidekick {
         private val data = ops.data(c.device, c.app)
         override suspend fun run() = data.runtime("runtime_heap_run", io.yamsergey.dta.protocol.data.HeapRunInfo.serializer(), JsonObject(emptyMap()))
-        override suspend fun instances(className: String, offset: Int, limit: Int) = data.runtime(
+        override suspend fun instances(className: String, offset: Int, limit: Int, subclasses: Boolean) = data.runtime(
             "runtime_heap_instances", io.yamsergey.dta.protocol.data.HeapInstancesPage.serializer(),
-            buildJsonObject { put("class", className); put("offset", offset); put("limit", limit) },
+            buildJsonObject { put("class", className); put("offset", offset); put("limit", limit); put("subclasses", subclasses) },
         )
         override suspend fun fields(instance: Long, values: Boolean) = data.runtime(
             "runtime_heap_fields", io.yamsergey.dta.protocol.data.HeapFieldsRead.serializer(),
@@ -685,11 +692,99 @@ class OperationDispatcher(
         private val REDACTING = setOf(
             "network.list", "network.search", "network.entry", "network.body", "network.export", "links.list", "links.entry",
             "runtime.heap.fields", "timeline.events", "timeline.causes", "timeline.sequence", "state.current", "state.graph", "state.path",
+            // 077 FR-027: the app's own values.
+            "runtime.viewmodels", "runtime.viewmodel", "runtime.navigation", "runtime.activities",
+            "data.prefs.read", "data.db.query", "data.files.read", "data.proto.read",
         )
 
         /** What a client other than the plugin is told when it tries to change the agents' setting. */
         const val STORAGE_SETTING_TEXT = "Only the DTA plugin can change where history is kept (Settings › Tools › DTA › Network history)."
         const val AGENTS_SETTING_TEXT = "changed from the plugin's settings (Agents/MCP)"
+    }
+
+    /** 077 D1: the listing in the call's form (concise for agents), `fields` chosen, or the whole listing in a file (`output`). */
+    private suspend fun viewModels(c: Call): JsonElement {
+        val file = c.params["output"] != null
+        val forward = JsonObject(c.forward().filterKeys { it != "output" && it != "fields" } + ("form" to JsonPrimitive(if (file) io.yamsergey.dta.protocol.answers.AnswerForm.DETAILED else c.form)))
+        val raw = ops.data(c.device, c.app).runtime("runtime_viewmodels", io.yamsergey.dta.protocol.data.ViewModelList.serializer(), forward)
+        val (list, info) = if (c.redact) io.yamsergey.dta.protocol.data.ValueRedaction.viewModels(raw) else raw to null
+        val redaction = info?.let { DtaJson.encodeToJsonElement(io.yamsergey.dta.protocol.network.RedactionInfo.serializer(), it) }
+        if (file) {
+            val header = buildJsonObject { put("op", "runtime.viewmodels"); put("device", c.device); put("app", c.app); put("time", java.time.Instant.now().toString()) }
+            return try {
+                io.yamsergey.dta.daemon.runtime.RuntimeAnswers.viewModelsFile(runtimeFiles, c.string("output"), header, list, redaction?.let { buildJsonObject { put("redaction", it) } } ?: JsonObject(emptyMap()))
+            } catch (e: IllegalArgumentException) { invalid(e.message ?: "the file cannot be written") }
+        }
+        return io.yamsergey.dta.daemon.runtime.RuntimeAnswers.viewModels(list, c.strings("fields"), c.string("filter"), redaction)
+    }
+
+    /** 077 E1: the live instances (subclasses when asked), `fields` chosen, or the page written whole to a file (`output`). */
+    private suspend fun heapInstances(c: Call): JsonElement {
+        val answer = heapArgs { heap.instances(c.app, heapSidekick(c), c.required("class"), c.long("offset")?.toInt(), c.long("limit")?.toInt(), c.bool("subclasses")) }
+        if (c.params["output"] != null) {
+            val header = buildJsonObject { put("op", "runtime.heap.instances"); put("device", c.device); put("app", c.app); put("time", java.time.Instant.now().toString()); put("class", answer.className); put("total", answer.total) }
+            return try {
+                io.yamsergey.dta.daemon.runtime.RuntimeAnswers.heapInstancesFile(runtimeFiles, c.string("output"), header, answer)
+            } catch (e: IllegalArgumentException) { invalid(e.message ?: "the file cannot be written") }
+        }
+        return io.yamsergey.dta.daemon.runtime.RuntimeAnswers.heapInstances(answer, c.strings("fields"))
+    }
+
+    private val runtimeFiles = io.yamsergey.dta.daemon.files.AnswerFile()
+
+    private fun withRedaction(answer: JsonElement, info: io.yamsergey.dta.protocol.network.RedactionInfo): JsonElement =
+        JsonObject((answer as JsonObject) + ("redaction" to DtaJson.encodeToJsonElement(io.yamsergey.dta.protocol.network.RedactionInfo.serializer(), info)))
+
+    /** 077 F1: a runtime read whose values are masked for agents (the plugin's connection reads them as they are). */
+    private suspend fun <T> rtMasked(c: Call, method: String, s: KSerializer<T>, mask: (T) -> Pair<T, io.yamsergey.dta.protocol.network.RedactionInfo>): JsonElement {
+        val value = ops.data(c.device, c.app).runtime(method, s, c.forward())
+        if (!c.redact) return encode(s, value)
+        val (masked, info) = mask(value)
+        return withRedaction(encode(s, masked), info)
+    }
+
+    /** 077 F1: rows masked for agents; `output` writes the whole (masked) result as JSON Lines, one row a line. */
+    private suspend fun dbQuery(c: Call): JsonElement {
+        val page = ops.data(c.device, c.app).query(JsonObject(c.forward().filterKeys { it != "output" && it != "fields" }))
+        val (shown, info) = if (c.redact) io.yamsergey.dta.protocol.data.ValueRedaction.query(page) else page to null
+        val answer = encode(io.yamsergey.dta.protocol.data.QueryPage.serializer(), shown)
+        val withInfo = info?.let { withRedaction(answer, it) } ?: answer
+        if (c.params["output"] == null) return withInfo
+        val header = buildJsonObject {
+            put("op", "data.db.query"); put("device", c.device); put("app", c.app); put("time", java.time.Instant.now().toString())
+            put("store", shown.store); put("columns", kotlinx.serialization.json.JsonArray(shown.columns.map { JsonPrimitive(it) })); shown.total?.let { put("total", it) }
+            info?.let { put("redaction", DtaJson.encodeToJsonElement(io.yamsergey.dta.protocol.network.RedactionInfo.serializer(), it)) }
+        }
+        val target = try {
+            runtimeFiles.writeLines(c.string("output"), "data.db.query", header, shown.rows.asSequence().map { row -> encode(ListSerializer(io.yamsergey.dta.protocol.data.Cell.serializer()), row) })
+        } catch (e: IllegalArgumentException) { invalid(e.message ?: "the file cannot be written") }
+        return buildJsonObject {
+            put("file", DtaJson.encodeToJsonElement(io.yamsergey.dta.protocol.answers.FileTarget.serializer(), target))
+            put("store", shown.store); put("columns", kotlinx.serialization.json.JsonArray(shown.columns.map { JsonPrimitive(it) }))
+            shown.total?.let { put("total", it) }
+            (withInfo as JsonObject)["redaction"]?.let { put("redaction", it) }
+        }
+    }
+
+    /** 077 F1: for agents with masking on, a text file is one masked value, a binary file is not given, in the answer or in `output`. */
+    private suspend fun filesRead(c: Call): JsonElement {
+        val data = ops.data(c.device, c.app)
+        val path = c.required("path")
+        if (!c.redact) return encode(io.yamsergey.dta.protocol.data.FileContent.serializer(), data.filesRead(path, c.string("output")))
+        val content = try {
+            data.filesRead(path, null)
+        } catch (e: InvalidParamsException) {
+            invalid("masked: $path is too large to mask (text files up to 1 MiB are given to agents while values are masked); the plugin reads it")
+        }
+        if (content.text == null) invalid("masked: binary file $path is not given to agents while values are masked (a binary file cannot be masked); the plugin reads it, or turn redaction for agents off in the plugin's settings")
+        val (masked, info) = io.yamsergey.dta.protocol.data.ValueRedaction.fileText(content)
+        val shown = if (c.string("output") == null) masked else {
+            val target = try {
+                runtimeFiles.write(c.string("output"), "data.files.read", "txt", masked.text!!.toByteArray(Charsets.UTF_8))
+            } catch (e: IllegalArgumentException) { invalid(e.message ?: "the file cannot be written") }
+            io.yamsergey.dta.protocol.data.FileContent(path, target.sizeBytes, output = target.path, sha256 = target.sha256)
+        }
+        return withRedaction(encode(io.yamsergey.dta.protocol.data.FileContent.serializer(), shown), info)
     }
 
     private suspend fun <T> rt(c: Call, method: String, s: KSerializer<T>): JsonElement = encode(s, ops.data(c.device, c.app).runtime(method, s, c.forward()))

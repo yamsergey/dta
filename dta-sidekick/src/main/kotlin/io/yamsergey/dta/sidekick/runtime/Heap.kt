@@ -81,13 +81,13 @@ internal class Heap(private val context: Context, private val runtime: Runtime) 
     }
 
     /** The live instances of [className] now, with persistent ids, paged in id order. */
-    fun instances(className: String, offset: Int, limit: Int): io.yamsergey.dta.protocol.data.HeapInstancesPage {
+    fun instances(className: String, offset: Int, limit: Int, subclasses: Boolean = false): io.yamsergey.dta.protocol.data.HeapInstancesPage {
         fun refused(why: String) = io.yamsergey.dta.protocol.data.HeapInstancesPage(className, 0, offset, emptyList(), why)
         if (!HookAttach.attached) return refused("the heap cannot be read: ${HookAttach.reason ?: "the DTA agent is not attached"}")
         if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) return refused("the heap is never read on the main thread")
         val cls = HeapClassNames.resolve(className, context.classLoader)
             ?: return refused("no class '$className' is loaded in the app; use the name as a snapshot shows it (arrays as byte[])")
-        val flat = NativeAgent.nativeHeapInstanceIds(cls) ?: return refused("the runtime refused to list the instances of $className")
+        val flat = NativeAgent.nativeHeapInstanceIds(cls, subclasses) ?: return refused("the runtime refused to list the instances of $className")
         val sizes = HashMap<Long, Long>(flat.size / 2)
         for (i in 0 until flat.size / 2) sizes[flat[2 * i]] = flat[2 * i + 1]
         val ids = HeapInstancePaging.page(sizes.keys.toLongArray(), offset, limit)
@@ -95,7 +95,7 @@ internal class Heap(private val context: Context, private val runtime: Runtime) 
         val links = runtime.heapLinks(objects.toList())
         val instances = ids.indices.mapNotNull { i ->
             val o = objects[i] ?: return@mapNotNull null
-            io.yamsergey.dta.protocol.data.HeapInstance(ids[i], HeapRows.className(o.javaClass), sizes.getValue(ids[i]), links[i].first, links[i].second)
+            HeapRows.className(o.javaClass).let { own -> io.yamsergey.dta.protocol.data.HeapInstance(ids[i], own, sizes.getValue(ids[i]), links[i].first, links[i].second, klass = own.takeIf { subclasses }) }
         }
         return io.yamsergey.dta.protocol.data.HeapInstancesPage(HeapRows.className(cls), sizes.size, offset, instances)
     }
@@ -106,8 +106,8 @@ internal class Heap(private val context: Context, private val runtime: Runtime) 
         if (!HookAttach.attached) return refused("the heap cannot be read: ${HookAttach.reason ?: "the DTA agent is not attached"}")
         if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) return refused("the heap is never read on the main thread")
         val obj = NativeAgent.nativeHeapObjects(longArrayOf(instance))?.firstOrNull()
-            ?: return refused("instance $instance is gone, or was never given: ids last while the object lives; list the class again")
-        return io.yamsergey.dta.protocol.data.HeapFieldsRead(fields = HeapFieldReader.read(obj, instance, values))
+            ?: return refused(HeapIds.whyGone(instance, NativeAgent.nativeHeapEpoch()))
+        return io.yamsergey.dta.protocol.data.HeapFieldsRead(fields = HeapFieldReader.read(obj, instance, values) { objs -> NativeAgent.nativeHeapIdsOf(objs.toTypedArray()) })
     }
 
     companion object {

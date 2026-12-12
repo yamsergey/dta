@@ -66,6 +66,7 @@ object HeapText {
             if (x.declaredIn != f.className) append("  (${x.declaredIn})")
             x.length?.let { append("  length $it") }
             x.value?.let { append("  = ").append(it.toString()) }
+            x.ref?.let { append("  -> $it ${x.refClass ?: ""}".trimEnd()) }
         }
         f.notes.forEach { append("\n").append(it) }
         a.redaction?.let { r ->

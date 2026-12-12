@@ -35,7 +35,17 @@ internal class RuntimeMethods(context: Context) {
         register("runtime_navigation") { _ -> encode(NavigationState.serializer(), runtime.navigation()) }
         register("runtime_navigate") { c -> write("navigation", runtime.navigate(c.str("route"), c.str("uri"), c.str("host")), "navigate") }
         register("runtime_back") { c -> write("navigation", runtime.back(c.str("host")), "back") }
-        register("runtime_viewmodels") { c -> encode(ViewModelList.serializer(), runtime.viewModels(c.str("filter"))) }
+        register("runtime_viewmodels") { c -> encode(ViewModelList.serializer(), runtime.viewModels(c.str("filter"), c.str("form") == "concise")) }
+        register("runtime_viewmodel") { c ->
+            fun int(name: String) = (c.params?.get(name) as? JsonPrimitive)?.content?.toIntOrNull()
+            val depth = int("depth") ?: ValueParts.DEFAULT_DEPTH
+            val offset = int("offset") ?: 0
+            val limit = int("limit")
+            if (depth < 1) throw InvalidParamsException("depth is 1 or more (levels of the value to include)")
+            if (offset < 0) throw InvalidParamsException("offset must not be negative")
+            if (limit != null && limit < 1) throw InvalidParamsException("limit is 1 or more")
+            encode(io.yamsergey.dta.protocol.data.ViewModelPart.serializer(), runtime.viewModel(c.required("part"), depth, offset, limit))
+        }
         register("runtime_vm_set") { c -> write("viewmodel ${c.required("viewModel")}", runtime.setProperty(c.required("viewModel"), c.required("path"), c.json("value")), "vm.set") }
         register("runtime_saved_set") { c -> write("viewmodel ${c.required("viewModel")}", runtime.setSaved(c.required("viewModel"), c.required("key"), c.json("value")), "saved.set") }
         register("runtime_memory") { c ->
@@ -52,7 +62,7 @@ internal class RuntimeMethods(context: Context) {
         register("runtime_heap_instances") { c ->
             val limit = (c.params?.get("limit") as? JsonPrimitive)?.content?.toIntOrNull() ?: 50
             val offset = (c.params?.get("offset") as? JsonPrimitive)?.content?.toIntOrNull() ?: 0
-            encode(io.yamsergey.dta.protocol.data.HeapInstancesPage.serializer(), heap.instances(c.required("class"), offset, limit))
+            encode(io.yamsergey.dta.protocol.data.HeapInstancesPage.serializer(), heap.instances(c.required("class"), offset, limit, c.bool("subclasses") ?: false))
         }
         register("runtime_heap_fields") { c ->
             val id = c.str("instance")?.toLongOrNull() ?: throw InvalidParamsException("missing instance")

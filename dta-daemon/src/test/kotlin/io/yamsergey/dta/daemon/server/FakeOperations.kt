@@ -285,7 +285,11 @@ open class FakeOperations : DaemonOperations {
         on?.let { timelineOn = it }
         return io.yamsergey.dta.protocol.timeline.TimelineSwitch(timelineOn, timelineOn)
     }
-    override fun data(serial: String, pkg: String): io.yamsergey.dta.daemon.data.DataService = throw UnsupportedOperationException("app data")
+    /** 077: the app's sidekick for `data.*` and `runtime.*`; none by default. */
+    var sidekick: FakeSidekick? = null
+    override fun data(serial: String, pkg: String): io.yamsergey.dta.daemon.data.DataService = sidekick?.let { app ->
+        io.yamsergey.dta.daemon.data.DataService(pkg, io.yamsergey.dta.daemon.network.proto.SchemaRegistry(Files.createTempDirectory("schemas").toFile())) { app }
+    } ?: throw UnsupportedOperationException("app data")
 
     // Feature 060: browser capture switches kept in memory.
     var webSwitch = io.yamsergey.dta.protocol.web.WebSwitch(webview = false, customTabs = false)

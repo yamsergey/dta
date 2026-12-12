@@ -23,6 +23,8 @@ import io.yamsergey.dta.protocol.data.ThreadInfo
 import io.yamsergey.dta.protocol.data.ThreadList
 import io.yamsergey.dta.protocol.data.ViewModelInfo
 import io.yamsergey.dta.protocol.data.ViewModelList
+import io.yamsergey.dta.protocol.data.ViewModelPart
+import kotlinx.serialization.json.JsonObject
 import io.yamsergey.dta.protocol.rpc.DegradationMarker
 import io.yamsergey.dta.protocol.rpc.InvalidParamsException
 import io.yamsergey.dta.sidekick.data.LiveObjects
@@ -49,7 +51,7 @@ internal class Runtime(private val context: Context) {
             val state = lifecycleState(a)
                 ?: when { a.isDestroyed -> "destroyed"; stopped -> "stopped"; paused -> "paused"; else -> "resumed" }
             val (fragments, note) = fragments(a)
-            ActivityInfo(id(a), a.javaClass.name, state, a.taskId, a.hasWindowFocus(), a.intent?.let { describe(it) }, fragments, note)
+            ActivityInfo(id(a), a.javaClass.name, state, a.taskId, a.hasWindowFocus(), a.intent?.let { describe(it) }, a.intent?.let { extras(it) }.orEmpty(), fragments, note)
         })
     }
 
@@ -57,6 +59,12 @@ internal class Runtime(private val context: Context) {
     private fun lifecycleState(owner: Any): String? = runCatching {
         (Reflect.call(Reflect.call(owner, "getLifecycle")!!, "getCurrentState") as Enum<*>).name.lowercase()
     }.getOrNull()
+
+    /** Feature 077: the intent's extras, each value as text; one that cannot be read (a custom Parcelable) is named so. */
+    private fun extras(i: android.content.Intent): Map<String, String> = runCatching {
+        val b = i.extras ?: return emptyMap()
+        b.keySet().associateWith { k -> runCatching { @Suppress("DEPRECATION") b.get(k).toString().take(200) }.getOrDefault("(unreadable)") }
+    }.getOrDefault(emptyMap())
 
     private fun describe(i: android.content.Intent) = listOfNotNull(i.action, i.data?.toString(), i.component?.shortClassName).joinToString(" ")
 
@@ -200,14 +208,67 @@ internal class Runtime(private val context: Context) {
 
     private fun viewModelObjects(): List<Any>? = LiveObjects.of("androidx.lifecycle.ViewModel", loader)
 
-    fun viewModels(filter: String?): ViewModelList {
+    fun viewModels(filter: String?, concise: Boolean = false): ViewModelList {
         val vms = viewModelObjects() ?: return ViewModelList(emptyList(), listOf(DegradationMarker(NAME, "ViewModels cannot be found: ${LiveObjects.reason}")))
         val (keys, owners) = owners()
         return ViewModelList(vms.filter { filter == null || it.javaClass.name.contains(filter, ignoreCase = true) }.map { vm ->
-            val (props, saved) = properties(vm)
+            val (props, saved) = properties(vm, if (concise) id(vm) else null)
             ViewModelInfo(id(vm), vm.javaClass.name, keys[vm], owners[vm], props, saved)
         })
     }
+
+    /**
+     * Feature 077 (R8): a ViewModel, or one of its properties or what is inside, opened by [part] (`<vmId>/<name>/…`), detailed.
+     * The saved state is the part `<vmId>/savedState` unless a property is named so.
+     */
+    fun viewModel(part: String, depth: Int, offset: Int, limit: Int?): ViewModelPart {
+        val names = ValueParts.split(part)
+        val vmId = names.first()
+        val vm = viewModel(vmId)
+        if (names.size == 1) {
+            val (props, saved) = properties(vm, vmId)
+            val (keys, owners) = owners()
+            val children = props + listOfNotNull(saved?.let {
+                PropertyInfo("savedState", "savedstate", "SavedStateHandle", null, false, name = "savedState", short = "SavedStateHandle (${it.size})", part = "$vmId/savedState")
+            })
+            return ViewModelPart(
+                vmId, vm.javaClass.simpleName, vm.javaClass.simpleName, "viewmodel", "${vm.javaClass.simpleName} (${children.size} properties)",
+                children = children, className = vm.javaClass.name, key = keys[vm], owner = owners[vm],
+            )
+        }
+        val first = names[1]
+        val all = props(vm)
+        val prop = all.firstOrNull { it.name == first }
+        val rest = names.drop(2)
+        if (prop == null) {
+            val handle = all.firstNotNullOfOrNull { p -> p.value?.takeIf { Values.isA(it.javaClass, "androidx.lifecycle.SavedStateHandle") } }
+            if (first == "savedState" && handle != null) {
+                val keys = (Reflect.call(handle, "keys") as Set<*>).map { it.toString() }
+                if (rest.isEmpty()) {
+                    val children = keys.map { k -> ValueParts.concise(vmId, k, "savedstate", Reflect.call(handle, "get", k), listOf("savedState", k), editable = true).copy(path = k) }
+                    return ViewModelPart(
+                        "$vmId/savedState", "savedState", "SavedStateHandle", "savedstate", "SavedStateHandle (${keys.size})", children = children, total = keys.size,
+                        value = JsonObject(keys.associateWith { k -> JsonPrimitive(ValueParts.short(Reflect.call(handle, "get", k)).text) }),
+                    )
+                }
+                val key = rest.first()
+                if (key !in keys) throw InvalidParamsException("no saved-state key '$key' in ${vm.javaClass.simpleName} (it has ${keys.joinToString()})")
+                val value = ValueParts.resolve(Reflect.call(handle, "get", key), rest.drop(1))
+                return ValueParts.open(value, part, rest.last(), depth, offset, window(value, limit), kind = "savedstate", editable = rest.size == 1)
+            }
+            throw InvalidParamsException("${vm.javaClass.simpleName} has no property '$first' (it has ${all.joinToString { it.name }}${if (handle != null) ", savedState" else ""}); open $vmId for its properties")
+        }
+        val v = prop.value
+        val holder = v?.let { Values.holder(it) }
+        if (holder == null && Values.isReference(v)) throw InvalidParamsException("${prop.name} is a reference to an object the ViewModel uses (${v!!.javaClass.name}): DTA shows it by its class; runtime.heap.instances reads such an object")
+        val kind = holder?.first ?: "field"
+        val value = ValueParts.resolve(v, rest)
+        val editable = rest.isEmpty() && (if (holder != null) Values.isA(v.javaClass, MUTABLE[kind]!!) else !Modifier.isFinal(prop.field.modifiers))
+        return ValueParts.open(value, part, rest.lastOrNull() ?: prop.name, depth, offset, window(value, limit), kind = if (rest.isEmpty()) kind else "field", editable = editable)
+    }
+
+    /** A text opens in windows of characters, anything else in pages of items. */
+    private fun window(value: Any?, limit: Int?): Int = limit ?: if (ValueParts.unwrap(value) is CharSequence) ValueParts.TEXT_WINDOW else ValueParts.PAGE
 
     /** Each ViewModel's key in its store and who owns the store (activity / back-stack entry / fragment). */
     private fun owners(): Pair<Map<Any, String>, Map<Any, String>> {
@@ -263,11 +324,12 @@ internal class Runtime(private val context: Context) {
         return out
     }
 
-    private fun properties(vm: Any): Pair<List<PropertyInfo>, List<PropertyInfo>?> {
+    /** [conciseFor] is the ViewModel's id for the concise form (a line and a part per property, no value), null for the detailed one. */
+    private fun properties(vm: Any, conciseFor: String? = null): Pair<List<PropertyInfo>, List<PropertyInfo>?> {
         var saved: List<PropertyInfo>? = null
         val list = props(vm).mapNotNull { p ->
             val v = p.value
-            if (v != null && Values.isA(v.javaClass, "androidx.lifecycle.SavedStateHandle")) { saved = savedState(v); return@mapNotNull null }
+            if (v != null && Values.isA(v.javaClass, "androidx.lifecycle.SavedStateHandle")) { saved = savedState(v, conciseFor); return@mapNotNull null }
             val holder = v?.let { Values.holder(it) }
             if (holder != null) {
                 val (kind, inner) = holder
@@ -279,25 +341,36 @@ internal class Runtime(private val context: Context) {
                     cut != null -> "shown cut ($cut): set a field inside it by path (${p.name}.field), not the whole value"
                     else -> null
                 }
-                PropertyInfo(p.name, kind, inner?.javaClass?.simpleName ?: "null", json, mutable && cut == null, note)
+                if (conciseFor != null) ValueParts.concise(conciseFor, p.name, kind, inner, editable = mutable && cut == null, note = note).copy(type = inner?.javaClass?.simpleName ?: "null")
+                else PropertyInfo(p.name, kind, inner?.javaClass?.simpleName ?: "null", json, mutable && cut == null, note, name = p.name)
             } else if (Values.isReference(v)) {
-                PropertyInfo(p.name, "reference", v!!.javaClass.simpleName.ifEmpty { v.javaClass.name }, kotlinx.serialization.json.JsonPrimitive(v.javaClass.name), false,
-                    "a reference to an object the ViewModel uses (a repository, client, context): shown by its class, not serialized")
+                PropertyInfo(
+                    p.name, "reference", v!!.javaClass.simpleName.ifEmpty { v.javaClass.name },
+                    kotlinx.serialization.json.JsonPrimitive(v.javaClass.name).takeIf { conciseFor == null }, false,
+                    "a reference to an object the ViewModel uses (a repository, client, context): shown by its class, not serialized", name = p.name,
+                    short = v.javaClass.name.takeIf { conciseFor != null },
+                )
             } else {
                 val simple = v == null || v is Number || v is String || v is Boolean || v is Enum<*> || (Values.copyMethod(v.javaClass) != null)
                 val (json, cut) = Values.renderChecked(v)
-                PropertyInfo(p.name, "field", p.field.type.simpleName, json, !Modifier.isFinal(p.field.modifiers) && simple && cut == null, cut?.let { "shown cut ($it)" })
+                val editable = !Modifier.isFinal(p.field.modifiers) && simple && cut == null
+                if (conciseFor != null) ValueParts.concise(conciseFor, p.name, "field", v, editable = editable, note = cut?.let { "shown cut ($it)" }).copy(type = p.field.type.simpleName)
+                else PropertyInfo(p.name, "field", p.field.type.simpleName, json, editable, cut?.let { "shown cut ($it)" }, name = p.name)
             }
         }
         return list to saved
     }
 
-    private fun savedState(handle: Any): List<PropertyInfo> = runCatching {
-        (Reflect.call(handle, "keys") as Set<*>).map { k -> PropertyInfo(k.toString(), "savedstate", Reflect.call(handle, "get", k)?.javaClass?.simpleName ?: "null", Values.render(Reflect.call(handle, "get", k)), true) }
+    private fun savedState(handle: Any, conciseFor: String? = null): List<PropertyInfo> = runCatching {
+        (Reflect.call(handle, "keys") as Set<*>).map { k ->
+            val v = Reflect.call(handle, "get", k)
+            if (conciseFor != null) ValueParts.concise(conciseFor, k.toString(), "savedstate", v, path = listOf("savedState", k.toString()), editable = true).copy(path = k.toString())
+            else PropertyInfo(k.toString(), "savedstate", v?.javaClass?.simpleName ?: "null", Values.render(v), true, name = k.toString())
+        }
     }.getOrDefault(emptyList())
 
     private fun viewModel(vmId: String): Any = (viewModelObjects() ?: throw IllegalStateException("ViewModels cannot be found: ${LiveObjects.reason}"))
-        .firstOrNull { id(it) == vmId } ?: throw InvalidParamsException("no ViewModel $vmId alive (runtime viewmodels lists them)")
+        .firstOrNull { id(it) == vmId } ?: throw InvalidParamsException("ViewModel $vmId is gone: it was cleared, or the app restarted since the id was given (ids last while the ViewModel lives); list the ViewModels again with runtime.viewmodels")
 
     fun setProperty(vmId: String, path: String, value: JsonElement): String {
         val vm = viewModel(vmId)

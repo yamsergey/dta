@@ -50,7 +50,7 @@ class OperationCatalogTest {
                 "data.list", "data.db.schema", "data.db.query", "data.db.exec",
                 "data.prefs.read", "data.prefs.set", "data.prefs.remove", "data.proto.read", "data.proto.write",
                 "data.files.list", "data.files.read", "data.files.write", "data.files.mkdir", "data.files.delete",
-                "runtime.activities", "runtime.navigation", "runtime.navigate", "runtime.back", "runtime.viewmodels",
+                "runtime.activities", "runtime.navigation", "runtime.navigate", "runtime.back", "runtime.viewmodels", "runtime.viewmodel",
                 "runtime.vm.set", "runtime.saved.set", "runtime.memory", "runtime.threads", "runtime.di",
                 "runtime.functions", "runtime.invoke", "runtime.heap.snapshot", "runtime.heap.snapshots", "runtime.heap.compare", "runtime.heap.instances", "runtime.heap.fields",
             ),
@@ -96,7 +96,7 @@ class OperationCatalogTest {
     @Test
     fun `heap instances and fields`() {
         assertEquals(listOf("runtime", "heap", "instances"), Catalog["runtime.heap.instances"].cliPath)
-        assertEquals(listOf("class", "offset", "limit", "form", "fields", "output"), Catalog["runtime.heap.instances"].params.map { it.name })
+        assertEquals(listOf("class", "offset", "limit", "subclasses", "form", "fields", "output"), Catalog["runtime.heap.instances"].params.map { it.name })
         assertTrue(Catalog["runtime.heap.instances"].param("class")!!.positional && Catalog["runtime.heap.instances"].param("class")!!.required)
         assertEquals(listOf("runtime", "heap", "fields"), Catalog["runtime.heap.fields"].cliPath)
         assertEquals(listOf("instance", "values", "form"), Catalog["runtime.heap.fields"].params.map { it.name })
@@ -320,5 +320,18 @@ class OperationCatalogTest {
         assertEquals("concise", AnswerForm.defaultFor(ClientKind.MCP))
         assertEquals("concise", AnswerForm.defaultFor(ClientKind.MCP_HTTP))
         assertEquals("concise", AnswerForm.defaultFor(null), "an unknown connection is treated as an agent")
+    }
+
+    /** 077 D1 (R8, contracts/answers.md): a ViewModel or one of its parts opens by id, to a depth, a list by offset and limit. */
+    @Test
+    fun `077 runtime viewmodel opens a part, with depth, offset and limit`() {
+        val op = Catalog["runtime.viewmodel"]
+        assertEquals(listOf("runtime", "viewmodel"), op.cliPath)
+        assertEquals("runtime_viewmodel", op.toolName)
+        assertEquals(listOf("part", "depth", "offset", "limit"), op.params.map { it.name })
+        assertTrue(op.param("part")!!.positional && op.param("part")!!.required)
+        assertEquals(ParamType.INT, op.param("depth")!!.type)
+        assertTrue("runtime.viewmodels" in op.description, op.description)
+        assertTrue(op.inputSchema()["properties"]!!.jsonObject.keys.containsAll(setOf("part", "depth", "offset", "limit")))
     }
 }

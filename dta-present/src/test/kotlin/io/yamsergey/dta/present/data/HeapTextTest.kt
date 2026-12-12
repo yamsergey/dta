@@ -95,4 +95,13 @@ class HeapTextTest {
         assertTrue(t.contains("static") && t.contains("= 3") && t.contains("com.x.Base"))
         assertTrue(t.contains("Redacted for agents") && t.contains("1 values masked") && t.contains("note here") && t.contains("Not known"))
     }
+
+    @Test fun aReferenceFieldShowsTheIdToOpenAndItsClass() {
+        val a = io.yamsergey.dta.protocol.data.HeapFieldsAnswer(
+            io.yamsergey.dta.protocol.data.HeapFields(1, "x.A", listOf(io.yamsergey.dta.protocol.data.HeapField("next", "x.A", "x.B", ref = 4294967300, refClass = "x.B"))),
+            true, "note",
+        )
+        val text = HeapText.fields(a)
+        assertTrue("next: x.B  -> 4294967300 x.B" in text, text)
+    }
 }

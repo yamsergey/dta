@@ -10,6 +10,9 @@ import io.yamsergey.dta.protocol.data.PropertyInfo
 import io.yamsergey.dta.protocol.data.RuntimeActivities
 import io.yamsergey.dta.protocol.data.ViewModelInfo
 import io.yamsergey.dta.protocol.data.ViewModelList
+import io.yamsergey.dta.protocol.data.ViewModelPart
+import io.yamsergey.dta.protocol.answers.Omitted
+import io.yamsergey.dta.protocol.answers.OmittedItem
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
 import kotlin.test.Test
@@ -81,5 +84,48 @@ class RuntimeTextTest {
             "Java heap 12.0 MB of 256.0 MB · native 4.0 MB · PSS 80.0 MB · 7 collections (35 ms)",
             RuntimeText.memory(MemoryState(12 * 1024 * 1024, 256L * 1024 * 1024, 0, 4 * 1024 * 1024, 0, 80 * 1024, 7, 35)),
         )
+    }
+
+    @Test
+    fun `077 concise view models show the short form and the part to open`() {
+        val list = ViewModelList(
+            listOf(
+                ViewModelInfo(
+                    "v1", "app.CatalogViewModel", "vm-01", "activity Main",
+                    listOf(
+                        PropertyInfo("products", "stateflow", "ArrayList", null, false, name = "products", short = "List<Product> (500)", part = "v1/products"),
+                        PropertyInfo("label", "field", "String", null, false, name = "label", short = "counter", hasValues = true),
+                    ),
+                ),
+            ),
+        )
+        assertEquals(
+            """
+            CatalogViewModel  v1  (activity Main)
+                products  stateflow  List<Product> (500)  [part v1/products]
+                label  field  counter
+            """.trimIndent(),
+            RuntimeText.viewModels(list),
+        )
+    }
+
+    @Test
+    fun `077 an opened part lists its children and says what is left`() {
+        val part = ViewModelPart(
+            part = "v1/products", name = "products", type = "ArrayList", kind = "stateflow", short = "List<Product> (500)",
+            children = listOf(PropertyInfo("products.100", "item", "Product", null, false, name = "100", short = "Product{id=100}", hasValues = true, part = "v1/products/100")),
+            offset = 100, total = 500,
+            omitted = listOf(OmittedItem.items(399, "200")), how = "next page: part=v1/products offset=200",
+        )
+        assertEquals(
+            """
+            v1/products  List<Product> (500)  items 100..100 of 500
+              100  Product{id=100}  [part v1/products/100]
+            399 more items; next page: part=v1/products offset=200
+            """.trimIndent(),
+            RuntimeText.viewModelPart(part),
+        )
+        val text = ViewModelPart(part = "v1/text", name = "text", type = "String", kind = "field", short = "lorem", value = JsonPrimitive("lorem-lorem"), offset = 0, total = 1_000_000)
+        assertEquals("v1/text  lorem  characters 0..10 of 1000000\n\"lorem-lorem\"", RuntimeText.viewModelPart(text))
     }
 }

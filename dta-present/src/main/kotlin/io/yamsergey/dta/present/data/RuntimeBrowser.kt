@@ -4,6 +4,7 @@ import io.yamsergey.dta.protocol.data.ViewModelInfo
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 
 /**
@@ -19,8 +20,8 @@ class PropertyRows(private val vm: ViewModelInfo) {
         val preview: String get() = if (kind == "reference") "→ " + type else preview(json)
     }
 
-    val rows: List<Row> = vm.properties.map { Row(it.path, it.kind, it.value.toString(), it.editable, false, it.path, it.note, it.type, it.value) } +
-        vm.savedState.orEmpty().map { Row("saved: ${it.path}", it.kind, it.value.toString(), true, true, it.path, null, it.type, it.value) }
+    val rows: List<Row> = vm.properties.map { Row(it.path, it.kind, (it.value ?: JsonNull).toString(), it.editable, false, it.path, it.note, it.type, it.value ?: JsonNull) } +
+        vm.savedState.orEmpty().map { Row("saved: ${it.path}", it.kind, (it.value ?: JsonNull).toString(), true, true, it.path, null, it.type, it.value ?: JsonNull) }
 
     /** Row [i]'s value indented, as the viewer shows it. */
     fun pretty(i: Int): String = PRETTY.encodeToString(JsonElement.serializer(), rows[i].json)
@@ -35,8 +36,8 @@ class PropertyRows(private val vm: ViewModelInfo) {
 
     /** Every property by its path, saved state under `savedState`, indented: shown when no row is chosen. */
     fun whole(): String {
-        val props = vm.properties.associate { it.path to it.value }
-        val saved = vm.savedState?.takeIf { it.isNotEmpty() }?.let { s -> mapOf("savedState" to JsonObject(s.associate { it.path to it.value })) }.orEmpty()
+        val props = vm.properties.associate { it.path to (it.value ?: JsonNull) }
+        val saved = vm.savedState?.takeIf { it.isNotEmpty() }?.let { s -> mapOf("savedState" to JsonObject(s.associate { it.path to (it.value ?: JsonNull) })) }.orEmpty()
         return PRETTY.encodeToString(JsonElement.serializer(), JsonObject(props + saved))
     }
 

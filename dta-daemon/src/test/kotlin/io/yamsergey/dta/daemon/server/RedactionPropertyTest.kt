@@ -288,4 +288,68 @@ class RedactionPropertyTest {
         }
         assertTrue(masked > 3_000, "masks checked: $masked")
     }
+
+    // --- 077 F1 (FR-027, SC-008): app values in runtime and data answers ---
+
+    private fun randomTree(rnd: Random, seed: String, depth: Int = 0): JsonElement = when (rnd.nextInt(if (depth > 3) 3 else 6)) {
+        0 -> JsonPrimitive(seed)
+        1 -> JsonPrimitive("pre-$seed-post")
+        2 -> JsonPrimitive(rnd.nextInt())
+        3 -> JsonObject(mapOf("name" to randomTree(rnd, seed, depth + 1), "n" to JsonPrimitive(rnd.nextInt(100)), "nothing" to JsonNull))
+        4 -> JsonArray(List(rnd.nextInt(1, 4)) { randomTree(rnd, seed, depth + 1) })
+        else -> JsonObject(mapOf("items" to JsonArray(listOf(randomTree(rnd, seed, depth + 1), JsonPrimitive(seed)))))
+    }
+
+    @Test
+    fun `077 a value planted in a ViewModel, part, route, extra, preference, row or proto field is in no masked answer, and equal values share a fingerprint`() {
+        Redactor.use(io.yamsergey.dta.protocol.network.FingerprintKey(ByteArray(32) { it.toByte() }))
+        val rnd = Random(77)
+        val mask = Regex("""#([0-9a-f]{12})""")
+        repeat(1000) { n ->
+            val seed = "SEED-%08x-%d".format(rnd.nextInt(), n)
+            val tree = randomTree(rnd, seed)
+            val prop = io.yamsergey.dta.protocol.data.PropertyInfo("p.q", "stateflow", "T", tree, true, name = "p", short = "x=$seed", hasValues = true, part = "v/p")
+            val vms = io.yamsergey.dta.protocol.data.ValueRedaction.viewModels(
+                io.yamsergey.dta.protocol.data.ViewModelList(listOf(io.yamsergey.dta.protocol.data.ViewModelInfo("v$n", "app.C", "k", "o", listOf(prop), listOf(prop.copy(kind = "savedstate"))))),
+            )
+            val part = io.yamsergey.dta.protocol.data.ValueRedaction.viewModelPart(
+                io.yamsergey.dta.protocol.data.ViewModelPart("v$n/p", "p", "T", "stateflow", "x=$seed", true, tree, listOf(prop)),
+            )
+            val nav = io.yamsergey.dta.protocol.data.ValueRedaction.navigation(
+                io.yamsergey.dta.protocol.data.NavigationState(listOf(io.yamsergey.dta.protocol.data.NavHostInfo("h", "navigation3", listOf(
+                    io.yamsergey.dta.protocol.data.NavEntryInfo(route = "Key(token=$seed)", key = tree, arguments = mapOf("token" to seed)),
+                )))),
+            )
+            val act = io.yamsergey.dta.protocol.data.ValueRedaction.activities(
+                io.yamsergey.dta.protocol.data.RuntimeActivities(1, "p", listOf(io.yamsergey.dta.protocol.data.ActivityInfo(
+                    "a", "app.A", "resumed", 1, intent = "VIEW app://x?t=$seed .A", intentExtras = mapOf("e" to seed),
+                    fragments = listOf(io.yamsergey.dta.protocol.data.FragmentInfo("app.F", state = "resumed", arguments = mapOf("a" to seed))),
+                ))),
+            )
+            val prefs = io.yamsergey.dta.protocol.data.ValueRedaction.prefs(
+                io.yamsergey.dta.protocol.data.PrefsContent("prefs:x", listOf(io.yamsergey.dta.protocol.data.PrefEntry("api_token", io.yamsergey.dta.protocol.data.PrefType.STRING, JsonPrimitive(seed))), io.yamsergey.dta.protocol.data.Access.LIVE, "n"),
+            )
+            val query = io.yamsergey.dta.protocol.data.ValueRedaction.query(
+                io.yamsergey.dta.protocol.data.QueryPage("db:x", listOf("id", "token"), listOf(listOf(io.yamsergey.dta.protocol.data.Cell(io.yamsergey.dta.protocol.data.CellType.INTEGER, "1"), io.yamsergey.dta.protocol.data.Cell(io.yamsergey.dta.protocol.data.CellType.TEXT, seed))), 0),
+            )
+            val proto = io.yamsergey.dta.protocol.data.ValueRedaction.proto(
+                io.yamsergey.dta.protocol.data.ProtoContent("datastore:x", java.util.Base64.getEncoder().encodeToString(seed.toByteArray()), seed.length, io.yamsergey.dta.protocol.data.Access.FILE, "n", decoded = tree),
+            )
+            val file = io.yamsergey.dta.protocol.data.ValueRedaction.fileText(io.yamsergey.dta.protocol.data.FileContent("data:/f.txt", 3, text = "token=$seed\n"))
+            val answers = mapOf("vms" to vms.second to vms.first.toString(), "part" to part.second to part.first.toString(), "nav" to nav.second to nav.first.toString(),
+                "act" to act.second to act.first.toString(), "prefs" to prefs.second to prefs.first.toString(), "query" to query.second to query.first.toString(),
+                "proto" to proto.second to proto.first.toString(), "file" to file.second to file.first.toString())
+            for ((what, text) in answers.entries.map { (k, v) -> k.first to (v + k.second.toString()) }) {
+                assertFalse(seed in text, "$what holds $seed: $text")
+            }
+            // Equal values share a fingerprint across shapes: the seed is masked alike in the preference and in the row.
+            val a = mask.find(prefs.first.entries.single().value.toString())!!.groupValues[1]
+            val b = mask.find(query.first.rows.single()[1].value!!)!!.groupValues[1]
+            assertEquals(a, b, "the same value has one fingerprint")
+            // Names and shapes stay.
+            assertEquals("api_token", prefs.first.entries.single().key)
+            assertEquals("p", vms.first.viewModels.single().properties.single().name)
+            assertEquals("v/p", vms.first.viewModels.single().properties.single().part)
+        }
+    }
 }

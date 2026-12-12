@@ -57,10 +57,17 @@ internal object NativeAgent {
     @JvmStatic external fun nativeHeapHistogram(maxPauseMs: Long): Array<Any?>?
 
     /**
-     * Feature 074: the live instances of exactly [target], each with a persistent id (JVMTI tag, kept while the
-     * object lives): `[id, shallowBytes, id, shallowBytes, …]`; null when the runtime refused.
+     * Feature 074: the live instances of exactly [target] (077: and of its subclasses when [subclasses]), each with a
+     * persistent id (JVMTI tag, kept while the object lives): `[id, shallowBytes, id, shallowBytes, …]`; null when the
+     * runtime refused.
      */
-    @JvmStatic external fun nativeHeapInstanceIds(target: Class<*>): LongArray?
+    @JvmStatic external fun nativeHeapInstanceIds(target: Class<*>, subclasses: Boolean): LongArray?
+
+    /** Feature 077: the persistent id of each object (one it has none of is tagged now); null when the agent is not attached. */
+    @JvmStatic external fun nativeHeapIdsOf(objects: Array<Any?>): LongArray?
+
+    /** Feature 077: the number in the upper bits of every id this process gives; an id of another process has another one. */
+    @JvmStatic external fun nativeHeapEpoch(): Long
 
     /** Feature 074: the objects behind [ids], aligned with them; null entries where the object is gone. */
     @JvmStatic external fun nativeHeapObjects(ids: LongArray): Array<Any?>?

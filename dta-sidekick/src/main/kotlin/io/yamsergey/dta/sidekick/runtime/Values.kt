@@ -69,12 +69,15 @@ internal object Values {
     fun holder(v: Any): Pair<String, Any?>? {
         fun implements(name: String) = isA(v.javaClass, name)
         return when {
-            implements("kotlinx.coroutines.flow.StateFlow") -> "stateflow" to runCatching { v.javaClass.getMethod("getValue").invoke(v) }.getOrNull()
-            implements("androidx.lifecycle.LiveData") -> "livedata" to runCatching { v.javaClass.getMethod("getValue").invoke(v) }.getOrNull()
-            implements("androidx.compose.runtime.State") -> "state" to runCatching { v.javaClass.getMethod("getValue").invoke(v) }.getOrNull()
+            implements("kotlinx.coroutines.flow.StateFlow") -> "stateflow" to valueOf(v)
+            implements("androidx.lifecycle.LiveData") -> "livedata" to valueOf(v)
+            implements("androidx.compose.runtime.State") -> "state" to valueOf(v)
             else -> null
         }
     }
+
+    /** A holder's `getValue()`; the holder's class may not be public (a StateFlow's implementation is not), so access is opened. */
+    private fun valueOf(v: Any): Any? = runCatching { v.javaClass.getMethod("getValue").apply { isAccessible = true }.invoke(v) }.getOrNull()
 
     /**
      * Feature 033: `asStateFlow()` / `asSharedFlow()` wrap the mutable flow in a read-only one; the

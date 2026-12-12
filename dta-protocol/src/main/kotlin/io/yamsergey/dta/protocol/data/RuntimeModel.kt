@@ -26,6 +26,8 @@ data class ActivityInfo(
     val task: Int,
     val focused: Boolean = false,
     val intent: String? = null,
+    /** The intent's extras by key, each value as text (077: masked for agents, the keys stay). */
+    val intentExtras: Map<String, String> = emptyMap(),
     val fragments: List<FragmentInfo> = emptyList(),
     val fragmentsNote: String? = null,
 )
@@ -70,16 +72,29 @@ data class NavHostInfo(
 @Serializable
 data class NavigationState(val hosts: List<NavHostInfo>, val note: String? = null, val completeness: List<DegradationMarker> = emptyList())
 
+/**
+ * One property of a ViewModel, or one child of an opened part. Detailed form (the plugin, the command line's `--json`):
+ * [value] is the whole value as JSON. Concise form (agents over MCP, 077 R8): no [value]; [short] is one line of at most
+ * 120 characters, and [part] names what opens it (`<vmId>/<path>`) when there is more than [short] shows.
+ */
 @Serializable
 data class PropertyInfo(
     /** The path to give runtime.vm.set (`state`, `state.coupon`). */
     val path: String,
-    /** stateflow, livedata, state, field, savedstate. */
+    /** stateflow, livedata, state, field, savedstate, reference; item and field inside an opened part. */
     val kind: String,
     val type: String,
-    val value: JsonElement,
+    val value: JsonElement? = null,
     val editable: Boolean,
     val note: String? = null,
+    /** The property's name (the saved-state key, the list index, the field). */
+    val name: String? = null,
+    /** Concise form: the value in one line, never a cut of its JSON. */
+    val short: String? = null,
+    /** True when [short] shows values (so that masking for agents hides it); false for types, counts and null. */
+    val hasValues: Boolean = false,
+    /** What opens this value with `runtime.viewmodel part=<part>`; absent when [short] is all there is. */
+    val part: String? = null,
 )
 
 @Serializable
@@ -93,7 +108,40 @@ data class ViewModelInfo(
 )
 
 @Serializable
-data class ViewModelList(val viewModels: List<ViewModelInfo>, val completeness: List<DegradationMarker> = emptyList())
+data class ViewModelList(
+    val viewModels: List<ViewModelInfo>,
+    val completeness: List<DegradationMarker> = emptyList(),
+    /** An empty listing says what was searched (the daemon adds it). */
+    val note: String? = null,
+)
+
+/**
+ * Feature 077 (R8): a ViewModel, or one of its properties or what is inside them, opened by [part]. Detailed form:
+ * [value] to the depth asked (a list or map: the page asked for; a text: the window asked for), [children] each with
+ * its own `part` where there is more. [total] says how many items or characters the whole has; [omitted] and [how]
+ * say what this answer left out.
+ */
+@Serializable
+data class ViewModelPart(
+    val part: String,
+    val name: String,
+    val type: String,
+    val kind: String,
+    val short: String,
+    val hasValues: Boolean = false,
+    val value: JsonElement? = null,
+    val children: List<PropertyInfo> = emptyList(),
+    val offset: Int? = null,
+    val total: Int? = null,
+    /** The ViewModel itself (part = its id): class, key, owner. */
+    val className: String? = null,
+    val key: String? = null,
+    val owner: String? = null,
+    val editable: Boolean = false,
+    val note: String? = null,
+    val omitted: List<io.yamsergey.dta.protocol.answers.OmittedItem> = emptyList(),
+    val how: String? = null,
+)
 
 @Serializable
 data class MemoryState(
