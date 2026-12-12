@@ -343,9 +343,6 @@ data class Alignment(
     val reason: String? = null,
 )
 
-@Serializable
-data class FileRef(val path: String, val sizeBytes: Long, val sha256: String)
-
 /** The screen image taken by the host around the tree (research R1–R3). */
 @Serializable
 data class ScreenImage(
@@ -361,7 +358,7 @@ data class ScreenImage(
     /** Base64 PNG, inline mode. */
     val data: String? = null,
     /** File mode: the PNG was written here instead. */
-    val file: FileRef? = null,
+    val file: io.yamsergey.dta.protocol.answers.FileTarget? = null,
     /** Downscale applied for a bounded surface (MCP). */
     val scale: Float? = null,
     val reason: String? = null,

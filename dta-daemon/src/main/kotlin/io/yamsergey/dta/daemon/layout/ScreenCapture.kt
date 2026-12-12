@@ -6,7 +6,8 @@ import kotlinx.coroutines.async
 import io.yamsergey.dta.protocol.layout.AlignmentKind
 import io.yamsergey.dta.protocol.layout.CaptureSource
 import io.yamsergey.dta.protocol.layout.DegradationCodes
-import io.yamsergey.dta.protocol.layout.FileRef
+import io.yamsergey.dta.daemon.files.AnswerFile
+import io.yamsergey.dta.protocol.answers.FileTarget
 import io.yamsergey.dta.protocol.layout.LayoutCapture
 import io.yamsergey.dta.protocol.layout.Rect
 import io.yamsergey.dta.protocol.layout.ScreenImage
@@ -14,7 +15,6 @@ import io.yamsergey.dta.protocol.layout.ScreenImageState
 import io.yamsergey.dta.protocol.layout.ScreenWindow
 import io.yamsergey.dta.protocol.rpc.DegradationMarker
 import java.io.File
-import java.security.MessageDigest
 import java.util.Base64
 
 /**
@@ -31,6 +31,7 @@ class ScreenCapture(
     private val clock: () -> Long = System::currentTimeMillis,
     /** D-149: one line per capture saying what each step cost (the daemon passes it only when DTA_DEBUG=1). */
     private val log: ((String) -> Unit)? = null,
+    private val files: AnswerFile = AnswerFile(),
 ) {
     suspend fun capture(serial: String, pkg: String?, output: String?, tree: suspend () -> LayoutCapture): LayoutCapture {
         val t0 = System.nanoTime()
@@ -132,13 +133,7 @@ class ScreenCapture(
         return parts.takeIf { it.isNotEmpty() }?.joinToString("; ")
     }
 
-    private fun write(path: String, bytes: ByteArray): FileRef {
-        val file = File(path)
-        file.absoluteFile.parentFile?.mkdirs()
-        file.writeBytes(bytes)
-        val sha = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
-        return FileRef(file.path, bytes.size.toLong(), sha)
-    }
+    private fun write(path: String, bytes: ByteArray): FileTarget = files.write(path, "layout.screen", "png", bytes)
 
     private fun marker(code: String, detail: String) = DegradationMarker("layout", "$code: $detail")
 

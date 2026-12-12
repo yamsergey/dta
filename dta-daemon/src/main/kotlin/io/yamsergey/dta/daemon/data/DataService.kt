@@ -43,6 +43,7 @@ data class DbExecOutcome(val exec: ExecResult, val write: DataWriteResult)
 class DataService(
     private val pkg: String,
     private val schemas: SchemaRegistry,
+    private val answerFiles: io.yamsergey.dta.daemon.files.AnswerFile = io.yamsergey.dta.daemon.files.AnswerFile(),
     private val connection: suspend () -> AppConnection,
 ) {
     private suspend fun <T> call(method: String, s: KSerializer<T>, params: JsonObject = JsonObject(emptyMap()), timeout: kotlin.time.Duration? = null): T =
@@ -103,24 +104,36 @@ class DataService(
         if (output == null && first.sizeBytes > INLINE) {
             throw InvalidParamsException("$path is ${first.sizeBytes} bytes; give output to save it on this machine")
         }
-        val digest = MessageDigest.getInstance("SHA-256")
-        val sink = output?.let { File(it).apply { parentFile?.mkdirs() }.outputStream() }
-        val inline = java.io.ByteArrayOutputStream()
-        try {
-            var chunk = first
-            while (true) {
-                val bytes = Base64.getDecoder().decode(chunk.base64)
-                digest.update(bytes)
-                if (sink != null) sink.write(bytes) else inline.write(bytes)
-                val next = chunk.offset + bytes.size
-                if (bytes.isEmpty() || next >= chunk.sizeBytes) break
-                chunk = chunk(path, next)
+        if (output != null) {
+            val pending = answerFiles.begin(output, "data.files.read", "bin")
+            val written = try {
+                var chunk = first
+                while (true) {
+                    val bytes = Base64.getDecoder().decode(chunk.base64)
+                    pending.out.write(bytes)
+                    val next = chunk.offset + bytes.size
+                    if (bytes.isEmpty() || next >= chunk.sizeBytes) break
+                    chunk = chunk(path, next)
+                }
+                pending.commit()
+            } catch (e: Throwable) {
+                pending.abort()
+                throw e
             }
-        } finally {
-            sink?.close()
+            return FileContent(path, first.sizeBytes, output = written.path, sha256 = written.sha256)
+        }
+        val digest = MessageDigest.getInstance("SHA-256")
+        val inline = java.io.ByteArrayOutputStream()
+        var chunk = first
+        while (true) {
+            val bytes = Base64.getDecoder().decode(chunk.base64)
+            digest.update(bytes)
+            inline.write(bytes)
+            val next = chunk.offset + bytes.size
+            if (bytes.isEmpty() || next >= chunk.sizeBytes) break
+            chunk = chunk(path, next)
         }
         val sha = digest.digest().joinToString("") { "%02x".format(it) }
-        if (output != null) return FileContent(path, first.sizeBytes, output = File(output).absolutePath, sha256 = sha)
         val bytes = inline.toByteArray()
         val text = textOrNull(bytes)
         return FileContent(path, first.sizeBytes, text = text, base64 = if (text == null) Base64.getEncoder().encodeToString(bytes) else null, sha256 = sha)

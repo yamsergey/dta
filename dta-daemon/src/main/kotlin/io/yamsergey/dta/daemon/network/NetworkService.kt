@@ -28,7 +28,6 @@ import io.yamsergey.dta.protocol.rpc.DegradationMarker
 import io.yamsergey.dta.protocol.rpc.DtaJson
 import java.io.ByteArrayOutputStream
 import java.io.File
-import java.security.MessageDigest
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emitAll
@@ -48,6 +47,7 @@ class NetworkService(
     private val decoding: BodyDecoding = BodyDecoding.NONE,
     /** The host's index of the app's history (feature 011); null asks the app itself. */
     private val host: HostIndex? = null,
+    private val files: io.yamsergey.dta.daemon.files.AnswerFile = io.yamsergey.dta.daemon.files.AnswerFile(),
     private val connection: suspend () -> AppConnection,
 ) {
 
@@ -197,10 +197,8 @@ class NetworkService(
                     output.decoded -> BodyCodec.decode(wire, info.encoding).let { it.bytes to it.note }
                     else -> wire to null
                 }
-                val file = File(output.path)
-                file.absoluteFile.parentFile?.mkdirs()
-                file.writeBytes(bytes)
-                BodyResult(info, file = file.absolutePath, bytes = bytes.size.toLong(), sha256 = sha256(bytes), note = note, degraded = degraded, decoding = decoding)
+                val written = files.write(output.path, "network.body", "bin", bytes)
+                BodyResult(info, file = written.path, bytes = written.sizeBytes, sha256 = written.sha256, note = note, degraded = degraded, decoding = decoding)
             }
         }
     }
@@ -270,8 +268,8 @@ class NetworkService(
             BodyOutput.Text -> BodyResult(shown, text = text, bytes = text.length.toLong(), degraded = degraded, redaction = redaction, decoding = decoding)
             is BodyOutput.File -> {
                 val bytes = text.toByteArray(Charsets.UTF_8)
-                val file = File(output.path).also { it.absoluteFile.parentFile?.mkdirs(); it.writeBytes(bytes) }
-                BodyResult(shown, file = file.absolutePath, bytes = bytes.size.toLong(), sha256 = sha256(bytes), degraded = degraded, redaction = redaction, decoding = decoding)
+                val written = files.write(output.path, "network.body", "bin", bytes)
+                BodyResult(shown, file = written.path, bytes = written.sizeBytes, sha256 = written.sha256, degraded = degraded, redaction = redaction, decoding = decoding)
             }
         }
     }
@@ -282,9 +280,6 @@ class NetworkService(
         const val FULL_TEXT_FETCHES = 200
         const val FULL_TEXT_MAX = 1L shl 20
     }
-
-    private fun sha256(bytes: ByteArray): String =
-        MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
 
     private fun humanBytes(n: Long): String = when {
         n >= 1_000_000 -> "%.1f MB".format(n / 1_000_000.0)

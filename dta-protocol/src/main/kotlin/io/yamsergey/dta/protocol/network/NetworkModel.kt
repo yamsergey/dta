@@ -691,6 +691,9 @@ data class NetworkExportResult(
     val scope: HistoryScope? = null,
     /** Feature 072 (FR-004): what redaction masked in the file (the places the file holds); null when it was not asked. */
     val redaction: RedactionInfo? = null,
+    /** 077 A1: of the file written. */
+    val sizeBytes: Long = 0,
+    val sha256: String? = null,
 )
 
 /** Result of `network_clear`. */

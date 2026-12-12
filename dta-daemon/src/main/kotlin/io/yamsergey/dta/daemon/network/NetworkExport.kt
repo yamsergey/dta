@@ -34,6 +34,7 @@ class NetworkExport(
     private val pageSize: Int = NetworkQuery.MAX_LIMIT,
     /** D-179: the bodies are written here for a moment, under the DTA home; never java.io.tmpdir. */
     private val scratch: io.yamsergey.dta.client.DtaScratch = io.yamsergey.dta.client.DtaHome.resolve().scratch,
+    private val files: io.yamsergey.dta.daemon.files.AnswerFile = io.yamsergey.dta.daemon.files.AnswerFile(),
 ) {
     suspend fun export(query: NetworkQuery, output: File): NetworkExportResult {
         val listed = mutableListOf<NetworkEntry>()
@@ -103,9 +104,9 @@ class NetworkExport(
             work.deleteRecursively()
         }
 
-        output.absoluteFile.parentFile?.mkdirs()
-        output.writeText(DtaJson.encodeToString(JsonObject.serializer(), Har.document(out.sortedBy { it.first }.map { it.second }, version, Har.Redaction(redacted, masked.values.take(MAX_MASKED).toList(), (masked.size - MAX_MASKED).coerceAtLeast(0)))))
-        return NetworkExportResult(output.path, entries = out.size, webSocketMessages = messages, bodies = bodies, bodiesOmitted = omitted, messagesNotExported = notExported, saved = saved, scope = scope,
+        val har = DtaJson.encodeToString(JsonObject.serializer(), Har.document(out.sortedBy { it.first }.map { it.second }, version, Har.Redaction(redacted, masked.values.take(MAX_MASKED).toList(), (masked.size - MAX_MASKED).coerceAtLeast(0))))
+        val written = files.write(output.path, "network.export", "har", har.toByteArray(Charsets.UTF_8))
+        return NetworkExportResult(written.path, sizeBytes = written.sizeBytes, sha256 = written.sha256, entries = out.size, webSocketMessages = messages, bodies = bodies, bodiesOmitted = omitted, messagesNotExported = notExported, saved = saved, scope = scope,
             redaction = if (redacted) io.yamsergey.dta.protocol.network.RedactionInfo(masked = masked.values.take(MAX_MASKED).toList()) else null)
     }
 
