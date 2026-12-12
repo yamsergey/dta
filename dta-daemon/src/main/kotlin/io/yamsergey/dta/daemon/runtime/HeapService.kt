@@ -23,7 +23,7 @@ import kotlin.time.Duration.Companion.milliseconds
 /** The sidekick's two heap methods, as the service needs them. */
 interface HeapSidekick {
     suspend fun run(): HeapRunInfo
-    suspend fun instances(className: String, offset: Int, limit: Int): HeapInstancesPage
+    suspend fun instances(className: String, offset: Int, limit: Int, subclasses: Boolean = false): HeapInstancesPage
     suspend fun fields(instance: Long, values: Boolean): HeapFieldsRead
     suspend fun walk(maxPauseMs: Long, gc: Boolean, timeout: kotlin.time.Duration): HeapWalk
 }
@@ -110,11 +110,11 @@ class HeapService(private val store: HeapSnapshotStore = HeapSnapshotStore()) {
     }
 
     /** Live instances of [className] at this call; never takes a snapshot, never needs one. */
-    suspend fun instances(app: String, sidekick: HeapSidekick, className: String, offset: Int?, limit: Int?): HeapInstancesAnswer {
+    suspend fun instances(app: String, sidekick: HeapSidekick, className: String, offset: Int?, limit: Int?, subclasses: Boolean = false): HeapInstancesAnswer {
         require(className.isNotBlank()) { "give a class name" }
         require(offset == null || offset >= 0) { "offset must not be negative" }
         require(limit == null || limit in 1..1000) { "limit is 1 to 1000" }
-        val page = sidekick.instances(className, offset ?: 0, limit ?: 50)
+        val page = sidekick.instances(className, offset ?: 0, limit ?: 50, subclasses)
         page.refusal?.let { throw HeapRefusal(it) }
         return HeapInstancesAnswer(
             page.className, page.total, page.offset, page.instances,

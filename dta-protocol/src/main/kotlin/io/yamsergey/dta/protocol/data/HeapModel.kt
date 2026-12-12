@@ -148,6 +148,8 @@ data class HeapInstance(
     val link: HeapLink? = null,
     /** Where DTA knows it, e.g. an activity that is destroyed. */
     val state: String? = null,
+    /** 077 FR-026: the instance's own class, stated when the subclasses of the asked class are included. */
+    @SerialName("class") val klass: String? = null,
 )
 
 @Serializable
@@ -159,6 +161,9 @@ data class HeapField(
     val value: JsonElement? = null,
     /** For strings and arrays when values were not asked for. */
     val length: Int? = null,
+    /** 077 FR-024: an object or array field is the referenced instance's id (open it with runtime.heap.fields) and class, not a copy. */
+    val ref: Long? = null,
+    @SerialName("class") val refClass: String? = null,
 )
 
 @Serializable

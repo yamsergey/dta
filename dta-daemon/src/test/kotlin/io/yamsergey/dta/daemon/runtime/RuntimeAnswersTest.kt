@@ -59,4 +59,33 @@ class RuntimeAnswersTest {
         assertEquals(3, lines.size)
         assertEquals("id1", (lines[0] as JsonObject)["id"]!!.let { (it as JsonPrimitive).content })
     }
+
+    private val heap = io.yamsergey.dta.protocol.data.HeapInstancesAnswer(
+        "x.Shape", 2, 0,
+        listOf(io.yamsergey.dta.protocol.data.HeapInstance(4294967297, "x.Circle", 16, klass = "x.Circle"), io.yamsergey.dta.protocol.data.HeapInstance(4294967298, "x.Square", 16, klass = "x.Square")),
+        "live",
+    )
+
+    @Test
+    fun `heap instances keep the id whatever fields says, and refuse an unknown field`() {
+        val picked = RuntimeAnswers.heapInstances(heap, listOf("class"))
+        val items = picked["instances"]!!.jsonArray.map { it.jsonObject }
+        assertEquals(setOf("id", "class"), items.flatMap { it.keys }.toSet())
+        assertTrue("fields" in assertFailsWith<InvalidParamsException> { RuntimeAnswers.heapInstances(heap, listOf("nope")) }.message!!)
+    }
+
+    @Test
+    fun `heap instances with nothing matching say what was asked for`() {
+        val none = RuntimeAnswers.heapInstances(heap.copy(total = 0, instances = emptyList()), null)
+        assertTrue("nothing matched" in (none["matched"] as JsonPrimitive).content.lowercase() && "x.Shape" in (none["matched"] as JsonPrimitive).content, none.toString())
+    }
+
+    @Test
+    fun `heap instances as a file are one instance a line`() {
+        val dir = kotlin.io.path.createTempDirectory("heap-file").toFile()
+        val answer = RuntimeAnswers.heapInstancesFile(io.yamsergey.dta.daemon.files.AnswerFile(), java.io.File(dir, "i.jsonl").path, JsonObject(emptyMap()), heap)
+        val file = answer["file"]!!.jsonObject
+        assertEquals(2, (file["items"] as JsonPrimitive).content.toInt())
+        assertEquals(3, java.io.File(dir, "i.jsonl").readLines().size)
+    }
 }

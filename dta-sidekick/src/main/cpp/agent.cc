@@ -11,6 +11,7 @@
 #include <jni.h>
 
 #include <cstring>
+#include <unistd.h>
 #include <ctime>
 #include <mutex>
 #include <string>
@@ -601,7 +602,20 @@ Java_io_yamsergey_dta_sidekick_hooks_NativeAgent_nativeHeapHistogram(JNIEnv* env
 // long[] {id, shallowBytes, id, shallowBytes, ...} in heap order, or null when the runtime refuses.
 // Tag range: class tags of the histogram (1..N) and the temporary tags of nativeInstances stay below it.
 namespace {
-jlong g_next_heap_id = 1LL << 32;
+// 077 E1: the ids of one process share a number in the bits above 32 (1 to 2^20), so that an id of an earlier process
+// is told from an object that was collected. Below 2^53: an agent's JSON numbers keep them whole.
+jlong HeapEpoch() {
+  static jlong epoch = 0;
+  if (epoch == 0) {
+    epoch = (static_cast<jlong>(getpid()) * 2654435761LL + static_cast<jlong>(time(nullptr))) % ((1LL << 20) - 2) + 1;
+  }
+  return epoch;
+}
+jlong g_next_heap_id = 0;
+jlong NextHeapId() {
+  if (g_next_heap_id == 0) g_next_heap_id = HeapEpoch() << 32;
+  return g_next_heap_id++;
+}
 
 struct InstanceIds {
   std::vector<jlong> out;
@@ -609,23 +623,52 @@ struct InstanceIds {
 
 jint JNICALL TagForId(jlong, jlong size, jlong* tag_ptr, jint, void* user_data) {
   auto* ids = static_cast<InstanceIds*>(user_data);
-  if (*tag_ptr == 0) *tag_ptr = g_next_heap_id++;
+  if (*tag_ptr == 0) *tag_ptr = NextHeapId();
   ids->out.push_back(*tag_ptr);
   ids->out.push_back(size);
   return 0;
+}
+
+jvmtiIterationControl JNICALL TagForIdQ(jlong class_tag, jlong size, jlong* tag_ptr, void* user_data) {
+  TagForId(class_tag, size, tag_ptr, 0, user_data);
+  return JVMTI_ITERATION_CONTINUE;
 }
 }  // namespace
 
 extern "C" JNIEXPORT jlongArray JNICALL
 Java_io_yamsergey_dta_sidekick_hooks_NativeAgent_nativeHeapInstanceIds(JNIEnv* env, jclass,
-                                                                       jclass target) {
+                                                                       jclass target,
+                                                                       jboolean subclasses) {
   if (g_jvmti == nullptr) return nullptr;
   std::lock_guard<std::mutex> lock(g_instances_mutex);
   InstanceIds ids;
   jvmtiHeapCallbacks callbacks;
   memset(&callbacks, 0, sizeof(callbacks));
   callbacks.heap_iteration_callback = TagForId;
-  jvmtiError error = g_jvmti->IterateThroughHeap(0, target, &callbacks, &ids);
+  jvmtiError error = JVMTI_ERROR_NONE;
+  jboolean is_interface = JNI_FALSE;
+  g_jvmti->IsInterface(target, &is_interface);
+  if (subclasses && android_get_device_api_level() >= 29 && !is_interface) {
+    error = g_jvmti->IterateOverInstancesOfClass(target, JVMTI_HEAP_OBJECT_EITHER, TagForIdQ, &ids);
+  } else if (subclasses) {
+    // Below Q (and for interfaces): every loaded class assignable to the target is walked, as nativeInstances does.
+    jint count = 0;
+    jclass* classes = nullptr;
+    error = g_jvmti->GetLoadedClasses(&count, &classes);
+    if (error == JVMTI_ERROR_NONE) {
+      for (jint i = 0; i < count && error == JVMTI_ERROR_NONE; i++) {
+        jboolean iface = JNI_FALSE;
+        g_jvmti->IsInterface(classes[i], &iface);
+        if (!iface && env->IsAssignableFrom(classes[i], target)) {
+          error = g_jvmti->IterateThroughHeap(0, classes[i], &callbacks, &ids);
+        }
+      }
+      for (jint i = 0; i < count; i++) env->DeleteLocalRef(classes[i]);
+      g_jvmti->Deallocate(reinterpret_cast<unsigned char*>(classes));
+    }
+  } else {
+    error = g_jvmti->IterateThroughHeap(0, target, &callbacks, &ids);
+  }
   if (error != JVMTI_ERROR_NONE) {
     LOGW("instances not tagged: %s", JvmtiErrorName(error).c_str());
     return nullptr;
@@ -635,6 +678,37 @@ Java_io_yamsergey_dta_sidekick_hooks_NativeAgent_nativeHeapInstanceIds(JNIEnv* e
     env->SetLongArrayRegion(result, 0, static_cast<jsize>(ids.out.size()), ids.out.data());
   }
   return result;
+}
+
+// 077 E1: the persistent id of each object, one it has none of is tagged now. Aligned with [objects].
+extern "C" JNIEXPORT jlongArray JNICALL
+Java_io_yamsergey_dta_sidekick_hooks_NativeAgent_nativeHeapIdsOf(JNIEnv* env, jclass,
+                                                                 jobjectArray objects) {
+  if (g_jvmti == nullptr || objects == nullptr) return nullptr;
+  jsize n = env->GetArrayLength(objects);
+  std::vector<jlong> out(n, 0);
+  std::lock_guard<std::mutex> lock(g_instances_mutex);
+  for (jsize i = 0; i < n; i++) {
+    jobject o = env->GetObjectArrayElement(objects, i);
+    if (o == nullptr) continue;
+    jlong tag = 0;
+    if (g_jvmti->GetTag(o, &tag) == JVMTI_ERROR_NONE) {
+      if (tag == 0) {
+        tag = NextHeapId();
+        if (g_jvmti->SetTag(o, tag) != JVMTI_ERROR_NONE) tag = 0;
+      }
+      out[i] = tag;
+    }
+    env->DeleteLocalRef(o);
+  }
+  jlongArray result = env->NewLongArray(n);
+  if (result != nullptr && n > 0) env->SetLongArrayRegion(result, 0, n, out.data());
+  return result;
+}
+
+extern "C" JNIEXPORT jlong JNICALL
+Java_io_yamsergey_dta_sidekick_hooks_NativeAgent_nativeHeapEpoch(JNIEnv*, jclass) {
+  return HeapEpoch();
 }
 
 // The objects behind [ids], aligned with them; null where the object is gone (or the id was never given).

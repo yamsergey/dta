@@ -2,6 +2,9 @@ package io.yamsergey.dta.sidekick.runtime
 
 import io.yamsergey.dta.protocol.data.HeapField
 import io.yamsergey.dta.protocol.data.HeapFields
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonPrimitive
 import java.lang.reflect.Modifier
 
 /** Feature 074 (B2): class names as the histogram shows them, back to classes. */
@@ -32,36 +35,87 @@ internal object HeapInstancePaging {
     fun page(ids: LongArray, offset: Int, limit: Int): List<Long> = ids.sorted().drop(offset.coerceAtLeast(0)).take(limit.coerceAtLeast(0))
 }
 
+/** Feature 077 (R9): what an id that opens nothing means. Ids carry the process they were given in (the bits above 32). */
+internal object HeapIds {
+    fun epochOf(id: Long): Long = id ushr 32
+
+    /** Why [id] opens nothing in the process whose ids carry [epoch]: it is from an earlier run, or its object was collected. */
+    fun whyGone(id: Long, epoch: Long): String =
+        if (epochOf(id) != epoch) "instance $id belongs to a process that has ended: the app restarted since the id was given; list the class again with runtime.heap.instances"
+        else "instance $id was collected: its object is no longer alive (or the id was never given); list the class again with runtime.heap.instances"
+}
+
 /** Feature 074 (B2): one instance's fields by reflection, declared and inherited, statics marked; values only when asked. */
 internal object HeapFieldReader {
-    fun read(obj: Any, instanceId: Long, values: Boolean): HeapFields {
+    /** An array opens as its elements, this many at most (the note says how many there are). */
+    const val ARRAY_ELEMENTS = 1000
+
+    private class Draft(val name: String, val declaredIn: String, val type: String, val static: Boolean, val value: Any?, val readable: Boolean, val length: Int?)
+
+    /** Strings and boxed primitives are values; everything else is a reference to an instance (FR-024). */
+    private fun isReference(v: Any?) = v != null && !(v is CharSequence || v is Number || v is Boolean || v is Char || v is Enum<*>)
+
+    private fun scalar(v: Any?): JsonElement = when (v) {
+        null -> JsonNull
+        is Boolean -> JsonPrimitive(v)
+        is Number -> JsonPrimitive(v)
+        is Enum<*> -> JsonPrimitive(v.name)
+        else -> JsonPrimitive(v.toString())
+    }
+
+    private fun lengthOf(value: Any?): Int? = when (value) {
+        is CharSequence -> value.length
+        is Array<*> -> value.size
+        is IntArray -> value.size; is LongArray -> value.size; is ByteArray -> value.size; is ShortArray -> value.size
+        is CharArray -> value.size; is BooleanArray -> value.size; is FloatArray -> value.size; is DoubleArray -> value.size
+        else -> null
+    }
+
+    /** [idsOf] gives the persistent id of each object (tagging it when it has none); null when the agent cannot. */
+    fun read(obj: Any, instanceId: Long, values: Boolean, idsOf: (List<Any>) -> LongArray? = { null }): HeapFields {
         val notes = mutableListOf<String>()
-        val out = mutableListOf<HeapField>()
+        val drafts = mutableListOf<Draft>()
         var unreadable = 0
-        var cut = false
-        generateSequence<Class<*>>(obj.javaClass) { it.superclass }.takeWhile { it != Any::class.java }.forEach { cls ->
-            val declared = try { cls.declaredFields } catch (e: Throwable) { notes += "fields of ${cls.name} cannot be listed (${e.javaClass.simpleName})"; emptyArray() }
-            for (f in declared) {
-                if (f.isSynthetic && f.name.startsWith("$")) continue
-                val static = Modifier.isStatic(f.modifiers)
-                var value: Any? = null
-                var readable = true
-                try { f.isAccessible = true; value = f.get(if (static) null else obj) } catch (e: Throwable) { readable = false; unreadable++ }
-                val length = if (readable) when (value) {
-                    is CharSequence -> value.length
-                    is Array<*> -> value.size
-                    is IntArray -> value.size; is LongArray -> value.size; is ByteArray -> value.size; is ShortArray -> value.size
-                    is CharArray -> value.size; is BooleanArray -> value.size; is FloatArray -> value.size; is DoubleArray -> value.size
-                    else -> null
-                } else null
-                val json = if (values && readable) {
-                    val (j, what) = Values.renderChecked(value, 3)
-                    if (what != null) cut = true
-                    j
-                } else null
-                out += HeapField(f.name, cls.name, HeapRows.className(f.type), static, json, length)
+        if (obj.javaClass.isArray) {
+            val n = java.lang.reflect.Array.getLength(obj)
+            val shown = minOf(n, ARRAY_ELEMENTS)
+            val type = HeapRows.className(obj.javaClass.componentType!!)
+            for (i in 0 until shown) {
+                val v = java.lang.reflect.Array.get(obj, i)
+                drafts += Draft("[$i]", HeapRows.className(obj.javaClass), type, false, v, true, lengthOf(v))
+            }
+            if (n > shown) notes += "the array has $n elements; the first $shown are shown"
+        } else {
+            generateSequence<Class<*>>(obj.javaClass) { it.superclass }.takeWhile { it != Any::class.java }.forEach { cls ->
+                val declared = try { cls.declaredFields } catch (e: Throwable) { notes += "fields of ${cls.name} cannot be listed (${e.javaClass.simpleName})"; emptyArray() }
+                for (f in declared) {
+                    if (f.isSynthetic && f.name.startsWith("$")) continue
+                    val static = Modifier.isStatic(f.modifiers)
+                    var value: Any? = null
+                    var readable = true
+                    try { f.isAccessible = true; value = f.get(if (static) null else obj) } catch (e: Throwable) { readable = false; unreadable++ }
+                    drafts += Draft(f.name, cls.name, HeapRows.className(f.type), static, value, readable, if (readable) lengthOf(value) else null)
+                }
             }
         }
+        // One batch for every referenced object: ids are given (tagged) only for what is shown.
+        val refs = if (values) drafts.filter { it.readable && isReference(it.value) } else emptyList()
+        val ids = if (refs.isEmpty()) null else idsOf(refs.map { it.value!! })
+        val idOf = refs.indices.associate { refs[it] to ids?.getOrNull(it) }
+        var cut = false
+        val out = drafts.map { d ->
+            when {
+                !values || !d.readable -> HeapField(d.name, d.declaredIn, d.type, d.static, null, d.length)
+                d in idOf && idOf[d] != null -> HeapField(d.name, d.declaredIn, d.type, d.static, null, d.length, ref = idOf[d], refClass = HeapRows.className(d.value!!.javaClass))
+                isReference(d.value) -> {
+                    val (j, what) = Values.renderChecked(d.value, 3)
+                    if (what != null) cut = true
+                    HeapField(d.name, d.declaredIn, d.type, d.static, j, d.length)
+                }
+                else -> HeapField(d.name, d.declaredIn, d.type, d.static, scalar(d.value), d.length)
+            }
+        }
+        if (refs.isNotEmpty() && ids == null) notes += "object ids are not available (the DTA agent cannot tag objects): object fields show a copy, not an id"
         if (unreadable > 0) notes += "$unreadable fields could not be read (runtime access restrictions); they show their name and type only"
         if (cut) notes += "long lists and maps show their first ${Values.ITEMS} items; objects nested deeper than 3 levels show their class"
         return HeapFields(instanceId, HeapRows.className(obj.javaClass), out, notes = notes)

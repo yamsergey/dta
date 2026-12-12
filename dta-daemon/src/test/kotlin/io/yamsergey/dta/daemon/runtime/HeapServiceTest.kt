@@ -41,7 +41,8 @@ class HeapServiceTest {
         )))
         var lastValues: Boolean? = null
         var instanceCalls = 0
-        override suspend fun instances(className: String, offset: Int, limit: Int) = page.also { instanceCalls++ }
+        var lastSubclasses: Boolean? = null
+        override suspend fun instances(className: String, offset: Int, limit: Int, subclasses: Boolean) = page.also { instanceCalls++; lastSubclasses = subclasses }
         override suspend fun fields(instance: Long, values: Boolean) = read.also { lastValues = values }
         override suspend fun run() = HeapRunInfo(run, listOf("com.example")).also { runCalls++ }
         override suspend fun walk(maxPauseMs: Long, gc: Boolean, timeout: kotlin.time.Duration): HeapWalk { walks++; lastMax = maxPauseMs; lastGc = gc; lastTimeout = timeout; return walk.copy(run = run) }
@@ -197,6 +198,16 @@ class HeapServiceTest {
         assertTrue(a.notKnown.any { it.contains("retained") })
         assertEquals(0, f.walks)
         assertTrue(service.list(app).snapshots.isEmpty())
+    }
+
+    @Test fun subclassesAreAskedForAndEachInstanceStatesItsClass() = runBlocking<Unit> {
+        val f = Fake(ok())
+        service.instances(app, f, "com.x.Shape", null, null)
+        assertEquals(false, f.lastSubclasses)
+        f.page = HeapInstancesPage("com.x.Shape", 2, 0, listOf(HeapInstance(4294967297, "com.x.Circle", 16, klass = "com.x.Circle"), HeapInstance(4294967298, "com.x.Square", 16, klass = "com.x.Square")))
+        val a = service.instances(app, f, "com.x.Shape", null, null, subclasses = true)
+        assertEquals(true, f.lastSubclasses)
+        assertEquals(listOf("com.x.Circle", "com.x.Square"), a.instances.map { it.klass })
     }
 
     @Test fun instancesRefusalCarriesTheReason() = runBlocking<Unit> {

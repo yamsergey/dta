@@ -62,7 +62,7 @@ internal class RuntimeMethods(context: Context) {
         register("runtime_heap_instances") { c ->
             val limit = (c.params?.get("limit") as? JsonPrimitive)?.content?.toIntOrNull() ?: 50
             val offset = (c.params?.get("offset") as? JsonPrimitive)?.content?.toIntOrNull() ?: 0
-            encode(io.yamsergey.dta.protocol.data.HeapInstancesPage.serializer(), heap.instances(c.required("class"), offset, limit))
+            encode(io.yamsergey.dta.protocol.data.HeapInstancesPage.serializer(), heap.instances(c.required("class"), offset, limit, c.bool("subclasses") ?: false))
         }
         register("runtime_heap_fields") { c ->
             val id = c.str("instance")?.toLongOrNull() ?: throw InvalidParamsException("missing instance")

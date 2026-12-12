@@ -319,9 +319,7 @@ class OperationDispatcher(
                 heapArgs { heap.compare(c.app, c.required("a"), c.required("b"), c.string("origin"), c.string("package"), c.long("top")?.toInt(), heapSidekick(c)) },
             )
         },
-        "runtime.heap.instances" to { c ->
-            encode(io.yamsergey.dta.protocol.data.HeapInstancesAnswer.serializer(), heapArgs { heap.instances(c.app, heapSidekick(c), c.required("class"), c.long("offset")?.toInt(), c.long("limit")?.toInt()) })
-        },
+        "runtime.heap.instances" to { c -> heapInstances(c) },
         "runtime.heap.fields" to { c ->
             // Feature 072: who is redacted is the connection's kind and the agents' setting (c.redact), never the call.
             encode(io.yamsergey.dta.protocol.data.HeapFieldsAnswer.serializer(), heapArgs { heap.fields(c.app, heapSidekick(c), c.long("instance") ?: invalid("give instance"), c.bool("values"), c.redact) })
@@ -615,9 +613,9 @@ class OperationDispatcher(
     private fun heapSidekick(c: Call) = object : io.yamsergey.dta.daemon.runtime.HeapSidekick {
         private val data = ops.data(c.device, c.app)
         override suspend fun run() = data.runtime("runtime_heap_run", io.yamsergey.dta.protocol.data.HeapRunInfo.serializer(), JsonObject(emptyMap()))
-        override suspend fun instances(className: String, offset: Int, limit: Int) = data.runtime(
+        override suspend fun instances(className: String, offset: Int, limit: Int, subclasses: Boolean) = data.runtime(
             "runtime_heap_instances", io.yamsergey.dta.protocol.data.HeapInstancesPage.serializer(),
-            buildJsonObject { put("class", className); put("offset", offset); put("limit", limit) },
+            buildJsonObject { put("class", className); put("offset", offset); put("limit", limit); put("subclasses", subclasses) },
         )
         override suspend fun fields(instance: Long, values: Boolean) = data.runtime(
             "runtime_heap_fields", io.yamsergey.dta.protocol.data.HeapFieldsRead.serializer(),
@@ -654,6 +652,18 @@ class OperationDispatcher(
             } catch (e: IllegalArgumentException) { invalid(e.message ?: "the file cannot be written") }
         }
         return io.yamsergey.dta.daemon.runtime.RuntimeAnswers.viewModels(list, c.strings("fields"), c.string("filter"))
+    }
+
+    /** 077 E1: the live instances (subclasses when asked), `fields` chosen, or the page written whole to a file (`output`). */
+    private suspend fun heapInstances(c: Call): JsonElement {
+        val answer = heapArgs { heap.instances(c.app, heapSidekick(c), c.required("class"), c.long("offset")?.toInt(), c.long("limit")?.toInt(), c.bool("subclasses")) }
+        if (c.params["output"] != null) {
+            val header = buildJsonObject { put("op", "runtime.heap.instances"); put("device", c.device); put("app", c.app); put("time", java.time.Instant.now().toString()); put("class", answer.className); put("total", answer.total) }
+            return try {
+                io.yamsergey.dta.daemon.runtime.RuntimeAnswers.heapInstancesFile(runtimeFiles, c.string("output"), header, answer)
+            } catch (e: IllegalArgumentException) { invalid(e.message ?: "the file cannot be written") }
+        }
+        return io.yamsergey.dta.daemon.runtime.RuntimeAnswers.heapInstances(answer, c.strings("fields"))
     }
 
     private val runtimeFiles = io.yamsergey.dta.daemon.files.AnswerFile()
