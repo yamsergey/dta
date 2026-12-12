@@ -103,7 +103,7 @@ class DaemonServer(
 
     /** 077 A4: an app process that ended takes every client's capture of it; followed from the first dispatched request on. */
     private fun followAppEnds() {
-        if (followingAppEnds.compareAndSet(false, true)) scope.launch { ops.appEvents(null).collect { if (it.state == "ended") captures.ended(it.device, it.app) } }
+        if (followingAppEnds.compareAndSet(false, true)) scope.launch { ops.appEvents(null).collect { if (it.state == "ended" || it.state == "lost") captures.ended(it.device, it.app) } }
     }
 
     /** Listens, then publishes `daemon.json` (clients may connect from that moment). */

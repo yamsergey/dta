@@ -346,11 +346,12 @@ data class LayoutCapture(
 
 /** 077 FR-013: which capture an overview or an opening came from; ids are opened against it. */
 @Serializable
+@OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
 data class CaptureInfo(
     /** ISO-8601 instant, millisecond precision. */
     val taken: String,
     /** `yours`: the asking client's own capture. */
-    val owner: String = "yours",
+    @EncodeDefault val owner: String = "yours",
 )
 
 @Serializable
