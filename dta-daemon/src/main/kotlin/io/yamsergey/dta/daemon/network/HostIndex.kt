@@ -730,12 +730,16 @@ class HostIndex(
         }
         // D-009/D-033: with the feed live, an entry this computer holds nowhere may still be on its way in a batch:
         // the app answers for it, asked without a catch-up and without the mutex (it reads its whole journal for it).
-        if (feedSub != null) return DtaJson.decodeFromJsonElement(NetworkEntryDetail.serializer(), connection().request("network_entry", buildJsonObject { put("id", id) }))
+        if (feedSub != null) return fromAppJournal(DtaJson.decodeFromJsonElement(NetworkEntryDetail.serializer(), connection().request("network_entry", buildJsonObject { put("id", id) })))
         // D-033: what only the app can answer is asked after the mutex is let go: it reads its whole journal.
         val (detail, askApp) = entryLocked(id)
         detail?.let { return it }
-        return DtaJson.decodeFromJsonElement(NetworkEntryDetail.serializer(), askApp!!.request("network_entry", buildJsonObject { put("id", id) }))
+        return fromAppJournal(DtaJson.decodeFromJsonElement(NetworkEntryDetail.serializer(), askApp!!.request("network_entry", buildJsonObject { put("id", id) })))
     }
+
+    /** D-190 (decision 2026-12-12): what only the app still holds (deleted from DTA's history, or not copied yet) is said to come from there. */
+    private fun fromAppJournal(d: NetworkEntryDetail) = d.copy(degraded = d.degraded.orEmpty() + io.yamsergey.dta.protocol.rpc.DegradationMarker(
+        "history", "from the app's journal on the device; DTA's history does not hold it (deleted, or not copied yet)"))
 
     /** Under the mutex: the answer this computer has, or the app to ask (outside it). */
     private suspend fun entryLocked(id: String): Pair<NetworkEntryDetail?, AppConnection?> = mutex.withLock {
