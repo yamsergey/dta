@@ -49,6 +49,9 @@ class ScrollRecorder(
         failure = results.filterNot { it is Hooks.Install.Installed }.map { it.describe() }.distinct().joinToString("; ").ifEmpty { null }
     }
 
+    /** 077 R7: see [ScrollTracker.touching]; read on the main thread, where the tracker is written. */
+    fun touching(down: Long, up: Long): Boolean = tracker.touching(down, up)
+
     private fun started(node: Any?) {
         try {
             if (node == null) return

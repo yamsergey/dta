@@ -45,6 +45,23 @@ object InputEvents {
     }
 
     /**
+     * 077 FR-021 (SC-010): a click whose target could not be read is a click without target, not a dropped one; [reason] says
+     * why. The click still opens its handling scope, so what it caused is linked to it.
+     */
+    fun unresolvedClick(id: String, seq: Long, mono: Long, wall: Long, reason: String, via: String): TimelineEvent =
+        TimelineEvent(
+            id, seq, mono, wall, Sources.INPUT, Kinds.CLICK, title = "click (target not resolved)",
+            input = InputPayload(InputAction.CLICK, element = null, text = null, windowId = null, via = via, targetUnresolved = reason),
+        )
+
+    /** 077 R7: a finger lift no hooked handler took, at [touch]'s position; marked as without a recorded handler. */
+    fun touch(id: String, seq: Long, mono: Long, wall: Long, touch: TouchCorrelator.Touch): TimelineEvent =
+        TimelineEvent(
+            id, seq, mono, wall, Sources.INPUT, Kinds.TOUCH, title = "touch ${touch.x},${touch.y}",
+            input = InputPayload(InputAction.TOUCH, windowId = touch.window, via = "pointer", x = touch.x, y = touch.y, handled = false),
+        )
+
+    /**
      * Feature 064: one scroll gesture ([g], from [ScrollTracker]) on [target], with the container's
      * chain read after it settled. Its time is the drag's start; [wallStart] is that start's wall time.
      */

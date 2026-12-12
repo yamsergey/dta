@@ -16,6 +16,8 @@ kotlin {
 
 dependencies {
     api(project(":dta-protocol"))
+    // 077 FR-019: the one-line summary of an event is the one every surface says (T017).
+    implementation(project(":dta-present"))
     // The injection report says what DTA added to the app (feature 010 US6).
     implementation(project(":dta-inject"))
     // The host store of feature 011 (research R2).

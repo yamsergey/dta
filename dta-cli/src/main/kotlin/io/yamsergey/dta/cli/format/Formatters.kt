@@ -194,11 +194,15 @@ class Formatters(private val style: Style) {
         val off = page.sources.filter { it.state != io.yamsergey.dta.protocol.ui.SourceState.ON }
             .map { style.mark(StatementKind.DEGRADED, "${it.name} ${it.state.name.lowercase()}: ${it.reason ?: "no reason given"}") }
         val byId = page.events.associateBy { it.id }
-        val lines = page.events.map { timelineLine(it, byId::get) }
-        val body = lines.ifEmpty { listOf("No events.") }
+        // 077: one line per event (compact), or the whole range in a file, in place of the events.
+        val lines = page.lines ?: page.events.map { timelineLine(it, byId::get) }
+        val written = page.file?.let { listOf("Wrote ${page.file!!.items ?: 0} events (${bytes(it.sizeBytes)}) to ${it.path}  sha256 ${it.sha256}") }
+        val body = written ?: lines.ifEmpty { listOf("No events.") }
+        val omitted = page.gapsOmitted.map { g -> style.mark(StatementKind.DEGRADED, "${g.count} pause gaps left out (${g.cause} on ${g.gapSource})") } +
+            listOfNotNull(page.how?.let { style.paint(it, Token.INK_MUTED) })
         val more = if (page.more) listOf(style.paint("more: --since ${page.next}", Token.INK_MUTED)) else emptyList()
         val saved = listOfNotNull(io.yamsergey.dta.present.timeline.TimelineSavedText.notice(page.saved)?.let { style.mark(StatementKind.DEGRADED, it) })
-        return (off + body + more + saved + style.paint("next: ${page.next}", Token.INK_MUTED)).joinToString("\n")
+        return (off + body + omitted + more + saved + style.paint("next: ${page.next}", Token.INK_MUTED)).joinToString("\n")
     }
 
     /** Feature 065: which of Network's saved filters a `timeline watch` applies (said at its start and on a change). */

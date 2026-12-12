@@ -25,6 +25,8 @@ class InputRecorder(
     private val scope: HandlingScope,
     /** The journal's id of the window a root view belongs to (015), when it knows it. */
     private val windowIdOf: (View) -> String? = { null },
+    /** 077 R7: lifts no click handler took; its hook goes in the one reload of View with the click hooks. */
+    private val touches: TouchRecorder? = null,
 ) {
     private val failures = LinkedHashMap<String, String>()
 
@@ -33,7 +35,15 @@ class InputRecorder(
      * the app's start for 290 ms on the main thread (the first, 65 ms).
      */
     fun install(loader: ClassLoader?) {
-        pair("View#performClick", View::class.java, "performClick", "()Z", EntryHandler { self, _ -> guard { clicked(self as View) } }, ExitHandler { r -> guard { scope.exit() }; r })
+        val view = Hooks.together(
+            View::class.java,
+            Hooks.Spec.entry("performClick", "()Z", EntryHandler { self, _ -> guard { clicked(self as View) } }),
+            Hooks.Spec.exit("performClick", "()Z", ExitHandler { r -> guard { scope.exit() }; r }),
+            *listOfNotNull(touches?.spec()).toTypedArray(),
+        )
+        hook("View#performClick", view[0])
+        hook("View#performClick exit", view[1])
+        if (touches != null) hook("Touch", view[2])
         val dispatcher = runCatching { Class.forName(DISPATCHER, false, loader) }.getOrNull()
         if (dispatcher != null) {
             pair("OnBackPressedDispatcher#onBackPressed", dispatcher, "onBackPressed", "()V", EntryHandler { _, _ -> guard { back("dispatcher") } }, ExitHandler { r -> guard { closeBack() }; r })
@@ -60,7 +70,7 @@ class InputRecorder(
     @Volatile
     var composeLimit: String? = null
 
-    private fun detail() = DETAIL + (composeLimit?.let { "; $it" } ?: "")
+    private fun detail() = DETAIL + (composeLimit?.let { "; $it" } ?: "") + (touches?.let { "; " + TouchCorrelator.statusDetail(it.correlator.touchesSecure) } ?: "")
 
     fun status(): SourceStatus {
         composeFailure?.let { failures["Compose"] = it }
@@ -70,13 +80,15 @@ class InputRecorder(
             when {
                 k.startsWith("View") -> "clicks on Views are not recorded"
                 k == "Compose" -> "clicks on composables are not recorded"
+                k == "Touch" -> "touches without a recorded handler are not recorded"
                 else -> "back presses are not recorded"
             }
         }.entries.joinToString("; ") { (what, causes) -> "$what: " + causes.map { it.value }.distinct().joinToString("; ") }
+        val secure = touches?.correlator?.touchesSecure ?: 0
         return when {
-            clicks.isNotEmpty() -> SourceStatus(Sources.INPUT, SourceState.OFF, lost(failures))
-            failures.isNotEmpty() -> SourceStatus(Sources.INPUT, SourceState.DEGRADED, lost(failures), detail())
-            else -> SourceStatus(Sources.INPUT, SourceState.ON, detail = detail())
+            clicks.isNotEmpty() -> SourceStatus(Sources.INPUT, SourceState.OFF, lost(failures), touchesSecure = secure)
+            failures.isNotEmpty() -> SourceStatus(Sources.INPUT, SourceState.DEGRADED, lost(failures), detail(), touchesSecure = secure)
+            else -> SourceStatus(Sources.INPUT, SourceState.ON, detail = detail(), touchesSecure = secure)
         }
     }
 
@@ -95,8 +107,10 @@ class InputRecorder(
             secure = secure,
             windowId = runCatching { windowIdOf(view.rootView) }.getOrNull(),
         )
-        val event = buffer.append { id, seq -> InputEvents.click(id, seq, SystemClock.uptimeMillis(), System.currentTimeMillis(), target, via = "view") }
+        val mono = SystemClock.uptimeMillis()
+        val event = buffer.append { id, seq -> InputEvents.click(id, seq, mono, System.currentTimeMillis(), target, via = "view") }
         scope.enter(event.id, Kinds.CLICK)
+        touches?.correlator?.clicked(target.windowId, mono)
     }
 
     private fun back(via: String) {

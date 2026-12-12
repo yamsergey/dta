@@ -1,7 +1,10 @@
 package io.yamsergey.dta.daemon.timeline
 
+import io.yamsergey.dta.protocol.answers.Omitted
+import io.yamsergey.dta.protocol.answers.OmittedItem
 import io.yamsergey.dta.protocol.layout.DegradationCodes
 import io.yamsergey.dta.protocol.rpc.DegradationMarker
+import io.yamsergey.dta.protocol.timeline.GapClass
 import io.yamsergey.dta.protocol.timeline.Kinds
 import io.yamsergey.dta.protocol.timeline.SourceStatus
 import io.yamsergey.dta.protocol.timeline.Sources
@@ -13,6 +16,7 @@ import io.yamsergey.dta.protocol.ui.UiEvent
 import io.yamsergey.dta.protocol.ui.UiEventKind
 import io.yamsergey.dta.protocol.ui.UiSource
 import io.yamsergey.dta.protocol.ui.WindowRef
+import java.util.IdentityHashMap
 
 /**
  * One app's timeline on the host (features 015/016, research R1): what the app's sidekick
@@ -128,6 +132,12 @@ class Timeline(
     @Synchronized
     fun currentEpochPartial(): Boolean = currentEpochEvents().firstOrNull()?.let { it.seq > 1 } ?: (lastSeq > 0)
 
+    /**
+     * One page after [since]. A [kinds] list that does not name `timeline/gap` leaves pause gaps out (077 R6, R13.3): they
+     * are counted into [TimelinePage.gapsOmitted] per cause and gap source, over the range the page covers; loss gaps and
+     * process ends always come. With [spans] (an agent's or the command line's read, R13.4) consecutive pause gaps of one
+     * cause and gap source come as one event with its `gap` (from, to, count) and the first one's id.
+     */
     @Synchronized
     fun page(
         since: String?,
@@ -135,6 +145,7 @@ class Timeline(
         sinceMs: Long? = null,
         sources: Set<String> = emptySet(),
         kinds: Set<String> = emptySet(),
+        spans: Boolean = false,
     ): TimelinePage {
         val oldest = kept.firstOrNull()?.hostSeq ?: (hostSeq + 1)
         val (after, gap) = when {
@@ -146,8 +157,24 @@ class Timeline(
                 at to if (at < oldest - 1) "${DegradationCodes.UI_HISTORY_EVICTED}: ${oldest - 1 - at} events were dropped from this computer's timeline before this read" else null
             }
         }
-        val matching = kept.filter { it.hostSeq > after && matches(it.event, sinceMs, sources, kinds) }
+        val scanned = kept.filter { it.hostSeq > after }
+        val groups = if (spans) GapSpans.group(scanned.map { it.event }) else null
+        val seqOf = IdentityHashMap<TimelineEvent, Long>().also { m -> scanned.forEach { m[it.event] = it.hostSeq } }
+        fun pass(e: TimelineEvent) = matches(e, sinceMs, sources, kinds)
+        val matching = ArrayList<Kept>()
+        for (k in scanned) {
+            if (!pass(k.event)) continue
+            val group = groups?.get(k.event)
+            if (group == null) { matching += k; continue }
+            // A span is one event at its first member's place; its cursor is its last member, so the rest is not read twice.
+            if (group.first(::pass) === k.event) {
+                val live = group.filter(::pass)
+                matching += Kept(seqOf.getValue(live.last()), GapSpans.merged(live))
+            }
+        }
         val page = matching.take(limit)
+        val covered = if (matching.size > page.size) page.last().hostSeq else Long.MAX_VALUE
+        val omitted = omitted(scanned, covered, sinceMs, kinds)
         val events = buildList {
             gap?.let { add(synthetic(Kinds.GAP, clock(), it)) }
             page.forEach { add(it.event) }
@@ -159,15 +186,33 @@ class Timeline(
             more = matching.size > page.size,
             sources = this.sources,
             bounds = TimelineBoundsInfo(hostBound = bound),
+            gapsOmitted = omitted,
+            how = if (omitted.isEmpty()) null else Omitted.of(omitted)?.how,
         )
+    }
+
+    /** The pause gaps in [scanned] up to [covered] that [kinds] leaves out, counted per cause and gap source. */
+    private fun omitted(scanned: List<Kept>, covered: Long, sinceMs: Long?, kinds: Set<String>): List<OmittedItem> {
+        if (!excludesPause(kinds)) return emptyList()
+        val counts = LinkedHashMap<Pair<String, String>, Int>()
+        for (k in scanned) {
+            if (k.hostSeq > covered) break
+            val e = k.event
+            if (GapClass.of(e) != GapClass.PAUSE || (sinceMs != null && e.wallMs < sinceMs)) continue
+            counts.merge((GapClass.causeOf(e) ?: "") to (e.gapSource ?: Sources.TIMELINE), 1, Int::plus)
+        }
+        return counts.map { (key, n) -> OmittedItem.gaps(key.first, key.second, n) }
     }
 
     private fun matches(e: TimelineEvent, sinceMs: Long?, sources: Set<String>, kinds: Set<String>): Boolean {
         if (sinceMs != null && e.wallMs < sinceMs) return false
-        if (e.source == Sources.TIMELINE) return true
+        if (e.source == Sources.TIMELINE) return !(excludesPause(kinds) && GapClass.of(e) == GapClass.PAUSE)
         if (sources.isNotEmpty() && e.source !in sources) return false
         return kinds.isEmpty() || e.kind in kinds
     }
+
+    /** R13.3: naming kinds without `timeline/gap` leaves pause gaps out; no kinds, or the gap kind named, leaves them in. */
+    private fun excludesPause(kinds: Set<String>) = kinds.isNotEmpty() && Kinds.GAP !in kinds
 
     private fun append(event: TimelineEvent) {
         lastSeq = maxOf(lastSeq, event.seq)

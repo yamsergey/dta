@@ -253,7 +253,7 @@ object Catalog {
     )
 
     private val TIMELINE_KINDS = ParamSpec(
-        "kinds", ParamType.STRING_LIST, "Kinds to include, e.g. ui/toast, network/request, app/cart.removed.",
+        "kinds", ParamType.STRING_LIST, "Kinds to include, e.g. ui/toast, network/request, input/click, input/touch, app/cart.removed. Naming kinds without timeline/gap leaves pause gaps out (UI comparison backed off); they are counted in gapsOmitted. Gaps that mean lost data always come.",
     )
 
     private val STATE_FACETS = ParamSpec(
@@ -656,6 +656,7 @@ object Catalog {
                 TIMELINE_SOURCES,
                 TIMELINE_KINDS,
                 ParamSpec("limit", ParamType.INT, "Page size, 1..500 (default 100)."),
+                ParamSpec("compact", ParamType.BOOLEAN, "One line per event: time, source, kind, summary and #id. Open an event by its id."),
                 TIMELINE_IGNORE_SAVED,
             ),
         ),
@@ -690,6 +691,7 @@ object Catalog {
                 ParamSpec("limit", ParamType.INT, "The newest rows, 1..2000 (default 200)."),
                 ParamSpec("sinceMs", ParamType.LONG, "Only rows at or after this epoch millisecond (device clock)."),
                 ParamSpec("flow", ParamType.STRING, "Only this flow's rows: an id, or a name only one flow has."),
+                TIMELINE_KINDS,
                 TIMELINE_IGNORE_SAVED,
             ),
         ),

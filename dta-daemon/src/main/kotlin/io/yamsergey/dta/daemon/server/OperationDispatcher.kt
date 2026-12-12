@@ -175,14 +175,16 @@ class OperationDispatcher(
             encode(io.yamsergey.dta.protocol.network.SavedFilters.serializer(), ops.networkFilters(c.app))
         },
         "timeline.events" to { c ->
-            encode(
-                io.yamsergey.dta.protocol.timeline.TimelinePage.serializer(),
-                ops.timelineEvents(
-                    c.device, c.app, c.string("since"), c.long("sinceMs"),
-                    c.strings("sources").orEmpty().toSet(), c.strings("kinds").orEmpty().toSet(), c.long("limit")?.toInt() ?: 100,
-                    c.bool("ignoreSavedFilters"),
-                ).let { if (c.redact) io.yamsergey.dta.protocol.timeline.TimelineRedaction.page(it) else it },
-            )
+            // 077: a file target takes the whole range from the cursor, not one page; compact is one line per event.
+            val file = c.string("output")
+            val limit = c.long("limit")?.toInt() ?: 100
+            val page = ops.timelineEvents(
+                c.device, c.app, c.string("since"), c.long("sinceMs"),
+                c.strings("sources").orEmpty().toSet(), c.strings("kinds").orEmpty().toSet(), if (file != null) Int.MAX_VALUE else limit.coerceIn(1, 500),
+                c.bool("ignoreSavedFilters"), spans = c.kind != ClientKind.IDE,
+            ).let { if (c.redact) io.yamsergey.dta.protocol.timeline.TimelineRedaction.page(it) else it }
+            // Redaction is done before any line or file is made from the events.
+            encode(io.yamsergey.dta.protocol.timeline.TimelinePage.serializer(), timelineShaped(page, c.bool("compact"), file))
         },
         "timeline.hidden" to { c ->
             encode(io.yamsergey.dta.protocol.timeline.TimelineHidden.serializer(), ops.timelineHidden(c.device, c.app, c.bool("ignoreSavedFilters")))
@@ -204,10 +206,17 @@ class OperationDispatcher(
             }
         },
         "timeline.sequence" to { c ->
+            val file = c.string("output")
             val limit = c.long("limit")?.toInt() ?: io.yamsergey.dta.daemon.timeline.SequenceBuilder.DEFAULT_LIMIT
-            if (limit !in 1..io.yamsergey.dta.daemon.timeline.SequenceBuilder.MAX_LIMIT) invalid("limit must be within 1..${io.yamsergey.dta.daemon.timeline.SequenceBuilder.MAX_LIMIT}, was $limit")
+            if (file == null && limit !in 1..io.yamsergey.dta.daemon.timeline.SequenceBuilder.MAX_LIMIT) invalid("limit must be within 1..${io.yamsergey.dta.daemon.timeline.SequenceBuilder.MAX_LIMIT}, was $limit")
             val flow = c.string("flow")
-            knownFlow(flow) { encode(io.yamsergey.dta.protocol.timeline.SequencePage.serializer(), ops.timelineSequence(c.device, c.app, limit, c.string("q"), c.long("sinceMs"), flow, c.bool("ignoreSavedFilters"), c.redact)) }
+            knownFlow(flow) {
+                val page = ops.timelineSequence(
+                    c.device, c.app, if (file != null) Int.MAX_VALUE else limit, c.string("q"), c.long("sinceMs"), flow, c.bool("ignoreSavedFilters"), c.redact,
+                    c.strings("kinds").orEmpty().toSet(), spans = c.kind != ClientKind.IDE,
+                )
+                encode(io.yamsergey.dta.protocol.timeline.SequencePage.serializer(), if (file != null) sequenceToFile(page, file) else page)
+            }
         },
         "timeline.flow.start" to { c -> encode(io.yamsergey.dta.protocol.timeline.FlowStarted.serializer(), ops.timelineFlowStart(c.device, c.app, c.string("name"))) },
         "timeline.flow.end" to { c -> encode(io.yamsergey.dta.protocol.timeline.Flow.serializer(), ops.timelineFlowEnd(c.device, c.app)) },
@@ -435,6 +444,25 @@ class OperationDispatcher(
     internal fun networkQuery(params: JsonObject, redact: Boolean): NetworkQuery = query(params, redact)
 
     /** The library query of [params]; [redact] is the connection's, never a param. */
+    private val answerFiles = io.yamsergey.dta.daemon.files.AnswerFile()
+
+    /** 077 T017: the page as one line per event (`compact`), or its whole range written to [file] (an empty path: under the DTA home). */
+    private fun timelineShaped(page: io.yamsergey.dta.protocol.timeline.TimelinePage, compact: Boolean, file: String?): io.yamsergey.dta.protocol.timeline.TimelinePage = when {
+        file != null -> page.copy(
+            events = emptyList(), more = false,
+            file = io.yamsergey.dta.daemon.timeline.TimelineOutput(answerFiles).write(file, page.events, compact),
+        )
+        compact -> page.copy(events = emptyList(), lines = io.yamsergey.dta.daemon.timeline.TimelineCompact.lines(page.events))
+        else -> page
+    }
+
+    /** 077 FR-006: the sequence's rows as JSON Lines after a header of everything else the page says. */
+    private fun sequenceToFile(page: io.yamsergey.dta.protocol.timeline.SequencePage, file: String): io.yamsergey.dta.protocol.timeline.SequencePage {
+        val header = encode(io.yamsergey.dta.protocol.timeline.SequencePage.serializer(), page.copy(steps = emptyList())) as JsonObject
+        val steps = page.steps.asSequence().map { DtaJson.encodeToJsonElement(io.yamsergey.dta.protocol.timeline.SequenceStep.serializer(), it) }
+        return page.copy(steps = emptyList(), file = answerFiles.writeLines(file, "timeline.sequence", header, steps))
+    }
+
     private fun query(params: JsonObject, redact: Boolean): NetworkQuery {
         val filterKeys = NetworkFilter.serializer().descriptor.let { d -> (0 until d.elementsCount).map { d.getElementName(it) } }
         val archive = (params["archiveScope"] as? JsonPrimitive)?.content?.let { text ->

@@ -89,10 +89,13 @@ object TimelineSources {
             TimelineRuntime.register(Sources.APP) { SourceStatus(Sources.APP, SourceState.OFF, "${io.yamsergey.dta.sidekick.capability.Reasons.APP_SOURCE}: ${io.yamsergey.dta.sidekick.capability.Reasons.SOURCE_FAILED}") }
         }
         try {
-            val input = InputRecorder(buffer, scope) { root -> UiRuntime.windowIdOf(root) }
+            // 077 R7: lifts no click handler took; asks the scroll recorder (below, when Compose is there) whether a scroll was going on.
+            var scrolls: io.yamsergey.dta.sidekick.input.ScrollRecorder? = null
+            val touches = io.yamsergey.dta.sidekick.input.TouchRecorder(buffer, { root -> UiRuntime.windowIdOf(root) }) { down, up -> scrolls?.touching(down, up) ?: false }
+            val input = InputRecorder(buffer, scope, { root -> UiRuntime.windowIdOf(root) }, touches)
             input.install(context.classLoader)
             if (io.yamsergey.dta.sidekick.layout.compose.ComposePresence().composePresent) {
-                val compose = io.yamsergey.dta.sidekick.input.ComposeClickRecorder(buffer, scope) { root -> UiRuntime.windowIdOf(root) }
+                val compose = io.yamsergey.dta.sidekick.input.ComposeClickRecorder(buffer, scope, { root -> UiRuntime.windowIdOf(root) }, touches.correlator::clicked)
                 compose.install(context.classLoader)
                 // Feature 064: the first tap's chain read pays for class loading unless warmed up here.
                 // Started after the app's first frames: it loads Compose tooling classes, which held
@@ -104,6 +107,7 @@ object TimelineSources {
                 // Feature 064: scroll gestures, one event each; a missing hook is stated with the click's limits.
                 val scroll = io.yamsergey.dta.sidekick.input.ScrollRecorder(buffer) { root -> UiRuntime.windowIdOf(root) }
                 scroll.install(context.classLoader)
+                scrolls = scroll
                 input.composeLimit = listOfNotNull(compose.limit, scroll.failure).joinToString("; ").ifEmpty { null }
             }
             // Feature 064: a request from a coroutine launched during a click (Compose or View) is linked to it.

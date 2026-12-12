@@ -584,8 +584,10 @@ class DtaDaemon(
         kinds: Set<String> = emptySet(),
         limit: Int = 100,
         ignoreSavedFilters: Boolean = false,
+        spans: Boolean = false,
     ): io.yamsergey.dta.protocol.timeline.TimelinePage {
-        val page = timelineService(serial, pkg).page(since, limit.coerceIn(1, 500), sinceMs, sources, kinds)
+        // The page size (1..500) is bounded by the operation; a read written to a file asks for the whole range (077).
+        val page = timelineService(serial, pkg).page(since, limit.coerceAtLeast(1), sinceMs, sources, kinds, spans)
         // Feature 065: only a page with network rows is judged (one walk of the network history).
         if (page.events.none { it.network != null }) return page
         return io.yamsergey.dta.daemon.timeline.TimelineJudging.page(page, judgeTimeline(serial, pkg, null, ignoreSavedFilters))
@@ -649,7 +651,7 @@ class DtaDaemon(
      * The session as one sequence (feature 048): from what the timeline and the network capture already
      * hold, nothing new is asked of the app. Network's saved filters hide its network rows (065).
      */
-    suspend fun timelineSequence(serial: String, pkg: String, limit: Int, q: String?, sinceMs: Long?, flow: String? = null, ignoreSavedFilters: Boolean = false, redact: Boolean = false): io.yamsergey.dta.protocol.timeline.SequencePage {
+    suspend fun timelineSequence(serial: String, pkg: String, limit: Int, q: String?, sinceMs: Long?, flow: String? = null, ignoreSavedFilters: Boolean = false, redact: Boolean = false, kinds: Set<String> = emptySet(), spans: Boolean = false): io.yamsergey.dta.protocol.timeline.SequencePage {
         // A bad line or an unknown flow is refused before anything is read.
         io.yamsergey.dta.daemon.timeline.SequenceBuilder.parse(q)
         val only = flow?.let { flows.resolve(serial, pkg, it) }
@@ -660,7 +662,7 @@ class DtaDaemon(
         return io.yamsergey.dta.daemon.timeline.SequenceBuilder().build(
             events, sockets, recorded.sources, limit, q, sinceMs, recorded.note,
             flows = flows.list(serial, pkg), only = only, flowsNote = flows.problem(serial, pkg),
-            judgement = judgeTimeline(serial, pkg, q, ignoreSavedFilters),
+            judgement = judgeTimeline(serial, pkg, q, ignoreSavedFilters), kinds = kinds, spans = spans,
         ).copy(redaction = redaction)
     }
 

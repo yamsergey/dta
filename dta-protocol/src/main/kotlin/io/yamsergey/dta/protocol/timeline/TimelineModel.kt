@@ -32,6 +32,8 @@ object Sources {
 
 object Kinds {
     const val CLICK = "input/click"
+    /** 077 R7: a finger lift no hooked click handler took. */
+    const val TOUCH = "input/touch"
     const val BACK = "input/back"
     /** Feature 064: one scroll gesture, from the drag's start until it settles. */
     const val SCROLL = "input/scroll"
@@ -141,6 +143,8 @@ enum class InputAction {
     @SerialName("tap") TAP,
     @SerialName("back") BACK,
     @SerialName("scroll") SCROLL,
+    /** 077 R7: a lift DTA saw and could not tie to a hooked handler. */
+    @SerialName("touch") TOUCH,
 }
 
 @Serializable
@@ -148,6 +152,7 @@ data class InputPayload(
     val action: InputAction,
     val element: ElementRef? = null,
     val text: String? = null,
+    @SerialName("window")
     val windowId: String? = null,
     /** `view`, `compose`, `dispatcher`, `activity`. */
     val via: String,
@@ -160,6 +165,13 @@ data class InputPayload(
     val chainMainThreadMs: Long? = null,
     /** Feature 064: where a scroll went; only for [InputAction.SCROLL]. */
     val scroll: ScrollInfo? = null,
+    /** 077 FR-021: a click whose target could not be read (no [element]); why. */
+    val targetUnresolved: String? = null,
+    /** 077 R7: where the finger lifted, screen pixels; only for [InputAction.TOUCH]. */
+    val x: Int? = null,
+    val y: Int? = null,
+    /** 077 R7: false for a touch (no hooked handler ran for it); null for the others. */
+    val handled: Boolean? = null,
 )
 
 /** Feature 064: one scroll gesture. The event's monoMs is the drag's start. */
@@ -249,6 +261,8 @@ data class TimelineEvent(
     val gapFromMs: Long? = null,
     val gapToMs: Long? = null,
     val gapSource: String? = null,
+    /** 077 FR-018: set on pause gaps in an agent's or the command line's read: the span, one gap being a span of one. */
+    val gap: GapSpan? = null,
     val completeness: List<DegradationMarker> = emptyList(),
 )
 
@@ -258,6 +272,8 @@ data class SourceStatus(
     val state: SourceState,
     val reason: String? = null,
     val detail: String? = null,
+    /** 077 R13.6: the input source's count of touches on secure windows, which are counted and never located. */
+    val touchesSecure: Int? = null,
 )
 
 @Serializable
@@ -277,6 +293,14 @@ data class TimelinePage(
     val saved: io.yamsergey.dta.protocol.network.SavedFiltersApplied? = null,
     /** Present iff redaction was asked (decision 2026-11-22): what was masked. */
     val redaction: io.yamsergey.dta.protocol.network.RedactionInfo? = null,
+    /** 077 FR-017: the pause gaps this read left out because its kinds did not name `timeline/gap`, per cause and gap source. */
+    val gapsOmitted: List<io.yamsergey.dta.protocol.answers.OmittedItem> = emptyList(),
+    /** 077: how to read what was left out; present with [gapsOmitted]. */
+    val how: String? = null,
+    /** 077 FR-019: with `compact`, one line per event (in place of [events]). */
+    val lines: List<String>? = null,
+    /** 077 FR-006: with `output`, the file the whole range went to (in place of [events]). */
+    val file: io.yamsergey.dta.protocol.answers.FileTarget? = null,
 )
 
 /**

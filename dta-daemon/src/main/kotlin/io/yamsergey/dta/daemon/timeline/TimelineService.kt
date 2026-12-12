@@ -74,11 +74,11 @@ class TimelineService(
     }
 
     /** The page a reader asked for, after catching up with the app when it can be reached. */
-    suspend fun page(since: String?, limit: Int, sinceMs: Long?, sources: Set<String>, kinds: Set<String>): TimelinePage {
+    suspend fun page(since: String?, limit: Int, sinceMs: Long?, sources: Set<String>, kinds: Set<String>, spans: Boolean = false): TimelinePage {
         windows?.touch()
         refresh()
         val at = if (since == END) journal.end() else since
-        val page = journal.page(at, limit, sinceMs, sources, kinds)
+        val page = journal.page(at, limit, sinceMs, sources, kinds, spans)
         return page.copy(sources = sources(page.sources))
     }
 

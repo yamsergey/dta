@@ -218,7 +218,7 @@ open class FakeOperations : DaemonOperations {
     /** What timeline answers carry (empty unless a test fills it). */
     var timelineEvents: List<io.yamsergey.dta.protocol.timeline.TimelineEvent> = emptyList()
     var currentFacets: List<io.yamsergey.dta.protocol.timeline.FacetValue> = emptyList()
-    override suspend fun timelineEvents(serial: String, pkg: String, since: String?, sinceMs: Long?, sources: Set<String>, kinds: Set<String>, limit: Int, ignoreSavedFilters: Boolean): io.yamsergey.dta.protocol.timeline.TimelinePage {
+    override suspend fun timelineEvents(serial: String, pkg: String, since: String?, sinceMs: Long?, sources: Set<String>, kinds: Set<String>, limit: Int, ignoreSavedFilters: Boolean, spans: Boolean): io.yamsergey.dta.protocol.timeline.TimelinePage {
         calls += "timelineEvents"
         lastTimeline = listOf(since, sinceMs, sources, kinds, limit, ignoreSavedFilters)
         return io.yamsergey.dta.protocol.timeline.TimelinePage(timelineEvents, next = "s:0")
@@ -235,7 +235,7 @@ open class FakeOperations : DaemonOperations {
         lastTimeline = listOf(ignoreSavedFilters)
         return io.yamsergey.dta.protocol.timeline.TimelineHidden()
     }
-    override suspend fun timelineSequence(serial: String, pkg: String, limit: Int, q: String?, sinceMs: Long?, flow: String?, ignoreSavedFilters: Boolean, redact: Boolean): io.yamsergey.dta.protocol.timeline.SequencePage {
+    override suspend fun timelineSequence(serial: String, pkg: String, limit: Int, q: String?, sinceMs: Long?, flow: String?, ignoreSavedFilters: Boolean, redact: Boolean, kinds: Set<String>, spans: Boolean): io.yamsergey.dta.protocol.timeline.SequencePage {
         calls += "timelineSequence"
         lastTimeline = listOf(limit, q, sinceMs, flow) + listOfNotNull(ignoreSavedFilters.takeIf { it }) + listOfNotNull("redact".takeIf { redact })
         if (flow == "gone") throw io.yamsergey.dta.daemon.timeline.FlowStore.UnknownFlow(flow)

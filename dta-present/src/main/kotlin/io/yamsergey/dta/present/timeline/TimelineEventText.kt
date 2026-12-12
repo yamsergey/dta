@@ -32,6 +32,7 @@ object TimelineEventText {
             e.app != null -> e.app!!.name + args(e.app!!.attrs)
             e.kind == Kinds.PROCESS_ENDED -> "process ended"
             e.kind == Kinds.GAP -> "gap  " + listOfNotNull(
+                e.gap?.let { "${it.cause} ×${it.count}" },
                 e.gapCount?.let { "$it events dropped" },
                 e.completeness.firstOrNull()?.reason?.substringAfter(": ", "")?.ifEmpty { null },
             ).joinToString(": ")
@@ -169,6 +170,9 @@ object TimelineEventText {
         val i = e.input!!
         if (i.action == InputAction.BACK) return "back"
         i.scroll?.let { return io.yamsergey.dta.protocol.timeline.ScrollText.line(it) }
+        // 077: a lift no hooked handler took, and a click whose target could not be read.
+        if (i.action == InputAction.TOUCH) return "touch ${i.x},${i.y} (no handler recorded)"
+        i.targetUnresolved?.let { return "click (target not resolved: $it)" }
         val name = i.element?.key?.substringAfterLast('/')?.substringBefore('|')?.takeIf { it.isNotBlank() }
         val text = i.text?.let { "\"$it\"" }
         val verb = if (i.action == InputAction.TAP) "tap" else "click"

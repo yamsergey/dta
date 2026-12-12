@@ -219,7 +219,7 @@ class CannedOperations(var deviceList: List<DeviceInfo> = listOf(DeviceInfo("emu
     val hiddenAsks = java.util.concurrent.atomic.AtomicInteger()
     /** When set, `timeline.events` fails with it (the summary must never fail a tool). */
     @Volatile var timelineFailure: Exception? = null
-    override suspend fun timelineEvents(serial: String, pkg: String, since: String?, sinceMs: Long?, sources: Set<String>, kinds: Set<String>, limit: Int, ignoreSavedFilters: Boolean): io.yamsergey.dta.protocol.timeline.TimelinePage {
+    override suspend fun timelineEvents(serial: String, pkg: String, since: String?, sinceMs: Long?, sources: Set<String>, kinds: Set<String>, limit: Int, ignoreSavedFilters: Boolean, spans: Boolean): io.yamsergey.dta.protocol.timeline.TimelinePage {
         timelineReads += since
         timelineIgnored += ignoreSavedFilters
         timelineFailure?.let { throw it }
@@ -268,7 +268,7 @@ class CannedOperations(var deviceList: List<DeviceInfo> = listOf(DeviceInfo("emu
         hiddenAnswered.incrementAndGet()
         return answer
     }
-    override suspend fun timelineSequence(serial: String, pkg: String, limit: Int, q: String?, sinceMs: Long?, flow: String?, ignoreSavedFilters: Boolean, redact: Boolean): io.yamsergey.dta.protocol.timeline.SequencePage {
+    override suspend fun timelineSequence(serial: String, pkg: String, limit: Int, q: String?, sinceMs: Long?, flow: String?, ignoreSavedFilters: Boolean, redact: Boolean, kinds: Set<String>, spans: Boolean): io.yamsergey.dta.protocol.timeline.SequencePage {
         sequenceIgnored += ignoreSavedFilters
         sequenceRedacted += redact
         sequenceGate?.invoke(ignoreSavedFilters)

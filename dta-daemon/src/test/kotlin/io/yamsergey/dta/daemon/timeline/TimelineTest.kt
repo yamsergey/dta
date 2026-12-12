@@ -1,5 +1,7 @@
 package io.yamsergey.dta.daemon.timeline
 
+import io.yamsergey.dta.protocol.layout.DegradationCodes
+import io.yamsergey.dta.protocol.rpc.DegradationMarker
 import io.yamsergey.dta.protocol.timeline.Kinds
 import io.yamsergey.dta.protocol.timeline.Sources
 import io.yamsergey.dta.protocol.timeline.TimelineEvent
@@ -9,6 +11,7 @@ import io.yamsergey.dta.protocol.ui.WindowRef
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /** Features 015/016 (T011): the host's timeline of one app, read with cursors and filters. */
@@ -145,5 +148,182 @@ class TimelineTest {
         timeline.ingest(read(8, 1))
         assertEquals(listOf("8:1"), timeline.currentEpochEvents().map { it.id })
         assertEquals(listOf("7:1", "7:2"), timeline.kept().filter { it.id.startsWith("7:") }.map { it.id })
+    }
+
+    // --- 077 US4 (T016, T017): gap classes, spans, compact form, file
+
+    private fun pause(epoch: Long, seq: Long, from: Long, to: Long = from + 5_000, source: String = Sources.UI) = TimelineEvent(
+        "$epoch:$seq", seq, monoMs = seq, wallMs = from, source = Sources.TIMELINE, kind = Kinds.GAP,
+        gapFromMs = from, gapToMs = to, gapSource = source,
+        completeness = listOf(DegradationMarker("ui", "${DegradationCodes.UI_BACKED_OFF}: too many changes; elements are not compared for 5 s")),
+    )
+
+    private fun click(epoch: Long, seq: Long) = ev(epoch, seq, Sources.INPUT, Kinds.CLICK)
+
+    private fun ingest(vararg events: TimelineEvent) = timeline.ingest(TimelineRead(7, events.toList(), lastSeq = events.maxOf { it.seq }))
+
+    private val big = Timeline(session = "s1", bound = 100, clock = { now })
+
+    private fun ingestBig(vararg events: TimelineEvent) = big.ingest(TimelineRead(7, events.toList(), lastSeq = events.maxOf { it.seq }))
+
+    @Test
+    fun `a kinds list without the gap kind drops pause gaps only and says how many, per cause and source`() {
+        ingestBig(click(7, 1), pause(7, 2, 10_000), pause(7, 3, 15_000), pause(7, 4, 20_000, source = Sources.APP), click(7, 5))
+        val page = big.page(null, 50, kinds = setOf(Kinds.CLICK))
+        assertEquals(listOf(Kinds.CLICK, Kinds.CLICK), page.events.map { it.kind })
+        assertEquals(
+            setOf(Triple(DegradationCodes.UI_BACKED_OFF, Sources.UI, 2), Triple(DegradationCodes.UI_BACKED_OFF, Sources.APP, 1)),
+            page.gapsOmitted.map { Triple(it.cause!!, it.gapSource!!, it.count!!) }.toSet(),
+        )
+        assertTrue(page.gapsOmitted.all { it.kind == "gaps" })
+        assertTrue(page.how!!.contains("timeline/gap"), page.how)
+    }
+
+    @Test
+    fun `loss gaps and process ends stay when the gap kind is left out`() {
+        ingestBig(click(7, 1), pause(7, 2, 10_000), click(7, 5))
+        ingestBig(click(7, 9))
+        big.ingest(TimelineRead(7, listOf(click(7, 12)), dropped = 3, lastSeq = 12))
+        big.processEnded()
+        val page = big.page(null, 50, kinds = setOf(Kinds.CLICK))
+        assertEquals(listOf(Kinds.CLICK, Kinds.CLICK, Kinds.CLICK, Kinds.GAP, Kinds.CLICK, Kinds.PROCESS_ENDED), page.events.map { it.kind })
+        assertEquals(3, page.events.first { it.kind == Kinds.GAP }.gapCount)
+        assertEquals(1, page.gapsOmitted.single().count)
+    }
+
+    @Test
+    fun `without a kinds list, or with the gap kind in it, every gap comes and nothing is omitted`() {
+        ingestBig(click(7, 1), pause(7, 2, 10_000))
+        assertEquals(listOf(Kinds.CLICK, Kinds.GAP), big.page(null, 50).events.map { it.kind })
+        assertEquals(listOf(Kinds.CLICK, Kinds.GAP), big.page(null, 50, kinds = setOf(Kinds.CLICK, Kinds.GAP)).events.map { it.kind })
+        assertEquals(emptyList(), big.page(null, 50).gapsOmitted)
+        assertNull(big.page(null, 50).how)
+        assertEquals(emptyList(), big.page(null, 50, kinds = setOf(Kinds.GAP)).gapsOmitted)
+    }
+
+    @Test
+    fun `the count covers the page's own range, the rest is counted on the page that reaches it`() {
+        ingestBig(pause(7, 1, 10_000), click(7, 2), click(7, 3), pause(7, 4, 15_000), click(7, 5))
+        val first = big.page(null, 2, kinds = setOf(Kinds.CLICK))
+        assertEquals(listOf("7:2", "7:3"), first.events.map { it.id })
+        assertTrue(first.more)
+        assertEquals(1, first.gapsOmitted.single().count)
+        val second = big.page(first.next, 2, kinds = setOf(Kinds.CLICK))
+        assertEquals(listOf("7:5"), second.events.map { it.id })
+        assertEquals(1, second.gapsOmitted.single().count)
+    }
+
+    @Test
+    fun `consecutive pause gaps of one cause and source merge into one span with the first one's id`() {
+        ingestBig(click(7, 1), pause(7, 2, 10_000), pause(7, 3, 15_000), pause(7, 4, 20_000), click(7, 5))
+        val page = big.page(null, 50, spans = true)
+        assertEquals(listOf("7:1", "7:2", "7:5"), page.events.map { it.id })
+        val span = page.events[1].gap!!
+        assertEquals(DegradationCodes.UI_BACKED_OFF, span.cause)
+        assertEquals(10_000, span.from)
+        assertEquals(25_000, span.to)
+        assertEquals(3, span.count)
+        assertEquals(Sources.UI, page.events[1].gapSource)
+    }
+
+    @Test
+    fun `a single pause gap is a span of one when spans are asked, and unchanged when they are not`() {
+        ingestBig(pause(7, 2, 10_000))
+        assertEquals(1, big.page(null, 50, spans = true).events.single().gap!!.count)
+        assertNull(big.page(null, 50).events.single().gap)
+    }
+
+    @Test
+    fun `an event of the gap's source between two pause gaps ends the span`() {
+        ingestBig(pause(7, 1, 10_000), ev(7, 2, Sources.UI, Kinds.ui("toast")), pause(7, 3, 15_000), pause(7, 4, 20_000))
+        val page = big.page(null, 50, spans = true)
+        assertEquals(listOf("7:1", "7:2", "7:3"), page.events.map { it.id })
+        assertEquals(listOf(1, 2), listOf(page.events[0], page.events[2]).map { it.gap!!.count })
+    }
+
+    @Test
+    fun `an event of another source does not end the span, another source's gap is its own span`() {
+        ingestBig(
+            pause(7, 1, 10_000), click(7, 2), pause(7, 3, 15_000),
+            pause(7, 4, 16_000, source = Sources.APP), pause(7, 5, 17_000),
+        )
+        val page = big.page(null, 50, spans = true)
+        assertEquals(listOf("7:1", "7:2", "7:4"), page.events.map { it.id })
+        assertEquals(listOf(3, null, 1), page.events.map { it.gap?.count })
+    }
+
+    @Test
+    fun `a loss gap of the same source between two pause gaps ends the span`() {
+        ingestBig(pause(7, 1, 10_000))
+        big.ingest(TimelineRead(7, listOf(pause(7, 5, 20_000)), dropped = 3, lastSeq = 5))
+        val page = big.page(null, 50, spans = true)
+        assertEquals(listOf(Kinds.GAP, Kinds.GAP, Kinds.GAP), page.events.map { it.kind })
+        assertEquals(listOf(1, null, 1), page.events.map { it.gap?.count })
+    }
+
+    @Test
+    fun `a span's cursor is its last member, so the next page does not repeat the rest`() {
+        ingestBig(pause(7, 1, 10_000), pause(7, 2, 15_000), click(7, 3))
+        val first = big.page(null, 1, spans = true)
+        assertEquals(listOf("7:1"), first.events.map { it.id })
+        assertEquals(2, first.events.single().gap!!.count)
+        assertEquals(listOf("7:3"), big.page(first.next, 10, spans = true).events.map { it.id })
+    }
+
+    @Test
+    fun `spans are made over the unfiltered stream, excluded or not`() {
+        ingestBig(pause(7, 1, 10_000), click(7, 2), pause(7, 3, 15_000))
+        val page = big.page(null, 50, kinds = setOf(Kinds.GAP), spans = true)
+        assertEquals(listOf("7:1"), page.events.map { it.id })
+        assertEquals(2, page.events.single().gap!!.count)
+    }
+
+    @Test
+    fun `the compact form is one line per event, time source kind summary and id`() {
+        val zone = java.time.ZoneId.of("UTC")
+        val lines = TimelineCompact.lines(
+            listOf(
+                TimelineEvent("7:1", 1, 1, 1_000_000_123, Sources.INPUT, Kinds.CLICK, title = "tap save \"Save\""),
+                TimelineEvent("7:2", 2, 2, 1_000_001_000, Sources.NETWORK, Kinds.NETWORK_REQUEST, title = "line one\nline two"),
+            ),
+            zone,
+        )
+        assertEquals(2, lines.size)
+        assertTrue(Regex("""^\d{2}:\d{2}:\d{2}\.\d{3}  input  input/click  .+  #7:1$""").matches(lines[0]), lines[0])
+        assertTrue(lines[0].startsWith("13:46:40.123  "), lines[0])
+        assertTrue("\n" !in lines[1] && lines[1].endsWith("  #7:2"), lines[1])
+    }
+
+    @Test
+    fun `the compact form says what a gap span was`() {
+        val span = pause(7, 1, 10_000).copy(gap = io.yamsergey.dta.protocol.timeline.GapSpan(DegradationCodes.UI_BACKED_OFF, 10_000, 25_000, 3))
+        val line = TimelineCompact.lines(listOf(span), java.time.ZoneId.of("UTC")).single()
+        assertTrue(DegradationCodes.UI_BACKED_OFF in line && "x3" in line, line)
+    }
+
+    @Test
+    fun `output writes the whole range through the answer file writer, not one page`() {
+        val dir = java.nio.file.Files.createTempDirectory("tl-out").toFile()
+        val files = io.yamsergey.dta.daemon.files.AnswerFile(defaultDir = { dir })
+        ingestBig(*(1L..40L).map { click(7, it) }.toTypedArray())
+        val all = big.page(null, Int.MAX_VALUE)
+        assertEquals(40, all.events.size)
+        val target = TimelineOutput(files).write(null, all.events, compact = false, zone = java.time.ZoneId.of("UTC"))
+        assertEquals(40, target.items)
+        val lines = java.io.File(target.path).readLines()
+        assertEquals(41, lines.size, "a header line, then one event per line")
+        assertTrue(target.path.startsWith(dir.absolutePath) && target.path.endsWith(".jsonl"), target.path)
+        assertEquals(java.io.File(target.path).length(), target.sizeBytes)
+        assertEquals(40, lines.drop(1).map { io.yamsergey.dta.protocol.rpc.DtaJson.decodeFromString(TimelineEvent.serializer(), it).id }.toSet().size)
+    }
+
+    @Test
+    fun `a compact output file holds the compact lines`() {
+        val dir = java.nio.file.Files.createTempDirectory("tl-out").toFile()
+        val files = io.yamsergey.dta.daemon.files.AnswerFile(defaultDir = { dir })
+        val target = TimelineOutput(files).write(java.io.File(dir, "t.txt").path, listOf(click(7, 1), click(7, 2)), compact = true, zone = java.time.ZoneId.of("UTC"))
+        assertEquals(2, target.items)
+        assertEquals(java.io.File(dir, "t.txt").absolutePath, target.path)
+        assertEquals(2, java.io.File(target.path).readLines().size)
     }
 }

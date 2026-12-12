@@ -23,6 +23,8 @@ class ComposeClickRecorder(
     private val buffer: TimelineBuffer,
     private val scope: HandlingScope,
     private val windowIdOf: (View) -> String? = { null },
+    /** 077 R7: a click was recorded in this window (null: unknown) at this time; it consumes the touch of the same lift. */
+    private val onClick: (windowId: String?, mono: Long) -> Unit = { _, _ -> },
 ) {
     /** Null when installed; otherwise why Compose clicks are not recorded. */
     var failure: String? = null
@@ -87,11 +89,24 @@ class ComposeClickRecorder(
     private fun click(node: Any): Boolean {
         val mono = SystemClock.uptimeMillis()
         val wall = System.currentTimeMillis()
-        val found = ComposeTargets.of(node, windowIdOf, "Composable", "button") ?: return false
+        val resolved = try {
+            ComposeTargets.resolve(node, windowIdOf, "Composable", "button")
+        } catch (t: Throwable) {
+            ComposeTargets.Unresolved("reading the element failed: ${t.javaClass.simpleName}")
+        }
+        if (resolved is ComposeTargets.Unresolved) {
+            // 077 FR-021: not dropped; the click is there, without a target, and still opens its handling scope.
+            val event = buffer.append { eid, seq -> InputEvents.unresolvedClick(eid, seq, mono, wall, resolved.reason, via = "compose") }
+            scope.enter(event.id, Kinds.CLICK)
+            onClick(null, mono)
+            return true
+        }
+        val found = resolved as ComposeTargets.Found
         // Feature 064: read at the tap, before onClick runs: the slot tables are the frame the user saw.
         val chain = TapChainReader.read(found.owner, found.layoutNode)
         val event = buffer.append { eid, seq -> InputEvents.click(eid, seq, mono, wall, found.target, via = "compose", chain = chain) }
         scope.enter(event.id, Kinds.CLICK)
+        onClick(found.target.windowId, mono)
         return true
     }
 
