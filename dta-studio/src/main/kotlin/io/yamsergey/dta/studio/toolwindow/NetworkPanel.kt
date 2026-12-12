@@ -436,7 +436,19 @@ class NetworkPanel(
         Keyboard.bind(this, ViewKey.BACK) { table.requestFocusInWindow() }
 
         // Feature 076: the switch follows the daemon's setting, whoever changes it.
-        storage?.let { c -> scope.launch { c.state.collect { withContext(Dispatchers.Main) { strip.updateActionsAsync() } } } }
+        storage?.let { c ->
+            scope.launch {
+                var held: Long? = null
+                c.state.collect { st ->
+                    // D-190: history on disk got smaller (deleted): rows of it that the list holds are gone on the daemon.
+                    val now = st.status?.let { s -> if (s.onDisk.exists) s.onDisk.entries else 0L }
+                    val before = held
+                    if (before != null && now != null && now < before) network.historyDeleted()
+                    if (now != null) held = now
+                    withContext(Dispatchers.Main) { strip.updateActionsAsync() }
+                }
+            }
+        }
 
         scope.launch {
             // At most one repaint per 100 ms however fast entries arrive (SC-002): a StateFlow keeps only the latest.
