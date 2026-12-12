@@ -230,7 +230,9 @@ object Statements {
     fun forCapture(layout: JsonObject): List<Statement> = buildList {
         layout.str("fallbackReason")?.let {
             add(Statement(StatementKind.FALLBACK, detail = "fallback: $it",
-                explanation = "Layout from the system fallback: $it. Build it with DTA to see Compose names and source lines."))
+                // D-193 (057 US4-AS4): a reason that already says "build it with DTA" is not followed by the same sentence.
+                explanation = if (it.contains("build it with DTA", ignoreCase = true)) "Layout from the system fallback: $it. That shows Compose names and source lines."
+                else "Layout from the system fallback: $it. Build it with DTA to see Compose names and source lines."))
         }
         layout.str("foregroundMismatch")?.let { add(Statement(StatementKind.DEGRADED, detail = it)) }
         addAll(markers(layout["degraded"]))
