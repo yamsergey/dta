@@ -394,4 +394,24 @@ class DaemonServerTest {
         assertNull(server.captures.get(key, "emulator-5554", "com.example.shop"))
         http.close()
     }
+
+    @Test
+    fun `077 an app connection that is lost (a restart) drops the client's capture of it, and only of that app`() = runBlocking<Unit> {
+        val http = connect(ClientKind.MCP_HTTP)
+        http.call("network.clear", agentSession("s1"))
+        val key = keys().single()
+        val capture = io.yamsergey.dta.protocol.layout.LayoutCapture(io.yamsergey.dta.protocol.layout.Screen(1, 1, 1f), io.yamsergey.dta.protocol.layout.CaptureSource.SIDEKICK, emptyList())
+        server.captures.put(key, "emulator-5554", "com.example.shop", capture, at = 1)
+        server.captures.put(key, "emulator-5554", "com.example.other", capture, at = 1)
+        fake.appEventFlow.emit(io.yamsergey.dta.protocol.ops.AppConnectionEvent("emulator-5554", "com.example.shop", "lost", "connection lost"))
+        val deadline = System.currentTimeMillis() + 5_000
+        while (server.captures.get(key, "emulator-5554", "com.example.shop") != null && System.currentTimeMillis() < deadline) Thread.sleep(25)
+        assertNull(server.captures.get(key, "emulator-5554", "com.example.shop"), "a lost connection drops the capture, as an ended process does")
+        assertNotNull(server.captures.get(key, "emulator-5554", "com.example.other"), "another app's capture stays")
+        // A state that is neither (the app connected again) takes nothing.
+        fake.appEventFlow.emit(io.yamsergey.dta.protocol.ops.AppConnectionEvent("emulator-5554", "com.example.other", "connected", null))
+        Thread.sleep(200)
+        assertNotNull(server.captures.get(key, "emulator-5554", "com.example.other"))
+        http.close()
+    }
 }
