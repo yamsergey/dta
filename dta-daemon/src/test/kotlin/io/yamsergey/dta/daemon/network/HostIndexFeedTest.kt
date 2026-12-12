@@ -19,6 +19,7 @@ import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
@@ -279,6 +280,19 @@ class HostIndexFeedTest {
         assertNotNull(host.openFeed()?.subscription)
         http(app) // written by the app, its batch not here yet
         assertEquals("r1-1:4", host.entry("r1-1:4").entry.id)
+    }
+
+    /** D-190 (decision 2026-12-12): an entry only the app's journal still holds says so; one the host holds says nothing. */
+    @Test
+    fun `an entry answered from the apps journal says that DTA's history does not hold it`() = runBlocking<Unit> {
+        val app = FakeJournalApp()
+        repeat(3) { http(app) }
+        val host = index(app)
+        assertNotNull(host.openFeed()?.subscription)
+        assertNull(host.entry("r1-1:2").degraded, "held by the host: no statement")
+        http(app) // only the app has it
+        val fromApp = host.entry("r1-1:4")
+        assertTrue(fromApp.degraded.orEmpty().any { it.reason.contains("app's journal") && it.reason.contains("DTA's history") }, "${fromApp.degraded}")
     }
 
     /** D-033 (as measured: the CLI asked for an id that is not an entry): the app's own lookup never holds the feed. */
