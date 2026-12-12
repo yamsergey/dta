@@ -34,6 +34,9 @@ dependencies {
     testRuntimeOnly(libs.junit.platform.launcher)
 }
 
+// 077: the recorded layout captures live in dta-protocol's test resources; the overview tests read the same files.
+sourceSets.test { resources.srcDir(rootProject.file("dta-protocol/src/test/resources")) }
+
 tasks.test {
     // D-179: a test that resolves the default DTA home never reaches the developer's real one.
     systemProperty("dta.home", layout.buildDirectory.dir("test-dta-home").get().asFile.path)
