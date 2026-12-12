@@ -113,7 +113,7 @@ class UiAutomatorFallbackTest {
     @Test
     fun `a failed dump is stated and the old file is not served`() {
         val dev = FakeDevice(dumpExit = 137, stale = staleXml, fresh = freshXml)
-        val error = kotlin.runCatching { UiAutomatorFallback(dev::run).capture("s", 1080, 2400) }.exceptionOrNull()
+        val error = kotlin.runCatching { UiAutomatorFallback(dev::run, pause = {}).capture("s", 1080, 2400) }.exceptionOrNull()
         assertTrue(error != null, "capture must fail, not return a tree")
         assertTrue(error.message!!.contains("uiautomator dump failed"), error.message)
         assertTrue(error.message!!.contains("137"), error.message)
@@ -163,7 +163,7 @@ class UiAutomatorFallbackTest {
     @Test
     fun `a dump that meets another uiautomator client is retried`() {
         val dev = ExclusiveDevice(freshXml, busyDumps = 2)
-        val root = UiAutomatorFallback(dev::run).capture("s", 1080, 2400)
+        val root = UiAutomatorFallback(dev::run, pause = {}).capture("s", 1080, 2400)
         assertTrue("FRESH" in root.flatten().mapNotNull { it.text })
         assertEquals(3, dev.dumps.get())
     }

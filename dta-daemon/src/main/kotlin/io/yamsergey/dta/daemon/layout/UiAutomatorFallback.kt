@@ -11,13 +11,26 @@ import io.yamsergey.dta.protocol.layout.Rect
  * adapter; parse/prune/fuse is pure (constitution IV), porting the prototype's
  * rules so agent ergonomics carry over — but always labeled by the caller.
  */
-class UiAutomatorFallback(private val runAdb: (List<String>) -> AdbExec.Result) {
+class UiAutomatorFallback(
+    private val runAdb: (List<String>) -> AdbExec.Result,
+    private val pause: (Long) -> Unit = { Thread.sleep(it) },
+) {
 
-    /** Runs `uiautomator dump` on the device and returns the pruned root. */
-    fun capture(serial: String, screenWidth: Int, screenHeight: Int): Node {
+    /**
+     * Runs `uiautomator dump` on the device and returns the pruned root. D-207: the device lets one
+     * UiAutomation client at a time register (a second dump dies with 137, "already registered"), so
+     * dumps of this daemon go one by one, and one that meets another client (the CLI's own `android layout`,
+     * a test) is tried again after a short wait.
+     */
+    fun capture(serial: String, screenWidth: Int, screenHeight: Int): Node = synchronized(DUMP_LOCK) {
         // D-187 (002 FR-008): no old file may ever answer for a new capture.
         runAdb(listOf("-s", serial, "shell", "rm", "-f", DUMP_PATH))
-        val dump = runAdb(listOf("-s", serial, "shell", "uiautomator", "dump", DUMP_PATH))
+        var dump = runAdb(listOf("-s", serial, "shell", "uiautomator", "dump", DUMP_PATH))
+        for (wait in RETRY_WAITS_MS) {
+            if (dump.exitCode != BUSY_EXIT) break
+            pause(wait)
+            dump = runAdb(listOf("-s", serial, "shell", "uiautomator", "dump", DUMP_PATH))
+        }
         if (dump.exitCode != 0) {
             throw IllegalStateException("uiautomator dump failed (exit ${dump.exitCode}): ${dump.stderr.trim().ifEmpty { dump.stdout.trim() }.ifEmpty { "no output" }}")
         }
@@ -25,11 +38,15 @@ class UiAutomatorFallback(private val runAdb: (List<String>) -> AdbExec.Result) 
         if (read.exitCode != 0 || read.stdout.isBlank()) {
             throw IllegalStateException("uiautomator dump failed: the dump file could not be read (exit ${read.exitCode})")
         }
-        return parseAndPrune(read.stdout, screenWidth, screenHeight)
+        parseAndPrune(read.stdout, screenWidth, screenHeight)
     }
 
     companion object {
         private const val DUMP_PATH = "/sdcard/dta_window_dump.xml"
+        private val DUMP_LOCK = Any()
+        /** The exit of a dump whose UiAutomation client was killed because another one is registered. */
+        private const val BUSY_EXIT = 137
+        private val RETRY_WAITS_MS = listOf(250L, 500L, 1_000L, 2_000L)
 
         private val SYSTEM_BAR_IDS = setOf(
             "android:id/statusBarBackground",
