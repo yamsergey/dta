@@ -103,7 +103,12 @@ class RefreshPolicy {
                 inFront != null -> "Paused while $inFront is in front of the app; refreshes when the app is back." to true
                 signal == Signal.RECONNECTING -> "Auto is waiting for the app to be reachable again." to true
                 keepsChanging(now) -> "The screen keeps changing: Auto refreshes every ${maxOf(gapMs, STEADY_GAP_MS) / 1000} s. Choose Manual to stop it." to true
-                gapMs > MIN_GAP_MS -> "Captures are slow (${lastMainMs} ms on the app's main thread): Auto waits ${gapMs / 1000.0} s between them." to true
+                // D-197: a main-thread time is named only when it is over the threshold (a capture that timed out has none to name).
+                gapMs > MIN_GAP_MS -> {
+                    val ms = lastMainMs?.takeIf { it > SLOW_MS }
+                    (if (ms != null) "Captures are slow ($ms ms on the app's main thread): Auto waits ${gapMs / 1000.0} s between them."
+                    else "The last capture did not finish in time: Auto waits ${gapMs / 1000.0} s between captures.") to true
+                }
                 else -> "Follows the app: refreshes after the screen changes (windows, layout, Compose state), at most once a second, while this tab is shown. $cost" to false
             }
         }
