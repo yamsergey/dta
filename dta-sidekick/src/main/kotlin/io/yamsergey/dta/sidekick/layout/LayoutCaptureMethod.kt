@@ -63,7 +63,8 @@ class LayoutCaptureMethod(
                 source = CaptureSource.SIDEKICK,
                 windows = emptyList(),
                 filtersApplied = true,
-                matches = matches,
+                // 077 R5: a match has no ancestors in the answer, so its chain is its own base.
+                matches = matches.map { it.copy(node = io.yamsergey.dta.protocol.layout.ChainDelta.asBase(it.node)) },
                 degraded = degraded.ifEmpty { null },
                 detail = detail,
                 mainThreadMs = mainMs,
@@ -72,7 +73,8 @@ class LayoutCaptureMethod(
         return LayoutCapture(
             screen = result.screen,
             source = CaptureSource.SIDEKICK,
-            windows = windows,
+            // 077 R5: chains go over the wire as deltas; the daemon rebuilds them on receipt.
+            windows = windows.map { it.copy(root = io.yamsergey.dta.protocol.layout.ChainDelta.encode(it.root)) },
             degraded = degraded.ifEmpty { null },
             detail = detail,
             mainThreadMs = mainMs,

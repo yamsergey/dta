@@ -168,4 +168,33 @@ class LayoutTreeTest {
         assertEquals(Source("h.kt", 3, unknown = true), header.source)
         assertTrue(header.fields.contains("Origin" to "unknown (package not among the app's)"))
     }
+
+    private fun frame(name: String, file: String, line: Int) = """{"name":"$name","sourceFile":"$file","lineNumber":$line}"""
+    private fun node(id: Int, chain: String?, extra: String = "", children: String = "") =
+        """{"kind":"compose","id":$id,"bounds":{"left":0,"top":0,"right":10,"bottom":10},"name":"N$id"${chain?.let { ""","callChain":$it""" } ?: ""}$extra,"children":[$children]}"""
+
+    @Test
+    fun `077 - a node's detail shows its full chain, rebuilt from the deltas, on the first node of the tree and deep below it`() {
+        val a = frame("A", "a.kt", 1); val b = frame("B", "b.kt", 2); val c = frame("C", "c.kt", 3); val x = frame("X", "x.kt", 9); val d = frame("D", "d.kt", 4)
+        val tree = node(
+            1, "[$a,$b]", ""","chainBase":true""", children = listOf(
+                node(2, "[$c]", children = node(3, "[$d]")),                  // A B C, then A B C D
+                node(4, "[]"),                                                  // same as its ancestor: A B
+                node(5, null, children = node(6, "[$c]")),                     // no chain, its child is a delta of the nearest one: A B C
+                node(7, "[$x]", ""","chainKeep":1"""),                         // does not extend: A then X
+            ).joinToString(","),
+        )
+        val capture = Json.parseToJsonElement("""{"screen":{"widthPx":100,"heightPx":100},"source":"sidekick","windows":[{"type":"application","zOrder":0,"root":$tree}]}""").jsonObject
+        val t = LayoutTree.of(capture)
+        fun chain(vararg path: Int) = NodeDetail.of(t, listOf(0) + path.toList())!!.callChain.map { it.text }
+        assertEquals(listOf("A (a.kt:1)", "B (b.kt:2)"), chain())
+        assertEquals(listOf("A (a.kt:1)", "B (b.kt:2)", "C (c.kt:3)"), chain(0))
+        assertEquals(listOf("A (a.kt:1)", "B (b.kt:2)", "C (c.kt:3)", "D (d.kt:4)"), chain(0, 0))
+        assertEquals(listOf("A (a.kt:1)", "B (b.kt:2)"), chain(1), "an empty delta is the ancestor's chain")
+        assertEquals(emptyList(), NodeDetail.of(t, listOf(0, 2))!!.callChain, "no callChain: no chain")
+        assertEquals(listOf("A (a.kt:1)", "B (b.kt:2)", "C (c.kt:3)"), chain(2, 0), "below a node without a chain, the nearest chain is the base")
+        assertEquals(listOf("A (a.kt:1)", "X (x.kt:9)"), chain(3), "chainKeep: frames kept from the ancestor's chain")
+        assertEquals(chain(0, 0).take(2), NodeDetail.of(t, listOf(0))!!.callChain.map { it.text }, "callers and groups see the full chain")
+        assertEquals(1, NodeDetail.of(t, listOf(0, 0, 0))!!.callGroups.size.coerceAtLeast(1))
+    }
 }

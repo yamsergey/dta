@@ -198,6 +198,13 @@ sealed interface Node {
     val enabled: Boolean
     val children: List<Node>
     val degraded: List<DegradationMarker>?
+
+    /** 077 FR-012: in an overview, how many children the node has and how many nodes its subtree holds (itself included). */
+    val childCount: Int?
+    val subtreeSize: Int?
+
+    /** 077: true when the node's children are not in this answer; open them with `node=<id>`. */
+    val childrenOmitted: Boolean?
 }
 
 /** id source: View.uniqueDrawingId (API 29+); stable across unchanged screens. */
@@ -217,6 +224,9 @@ data class ViewNode(
     val renderOutline: Quad? = null,
     override val children: List<Node> = emptyList(),
     override val degraded: List<DegradationMarker>? = null,
+    override val childCount: Int? = null,
+    override val subtreeSize: Int? = null,
+    override val childrenOmitted: Boolean? = null,
 ) : Node
 
 /** id source: SemanticsNode id, or for tooling containers the layout node's
@@ -255,6 +265,15 @@ data class ComposeNode(
     val callChain: List<Frame>? = null,
     override val children: List<Node> = emptyList(),
     override val degraded: List<DegradationMarker>? = null,
+    /** 077 FR-014: [callChain] is the full chain (the first node of an answer's subtree). Without it the chain is the frames added since the nearest ancestor with a chain; empty means "same as the ancestor's". */
+    val chainBase: Boolean? = null,
+    /** 077 R5: only when the chain does not extend the ancestor's: how many of the ancestor's frames it keeps before [callChain]. */
+    val chainKeep: Int? = null,
+    /** 077 FR-015: the chain was filtered to the requested packages. */
+    val chainFiltered: Boolean? = null,
+    override val childCount: Int? = null,
+    override val subtreeSize: Int? = null,
+    override val childrenOmitted: Boolean? = null,
 ) : Node
 
 /** Fallback nodes carry no id guarantee (uiautomator has no stable identity). */
@@ -273,6 +292,9 @@ data class FallbackNode(
     val selected: Boolean? = null,
     override val children: List<Node> = emptyList(),
     override val degraded: List<DegradationMarker>? = null,
+    override val childCount: Int? = null,
+    override val subtreeSize: Int? = null,
+    override val childrenOmitted: Boolean? = null,
 ) : Node
 
 @Serializable
@@ -315,6 +337,20 @@ data class LayoutCapture(
     val screenWindows: List<ScreenWindow>? = null,
     /** Feature 057: how long the capture ran on the app's main thread; null when not measured (fallback, older DTA). */
     val mainThreadMs: Long? = null,
+    /** 077 FR-004: what this answer left out and how to get it; present only when something was left out. */
+    val omitted: List<io.yamsergey.dta.protocol.answers.OmittedItem>? = null,
+    val how: String? = null,
+    /** 077 FR-013: the capture this answer was read from (the asking client's own). */
+    val capture: CaptureInfo? = null,
+)
+
+/** 077 FR-013: which capture an overview or an opening came from; ids are opened against it. */
+@Serializable
+data class CaptureInfo(
+    /** ISO-8601 instant, millisecond precision. */
+    val taken: String,
+    /** `yours`: the asking client's own capture. */
+    val owner: String = "yours",
 )
 
 @Serializable
