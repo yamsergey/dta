@@ -147,7 +147,10 @@ class OperationDispatcher(
         "network.script.set" to { c -> encode(ScriptStatus.serializer(), ops.networkScriptSet(c.device, c.app, scriptSource(c))) },
         "network.script.clear" to { c -> buildJsonObject { put("cleared", ops.networkScriptClear(c.device, c.app)) } },
         "network.script.status" to { c -> encode(ScriptStatus.serializer(), ops.networkScriptStatus(c.device, c.app)) },
-        "network.script.logs" to { c -> encode(ScriptLogPage.serializer(), ops.networkScriptLogs(c.device, c.app, c.long("since") ?: 0)) },
+        "network.script.logs" to { c ->
+            io.yamsergey.dta.daemon.answers.RowFields.check(c.strings("fields"), SCRIPT_LOG_FIELDS, "a log line")
+            io.yamsergey.dta.daemon.answers.RowFields.pick(encode(ScriptLogPage.serializer(), ops.networkScriptLogs(c.device, c.app, c.long("since") ?: 0)) as JsonObject, "lines", c.strings("fields"), SCRIPT_LOG_FIELDS, setOf("seq"), "a log line")
+        },
         "network.ws.push" to { c ->
             encode(io.yamsergey.dta.protocol.network.WsPushResult.serializer(), ops.networkWsPush(c.device, c.app, c.string("connection"), c.string("text"), c.string("base64"), c.long("waitMs")))
         },
@@ -649,7 +652,10 @@ class OperationDispatcher(
      * one row a line with its own hits, 1000 rows at a time (077 FR-006). The page's other statements are the file answer's header.
      */
     private suspend fun <P> pagedRows(c: Call, op: String, query: NetworkQuery, serializer: KSerializer<P>, fetch: suspend (NetworkQuery) -> P, next: (P) -> String?): JsonElement {
-        if (c.params["output"] == null) return withNothingMatched(c, encode(serializer, fetch(query)))
+        val fields = c.strings("fields")
+        val valid = if (op == "network.search") NETWORK_SEARCH_FIELDS else NETWORK_ENTRY_FIELDS
+        io.yamsergey.dta.daemon.answers.RowFields.check(fields, valid, if (op == "network.search") "a search result" else "an entry")
+        if (c.params["output"] == null) return io.yamsergey.dta.daemon.answers.RowFields.pick(withNothingMatched(c, encode(serializer, fetch(query))) as JsonObject, "entries", fields, valid, setOf("id"), "an entry")
         val pending = try { answerFiles.begin(c.string("output"), op, "jsonl") } catch (e: IllegalArgumentException) { invalid(e.message ?: "the file cannot be written") }
         try {
             var count = 0
@@ -667,7 +673,8 @@ class OperationDispatcher(
                 for (row in json["entries"] as? JsonArray ?: JsonArray(emptyList())) {
                     val id = ((row as? JsonObject)?.get("id") as? JsonPrimitive)?.content
                     val extra = rowMaps.mapNotNull { m -> ((json[m] as? JsonObject)?.get(id ?: "")?.let { m to it }) }.toMap()
-                    line(if (extra.isEmpty()) row else JsonObject((row as JsonObject) + extra))
+                    val shownRow = if (fields == null) row else io.yamsergey.dta.daemon.answers.RowFields.item(row, fields, setOf("id"))
+                    line(if (extra.isEmpty()) shownRow else JsonObject((shownRow as JsonObject) + extra))
                     count++
                 }
                 val more = next(page) ?: break
@@ -894,6 +901,15 @@ class OperationDispatcher(
         /** The first bytes of a long text file an agent's concise read shows (G1); more of it goes to a file. */
         private const val FILE_HEAD = 24 * 1024
 
+        /** 077 FR-003: the fields an item of each list can be narrowed to (its ids, `id` or `seq`, always stay). */
+        private val NETWORK_ENTRY_FIELDS = io.yamsergey.dta.daemon.answers.RowFields.names(
+            io.yamsergey.dta.protocol.network.HttpEntry.serializer().descriptor, io.yamsergey.dta.protocol.network.WsConnectionEntry.serializer().descriptor,
+            io.yamsergey.dta.protocol.network.WsMessageEntry.serializer().descriptor, io.yamsergey.dta.protocol.network.LinkEntry.serializer().descriptor,
+        ) + "type"
+        private val NETWORK_SEARCH_FIELDS = io.yamsergey.dta.daemon.answers.RowFields.names(io.yamsergey.dta.protocol.network.EntryHits.serializer().descriptor)
+        private val DI_FIELDS = io.yamsergey.dta.daemon.answers.RowFields.names(io.yamsergey.dta.protocol.data.DiBinding.serializer().descriptor) + "graph"
+        private val SCRIPT_LOG_FIELDS = io.yamsergey.dta.daemon.answers.RowFields.names(io.yamsergey.dta.protocol.network.ScriptLogLine.serializer().descriptor)
+
         private const val HEAP_COMPARE = "runtime.heap.compare"
 
         private val DI = io.yamsergey.dta.daemon.answers.AnswerFit.Spec(
@@ -995,9 +1011,18 @@ class OperationDispatcher(
     private suspend fun dbQuery(c: Call): JsonElement {
         val data = ops.data(c.device, c.app)
         c.long("limit")?.let { if (it !in 1..DB_MAX_PAGE) invalid("limit is the rows of one page, 1 to $DB_MAX_PAGE (was $it): read on with offset, or give output=<file> for the whole result") }
+        val fields = c.strings("fields")
+        /** 077 FR-003: `fields` of a query are columns of its result; a row has no id, so only the chosen columns stay. */
+        fun narrow(p: io.yamsergey.dta.protocol.data.QueryPage): io.yamsergey.dta.protocol.data.QueryPage {
+            if (fields == null) return p
+            io.yamsergey.dta.daemon.answers.RowFields.check(fields, p.columns, "a column of the result")
+            val keep = p.columns.indices.filter { p.columns[it] in fields }
+            return p.copy(columns = keep.map { p.columns[it] }, rows = p.rows.map { r -> keep.map { r[it] } })
+        }
         if (c.params["output"] == null) {
             val page = data.query(c.forward())
-            val (shown, info) = if (c.redact) io.yamsergey.dta.protocol.data.ValueRedaction.query(page) else page to null
+            val (redacted, info) = if (c.redact) io.yamsergey.dta.protocol.data.ValueRedaction.query(page) else page to null
+            val shown = narrow(redacted)
             val answer = encode(io.yamsergey.dta.protocol.data.QueryPage.serializer(), shown)
             val withInfo = (info?.let { withRedaction(answer, it) } ?: answer) as JsonObject
             if (c.form != AnswerForm.CONCISE) return withInfo
@@ -1012,7 +1037,8 @@ class OperationDispatcher(
         val start = c.long("offset")?.toInt() ?: 0
         fun pageAt(offset: Int) = JsonObject(c.forward() + ("offset" to JsonPrimitive(offset)) + ("limit" to JsonPrimitive(DB_FILE_PAGE)))
         var page = data.query(pageAt(start))
-        val (first, info) = if (c.redact) io.yamsergey.dta.protocol.data.ValueRedaction.query(page) else page to null
+        val (firstRedacted, info) = if (c.redact) io.yamsergey.dta.protocol.data.ValueRedaction.query(page) else page to null
+        val first = narrow(firstRedacted)
         val header = buildJsonObject {
             put("op", "data.db.query"); put("device", c.device); put("app", c.app); put("time", java.time.Instant.now().toString())
             put("store", first.store); put("columns", JsonArray(first.columns.map { JsonPrimitive(it) })); first.total?.let { put("total", it) }
@@ -1029,7 +1055,7 @@ class OperationDispatcher(
                 val at = start + count
                 if (page.rows.size < DB_FILE_PAGE || (page.total != null && at >= page.total!!) || page.rows.isEmpty()) break
                 page = data.query(pageAt(at))
-                shown = if (c.redact) io.yamsergey.dta.protocol.data.ValueRedaction.query(page).first else page
+                shown = narrow(if (c.redact) io.yamsergey.dta.protocol.data.ValueRedaction.query(page).first else page)
             }
             val target = pending.commit(count)
             return buildJsonObject {
@@ -1090,7 +1116,16 @@ class OperationDispatcher(
         val fetched = ops.data(c.device, c.app).runtime("runtime_di", io.yamsergey.dta.protocol.data.DiReport.serializer(), c.forward().let { JsonObject(it - "binding" - "depth") })
         val report = io.yamsergey.dta.daemon.runtime.RuntimeAnswers.diFiltered(fetched, c.string("filter"))
         c.string("binding")?.let { return diBinding(report, it, (c.long("depth")?.toInt() ?: 1).also { d -> if (d !in 1..8) invalid("depth must be within 1..8, was $d") }) }
-        if (c.params["output"] == null && c.form != AnswerForm.CONCISE) return encode(io.yamsergey.dta.protocol.data.DiReport.serializer(), report)
+        val fields = c.strings("fields")
+        io.yamsergey.dta.daemon.answers.RowFields.check(fields, DI_FIELDS, "a binding")
+        fun narrowed(binding: JsonElement) = if (fields == null) binding else io.yamsergey.dta.daemon.answers.RowFields.item(binding, fields, setOf("id"))
+        if (c.params["output"] == null && c.form != AnswerForm.CONCISE) {
+            val whole = encode(io.yamsergey.dta.protocol.data.DiReport.serializer(), report) as JsonObject
+            if (fields == null) return whole
+            return JsonObject(whole + ("graphs" to JsonArray((whole["graphs"] as? JsonArray ?: JsonArray(emptyList())).map { g ->
+                io.yamsergey.dta.daemon.answers.RowFields.pick(g as JsonObject, "bindings", fields, DI_FIELDS, setOf("id"), "a binding")
+            })))
+        }
         fun graphRef(g: io.yamsergey.dta.protocol.data.DiGraph) = buildJsonObject { put("framework", g.framework); put("name", g.name) }
         val graphs = JsonArray(report.graphs.map { g ->
             buildJsonObject { put("framework", g.framework); put("name", g.name); put("bindings", g.bindings.size); g.note?.let { put("note", it) } }
@@ -1102,7 +1137,7 @@ class OperationDispatcher(
                 put("graphs", graphs); note?.let { put("note", it) }
             }
             val items = report.graphs.asSequence().flatMap { g -> g.bindings.asSequence().map { b ->
-                JsonObject(mapOf("graph" to graphRef(g), "binding" to encode(io.yamsergey.dta.protocol.data.DiBinding.serializer(), b)))
+                JsonObject(mapOf("graph" to graphRef(g), "binding" to narrowed(encode(io.yamsergey.dta.protocol.data.DiBinding.serializer(), b))))
             } }
             val target = try { runtimeFiles.writeLines(c.string("output"), "runtime.di", header, items) } catch (e: IllegalArgumentException) { invalid(e.message ?: "the file cannot be written") }
             return buildJsonObject {
@@ -1112,9 +1147,9 @@ class OperationDispatcher(
         }
         val lines = JsonArray(report.graphs.flatMap { g ->
             g.bindings.map { b ->
-                buildJsonObject {
+                narrowed(buildJsonObject {
                     b.id?.let { put("id", it) }; put("type", b.type); b.kind?.let { put("kind", it) }; put("created", b.created); put("graph", g.name)
-                }
+                })
             }
         })
         val answer = buildJsonObject {

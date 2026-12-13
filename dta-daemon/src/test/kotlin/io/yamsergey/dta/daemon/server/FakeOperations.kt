@@ -95,7 +95,9 @@ open class FakeOperations : DaemonOperations {
     var archiveHistory: List<io.yamsergey.dta.protocol.network.NetworkEntry>? = null
     var searchQuery: NetworkQuery? = null
     override suspend fun networkSearch(serial: String, pkg: String, query: NetworkQuery) =
-        io.yamsergey.dta.protocol.network.SearchPage(emptyList()).also { searchQuery = query }
+        io.yamsergey.dta.protocol.network.SearchPage(searchEntries).also { searchQuery = query }
+    var searchEntries: List<io.yamsergey.dta.protocol.network.EntryHits> = emptyList()
+    var scriptLogLines: List<io.yamsergey.dta.protocol.network.ScriptLogLine> = emptyList()
     /** Feature 071: the walk a streamed search runs here, and the runner it runs on. */
     val searches = io.yamsergey.dta.daemon.network.SearchRunner()
     var findWalk: (io.yamsergey.dta.protocol.network.PatternStop, (io.yamsergey.dta.protocol.network.FoundItem) -> Unit) -> io.yamsergey.dta.protocol.network.FindEnd = { _, _ -> io.yamsergey.dta.protocol.network.FindEnd(null, null) }
@@ -185,7 +187,7 @@ open class FakeOperations : DaemonOperations {
     override suspend fun networkScriptSet(serial: String, pkg: String, source: String) = ScriptStatus(active = true).also { calls += "script:$source" }
     override suspend fun networkScriptClear(serial: String, pkg: String) = true
     override suspend fun networkScriptStatus(serial: String, pkg: String) = ScriptStatus(active = false)
-    override suspend fun networkScriptLogs(serial: String, pkg: String, since: Long) = ScriptLogPage(emptyList(), next = since)
+    override suspend fun networkScriptLogs(serial: String, pkg: String, since: Long) = ScriptLogPage(scriptLogLines, next = since)
     override suspend fun networkWsPush(serial: String, pkg: String, connection: String?, text: String?, base64: String?, waitMs: Long?) =
         io.yamsergey.dta.protocol.network.WsPushResult("r1-1:9", connection ?: "r1-1:4", io.yamsergey.dta.protocol.network.InjectionDelivery.READING_THREAD, 3)
             .also { calls += "push:$connection|$text|$base64|$waitMs" }
