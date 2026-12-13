@@ -58,4 +58,27 @@ class SendQueueTest {
         repeat(20) { sender.finishNext() }
         assertEquals(20, sender.order.size)
     }
+
+    // D-225: the JDK WebSocket completes a send's future before it clears its own "pending" flag, so the next
+    // queued send, started by that completion, can meet "Send pending". It is retried, never reported.
+    @Test
+    fun `a send that meets the previous one's late reset is retried`() {
+        val queue = SendQueue()
+        val sent = CopyOnWriteArrayList<String>()
+        val first = CompletableFuture<String>()
+        var busy = false
+        fun send(text: String): CompletableFuture<String> {
+            if (busy) return CompletableFuture.failedFuture(IllegalStateException("Send pending"))
+            busy = true
+            sent += text
+            return if (text == "m1") first else CompletableFuture.completedFuture("ok").also { busy = false }
+        }
+        val a = queue.enqueue { send("m1") }
+        val b = queue.enqueue { send("m2") }
+        first.complete("ok")
+        // the flag is cleared only after the completion callbacks ran (as in the JDK)
+        thread { Thread.sleep(20); busy = false }
+        assertEquals("ok", a.get()); assertEquals("ok", b.get(5, java.util.concurrent.TimeUnit.SECONDS))
+        assertEquals(listOf("m1", "m2"), sent)
+    }
 }
