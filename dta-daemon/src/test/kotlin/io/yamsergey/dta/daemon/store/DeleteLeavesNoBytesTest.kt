@@ -53,4 +53,33 @@ class DeleteLeavesNoBytesTest {
         store.close()
         assertEquals(emptyMap(), scan(root), "and after the store is closed")
     }
+
+    /** D-206 (011 FR-018): every archive delete wipes, not only the whole one: one epoch of two goes, its bytes with it, the other stays whole. */
+    @Test
+    fun `deleting one epoch leaves none of its bytes and keeps the other epoch`() {
+        val root = File(tmp, "partial-delete")
+        val store = HostStore(root)
+        fun epoch(device: String, marker: String, closedMs: Long): String {
+            val e = store.openEpoch(DeviceIdentity(device, "emulator-$device", "Pixel"), "io.example", InstallationInfo("1.0", 1, 1, "aa"), "j-$device", 1)
+            store.putEntries(e.id, (0 until 100).map { k ->
+                HttpEntry(
+                    "r1-1:$k", "r1-1", k.toLong(), "okhttp3", method = "GET", url = "https://api.example.test/$marker/$k", state = HttpState.COMPLETE, status = 200,
+                    requestHeaders = listOf(Header("Authorization", "$marker-token-$k")),
+                )
+            })
+            store.putBody(e.id, "r1-1:1", BodyPart.RESPONSE, ByteArrayInputStream(ByteArray(10_000) { "$marker-body".toByteArray()[it % ("$marker-body".length)] }))
+            store.closeEpoch(e.id, closedMs, EpochCloseReason.CLEARED, 0)
+            return e.id
+        }
+        val gone = epoch("dev1", "GONE-d206", 10)
+        val kept = epoch("dev2", "KEPT-d206", 20)
+        fun has(marker: String) = root.walkTopDown().filter { it.isFile }.any { String(it.readBytes(), Charsets.ISO_8859_1).contains(marker) }
+        assertTrue(has("GONE-d206") && has("KEPT-d206"), "precondition")
+        store.delete(DeleteTarget.Epoch(gone))
+        assertEquals(false, has("GONE-d206"), "no byte of the deleted epoch is left in any file")
+        assertTrue(has("KEPT-d206"), "the other epoch is untouched")
+        assertTrue(store.hasEpoch(kept))
+        store.close()
+        assertEquals(false, has("GONE-d206"))
+    }
 }
