@@ -85,6 +85,11 @@ class DataServiceTest {
         assertContentEquals(big, out.readBytes())
         assertEquals(out.absolutePath, saved.output)
         assertEquals(64, saved.sha256!!.length)
+        // D-232 (077 FR-006): the answer's file target is the host file, its path as given, with size, sha256 and the one item (the file).
+        assertEquals(out.absolutePath, saved.file!!.path)
+        assertEquals(big.size.toLong(), saved.file!!.sizeBytes)
+        assertEquals(saved.sha256, saved.file!!.sha256)
+        assertEquals(1, saved.file!!.items)
     }
 
     @Test

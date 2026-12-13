@@ -1053,7 +1053,7 @@ class OperationDispatcher(
             val target = try {
                 runtimeFiles.write(c.string("output"), "data.files.read", "txt", masked.text!!.toByteArray(Charsets.UTF_8))
             } catch (e: IllegalArgumentException) { invalid(e.message ?: "the file cannot be written") }
-            io.yamsergey.dta.protocol.data.FileContent(path, target.sizeBytes, output = target.path, sha256 = target.sha256)
+            io.yamsergey.dta.protocol.data.FileContent(path, target.sizeBytes, output = target.path, sha256 = target.sha256, file = target.copy(items = 1))
         }
         return withRedaction(encode(io.yamsergey.dta.protocol.data.FileContent.serializer(), shown), info)
     }

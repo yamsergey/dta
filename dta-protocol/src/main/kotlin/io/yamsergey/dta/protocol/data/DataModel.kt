@@ -275,6 +275,8 @@ data class FileContent(
     val base64: String? = null,
     val output: String? = null,
     val sha256: String? = null,
+    /** 077 FR-006: with `output`, the file target ({path on this machine, sizeBytes, sha256, items = 1, the file}); the file's own bytes, no header. */
+    val file: io.yamsergey.dta.protocol.answers.FileTarget? = null,
 )
 
 internal fun JsonElement.asPrefValueOrNull(type: PrefType): Any? {

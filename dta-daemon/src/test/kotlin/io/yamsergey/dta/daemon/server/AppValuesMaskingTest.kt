@@ -121,6 +121,20 @@ class AppValuesMaskingTest {
     }
 
     @Test
+    fun `a text file written to output answers its file target, masked or not (D-232)`() {
+        for (kind in listOf(ClientKind.MCP, ClientKind.CLI, ClientKind.IDE)) {
+            val target = File(dir, "target-$kind.txt")
+            val answer = call("data.files.read", kind, "path" to "data:/files/seeds/seed.txt", "output" to target.path)
+            val file = answer["file"]?.jsonObject
+            assertTrue(file != null, "$kind: no file target in $answer")
+            assertEquals(target.absolutePath, file!!["path"]!!.jsonPrimitive.content, kind.toString())
+            assertEquals(target.length(), file["sizeBytes"]!!.jsonPrimitive.content.toLong(), kind.toString())
+            assertEquals(64, file["sha256"]!!.jsonPrimitive.content.length, kind.toString())
+            assertEquals(1, file["items"]!!.jsonPrimitive.content.toInt(), kind.toString())
+        }
+    }
+
+    @Test
     fun `names, keys, types, ids and counts stay readable`() {
         val all = sweep(ClientKind.MCP).values.joinToString { it.toString() }
         for (word in listOf("session_token", "api_token", "seed_extra", "seed_arg", "v19/cart", "List<Item> (12)", "SessionViewModel", "account/{token}", "4294967298", "app.Next", "\"columns\"")) {

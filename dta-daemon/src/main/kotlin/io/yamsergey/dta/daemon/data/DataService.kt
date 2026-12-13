@@ -120,7 +120,7 @@ class DataService(
                 pending.abort()
                 throw e
             }
-            return FileContent(path, first.sizeBytes, output = written.path, sha256 = written.sha256)
+            return FileContent(path, first.sizeBytes, output = written.path, sha256 = written.sha256, file = written.copy(items = 1))
         }
         val digest = MessageDigest.getInstance("SHA-256")
         val inline = java.io.ByteArrayOutputStream()
