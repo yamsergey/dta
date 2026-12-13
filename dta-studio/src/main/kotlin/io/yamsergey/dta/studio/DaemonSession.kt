@@ -30,6 +30,8 @@ class DaemonSession(
     private val scope: CoroutineScope,
     /** D-065: a connection to the running daemon whatever its version (null when none runs), to follow one this IDE conflicts with. */
     private val conflicting: (suspend () -> DaemonClient?)? = null,
+    /** D-222: how often a stopped or lost daemon's home is looked at for another one (never started from here). */
+    private val rejoinPollMs: Long = 1_000,
 ) {
     sealed interface State {
         data object Starting : State
@@ -108,8 +110,28 @@ class DaemonSession(
             DaemonEvents.STOPPING -> {
                 val reason = runCatching { DtaJson.decodeFromJsonElement(DaemonStoppingEvent.serializer(), ended.data!!).reason }.getOrDefault("no reason given")
                 mutable.value = State.Failed("The DTA daemon stopped: $reason.", action = "Start")
+                awaitDaemonAgain()
             }
-            else -> mutable.value = State.Failed("Lost the connection to the DTA daemon: ${client.goneReason}.")
+            else -> {
+                mutable.value = State.Failed("Lost the connection to the DTA daemon: ${client.goneReason}.")
+                awaitDaemonAgain()
+            }
+        }
+    }
+
+    /**
+     * D-222: another client (the plugin's own agent server, a CLI) may start a daemon on this home after
+     * ours stopped. Watching for it never starts one (constitution II); once one runs, this IDE takes it up
+     * instead of staying on "stopped" until Start.
+     */
+    private suspend fun awaitDaemonAgain() {
+        val follow = conflicting ?: return
+        while (true) {
+            delay(rejoinPollMs)
+            val running = runCatching { follow() }.getOrNull() ?: continue
+            withContext(NonCancellable) { runCatching { running.close() } }
+            start(note = "the DTA daemon is running again; reconnected")
+            return
         }
     }
 
