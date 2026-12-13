@@ -60,7 +60,7 @@ import javax.swing.event.DocumentEvent
 import javax.swing.table.AbstractTableModel
 
 /**
- * The Timeline tab (feature 017, contracts/timeline-tab.md): the toolbar, the lanes, the dense
+ * The Timeline tab (feature 017, the timeline-tab contract): the toolbar, the lanes, the dense
  * list and the selected event's detail. Everything shown comes from [TimelineController]'s
  * state and the present models; this class only binds them.
  */

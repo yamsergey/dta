@@ -56,7 +56,7 @@ import javax.swing.tree.TreeSelectionModel
 private const val TREE_MIN_PX = 140
 
 /**
- * The Layout view (US2, contracts/tool-window.md): the capture's banners, the windows' Views and
+ * The Layout view (US2, the tool-window contract): the capture's banners, the windows' Views and
  * composables in one tree with search, and the selected node's detail. Everything shown comes
  * from [LayoutController]'s state; this class only binds it.
  */

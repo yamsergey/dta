@@ -20,7 +20,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/** 066 T024: the per-app picture of the history, and its settings (contracts/operations.md). */
+/** 066 T024: the per-app picture of the history, and its settings (the operations contract). */
 class HistoryOperationTest {
     @TempDir
     lateinit var dir: File

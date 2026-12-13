@@ -34,7 +34,7 @@ object Redactor {
 
     private fun key() = key ?: processKey
 
-    /** `[redacted len=N #fp12]` of a [credential] (feature 072, contracts/mask-format.md). */
+    /** `[redacted len=N #fp12]` of a [credential] (feature 072, the mask-format contract). */
     fun mask(credential: String): String = describe(credential).first
 
     /** The mask of [credential], and its JWT parts when it is a readable JWT. */

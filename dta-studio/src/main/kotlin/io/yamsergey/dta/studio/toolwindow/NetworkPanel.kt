@@ -58,7 +58,7 @@ import javax.swing.ListSelectionModel
 import javax.swing.table.AbstractTableModel
 
 /**
- * The Network view (US1, contracts/tool-window.md): one live list of HTTP and WebSocket traffic
+ * The Network view (US1, the tool-window contract): one live list of HTTP and WebSocket traffic
  * that never jumps, newest at the bottom or on top as the person prefers, a toggle that follows
  * the newest rows (feature 021), a query line that filters and searches (040), the app's saved
  * filters as chips (043), a tool strip at the table's left and a caption under it as the IDE's
@@ -384,7 +384,7 @@ class NetworkPanel(
         splitter.firstComponent = master
         splitter.secondComponent = detail
         add(splitter, BorderLayout.CENTER)
-        // Detail to the right when wide, below when narrow (patterns.md).
+        // Detail to the right when wide, below when narrow (the view patterns).
         addComponentListener(object : ComponentAdapter() {
             override fun componentResized(e: ComponentEvent?) { splitter.orientation = width < JBUI.scale(NARROW) }
         })
@@ -810,7 +810,7 @@ class NetworkPanel(
         }
 
         /**
-         * Appends, updates in place, or reloads, so rows never jump (patterns.md live list); returns how many
+         * Appends, updates in place, or reloads, so rows never jump (the live list pattern); returns how many
          * were appended and how many older rows came before the ones there (D-022).
          */
         fun update(next: List<Row>): Pair<Int, Int> {

@@ -14,7 +14,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 
 /**
- * Feature 068 (research R1, R4; contracts/feed.md): the app's journal sent to this computer as one
+ * Feature 068 (research R1, R4; the feed contract): the app's journal sent to this computer as one
  * feed. Opened from the position the computer read to, it sends what was written after it, then
  * each record once it is on disk, in [FeedBatch]es that each start where the previous ended.
  *

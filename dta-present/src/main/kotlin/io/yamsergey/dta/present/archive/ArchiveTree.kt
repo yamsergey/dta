@@ -22,7 +22,7 @@ data class ArchiveRow(
 )
 
 /**
- * The host's network archive as rows (feature 011, contracts/archive-ops.md): device › app ›
+ * The host's network archive as rows (feature 011, the archive-ops contract): device › app ›
  * install › epochs, each epoch with its dates, why it closed, its size, and what never reached
  * this computer.
  */

@@ -194,7 +194,7 @@ class DaemonClient private constructor(private val timeout: Duration) {
     }
 
     /**
-     * Feature 071 (contracts/find.md): a streamed search. The first element is `{"selection": Selected}`
+     * Feature 071 (the find contract): a streamed search. The first element is `{"selection": Selected}`
      * (its result holds `stream`), then each `network.found` event's data (FoundEvent) until one with a
      * final state; then the flow ends. After each event is taken, [grant] rows of credit go back (by
      * default as many as it brought): a collector that is slow slows the search. Cancelling the flow

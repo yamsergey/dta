@@ -3,7 +3,7 @@ package io.yamsergey.dta.present.layout
 import io.yamsergey.dta.present.network.str
 
 /**
- * A search in the tree (FR-012, patterns.md tree): [matches] in tree order, [ancestors] to expand
+ * A search in the tree (FR-012, the tree pattern): [matches] in tree order, [ancestors] to expand
  * so every match shows. With non-matching rows hidden, only matches and their ancestors remain,
  * the ancestors dimmed.
  */

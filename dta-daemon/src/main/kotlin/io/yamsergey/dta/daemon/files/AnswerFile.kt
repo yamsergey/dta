@@ -18,7 +18,7 @@ import java.time.format.DateTimeFormatter
 
 /**
  * The one writer of answer files (077 R2; constitution VI): a body, a screen image, an export, a data file or the whole
- * answer of an op with `output`. A path that is given is written as given (an empty one, `--output ''`, counts as none) (008 contracts/mcp.md); without one the file
+ * answer of an op with `output`. A path that is given is written as given (an empty one, `--output ''`, counts as none) (008 mcp contract); without one the file
  * goes to `<home>/answers/<op>-<time>.<ext>`. Written to a temp file next to the target and renamed, so a reader never
  * sees half a file and a failed write leaves the old file. Returns path, size and sha256 of what was written.
  */

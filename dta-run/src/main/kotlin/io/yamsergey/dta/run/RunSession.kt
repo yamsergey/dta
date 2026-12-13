@@ -102,7 +102,7 @@ class RunSession(
                 when (choice) {
                     is DeviceChoice.Chosen -> {
                         chosen = choice
-                        // Only reported (contracts/run.md device.api): a device that does not answer does not stop the run.
+                        // Only reported (the run contract device.api): a device that does not answer does not stop the run.
                         api = runCatching { device.apiLevel(choice.serial) }.getOrNull()
                     }
                     DeviceChoice.NoDevice -> return fail(

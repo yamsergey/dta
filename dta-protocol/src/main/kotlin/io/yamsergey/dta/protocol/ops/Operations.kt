@@ -269,7 +269,7 @@ object Catalog {
         enumValues = listOf("request", "response", "message", "app-request", "app-response", "app-message"),
     )
 
-    /** 077 (contracts/answers.md "Shared parameters"): concise or detailed, by the connection's kind unless the call says. */
+    /** 077 (the answers contract "Shared parameters"): concise or detailed, by the connection's kind unless the call says. */
     private val FORM = ParamSpec(
         "form", ParamType.ENUM,
         "concise (default over MCP): an overview with an id for every part not shown, to open one by id; detailed (default for the command line and the plugin): everything. An opened part is always detailed.",

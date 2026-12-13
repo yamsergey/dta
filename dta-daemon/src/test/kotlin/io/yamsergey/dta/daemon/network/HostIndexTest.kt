@@ -49,7 +49,7 @@ import kotlin.test.assertTrue
 import kotlin.time.Duration
 
 /**
- * An app's journal in memory, served as the sidekick serves it (contracts/sidekick-journal.md):
+ * An app's journal in memory, served as the sidekick serves it (the sidekick-journal contract):
  * one record per change, pages after a cursor, bodies by range.
  */
 open class FakeJournalApp(var journalId: String = "j1", var persisted: Boolean = true) : AppConnection {

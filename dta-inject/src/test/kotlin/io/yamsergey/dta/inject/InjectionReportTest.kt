@@ -4,7 +4,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 
-/** T039: the report of contracts/injection.md. */
+/** T039: the report of the injection contract. */
 class InjectionReportTest {
     private val json = """
         {"version":"0.1.0","projects":[

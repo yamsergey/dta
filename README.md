@@ -290,7 +290,7 @@ dta daemon status | stop
     stored on the entry), `state`, `log`. Return the mutated
     object to change it; `null` is an error, never a silent drop. Bodies are read
     only when the script calls `text()`/`bytes()`/`json()`. Snippets for the
-    common cases: `../specs/005-network-scripting/contracts/network-script.md` §8.
+    common cases are in the `dta` plugin's scripting skill.
   - The script runs on the device, persists across restarts until cleared, and
     applies from the first request of a new process, before any client connects
     (constitution v1.4.0). It is always visible: the `network` capability's
@@ -359,9 +359,8 @@ dta daemon status | stop
 One duplex WebSocket per (device, app) over
 `adb forward tcp:0 localabstract:dta_sidekick_<package>`: correlated
 requests/responses, ordered push events, id-tagged binary frames, mandatory
-version handshake. The authoritative contract lives with the feature spec:
-`../specs/001-sidekick-daemon-channel/contracts/` (wire-protocol.md,
-discovery.md).
+version handshake. Both sides check the protocol version first and refuse a mismatch with a clear
+error; the sidekick is found by its socket name, derived from the package.
 
 ## Build & test
 
@@ -371,14 +370,12 @@ discovery.md).
                                 # shim) — no device/emulator needed
 ```
 
-End-to-end verification runs from the workspace root (outside this repo):
-`../harness` drives a local emulator with the `../fixtures/channel-fixture`
-app. See `../specs/001-sidekick-daemon-channel/quickstart.md`.
+End-to-end verification (a harness driving a local emulator with a fixture app)
+is kept in a private project repository, outside this one.
 
 ## Governance
 
-Development follows the project constitution
-(`../.specify/memory/constitution.md`): strict TDD, no silent degradation,
+Development follows the project constitution: strict TDD, no silent degradation,
 one lifecycle owner per concern, deviceless-testable cores, and the AS/AOSP
 sources as prior art for framework internals.
 

@@ -7,7 +7,7 @@ import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
 
 /**
- * Feature 068 (contracts/feed.md): the app's journal as one feed. After this computer has read the
+ * Feature 068 (the feed contract): the app's journal as one feed. After this computer has read the
  * journal to its end, it opens a subscription from that position; the app sends what was written
  * after it, then each record right after writing it, as [FeedBatch] events. Positions are journal
  * cursors (`segment:line`); a batch starts where the previous one ended.

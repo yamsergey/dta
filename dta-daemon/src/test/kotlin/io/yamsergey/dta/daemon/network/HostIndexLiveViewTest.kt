@@ -217,7 +217,7 @@ class HostIndexLiveViewTest {
     }
 
     /**
-     * D-032 (067 FR-004, contracts/live-query.md): a view that only watches (it never listed) is told
+     * D-032 (067 FR-004, the live-query contract): a view that only watches (it never listed) is told
      * an entry left when it stops matching, as one that listed first is.
      */
     @Test

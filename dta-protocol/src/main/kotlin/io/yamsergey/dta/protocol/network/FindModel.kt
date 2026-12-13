@@ -5,7 +5,7 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 /**
- * Feature 071 (contracts/find.md): one row of a streamed search — the entry as `network.list` shows it,
+ * Feature 071 (the find contract): one row of a streamed search — the entry as `network.list` shows it,
  * with its hits and where its filters matched, and its epoch when it is archived.
  */
 @Serializable

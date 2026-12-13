@@ -8,7 +8,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 
-/** 011 T003: the archive's wire shapes (contracts/archive-ops.md). */
+/** 011 T003: the archive's wire shapes (the archive-ops contract). */
 class ArchiveModelTest {
     @Test
     fun `a scope names exactly one thing`() {

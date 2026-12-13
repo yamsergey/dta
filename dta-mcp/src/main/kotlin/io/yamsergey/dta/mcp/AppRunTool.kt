@@ -23,7 +23,7 @@ import kotlin.time.Duration.Companion.seconds
 typealias AppRunner = suspend (RunRequest, (RunProgress) -> Unit) -> RunResult
 
 /**
- * `app_run` (feature 010 US5, contracts/run.md): `dta run` for agents — the same session and the
+ * `app_run` (feature 010 US5, the run contract): `dta run` for agents — the same session and the
  * same result document as `dta run --json`, with a progress notification per step and phase.
  * Without a `project` argument the server's [projects] name it: the stdio server's working
  * folder, the plugin's open project (several are listed, not guessed).

@@ -26,7 +26,7 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
-/** App connection state changes (feature 009, FR-017; contracts/daemon-protocol.md). */
+/** App connection state changes (feature 009, FR-017; the daemon-protocol contract). */
 class AppConnectionEventsTest {
 
     private class Link(pkg: String) : AppConnection {

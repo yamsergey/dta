@@ -41,7 +41,7 @@ internal data class StoreState(
     val evictedThrough: Map<String, Long> = emptyMap(),
     val evicted: Int = 0,
     val clearedAtMs: Long? = null,
-    /** Changes when the history is cleared or the storage is new (feature 011, contracts/sidekick-journal.md). */
+    /** Changes when the history is cleared or the storage is new (feature 011, the sidekick-journal contract). */
     val journalId: String? = null,
     /** Feature 066: the keep-on-device budget and warning size; null is the default. */
     val keepBytes: Long? = null,

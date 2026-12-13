@@ -270,7 +270,7 @@ class OperationCatalogTest {
         assertTrue("no per-call way to turn it off" in Catalog["agents.redaction"].description, Catalog["agents.redaction"].description)
     }
 
-    /** 077 A2 (research R11, contracts/answers.md "Shared parameters"): FR-004 and FR-006 operations share form, fields and output. */
+    /** 077 A2 (research R11, the answers contract "Shared parameters"): FR-004 and FR-006 operations share form, fields and output. */
     private val fr004 = listOf("layout.tree", "runtime.viewmodels", "runtime.heap.fields", "runtime.heap.instances", "runtime.di")
     private val fr006 = listOf(
         "timeline.events", "timeline.sequence", "network.list", "network.search", "layout.tree", "runtime.viewmodels",
@@ -322,7 +322,7 @@ class OperationCatalogTest {
         assertEquals("concise", AnswerForm.defaultFor(null), "an unknown connection is treated as an agent")
     }
 
-    /** 077 D1 (R8, contracts/answers.md): a ViewModel or one of its parts opens by id, to a depth, a list by offset and limit. */
+    /** 077 D1 (R8, the answers contract): a ViewModel or one of its parts opens by id, to a depth, a list by offset and limit. */
     @Test
     fun `077 runtime viewmodel opens a part, with depth, offset and limit`() {
         val op = Catalog["runtime.viewmodel"]

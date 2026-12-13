@@ -31,7 +31,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-/** Feature 071 B2 (contracts/find.md): `network.find` on the wire — states, credit, stop, a client gone, request.cancel. */
+/** Feature 071 B2 (the find contract): `network.find` on the wire — states, credit, stop, a client gone, request.cancel. */
 class NetworkFindServerTest {
     private val identity = VersionIdentity("0.1.0", "2026-10-28T10:00:00Z", 1)
     private val home = Files.createTempDirectory("dta-find").toFile()
@@ -156,7 +156,7 @@ class NetworkFindServerTest {
     }
 
     /**
-     * D-049 (contracts/find.md): over the limit a search says `waiting` with its position first, and
+     * D-049 (the find contract): over the limit a search says `waiting` with its position first, and
      * `searching` with its scope when a place frees, so a viewer knows it runs. Before, `searching` came
      * before `waiting`, and nothing followed the admission.
      */

@@ -37,7 +37,7 @@ class SearchRunner(val walks: Int = WALKS) : AutoCloseable {
      * Runs the blocking [walk] on the search pool once a place is free; [waitingAt] hears the position
      * (searches ahead plus this one) when it has to wait. Cancelling the caller stops the walk through
      * the [PatternStop] it is given, also inside a match. [admitted] runs once it has its place, before
-     * the walk (contracts/find.md: `waiting` first when over the limit, then `searching`).
+     * the walk (the find contract: `waiting` first when over the limit, then `searching`).
      */
     suspend fun <T> run(waitingAt: suspend (Int) -> Unit = {}, admitted: suspend () -> Unit = {}, walk: (PatternStop) -> T): T {
         if (!admission.tryAcquire()) {

@@ -3,7 +3,7 @@ package io.yamsergey.dta.protocol.network
 import kotlinx.serialization.Serializable
 
 /**
- * `network_identity` (feature 011, contracts/sidekick-journal.md): which journal the app writes.
+ * `network_identity` (feature 011, the sidekick-journal contract): which journal the app writes.
  * [reason] says why it is new in this process (`cleared`, `storage-new`); [entries] how many
  * entries it holds; [persisted] false is the memory-only fallback, which answers queries itself.
  */

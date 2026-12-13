@@ -53,7 +53,7 @@ import kotlin.time.Duration.Companion.seconds
 
 /**
  * Host-side entry point of the channel feature. In this feature the daemon
- * ships as a library (no server process yet — see plan.md); this class is the
+ * ships as a library (no server process yet); this class is the
  * production wiring of discovery + forwards + the connection manager.
  */
 class DtaDaemon(
@@ -492,7 +492,7 @@ class DtaDaemon(
         var moreMasked = 0
         var moreWithheld = 0
         val hasRules = formats.list(pkg).isNotEmpty()
-        // D-049 (contracts/find.md): `searching` with its scope once the walk has its place, after any `waiting`.
+        // D-049 (the find contract): `searching` with its scope once the walk has its place, after any `waiting`.
         val end = io.yamsergey.dta.daemon.network.FindPipeline.run(searches, credit, waitingAt, pass.first.walk, admitted = { started(pass.first.scope, saved) }) { items ->
             val shown = if (!query.redact) items else items.map { item ->
                 service.redactItem(item).let { (r, info) ->
@@ -978,7 +978,7 @@ class DtaDaemon(
         return io.yamsergey.dta.daemon.links.LinkParsers.appLinks(output, sdk)
     }
 
-    /** The host's network archive (feature 011, contracts/archive-ops.md). */
+    /** The host's network archive (feature 011, the archive-ops contract). */
     fun archiveList(): io.yamsergey.dta.protocol.network.ArchiveListing = hostStore.listing()
 
     /** Deletes archived history; without [confirm] says what would go. The live history is refused. */

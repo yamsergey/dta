@@ -5,7 +5,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-/** 066 T030: the app's history in the terminal (contracts/operations.md). */
+/** 066 T030: the app's history in the terminal (the operations contract). */
 class HistoryFormatTest {
     private val f = Formatters(Style.PLAIN)
     private val mb = 1024L * 1024

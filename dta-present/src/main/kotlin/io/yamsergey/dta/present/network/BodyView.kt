@@ -15,7 +15,7 @@ enum class BodyMode(val label: String) {
     FORMATTED("Formatted"), TREE("Tree"), GRAPH("Graph"), QUERY("Query"), IMAGE("Image"), RAW("Raw"), HEX("Hex"),
 }
 
-/** The fixed header above a body (patterns.md body viewer): facts in one line, statements beside it. */
+/** The fixed header above a body (the body viewer pattern): facts in one line, statements beside it. */
 data class BodyHeader(val line: String, val statements: List<Statement>)
 
 sealed interface BodyContent {

@@ -5,7 +5,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 
-/** What injection did for one app project (contracts/injection.md). */
+/** What injection did for one app project (the injection contract). */
 @Serializable
 enum class InjectionOutcome {
     /** Added to `debugImplementation`. */

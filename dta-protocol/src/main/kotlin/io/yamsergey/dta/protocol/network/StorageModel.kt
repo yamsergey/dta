@@ -3,7 +3,7 @@ package io.yamsergey.dta.protocol.network
 import kotlinx.serialization.Serializable
 
 /**
- * Feature 076 (contracts/network-storage.md): where the network history is kept. One setting for the
+ * Feature 076 (the network-storage contract): where the network history is kept. One setting for the
  * whole daemon: "Keep on disk" off (the default) keeps it in a session store that only this DTA run
  * can read; on keeps it on disk.
  */

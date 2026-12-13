@@ -1,7 +1,7 @@
 package io.yamsergey.dta.inject
 
 /**
- * What the init script injects (010 contracts/injection.md, v2): the sidekick [version] of this
+ * What the init script injects (010 injection contract, v2): the sidekick [version] of this
  * DTA release, and the Gradle properties that name the report file, turn the Compose tooling
  * data off (`false`) and name a run request (run mode, `dta run`). A `-SNAPSHOT` version also
  * resolves from the snapshot repository and `mavenLocal()`, never cached.

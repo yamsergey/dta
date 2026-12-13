@@ -41,7 +41,7 @@ sealed interface LiveEvent {
 }
 
 /**
- * The live list (patterns.md): oldest to newest, new rows at the end. It follows the end until
+ * The live list (the view patterns): oldest to newest, new rows at the end. It follows the end until
  * the person scrolls away or selects a row; then rows still arrive but the view stays put and
  * counts them as new. Paused, nothing is applied (capture goes on) until resumed. Updates replace
  * a row in place. The selection survives updates and re-queries, or is marked gone.

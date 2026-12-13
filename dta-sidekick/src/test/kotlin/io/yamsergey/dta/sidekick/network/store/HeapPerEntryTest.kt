@@ -17,7 +17,7 @@ import kotlin.test.assertTrue
 /**
  * 011 T001/T009 (research R0, SC-001): what the store's in-memory history costs. Before 011 it
  * grew by about 1.45 KB per finished entry; now only in-flight entries and a window of recent
- * ones are held, so it stays flat. The numbers are printed for research.md.
+ * ones are held, so it stays flat. The numbers are printed for the measurement record.
  */
 class HeapPerEntryTest {
     @TempDir

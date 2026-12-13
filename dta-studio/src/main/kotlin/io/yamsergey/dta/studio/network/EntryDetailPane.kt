@@ -82,7 +82,7 @@ class EntryDetailPane(
     }
 
     /**
-     * Shows [id]; [gone] adds the caveat that it is no longer in the list (patterns.md); [unlisted]
+     * Shows [id]; [gone] adds the caveat that it is no longer in the list (the view patterns); [unlisted]
      * that the list as filtered does not show it (reached by a link, 025).
      */
     fun show(
@@ -391,7 +391,7 @@ class EntryDetailPane(
         show(c, target, id, shownGone, shownUnlisted)
     }
 
-    /** Why the entry could not be loaded; an entry that is no longer stored says so plainly (patterns.md). */
+    /** Why the entry could not be loaded; an entry that is no longer stored says so plainly (the view patterns). */
     private fun unavailable(e: Throwable?) {
         val gone = (e as? io.yamsergey.dta.client.DaemonCallException)?.code == io.yamsergey.dta.protocol.ops.ClientErrorCodes.NOT_FOUND
         empty(
