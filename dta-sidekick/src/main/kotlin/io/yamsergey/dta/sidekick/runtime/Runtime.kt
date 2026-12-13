@@ -241,7 +241,7 @@ internal class Runtime(private val context: Context) {
         val prop = all.firstOrNull { it.name == first }
         val rest = names.drop(2)
         if (prop == null) {
-            val handle = all.firstNotNullOfOrNull { p -> p.value?.takeIf { Values.isA(it.javaClass, "androidx.lifecycle.SavedStateHandle") } }
+            val handle = handleOf(vm)
             if (first == "savedState" && handle != null) {
                 val keys = (Reflect.call(handle, "keys") as Set<*>).map { it.toString() }
                 if (rest.isEmpty()) {
@@ -297,6 +297,24 @@ internal class Runtime(private val context: Context) {
         return keys to owners
     }
 
+    private val SAVED_STATE_HANDLE = SavedStateLookup.HANDLE
+
+    /** The store's other ViewModels (where a SavedStateHandlesVM sits) with [vm]'s key. */
+    private fun storeOf(vm: Any): Pair<String?, Collection<Any?>> {
+        LiveObjects.of("androidx.lifecycle.ViewModelStore", loader).orEmpty().forEach { store ->
+            val map = Reflect.fields(store.javaClass).firstOrNull { Map::class.java.isAssignableFrom(it.type) }?.get(store) as? Map<*, *> ?: return@forEach
+            map.entries.firstOrNull { it.value === vm }?.let { return it.key.toString() to map.values }
+        }
+        return null to emptyList()
+    }
+
+    private fun handleOf(vm: Any): Any? {
+        val field = props(vm).firstNotNullOfOrNull { p -> p.value?.takeIf { Values.isA(it.javaClass, SAVED_STATE_HANDLE) } }
+        if (field != null) return field
+        val (key, siblings) = storeOf(vm)
+        return SavedStateLookup.find(vm, null, key, siblings)
+    }
+
     private class Prop(val name: String, val field: Field, val value: Any?)
 
     /** The ViewModel's own properties, deduplicated (the public `uiState` over its `_uiState`). */
@@ -329,7 +347,7 @@ internal class Runtime(private val context: Context) {
         var saved: List<PropertyInfo>? = null
         val list = props(vm).mapNotNull { p ->
             val v = p.value
-            if (v != null && Values.isA(v.javaClass, "androidx.lifecycle.SavedStateHandle")) { saved = savedState(v, conciseFor); return@mapNotNull null }
+            if (v != null && Values.isA(v.javaClass, SAVED_STATE_HANDLE)) { saved = savedState(v, conciseFor); return@mapNotNull null }
             val holder = v?.let { Values.holder(it) }
             if (holder != null) {
                 val (kind, inner) = holder
@@ -358,6 +376,7 @@ internal class Runtime(private val context: Context) {
                 else PropertyInfo(p.name, "field", p.field.type.simpleName, json, editable, cut?.let { "shown cut ($it)" }, name = p.name)
             }
         }
+        if (saved == null) handleOf(vm)?.let { saved = savedState(it, conciseFor) }
         return list to saved
     }
 
@@ -401,7 +420,7 @@ internal class Runtime(private val context: Context) {
 
     fun setSaved(vmId: String, key: String, value: JsonElement): String {
         val vm = viewModel(vmId)
-        val handle = props(vm).firstOrNull { it.value != null && Values.isA(it.value.javaClass, "androidx.lifecycle.SavedStateHandle") }?.value
+        val handle = handleOf(vm)
             ?: throw InvalidParamsException("${vm.javaClass.simpleName} keeps no SavedStateHandle in a field")
         val current = Reflect.call(handle, "get", key)
         val converted = try {
