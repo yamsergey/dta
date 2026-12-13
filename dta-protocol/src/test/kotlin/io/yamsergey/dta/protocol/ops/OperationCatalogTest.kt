@@ -89,7 +89,7 @@ class OperationCatalogTest {
         assertEquals(listOf("runtime", "heap", "snapshot"), Catalog["runtime.heap.snapshot"].cliPath)
         assertEquals(listOf("runtime", "heap", "list"), Catalog["runtime.heap.snapshots"].cliPath)
         assertEquals("runtime_heap_compare", Catalog["runtime.heap.compare"].toolName)
-        assertEquals(listOf("a", "b", "origin", "package", "top"), Catalog["runtime.heap.compare"].params.map { it.name })
+        assertEquals(listOf("a", "b", "origin", "package", "top", "form", "output"), Catalog["runtime.heap.compare"].params.map { it.name })
         assertTrue(Catalog["runtime.heap.compare"].param("a")!!.positional)
     }
 
