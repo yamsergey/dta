@@ -23,6 +23,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -259,5 +260,28 @@ class LayoutOverviewTest {
         assertEquals(true, m.chainBase)
         assertEquals(n.callChain, m.callChain)
         assertNotEquals(emptyList<Frame>(), m.callChain)
+    }
+
+    private fun select(key: ClientKey, vararg ids: Long): JsonObject = runBlocking {
+        val p = buildJsonObject { put("ids", buildJsonArray { ids.forEach { add(JsonPrimitive(it.toString())) } }) }
+        dispatcher.dispatch("layout.select", p, kindOf(key), key).result.jsonObject
+    }
+
+    /** D-236 (077 FR-013, 055): an agent selects by ids of its own last capture, whatever another client captured since. */
+    @Test
+    fun `an agent selects by an id of its own capture, and an id it does not hold is refused with the selection kept`() {
+        screen = list
+        val mine = ids(capture(ask(agent)))
+        screen = weather
+        ask(plugin)
+        val own = (mine - ids(weather.let { c -> c })).first()
+        val chosen = select(agent, own)
+        assertEquals(own.toString(), (chosen["elements"] as kotlinx.serialization.json.JsonArray).single().jsonObject["node"]!!.jsonObject["id"]!!.jsonPrimitive.content)
+        val other = (ids(weather) - mine).first()
+        val e = assertFailsWith<ClientException> { select(agent, other) }
+        assertEquals(io.yamsergey.dta.protocol.ops.ClientErrorCodes.NOT_FOUND, e.code)
+        assertTrue("$other" in e.message!! && "layout.tree" in e.message!!, e.message)
+        val kept = runBlocking { dispatcher.dispatch("layout.selection", buildJsonObject { }, kindOf(agent), agent).result.jsonObject }
+        assertEquals(1, (kept["elements"] as kotlinx.serialization.json.JsonArray).size, "a refused select changes nothing")
     }
 }

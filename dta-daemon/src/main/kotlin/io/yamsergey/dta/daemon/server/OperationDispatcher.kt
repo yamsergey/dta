@@ -234,7 +234,9 @@ class OperationDispatcher(
             val elements = c.string("elements")?.let {
                 DtaJson.decodeFromString(kotlinx.serialization.builtins.ListSerializer(io.yamsergey.dta.protocol.layout.SelectedElement.serializer()), it)
             }.orEmpty()
-            encode(io.yamsergey.dta.protocol.layout.LayoutSelection.serializer(), ops.layoutSelect(c.device, c.app, c.string("mode") ?: "set", ids, c.string("at"), elements, c.client ?: "client"))
+            // D-236 (077 FR-013): ids an agent selects are those of its own last capture, not the shared latest one that the plugin's refresh replaces.
+            val own = if (ids.isEmpty() || c.kind == ClientKind.IDE) null else ownElements(c, c.key!!, ids)
+            encode(io.yamsergey.dta.protocol.layout.LayoutSelection.serializer(), ops.layoutSelect(c.device, c.app, c.string("mode") ?: "set", if (own != null) emptyList() else ids, c.string("at"), elements + own.orEmpty(), c.client ?: "client"))
         },
         "web.devtools" to { c -> encode(io.yamsergey.dta.protocol.web.WebDevtools.serializer(), ops.webDevtools(c.device, c.app)) },
         "state.current" to { c -> encode(io.yamsergey.dta.protocol.timeline.CurrentState.serializer(), ops.stateCurrent(c.device, c.app).let { if (c.redact) io.yamsergey.dta.protocol.timeline.TimelineRedaction.current(it) else it }) },
@@ -686,6 +688,19 @@ class OperationDispatcher(
             pending.abort()
             throw e
         }
+    }
+
+    /** The elements for [ids] of the client's own last capture of the app; an id it does not hold is refused naming it, with the selection kept. */
+    private fun ownElements(c: Call, key: ClientKey, ids: List<Long>): List<io.yamsergey.dta.protocol.layout.SelectedElement> {
+        val pkg = c.pkg ?: invalid("ids select nodes of your last capture of an app; name the app (the app parameter)")
+        val taken = captures.get(key, c.device, pkg)
+            ?: throw ClientException(ClientErrorCodes.NOT_FOUND, "you have no capture of $pkg to select from (you took none, or its app process ended or restarted since); call layout.tree for a new overview")
+        val (found, missing) = io.yamsergey.dta.protocol.layout.Selections.byIds(taken.capture, ids)
+        if (missing.isNotEmpty()) {
+            val time = LocalTime.ofInstant(Instant.ofEpochMilli(taken.takenAt), ZoneId.systemDefault()).withNano(0)
+            throw ClientException(ClientErrorCodes.NOT_FOUND, "node ${missing.joinToString { "#$it" }} is not in your last capture of $pkg (taken $time); the selection is unchanged. Call layout.tree for a new overview")
+        }
+        return found.map { (node, path) -> io.yamsergey.dta.protocol.layout.Selections.element(node, path, taken.takenAt, taken.capture.screen, taken.capture.source) }
     }
 
     private fun openNode(c: Call, key: ClientKey, node: Long, depth: Int?, packages: List<String>?): LayoutCapture {
