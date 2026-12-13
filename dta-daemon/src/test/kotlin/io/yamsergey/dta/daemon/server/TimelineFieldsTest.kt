@@ -88,8 +88,10 @@ class TimelineFieldsTest {
         assertTrue("since=" in concise["how"]!!.jsonPrimitive.content, concise["how"].toString())
         assertEquals("s:$shown", concise["next"]!!.jsonPrimitive.content, "the cursor goes on where the page ended")
         val detailed = call("timeline.events", ClientKind.MCP, "limit" to 400, "form" to "detailed")
-        assertEquals(400, detailed["events"]!!.jsonArray.size)
-        assertNull(detailed["omitted"])
+        // D-237: a detailed page over MCP that does not fit the bound is fitted too (more than the concise one), never the bound's cut.
+        assertTrue(detailed["events"]!!.jsonArray.size in (shown + 1)..399, "detailed keeps more than concise, not all: ${detailed["events"]!!.jsonArray.size}")
+        assertTrue(detailed.toString().length <= 64 * 1024 - 1024, "within the bound: ${detailed.toString().length}")
+        assertNotNull(detailed["omitted"])
         assertEquals(400, call("timeline.events", ClientKind.CLI, "limit" to 400)["events"]!!.jsonArray.size, "the command line reads detailed by default")
     }
 

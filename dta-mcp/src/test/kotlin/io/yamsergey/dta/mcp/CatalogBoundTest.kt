@@ -222,6 +222,8 @@ class CatalogBoundTest {
                 val bytes = text(tenTimes, "line of a long text file\n").toByteArray()
                 buildJsonObject { put("path", p["path"]!!.jsonPrimitive.content); put("offset", 0); put("base64", Base64.getEncoder().encodeToString(bytes)); put("sizeBytes", bytes.size.toLong()) }
             }
+            "runtime_viewmodels" -> json("""{"viewModels":[${(1..400).joinToString(",") { i -> """{"id":"v$i","className":"app.Vm$i","key":"vm-$i","owner":"activity Main","properties":[${(1..12).joinToString(",") { j -> """{"path":"p$j","name":"p$j","kind":"field","type":"String","value":"${"x".repeat(150)}","short":"${"x".repeat(30)}","editable":false}""" }}]}""" }}]}""")
+            "runtime_heap_fields" -> json("""{"fields":{"instance":4294967297,"className":"app.Wide","fields":[${(1..2000).joinToString(",") { i -> """{"name":"f$i","declaredIn":"app.Wide","type":"java.lang.String","value":"${"y".repeat(60)}","length":60}""" }}]}}""")
             "runtime_threads" -> enc(ThreadList.serializer(), threads)
             "runtime_di" -> enc(DiReport.serializer(), di)
             "runtime_functions" -> enc(FunctionList.serializer(), functions)
@@ -268,6 +270,8 @@ class CatalogBoundTest {
         Case("data.files.list", params("path" to "data:/files")),
         Case("data.files.read", params("path" to "data:/files/big.txt")),
         Case("runtime.threads"),
+        Case("runtime.viewmodels"),
+        Case("runtime.heap.fields", params("instance" to 4294967297L, "values" to true)),
         Case("runtime.di"),
         Case("runtime.functions"),
         Case("runtime.activities"),
@@ -294,8 +298,7 @@ class CatalogBoundTest {
         "runtime.navigate" to "a write's result", "runtime.back" to "a write's result", "runtime.vm.set" to "a write's result", "runtime.saved.set" to "a write's result",
         "runtime.memory" to "fixed numbers", "runtime.invoke" to "a function's own result", "runtime.heap.snapshot" to "a summary", "runtime.heap.snapshots" to "at most 20 snapshots",
         "runtime.heap.compare" to "top rows (default 100), cut by test McpHeapCompareBoundTest", "runtime.heap.instances" to "a page (limit), with file and fields (E1)",
-        "runtime.heap.fields" to "one object's fields, masked and paged by E1", "runtime.viewmodels" to "the overview (D1), 20 ViewModels in the budget: ViewModelBudgetTest",
-        "runtime.viewmodel" to "one part, opened by id (D1)", "archive.list" to "one row per kept epoch", "archive.delete" to "a count",
+                "runtime.viewmodel" to "one part, opened by id (D1)", "archive.list" to "one row per kept epoch", "archive.delete" to "a count",
         "daemon.status" to "a status", "network.storage" to "a status", "agents.redaction" to "a flag",
     )
 
@@ -324,6 +327,31 @@ class CatalogBoundTest {
             if (case.leavesOut && !(masking && case.op in maskedWhole)) assertTrue(says(answer), "${case.label}: left items out without saying so (no omitted/how, cursor or file)")
         }
     } }
+
+    /**
+     * D-237: the bound is a net, for the detailed form too. Every case whose operation has a `form` is asked detailed as an agent can ask
+     * it: the answer is within the bound, never cut or tooLarge, and says what it left out.
+     */
+    @TestFactory
+    fun `a detailed answer to an agent is fitted, never the bound's cut`(): List<DynamicTest> = settings.flatMap { (masking, setting) ->
+        cases.filter { c -> Catalog.agentTools.first { it.name == c.op }.param("form") != null }.map { case ->
+            DynamicTest.dynamicTest("${case.label} detailed ($setting)") {
+                val tools = toolsWith(masking)
+                val before = BoundHits.shared.records().size
+                val spec = Catalog.agentTools.first { it.name == case.op }
+                val out = runBlocking { tools.invoke(spec.toolName, JsonObject(case.params + ("form" to JsonPrimitive("detailed")))) }
+                assertFalse(out.isError, "${case.label}: ${out.text}")
+                assertEquals(emptyList(), BoundHits.shared.records().drop(before).filter { it.op == case.op }, "${case.label}: the bound cut or replaced the answer")
+                assertFalse(out.text.contains("\"tooLarge\""), "${case.label}: tooLarge")
+                assertTrue(out.text.toByteArray().size <= bound, "${case.label}: ${out.text.length} bytes")
+                val answer = DtaJson.parseToJsonElement(out.text.substringBefore("\n\n"))
+                if (case.leavesOut && case.op !in whollyFitDetailed && !(masking && case.op in maskedWhole)) assertTrue(says(answer), "${case.label}: left items out without saying so")
+            }
+        }
+    }
+
+    /** Operations whose fixture fits the bound whole in the detailed form (the concise one is cut at half of it): nothing to state. */
+    private val whollyFitDetailed = setOf("timeline.sequence")
 
     /** Answers that are one masked value while masking is on (a text file is masked whole): nothing is left out of them. */
     private val maskedWhole = setOf("data.files.read")
