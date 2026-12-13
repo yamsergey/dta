@@ -160,7 +160,7 @@ object Statements {
     }.ordered()
 
     /**
-     * Feature 066 (contracts/operations.md): the device history's size against its warning size
+     * Feature 066 (the operations contract): the device history's size against its warning size
      * and budget, why it is not trimmed, and what is kept on this computer only.
      */
     private fun history(coverage: JsonObject): List<Statement> = buildList {

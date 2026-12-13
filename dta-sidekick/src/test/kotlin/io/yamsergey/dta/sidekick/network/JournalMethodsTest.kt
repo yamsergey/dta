@@ -22,7 +22,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
-/** 011 T008: the journal methods the host reads (contracts/sidekick-journal.md). */
+/** 011 T008: the journal methods the host reads (the sidekick-journal contract). */
 class JournalMethodsTest {
     @TempDir
     lateinit var dir: File

@@ -19,7 +19,7 @@ data class ConnectionLine(val text: String, val token: String, val reason: Strin
 data class DaemonInfo(val phase: DaemonPhase = DaemonPhase.STARTING, val version: String? = null, val message: String? = null, val action: String? = null)
 
 /**
- * What injection did for the app's module in the last IDE build (contracts/injection.md); OFF
+ * What injection did for the app's module in the last IDE build (the injection contract); OFF
  * when turned off, NOT_RUN when a build ran without the init script's report.
  */
 /** [PROJECT_VERSION_DIFFERS]: the project declares its own sidekick, of a version other than the release DTA adds. */

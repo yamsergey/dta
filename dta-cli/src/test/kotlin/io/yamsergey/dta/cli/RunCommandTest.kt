@@ -29,7 +29,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
 
-/** T021 (US1/US3): `dta run` options become a RunRequest; the result prints per contracts/run.md. */
+/** T021 (US1/US3): `dta run` options become a RunRequest; the result prints per the run contract. */
 class RunCommandTest {
     private val cwd: File = Files.createTempDirectory("dta-cli-run").toFile()
     private var invocation: RunInvocation? = null

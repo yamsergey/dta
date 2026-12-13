@@ -211,7 +211,7 @@ object DaemonMethods {
     /** Feature 055: the app's shared layout selection, now and at every change. */
     const val SELECTION_SUBSCRIBE = "selection.subscribe"
     const val SELECTION_UNSUBSCRIBE = "selection.unsubscribe"
-    /** Feature 071 (contracts/find.md): a streamed search; `network.found` events until a final state. */
+    /** Feature 071 (the find contract): a streamed search; `network.found` events until a final state. */
     const val NETWORK_FIND = "network.find"
     /** Feature 071: more rows for a stream (`stream`, `n`). */
     const val NETWORK_FIND_MORE = "network.find.more"

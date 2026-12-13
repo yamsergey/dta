@@ -432,7 +432,7 @@ class HostIndex(
     )
 
     /**
-     * Feature 066 (contracts/operations.md): how much history this app has on the device and on
+     * Feature 066 (the operations contract): how much history this app has on the device and on
      * this computer. The device's part is null, said why, when the app cannot be reached or is
      * too old to report it.
      */

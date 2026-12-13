@@ -17,7 +17,7 @@ import javax.swing.SwingConstants
 
 /**
  * A vertical page for one scroll pane: it takes the viewport's width, so long values wrap
- * instead of scrolling sideways (one scroll per pane, patterns.md master-detail).
+ * instead of scrolling sideways (one scroll per pane, the master-detail pattern).
  */
 open class Page : JPanel(GridBagLayout()), Scrollable {
     private var row = 0

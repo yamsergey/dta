@@ -30,7 +30,7 @@ import java.nio.file.Files
 import javax.swing.JPanel
 
 /**
- * One body (FR-009, patterns.md body viewer): the header stays fixed above the content; modes
+ * One body (FR-009, the body viewer pattern): the header stays fixed above the content; modes
  * formatted / tree / graph / query / image / raw / hex (feature 022: text in a read-only IDE
  * editor with the format's highlighting and folding); bodies over the inline limit and binary
  * ones are fetched to a file and open in a read-only editor tab; save to file.

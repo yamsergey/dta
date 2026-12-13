@@ -14,7 +14,7 @@ import javax.swing.event.PopupMenuEvent
 import javax.swing.event.PopupMenuListener
 
 /**
- * The context line (contracts/tool-window.md): device · app · connection, with pickers for
+ * The context line (the tool-window contract): device · app · connection, with pickers for
  * choosing. What DTA chose is not marked: the pickers show it. The daemon's version is on the
  * Daemon tab; the run id is for agents, a person reads the time of each request.
  */

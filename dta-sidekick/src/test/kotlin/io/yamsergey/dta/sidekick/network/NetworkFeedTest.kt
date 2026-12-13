@@ -23,7 +23,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/** Feature 068 (contracts/feed.md): the app's side of the feed. */
+/** Feature 068 (the feed contract): the app's side of the feed. */
 class NetworkFeedTest {
     @TempDir
     lateinit var dir: File

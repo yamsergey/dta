@@ -6,7 +6,7 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 /**
- * Wire shapes of the `network` capability (feature 004, data-model.md). HTTP
+ * Wire shapes of the `network` capability (feature 004, its data model). HTTP
  * exchanges, WebSocket connections and WebSocket messages are kinds of one entry,
  * listed together (FR-001). Ids are strings, stable across process runs.
  */

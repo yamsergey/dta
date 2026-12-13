@@ -11,7 +11,7 @@ import kotlin.test.assertNull
 
 /**
  * D-041 (NET-RED-034): a streamed search gathered into one answer (CLI `--json`, MCP `network_search`)
- * says it is redacted, as the stream's final event does (004 FR-032, 071 contracts/find.md).
+ * says it is redacted, as the stream's final event does (004 FR-032, 071 find contract).
  */
 class FindCollectorTest {
     private fun collected(vararg events: FoundEvent): JsonObject = FindCollector().apply { events.forEach { take(it) } }.json()

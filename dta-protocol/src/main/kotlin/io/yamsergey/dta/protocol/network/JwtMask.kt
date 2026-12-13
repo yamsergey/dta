@@ -34,7 +34,7 @@ data class JwtParts(
     /** Fingerprint of the signature part as written (empty for an unsecured token). */
     val signature: String,
 ) {
-    /** `[redacted jwt #<whole> alg=… … sub=#… claims=N name=#… signature=#…]` (contracts/mask-format.md). */
+    /** `[redacted jwt #<whole> alg=… … sub=#… claims=N name=#… signature=#…]` (the mask-format contract). */
     fun mask(whole: String): String = buildString {
         append(Redactor.MASK_PREFIX).append(" jwt #").append(whole)
         alg?.let { append(" alg=").append(it) }

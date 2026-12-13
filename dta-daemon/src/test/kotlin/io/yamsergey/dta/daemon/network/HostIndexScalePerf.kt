@@ -15,7 +15,7 @@ import kotlin.test.assertTrue
 
 /**
  * Feature 069 US1/US4, the timing half (D-128): how long the first answers take over 100,000 entries. Run only by qa-perf
- * (qa/perf/scenarios.yaml `archive-scale`): `DTA_PERF=1 ./gradlew :dta-daemon:test --tests '*HostIndexScalePerf*' -i`, which prints
+ * (the `archive-scale` perf scenario): `DTA_PERF=1 ./gradlew :dta-daemon:test --tests '*HostIndexScalePerf*' -i`, which prints
  * `SCALE ...` lines; no bound is asserted here, the baseline compares. The logical half is HostIndexScaleTest.
  */
 class HostIndexScalePerf {

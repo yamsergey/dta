@@ -38,7 +38,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
- * Feature 070 B1 (contracts/narrowing.md C2, C3): the archive read through its word index answers
+ * Feature 070 B1 (the narrowing contract C2, C3): the archive read through its word index answers
  * as it does read whole — with words written, words not written yet, words written in part,
  * entries changed since, epochs deleted, both orders and several epochs.
  */

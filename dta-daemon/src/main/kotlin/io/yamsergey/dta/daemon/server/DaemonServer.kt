@@ -387,7 +387,7 @@ class DaemonServer(
         private val stopReasons = ConcurrentHashMap<String, io.yamsergey.dta.protocol.network.StopReason>()
 
         /**
-         * `network.find` (feature 071, contracts/find.md): answers the stream's id at once, then
+         * `network.find` (feature 071, the find contract): answers the stream's id at once, then
          * `network.found` events — waiting, searching with rows, and one final state. Nothing follows it.
          */
         private suspend fun find(request: Request) {
@@ -911,7 +911,7 @@ internal fun who(kind: io.yamsergey.dta.protocol.ops.ClientKind): String = when 
 /** Feature 071 (research R8): live events of one subscription waiting for their decision; past this the client fell behind and is told (D-040). */
 private const val DECIDE_BUFFER = 4_096
 
-/** Feature 071: the first credit of a stream when the client does not say (contracts/find.md). */
+/** Feature 071: the first credit of a stream when the client does not say (the find contract). */
 private const val FIND_WINDOW = 500
 
 /** Feature 067: an entry that left a live view's matches (it matched before, it does not now). */

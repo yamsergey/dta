@@ -8,7 +8,7 @@ import java.io.File
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
-/** How far a run goes (contracts/run.md). */
+/** How far a run goes (the run contract). */
 enum class RunMode { RUN, NO_LAUNCH, BUILD_ONLY }
 
 /** One `dta run` / `app_run` invocation (data-model RunRequest). */
@@ -67,7 +67,7 @@ data class Step(
     val restarted: Boolean? = null,
 )
 
-/** What went wrong, and what to do (FR-007). [details] is step-specific (contracts/run.md). */
+/** What went wrong, and what to do (FR-007). [details] is step-specific (the run contract). */
 @Serializable
 data class Failure(val step: StepName, val cause: String, val next: String, val details: JsonObject? = null)
 
@@ -99,11 +99,11 @@ enum class ExitCode(val code: Int) {
 data class DeviceSummary(
     val serial: String,
     val model: String? = null,
-    /** The device's API level (contracts/run.md `device.api`); null when it could not be read. */
+    /** The device's API level (the run contract `device.api`); null when it could not be read. */
     val api: Int? = null,
 )
 
-/** The whole run (contracts/run.md JSON); also the `app_run` result. */
+/** The whole run (the run contract JSON); also the `app_run` result. */
 @Serializable
 data class RunResult(
     val outcome: RunOutcome,
@@ -131,5 +131,5 @@ sealed interface RunProgress {
 
 private val RESULT_JSON = kotlinx.serialization.json.Json { encodeDefaults = true; explicitNulls = true }
 
-/** The result document of contracts/run.md: `dta run --json` and `app_run` print exactly this. */
+/** The result document of the run contract: `dta run --json` and `app_run` print exactly this. */
 fun RunResult.toJson(): String = RESULT_JSON.encodeToString(RunResult.serializer(), this)

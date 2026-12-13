@@ -3,7 +3,7 @@ package io.yamsergey.dta.protocol.network
 import kotlinx.serialization.Serializable
 
 /**
- * Which archived history a network query covers (feature 011, contracts/archive-ops.md).
+ * Which archived history a network query covers (feature 011, the archive-ops contract).
  * Absent: the live history only. Exactly one of the fields is set.
  */
 @Serializable

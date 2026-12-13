@@ -14,7 +14,7 @@ import io.yamsergey.dta.run.toJson
 import java.util.Locale
 
 /**
- * `dta run`'s output (contracts/run.md): progress lines while it runs, a summary of every step
+ * `dta run`'s output (the run contract): progress lines while it runs, a summary of every step
  * at the end, and on failure the cause, the next step and the log. JSON is the result document.
  */
 class RunFormat(private val style: Style, private val sidekickVersion: String) {

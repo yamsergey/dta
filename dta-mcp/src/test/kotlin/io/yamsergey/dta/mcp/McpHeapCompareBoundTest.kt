@@ -13,7 +13,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-/** D-131 through the real tool call (McpTools.invoke runtime_heap_compare), at the contract's bound: 65536 (008 contracts/mcp.md), cut over it. */
+/** D-131 through the real tool call (McpTools.invoke runtime_heap_compare), at the contract's bound: 65536 (008 mcp contract), cut over it. */
 class McpHeapCompareBoundTest {
     private fun answer(n: Int): Selected {
         val rows = (1..n).map { HeapComparisonRow("com.example.pkg.Class$it", null, HeapOrigin.PLATFORM, 0, 3, 0, 300L * (n - it + 1), HeapChange.APPEARED) }

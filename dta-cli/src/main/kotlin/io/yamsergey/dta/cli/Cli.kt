@@ -39,7 +39,7 @@ import java.io.PrintStream
 import kotlin.properties.ReadOnlyProperty
 import kotlin.time.Duration.Companion.seconds
 
-/** `dta run` as parsed: the request plus how to show it (feature 010, contracts/run.md). */
+/** `dta run` as parsed: the request plus how to show it (feature 010, the run contract). */
 data class RunInvocation(val request: RunRequest, val globals: Globals, val watch: Boolean, val verbose: Boolean)
 
 /** Options every command shares (`dta -d … -a … --json network list`). */

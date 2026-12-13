@@ -2,7 +2,7 @@ package io.yamsergey.dta.protocol.network
 
 /**
  * Feature 070 (research R2, R6): what an entry's [IndexText] must hold for a query to keep it. A
- * need never drops an entry the query keeps (contracts/narrowing.md C1): it only chooses which
+ * need never drops an entry the query keeps (the narrowing contract C1): it only chooses which
  * entries are read; [NetworkSearch] and [NetworkFilterEval] decide each one, as without an index.
  */
 sealed interface Need {

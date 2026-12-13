@@ -2,7 +2,7 @@ package io.yamsergey.dta.inject
 
 /**
  * The Gradle init script that adds the DTA sidekick to the debuggable builds of Android apps
- * (009 research R10; 010 contracts/injection.md, v2), for the IDE (`--init-script`) and `dta run`.
+ * (009 research R10; 010 injection contract, v2), for the IDE (`--init-script`) and `dta run`.
  *
  * - Only `com.android.application` projects, only debuggable build types (`<type>Implementation`):
  *   release never sees it.
@@ -257,7 +257,7 @@ def dtaTooling(Project project, android, List types, runtime) {
     return [outcome: 'injected', version: found?.moduleVersion?.version, reason: null]
 }
 
-// The module and variant `dta run` builds (010 contracts/injection.md): the request names
+// The module and variant `dta run` builds (010 injection contract): the request names
 // them, or the only app module and its debug (or only debuggable) variant are taken.
 def dtaSelect(Map request, Map apps) {
     if (apps.isEmpty()) return [outcome: 'no-app-module', reason: 'no project applies com.android.application']

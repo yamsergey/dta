@@ -151,7 +151,7 @@ class WordNeedsTest {
         }
     }
 
-    /** A page without what counts the bodies read: the index reads fewer of them (contracts/narrowing.md C3). */
+    /** A page without what counts the bodies read: the index reads fewer of them (the narrowing contract C3). */
     private fun NetworkPage.answer() = copy(coverage = coverage.copy(notSearched = null), degraded = null)
     private fun SearchPage.answer() = copy(notSearched = null, degraded = null)
 

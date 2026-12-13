@@ -6,7 +6,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertFailsWith
 
-/** 066 T002: the device history's wire shapes (data-model.md). */
+/** 066 T002: the device history's wire shapes (the history data model). */
 class HistoryModelTest {
     private inline fun <reified T> roundTrip(value: T, serializer: kotlinx.serialization.KSerializer<T>) =
         assertEquals(value, DtaJson.decodeFromString(serializer, DtaJson.encodeToString(serializer, value)))

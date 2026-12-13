@@ -30,7 +30,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-/** `apps.watch` and `app.connection` (feature 009, contracts/daemon-protocol.md). */
+/** `apps.watch` and `app.connection` (feature 009, the daemon-protocol contract). */
 class AppsWatchTest {
     private val identity = VersionIdentity("0.10.0", "2026-10-29T10:00:00Z", 1)
     private val home = Files.createTempDirectory("dta-apps-watch").toFile()

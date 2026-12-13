@@ -20,7 +20,7 @@ import java.awt.BorderLayout
 import javax.swing.BoxLayout
 import javax.swing.JPanel
 
-/** The DTA tool window (contracts/tool-window.md): context line, whole-view banner, one tab per view. */
+/** The DTA tool window (the tool-window contract): context line, whole-view banner, one tab per view. */
 class DtaToolWindowFactory : ToolWindowFactory, DumbAware {
     /** Feature 068: one background task at a time for the archiving's wait. */
     private val backgroundWait = java.util.concurrent.atomic.AtomicBoolean(false)

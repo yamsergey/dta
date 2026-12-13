@@ -42,7 +42,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-/** Feature 076 B1 (contracts/network-storage.md): the setting `network.storage`, `.set` (plugin only) and `.watch`. */
+/** Feature 076 B1 (the network-storage contract): the setting `network.storage`, `.set` (plugin only) and `.watch`. */
 class NetworkStorageOpsTest {
     private val home = Files.createTempDirectory("dta-storage").toFile()
     private val logged = mutableListOf<String>()

@@ -6,7 +6,7 @@ import javax.swing.JComponent
 import javax.swing.KeyStroke
 
 /**
- * The views' shared keys (patterns.md, contracts/tool-window.md): `/` search, `f` filters,
+ * The views' shared keys (the tool-window contract): `/` search, `f` filters,
  * `g`/`G` start/end and follow, `p` pause, `c` copy value; Enter and Escape move between list
  * and detail. Registered while focus is inside the view, so the IDE's own bindings still work.
  */

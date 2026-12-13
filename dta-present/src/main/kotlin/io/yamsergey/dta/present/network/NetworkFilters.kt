@@ -22,7 +22,7 @@ enum class KindChoice(val label: String, val kinds: List<String>) {
 data class Chip(val name: String, val label: String)
 
 /**
- * The network view's filters (FR-007, patterns.md): exactly the `network.list` parameters, so a
+ * The network view's filters (FR-007, the view patterns): exactly the `network.list` parameters, so a
  * filter change is a new query and nothing is filtered locally (FR-005). Chips label each one.
  */
 data class NetworkFilters(
