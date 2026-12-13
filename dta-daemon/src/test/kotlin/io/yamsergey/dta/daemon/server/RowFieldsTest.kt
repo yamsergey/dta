@@ -81,4 +81,15 @@ class RowFieldsTest {
         assertEquals(1, a["rows"]!!.jsonArray.single().jsonArray.size)
         assertFailsWith<Exception> { call("data.db.query", "store" to "db:s.db", "sql" to "SELECT * FROM s", "fields" to fields("nope")) }
     }
+
+    @Test
+    fun `a db query file holds one object of column to cell a row line (D-232)`() {
+        val f = java.io.File(java.nio.file.Files.createTempDirectory("dbq").toFile(), "q.jsonl")
+        call("data.db.query", "store" to "db:s.db", "sql" to "SELECT * FROM s", "output" to f.path)
+        val lines = f.readLines().filter { it.isNotBlank() }
+        assertEquals(2, lines.size)
+        val row = Json.parseToJsonElement(lines[1]).jsonObject
+        assertEquals(setOf("id", "token"), row.keys)
+        assertEquals("t", (row["token"]!!.jsonObject["value"] as JsonPrimitive).content)
+    }
 }

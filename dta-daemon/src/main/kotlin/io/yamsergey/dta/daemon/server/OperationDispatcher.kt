@@ -998,6 +998,15 @@ class OperationDispatcher(
         return io.yamsergey.dta.daemon.runtime.RuntimeAnswers.viewModels(list, c.strings("fields"), c.string("filter"), redaction)
     }
 
+    /** D-232: a result row as `{column: cell}`; a repeated column name is told apart by `#2`, `#3`. */
+    private fun rowObject(columns: List<String>, row: List<io.yamsergey.dta.protocol.data.Cell>): JsonObject {
+        val seen = HashMap<String, Int>()
+        return JsonObject(columns.indices.associate { i ->
+            val n = seen.merge(columns[i], 1, Int::plus)!!
+            (if (n == 1) columns[i] else "${columns[i]}#$n") to DtaJson.encodeToJsonElement(io.yamsergey.dta.protocol.data.Cell.serializer(), row[i])
+        })
+    }
+
     /** 077 E1: the live instances (subclasses when asked), `fields` chosen, or the page written whole to a file (`output`). */
     private suspend fun heapInstances(c: Call): JsonElement {
         val answer = heapArgs { heap.instances(c.app, heapSidekick(c), c.required("class"), c.long("offset")?.toInt(), c.long("limit")?.toInt(), c.bool("subclasses")) }
@@ -1025,7 +1034,7 @@ class OperationDispatcher(
 
     /**
      * 077 F1, G1: rows masked for agents. A page is at most [DB_MAX_PAGE] rows; an agent's concise page also fits the budget (the rows that fit,
-     * `omitted`, and the `offset` to read on at). `output` writes the whole result, page after page, as JSON Lines: a header, then a row of cells a line.
+     * `omitted`, and the `offset` to read on at). `output` writes the whole result, page after page, as JSON Lines: a header, then a row a line, an object of column to cell (a repeated column name gets `#2`, `#3`).
      */
     private suspend fun dbQuery(c: Call): JsonElement {
         val data = ops.data(c.device, c.app)
@@ -1070,7 +1079,7 @@ class OperationDispatcher(
             var count = 0
             var shown = first
             while (true) {
-                for (row in shown.rows) { line(encode(ListSerializer(io.yamsergey.dta.protocol.data.Cell.serializer()), row)); count++ }
+                for (row in shown.rows) { line(rowObject(shown.columns, row)); count++ }
                 val at = start + count
                 if (page.rows.size < DB_FILE_PAGE || (page.total != null && at >= page.total!!) || page.rows.isEmpty()) break
                 page = data.query(pageAt(at))
