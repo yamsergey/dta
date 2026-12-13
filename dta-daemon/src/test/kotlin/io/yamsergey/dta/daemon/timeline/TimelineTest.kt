@@ -326,4 +326,19 @@ class TimelineTest {
         assertEquals(java.io.File(dir, "t.txt").absolutePath, target.path)
         assertEquals(2, java.io.File(target.path).readLines().size)
     }
+
+    /** D-214 (FR-006): the sequence file's first line is a header naming the op, and the rows follow one per line. */
+    @Test
+    fun `a sequence output file starts with a header naming the op`() {
+        val dir = java.nio.file.Files.createTempDirectory("tl-seq").toFile()
+        val files = io.yamsergey.dta.daemon.files.AnswerFile(defaultDir = { dir })
+        val page = io.yamsergey.dta.protocol.timeline.SequencePage(emptyList(), 0, emptyList())
+        val target = TimelineOutput(files).writeSequence(java.io.File(dir, "s.jsonl").path, page, "emulator-5554", "pkg")
+        val lines = java.io.File(target.path).readLines()
+        val head = io.yamsergey.dta.protocol.rpc.DtaJson.parseToJsonElement(lines.first()) as kotlinx.serialization.json.JsonObject
+        assertEquals("timeline.sequence", (head["op"] as kotlinx.serialization.json.JsonPrimitive).content)
+        assertEquals("pkg", (head["app"] as kotlinx.serialization.json.JsonPrimitive).content)
+        assertTrue(head.containsKey("total") && head.containsKey("lanes"), head.keys.toString())
+        assertEquals(0, target.items)
+    }
 }

@@ -518,7 +518,7 @@ class OperationDispatcher(
             fun json(p: io.yamsergey.dta.protocol.timeline.SequencePage) =
                 io.yamsergey.dta.daemon.timeline.TimelineFields.steps(encode(io.yamsergey.dta.protocol.timeline.SequencePage.serializer(), p) as JsonObject, fields)
             if (file != null) {
-                encode(io.yamsergey.dta.protocol.timeline.SequencePage.serializer(), sequenceToFile(read(Int.MAX_VALUE), file))
+                encode(io.yamsergey.dta.protocol.timeline.SequencePage.serializer(), sequenceToFile(read(Int.MAX_VALUE), file, c))
             } else {
                 val first = read(limit)
                 if (c.form != io.yamsergey.dta.protocol.answers.AnswerForm.CONCISE) json(first)
@@ -538,11 +538,8 @@ class OperationDispatcher(
     }
 
     /** 077 FR-006: the sequence's rows as JSON Lines after a header of everything else the page says. */
-    private fun sequenceToFile(page: io.yamsergey.dta.protocol.timeline.SequencePage, file: String): io.yamsergey.dta.protocol.timeline.SequencePage {
-        val header = encode(io.yamsergey.dta.protocol.timeline.SequencePage.serializer(), page.copy(steps = emptyList())) as JsonObject
-        val steps = page.steps.asSequence().map { DtaJson.encodeToJsonElement(io.yamsergey.dta.protocol.timeline.SequenceStep.serializer(), it) }
-        return page.copy(steps = emptyList(), file = answerFiles.writeLines(file, "timeline.sequence", header, steps))
-    }
+    private fun sequenceToFile(page: io.yamsergey.dta.protocol.timeline.SequencePage, file: String, c: Call): io.yamsergey.dta.protocol.timeline.SequencePage =
+        page.copy(steps = emptyList(), file = io.yamsergey.dta.daemon.timeline.TimelineOutput(answerFiles).writeSequence(file, page, c.device, c.app))
 
     private fun query(params: JsonObject, redact: Boolean): NetworkQuery {
         val filterKeys = NetworkFilter.serializer().descriptor.let { d -> (0 until d.elementsCount).map { d.getElementName(it) } }

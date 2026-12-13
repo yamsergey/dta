@@ -59,7 +59,18 @@ class TimelineOutput(private val files: AnswerFile) {
             files.writeLines(path, OP, head, events.asSequence().map<TimelineEvent, JsonElement> { DtaJson.encodeToJsonElement(TimelineEvent.serializer(), it) })
         }
 
+    /** D-214: the sequence's rows as JSON Lines; the header line names the op and carries what else the page says. */
+    fun writeSequence(path: String?, page: io.yamsergey.dta.protocol.timeline.SequencePage, device: String?, app: String?, time: String = Instant.now().toString()): FileTarget {
+        val rest = DtaJson.encodeToJsonElement(io.yamsergey.dta.protocol.timeline.SequencePage.serializer(), page.copy(steps = emptyList())) as kotlinx.serialization.json.JsonObject
+        val head = buildJsonObject {
+            put("op", SEQUENCE_OP); device?.let { put("device", it) }; app?.let { put("app", it) }; put("time", time)
+            rest.forEach { (k, v) -> if (k !in setOf("op", "device", "app", "time")) put(k, v) }
+        }
+        return files.writeLines(path, SEQUENCE_OP, head, page.steps.asSequence().map { DtaJson.encodeToJsonElement(io.yamsergey.dta.protocol.timeline.SequenceStep.serializer(), it) })
+    }
+
     private companion object {
         const val OP = "timeline.events"
+        const val SEQUENCE_OP = "timeline.sequence"
     }
 }
