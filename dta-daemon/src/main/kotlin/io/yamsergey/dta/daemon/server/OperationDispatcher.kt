@@ -984,7 +984,9 @@ class OperationDispatcher(
     private suspend fun viewModels(c: Call): JsonElement {
         val file = c.params["output"] != null
         val forward = JsonObject(c.forward().filterKeys { it != "output" && it != "fields" } + ("form" to JsonPrimitive(if (file) io.yamsergey.dta.protocol.answers.AnswerForm.DETAILED else c.form)))
-        val raw = ops.data(c.device, c.app).runtime("runtime_viewmodels", io.yamsergey.dta.protocol.data.ViewModelList.serializer(), forward)
+        val unordered = ops.data(c.device, c.app).runtime("runtime_viewmodels", io.yamsergey.dta.protocol.data.ViewModelList.serializer(), forward)
+        // D-238 (FR-010): the app's stores come in no fixed order (hash order); one order, so that two reads and two clients agree and a cut keeps the same leading items.
+        val raw = unordered.copy(viewModels = unordered.viewModels.sortedWith(compareBy({ it.owner.orEmpty() }, { it.className }, { it.key.orEmpty() }, { it.id })))
         val (list, info) = if (c.redact) io.yamsergey.dta.protocol.data.ValueRedaction.viewModels(raw) else raw to null
         val redaction = info?.let { DtaJson.encodeToJsonElement(io.yamsergey.dta.protocol.network.RedactionInfo.serializer(), it) }
         if (file) {

@@ -191,7 +191,8 @@ class PartsParityTest {
     fun `viewmodels json without a request is the complete listing with values`() {
         val whole = cli("runtime", "viewmodels")
         assertEquals(2, whole["viewModels"]!!.jsonArray.size)
-        assertTrue("value" in whole["viewModels"]!!.jsonArray[0].jsonObject["properties"]!!.jsonArray[1].jsonObject, whole.toString())
+        // D-238: the listing is in one order (owner, class, key, id): the Account ViewModel comes before the Cart one.
+        assertTrue("value" in whole["viewModels"]!!.jsonArray.single { it.jsonObject["id"]!!.jsonPrimitive.content == "v1" }.jsonObject["properties"]!!.jsonArray[1].jsonObject, whole.toString())
     }
 
     // ---- timeline
