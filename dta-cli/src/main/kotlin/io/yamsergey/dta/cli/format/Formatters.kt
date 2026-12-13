@@ -314,12 +314,16 @@ class Formatters(private val style: Style) {
 
     private fun layout(o: JsonObject): String = buildString {
         val screen = o.obj("screen")
+        // D-186 (057 capture cost): fields joined by " · ", the capture time before the cost, the cost last.
         appendLine(
-            "Screen ${screen?.long("widthPx")}×${screen?.long("heightPx")} px" +
-                (screen?.str("activity")?.let { "  $it" } ?: "") +
-                "  source ${o.str("source")}" + (o.obj("detail")?.let { "  detail ${it.str("delivered")}" } ?: "") +
-                (o.long("mainThreadMs")?.let { "  $it ms on the app's main thread" } ?: "  main-thread time not reported") +
-                (o.obj("capture")?.str("taken")?.let { t -> runCatching { "  captured " + java.time.LocalDateTime.ofInstant(Instant.parse(t), ZoneId.systemDefault()).withNano(0).toString().replace('T', ' ') }.getOrNull() } ?: ""),
+            listOfNotNull(
+                "Screen ${screen?.long("widthPx")}×${screen?.long("heightPx")} px",
+                screen?.str("activity"),
+                "source ${o.str("source")}",
+                o.obj("detail")?.let { "detail ${it.str("delivered")}" },
+                o.obj("capture")?.str("taken")?.let { t -> runCatching { "captured " + java.time.LocalTime.ofInstant(Instant.parse(t), ZoneId.systemDefault()).withNano(0) }.getOrNull() },
+                o.long("mainThreadMs")?.let { "$it ms on the app's main thread" } ?: "main-thread time not reported",
+            ).joinToString(" · "),
         )
         o.obj("screenImage")?.let { appendLine(screenLine(it)) }
         o["screenWindows"]?.let { list ->

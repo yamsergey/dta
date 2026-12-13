@@ -49,6 +49,6 @@ class LayoutCallSiteFormatTest {
         assertTrue("5 nodes below" in branch && "--node 4211" in branch, branch)
         assertTrue(text.lines().none { "#7" in it && "--node" in it }, "a node whose children are shown has no opening hint")
         assertTrue(text.lines().last().let { "--node" in it && "--depth" in it && "--form detailed" in it }, "the closing line names the flags: ${text.lines().last()}")
-        assertTrue("20:11:03" in text || "2026-12-12" in text, "the capture's time is shown: $text")
+        assertTrue(Regex("""captured \d\d:\d\d:\d\d""").containsMatchIn(text), "the capture's time is shown: $text")
     }
 }
