@@ -32,7 +32,8 @@ object LayoutOverview {
     /** How deep an opening goes without `depth`. */
     const val OPEN_DEPTH = 3
 
-    private const val MAX_DEPTH = 64
+    /** Levels an overview may go down: the deepest the library keeps. */
+    const val MAX_DEPTH = 64
 
     /** The whole tree, nothing left out; chains as deltas, filtered when [packages] are named. */
     fun whole(capture: LayoutCapture, packages: List<String>?): LayoutCapture {

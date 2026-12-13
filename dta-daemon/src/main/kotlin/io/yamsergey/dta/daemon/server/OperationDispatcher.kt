@@ -620,7 +620,9 @@ class OperationDispatcher(
         if (keep) captures.put(key, c.device, c.pkg!!, capture.copy(screenImage = null, screenWindows = null), taken.toEpochMilli())
         val info = CaptureInfo(taken.truncatedTo(ChronoUnit.MILLIS).toString())
         // A file target is the whole tree (FR-006), whatever the form.
-        val answer = if (keep && c.params["output"] == null && (c.form == AnswerForm.CONCISE || depth != null)) LayoutOverview.overview(capture, depth, packages) else LayoutOverview.whole(capture, packages)
+        // D-237 (077 R4: the bound is a safety net): over MCP a detailed answer that does not fit the bound is the levels that fit, with what was left out and how to read it, like a concise one.
+        val bounded = c.kind == ClientKind.MCP || c.kind == ClientKind.MCP_HTTP || c.kind == null
+        val answer = if (keep && c.params["output"] == null && (c.form == AnswerForm.CONCISE || depth != null || bounded)) LayoutOverview.overview(capture, depth ?: if (c.form == AnswerForm.CONCISE) null else LayoutOverview.MAX_DEPTH, packages) else LayoutOverview.whole(capture, packages)
         return answer.copy(capture = info)
     }
 

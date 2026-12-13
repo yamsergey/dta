@@ -210,9 +210,9 @@ class LayoutOverviewTest {
     }
 
     @Test
-    fun `form decides for a client, concise gives the overview to the command line and detailed the whole tree to an agent`() {
+    fun `form decides for a client, concise gives the overview to the command line and detailed what fits the bound to an agent (D-237)`() {
         assertNotNull(capture(ask(cli, "form" to "concise")).omitted)
-        assertNull(capture(ask(agent, "form" to "detailed")).omitted)
+        assertNotNull(capture(ask(agent, "form" to "detailed")).omitted, "a tree that does not fit the bound is fitted, with what is left out")
     }
 
     @Test
@@ -283,5 +283,19 @@ class LayoutOverviewTest {
         assertTrue("$other" in e.message!! && "layout.tree" in e.message!!, e.message)
         val kept = runBlocking { dispatcher.dispatch("layout.selection", buildJsonObject { }, kindOf(agent), agent).result.jsonObject }
         assertEquals(1, (kept["elements"] as kotlinx.serialization.json.JsonArray).size, "a refused select changes nothing")
+    }
+
+    /** D-237 (077 R4): a detailed read over MCP of a tree that does not fit the bound is the levels that fit and what was left out, never the bound's cut; the CLI's and the plugin's detailed read stays whole. */
+    @Test
+    fun `form detailed over MCP is fitted to the bound and says what it left out, the plugin and the command line get the whole tree`() {
+        screen = list
+        val raw = ask(agent, "form" to "detailed")
+        assertTrue(bytes(raw) <= 65_536, "detailed over MCP is ${bytes(raw)} bytes")
+        val c = capture(raw)
+        val left = c.omitted.orEmpty().sumOf { it.count ?: 0 }
+        assertEquals(total, nodes(c).size + left, "shown plus left out is the whole tree")
+        assertTrue(left > 0 && c.how.orEmpty().isNotBlank(), "it says how to read what is left out")
+        assertEquals(total, nodes(capture(ask(cli, "form" to "detailed"))).size)
+        assertEquals(total, nodes(capture(ask(plugin, "form" to "detailed"))).size)
     }
 }
