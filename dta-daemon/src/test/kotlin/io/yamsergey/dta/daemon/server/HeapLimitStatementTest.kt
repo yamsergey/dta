@@ -1,0 +1,73 @@
+package io.yamsergey.dta.daemon.server
+
+import io.yamsergey.dta.daemon.AgentSettings
+import io.yamsergey.dta.protocol.ops.ClientKind
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+/** 077 FR-002, constitution X (D-261, D-262): what a heap page's limit or an array's cap leaves out is stated with its count and the offset that reads on. */
+class HeapLimitStatementTest {
+    private val fake = FakeOperations().also {
+        it.sidekick = FakeSidekick { method, p ->
+            when (method) {
+                "runtime_heap_instances" -> {
+                    val offset = (p["offset"] as JsonPrimitive).content.toInt()
+                    val limit = (p["limit"] as JsonPrimitive).content.toInt()
+                    val rows = (offset until minOf(offset + limit, 40)).joinToString(",") { """{"id":${4294967296L + it},"className":"app.A","bytes":24}""" }
+                    Json.parseToJsonElement("""{"className":"app.A","total":40,"offset":$offset,"instances":[$rows]}""")
+                }
+                "runtime_heap_fields" -> {
+                    val offset = (p["offset"] as? JsonPrimitive)?.content?.toInt() ?: 0
+                    val limit = (p["limit"] as? JsonPrimitive)?.content?.toInt() ?: 1000
+                    val rows = (offset until minOf(offset + limit, 5000, offset + 1000)).joinToString(",") { """{"name":"[$it]","declaredIn":"int[]","type":"int","value":$it}""" }
+                    Json.parseToJsonElement("""{"fields":{"instance":1,"className":"int[]","fields":[$rows],"elements":5000,"offset":$offset}}""")
+                }
+                else -> error(method)
+            }
+        }
+    }
+    private val dispatcher = OperationDispatcher(fake, Selector(fake::devices, fake::apps), agents = AgentSettings.inMemory(false))
+
+    private fun call(op: String, kind: ClientKind, vararg p: Pair<String, Any>): JsonObject = runBlocking {
+        dispatcher.dispatch(op, buildJsonObject { p.forEach { (k, v) -> if (v is Number) put(k, v) else if (v is Boolean) put(k, v) else put(k, v.toString()) } }, kind).result.jsonObject
+    }
+
+    @Test
+    fun `a page of instances that stops at its limit says how many are after it and the offset`() {
+        for (kind in listOf(ClientKind.MCP, ClientKind.CLI)) {
+            val a = call("runtime.heap.instances", kind, "class" to "app.A", "limit" to 2)
+            assertEquals(2, a["instances"]!!.jsonArray.size)
+            val left = a["omitted"]!!.jsonArray.single().jsonObject
+            assertEquals("38", left["count"]!!.jsonPrimitive.content, "$kind")
+            assertEquals("2", left["next"]!!.jsonPrimitive.content)
+            assertTrue("offset=2" in a["how"]!!.jsonPrimitive.content, a["how"].toString())
+        }
+        val whole = call("runtime.heap.instances", ClientKind.MCP, "class" to "app.A", "limit" to 1000)
+        assertEquals(40, whole["instances"]!!.jsonArray.size)
+        assertEquals(null, whole["omitted"], "a page that holds all of them states nothing")
+    }
+
+    @Test
+    fun `an array past its cap says how many elements are beyond, together with what the budget cut`() {
+        for ((kind, form) in listOf(ClientKind.MCP to "concise", ClientKind.MCP to "detailed", ClientKind.CLI to "detailed")) {
+            val a = call("runtime.heap.fields", kind, "instance" to 1, "values" to true, "form" to form)
+            val shown = a["fields"]!!.jsonObject["fields"]?.jsonArray?.size ?: 0
+            val left = a["omitted"]!!.jsonArray.sumOf { (it.jsonObject["count"]!!.jsonPrimitive.content).toInt() }
+            assertEquals(5000, shown + left, "$kind $form: shown $shown + left out $left")
+            assertTrue("offset=$shown" in a["how"]!!.jsonPrimitive.content, "$kind $form: ${a["how"]}")
+        }
+        val next = call("runtime.heap.fields", ClientKind.CLI, "instance" to 1, "values" to true, "offset" to 4500, "limit" to 500)
+        assertEquals(500, next["fields"]!!.jsonObject["fields"]!!.jsonArray.size)
+        assertEquals(null, next["omitted"], "the last page states nothing")
+    }
+}

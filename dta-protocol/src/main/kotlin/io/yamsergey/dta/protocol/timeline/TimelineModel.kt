@@ -303,6 +303,8 @@ data class TimelinePage(
     val file: io.yamsergey.dta.protocol.answers.FileTarget? = null,
     /** 077 FR-005 (D-216): with kinds or sources given and no event of them read, what was searched and that nothing matched. */
     val note: String? = null,
+    /** D-261: with [more], how many matching events come after this page (stated in `omitted`). */
+    val moreCount: Int? = null,
 )
 
 /**

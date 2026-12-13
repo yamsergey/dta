@@ -72,19 +72,25 @@ internal object HeapFieldReader {
     }
 
     /** [idsOf] gives the persistent id of each object (tagging it when it has none); null when the agent cannot. */
-    fun read(obj: Any, instanceId: Long, values: Boolean, idsOf: (List<Any>) -> LongArray? = { null }): HeapFields {
+    fun read(obj: Any, instanceId: Long, values: Boolean, idsOf: (List<Any>) -> LongArray? = { null }): HeapFields = read(obj, instanceId, values, 0, ARRAY_ELEMENTS, idsOf)
+
+    /** The same, an array shown from element [offset], [limit] of them at most. */
+    fun read(obj: Any, instanceId: Long, values: Boolean, offset: Int, limit: Int, idsOf: (List<Any>) -> LongArray?): HeapFields {
         val notes = mutableListOf<String>()
         val drafts = mutableListOf<Draft>()
         var unreadable = 0
+        var arrayElements: Int? = null
         if (obj.javaClass.isArray) {
             val n = java.lang.reflect.Array.getLength(obj)
-            val shown = minOf(n, ARRAY_ELEMENTS)
+            val from = offset.coerceIn(0, n)
+            val shown = minOf(n, from + limit.coerceIn(1, ARRAY_ELEMENTS))
+            arrayElements = n
             val type = HeapRows.className(obj.javaClass.componentType!!)
-            for (i in 0 until shown) {
+            for (i in from until shown) {
                 val v = java.lang.reflect.Array.get(obj, i)
                 drafts += Draft("[$i]", HeapRows.className(obj.javaClass), type, false, v, true, lengthOf(v))
             }
-            if (n > shown) notes += "the array has $n elements; the first $shown are shown"
+            if (n > shown || from > 0) notes += "the array has $n elements; elements $from to ${shown - 1} are shown"
         } else {
             generateSequence<Class<*>>(obj.javaClass) { it.superclass }.takeWhile { it != Any::class.java }.forEach { cls ->
                 val declared = try { cls.declaredFields } catch (e: Throwable) { notes += "fields of ${cls.name} cannot be listed (${e.javaClass.simpleName})"; emptyArray() }
@@ -118,6 +124,6 @@ internal object HeapFieldReader {
         if (refs.isNotEmpty() && ids == null) notes += "object ids are not available (the DTA agent cannot tag objects): object fields show a copy, not an id"
         if (unreadable > 0) notes += "$unreadable fields could not be read (runtime access restrictions); they show their name and type only"
         if (cut) notes += "long lists and maps show their first ${Values.ITEMS} items; objects nested deeper than 3 levels show their class"
-        return HeapFields(instanceId, HeapRows.className(obj.javaClass), out, notes = notes)
+        return HeapFields(instanceId, HeapRows.className(obj.javaClass), out, notes = notes, elements = arrayElements, offset = arrayElements?.let { offset.coerceIn(0, it) })
     }
 }

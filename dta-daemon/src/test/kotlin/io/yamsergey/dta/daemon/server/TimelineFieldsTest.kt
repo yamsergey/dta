@@ -39,7 +39,7 @@ class TimelineFieldsTest {
 
     private val fake = object : FakeOperations() {
         override suspend fun timelineEvents(serial: String, pkg: String, since: String?, sinceMs: Long?, sources: Set<String>, kinds: Set<String>, limit: Int, ignoreSavedFilters: Boolean, spans: Boolean) =
-            TimelinePage(allEvents.take(limit), next = "s:$limit", more = allEvents.size > limit)
+            TimelinePage(allEvents.take(limit), next = "s:$limit", more = allEvents.size > limit, moreCount = (allEvents.size - limit).takeIf { it > 0 })
         override suspend fun timelineSequence(serial: String, pkg: String, limit: Int, q: String?, sinceMs: Long?, flow: String?, ignoreSavedFilters: Boolean, redact: Boolean, kinds: Set<String>, spans: Boolean) =
             SequencePage(steps.takeLast(limit), steps.size, listOf(SequenceLane("app", "App"), SequenceLane("server", "Server")))
     }
@@ -103,5 +103,24 @@ class TimelineFieldsTest {
         assertEquals("e:400", shown.last().jsonObject["eventId"]!!.jsonPrimitive.content, "the newest row is kept")
         assertTrue("oldest" in concise["how"]!!.jsonPrimitive.content, concise["how"].toString())
         assertEquals(400, call("timeline.sequence", ClientKind.IDE, "limit" to 400)["steps"]!!.jsonArray.size)
+    }
+
+    /** D-261 (constitution X): a page that stops at the caller's limit says how many items come after it and how to read on. */
+    @Test
+    fun `a page stopped by its limit states what it left out`() {
+        val events = call("timeline.events", ClientKind.MCP, "limit" to 2)
+        assertEquals(2, events["events"]!!.jsonArray.size)
+        val left = events["omitted"]!!.jsonArray.single().jsonObject
+        assertEquals("398", left["count"]!!.jsonPrimitive.content)
+        assertEquals("s:2", left["next"]!!.jsonPrimitive.content)
+        assertTrue("since=s:2" in events["how"]!!.jsonPrimitive.content, events["how"].toString())
+        // The command line's JSON says it too.
+        assertNotNull(call("timeline.events", ClientKind.CLI, "limit" to 2)["omitted"])
+        val steps = call("timeline.sequence", ClientKind.MCP, "limit" to 2)
+        assertEquals(2, steps["steps"]!!.jsonArray.size)
+        assertEquals("398", steps["omitted"]!!.jsonArray.single().jsonObject["count"]!!.jsonPrimitive.content)
+        assertTrue("output=" in steps["how"]!!.jsonPrimitive.content, steps["how"].toString())
+        // Nothing left out: nothing stated.
+        assertNull(call("timeline.events", ClientKind.MCP, "limit" to 400, "kinds" to listOf("ui/toast"))["omitted"]?.takeIf { false })
     }
 }

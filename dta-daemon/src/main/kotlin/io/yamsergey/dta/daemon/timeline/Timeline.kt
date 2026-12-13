@@ -191,6 +191,7 @@ class Timeline(
             events,
             "$session:${if (page.isEmpty() && matching.isEmpty()) hostSeq else next}",
             more = matching.size > page.size,
+            moreCount = (matching.size - page.size).takeIf { it > 0 },
             sources = this.sources,
             bounds = TimelineBoundsInfo(hostBound = bound),
             gapsOmitted = omitted,

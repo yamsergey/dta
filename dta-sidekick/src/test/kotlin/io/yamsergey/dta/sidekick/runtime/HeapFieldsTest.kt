@@ -95,7 +95,13 @@ class HeapFieldsTest {
         assertEquals(kotlinx.serialization.json.JsonNull, objs.fields[2].value)
         val big = HeapFieldReader.read(IntArray(5000), 9, true, ids)
         assertEquals(HeapFieldReader.ARRAY_ELEMENTS, big.fields.size)
-        assertTrue(big.notes.any { "5000" in it && "${HeapFieldReader.ARRAY_ELEMENTS}" in it }, big.notes.toString())
+        assertTrue(big.notes.any { "5000" in it }, big.notes.toString())
+        // D-262: the array's size and where the page starts are fields of the answer; the next page reads on at an offset.
+        assertEquals(5000, big.elements)
+        val next = HeapFieldReader.read(IntArray(5000), 9, true, 1000, 200, ids)
+        assertEquals(200, next.fields.size)
+        assertEquals("[1000]", next.fields.first().name)
+        assertEquals(1000, next.offset)
     }
 
     @Test fun withoutAnAgentToTagObjectsTheCopyStaysAndSaysSo() {

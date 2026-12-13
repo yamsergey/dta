@@ -43,7 +43,7 @@ class HeapServiceTest {
         var instanceCalls = 0
         var lastSubclasses: Boolean? = null
         override suspend fun instances(className: String, offset: Int, limit: Int, subclasses: Boolean) = page.also { instanceCalls++; lastSubclasses = subclasses }
-        override suspend fun fields(instance: Long, values: Boolean) = read.also { lastValues = values }
+        override suspend fun fields(instance: Long, values: Boolean, offset: Int, limit: Int?) = read.also { lastValues = values }
         override suspend fun run() = HeapRunInfo(run, listOf("com.example")).also { runCalls++ }
         override suspend fun walk(maxPauseMs: Long, gc: Boolean, timeout: kotlin.time.Duration): HeapWalk { walks++; lastMax = maxPauseMs; lastGc = gc; lastTimeout = timeout; return walk.copy(run = run) }
     }

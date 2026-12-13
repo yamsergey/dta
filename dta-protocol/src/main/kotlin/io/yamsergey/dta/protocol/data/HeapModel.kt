@@ -173,6 +173,9 @@ data class HeapFields(
     val fields: List<HeapField>,
     /** What the read left out (long collections, deep objects). */
     @EncodeDefault val notes: List<String> = emptyList(),
+    /** D-262: of an array, how many elements it has and where the [fields] start; the others are read on with `offset` and `limit`. */
+    val elements: Int? = null,
+    val offset: Int? = null,
 )
 
 /** What the sidekick answers to `runtime_heap_instances`. */

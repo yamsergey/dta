@@ -1047,6 +1047,8 @@ object Catalog {
             listOf(
                 ParamSpec("instance", ParamType.LONG, "The instance id from runtime.heap.instances.", required = true, positional = true),
                 ParamSpec("values", ParamType.BOOLEAN, "Show field values (default: names, types and lengths only)."),
+                ParamSpec("offset", ParamType.INT, "Of an array: the first element to show (default 0); the answer's `omitted` says where to read on."),
+                ParamSpec("limit", ParamType.INT, "Of an array: how many elements to show, 1 to 1000 (default 1000)."),
             ),
             cliPathOverride = listOf("runtime", "heap", "fields"),
         ),

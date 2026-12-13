@@ -339,7 +339,7 @@ class OperationDispatcher(
         "runtime.heap.instances" to { c -> heapInstances(c) },
         "runtime.heap.fields" to { c ->
             // Feature 072: who is redacted is the connection's kind and the agents' setting (c.redact), never the call.
-            encode(io.yamsergey.dta.protocol.data.HeapFieldsAnswer.serializer(), heapArgs { heap.fields(c.app, heapSidekick(c), c.long("instance") ?: invalid("give instance"), c.bool("values"), c.redact) })
+            encode(io.yamsergey.dta.protocol.data.HeapFieldsAnswer.serializer(), heapArgs { heap.fields(c.app, heapSidekick(c), c.long("instance") ?: invalid("give instance"), c.bool("values"), c.redact, c.long("offset")?.toInt() ?: 0, c.long("limit")?.toInt()) })
         },
         "runtime.invoke" to { c -> rt(c, "runtime_invoke", io.yamsergey.dta.protocol.data.InvokeResult.serializer()) },
         "network.mapping.list" to { c -> encode(ListSerializer(BodyMapping.serializer()), ops.networkMappings(c.app)) },
@@ -409,6 +409,8 @@ class OperationDispatcher(
         return when {
             c.form == io.yamsergey.dta.protocol.answers.AnswerForm.CONCISE -> io.yamsergey.dta.daemon.answers.AnswerFit.fit(method, obj, spec)
             c.bounded -> io.yamsergey.dta.daemon.answers.AnswerFit.fit(method, obj, spec, io.yamsergey.dta.daemon.answers.AnswerFit.BOUND_BUDGET)
+            // The command line and the plugin get no cut for the budget, but what the handler's own limit left out is still stated (X).
+            spec.beyond != null -> io.yamsergey.dta.daemon.answers.AnswerFit.fit(method, obj, spec, Int.MAX_VALUE)
             else -> obj
         }
     }
@@ -484,7 +486,8 @@ class OperationDispatcher(
             out = json(page)
         }
         val left = rows(first) - rows(page)
-        return if (left <= 0) out else io.yamsergey.dta.daemon.answers.AnswerFit.statement(op, out, listOf(io.yamsergey.dta.daemon.answers.AnswerFit.Left(list, left, rows(first), cursor(page))), spec)
+        // A reduced page read again states everything after it itself (its own limit); the statement is not made twice.
+        return if (left <= 0 || out.containsKey("omitted")) out else io.yamsergey.dta.daemon.answers.AnswerFit.statement(op, out, listOf(io.yamsergey.dta.daemon.answers.AnswerFit.Left(list, left, rows(first), cursor(page))), spec)
     }
 
     private val eventsSpec = io.yamsergey.dta.daemon.answers.AnswerFit.Spec(listOf("events"), "kinds, sources or sinceMs, a smaller limit, or compact", cursorParam = "since")
@@ -513,7 +516,11 @@ class OperationDispatcher(
         }
         val n = limit.coerceIn(1, 500)
         fun json(p: io.yamsergey.dta.protocol.timeline.TimelinePage) =
-            timelineFields(encode(io.yamsergey.dta.protocol.timeline.TimelinePage.serializer(), timelineShaped(p, compact, null)) as JsonObject, fields)
+            timelineFields(encode(io.yamsergey.dta.protocol.timeline.TimelinePage.serializer(), timelineShaped(p, compact, null)) as JsonObject, fields).let { o ->
+                // D-261 (X: no silent cut): a page that stopped at its limit says how many events come after it and where to read on.
+                val more = p.moreCount ?: 0
+                if (more > 0) io.yamsergey.dta.daemon.answers.AnswerFit.statement("timeline.events", o, listOf(io.yamsergey.dta.daemon.answers.AnswerFit.Left(if (compact) "lines" else "events", more, (if (compact) p.lines?.size ?: 0 else p.events.size) + more, p.next)), eventsSpec) else o
+            }
         val first = read(n)
         if (c.form != io.yamsergey.dta.protocol.answers.AnswerForm.CONCISE && !c.bounded) return json(first)
         return fitRead(c, "timeline.events", n, first, ::read, { if (compact) it.lines?.size ?: 0 else it.events.size }, ::json, if (compact) "lines" else "events", { it.next }, eventsSpec)
@@ -535,7 +542,11 @@ class OperationDispatcher(
                 c.strings("kinds").orEmpty().toSet(), spans = c.kind != ClientKind.IDE,
             ).let { p -> if (p.steps.none { !it.boundary }) p.copy(note = nothingMatchedSteps(c, p.total)) else p }
             fun json(p: io.yamsergey.dta.protocol.timeline.SequencePage) =
-                io.yamsergey.dta.daemon.timeline.TimelineFields.steps(encode(io.yamsergey.dta.protocol.timeline.SequencePage.serializer(), p) as JsonObject, fields)
+                io.yamsergey.dta.daemon.timeline.TimelineFields.steps(encode(io.yamsergey.dta.protocol.timeline.SequencePage.serializer(), p) as JsonObject, fields).let { o ->
+                    // D-261: the rows the limit cut (the oldest) are stated with their count.
+                    val left = p.matched - p.steps.size
+                    if (p.file == null && left > 0) io.yamsergey.dta.daemon.answers.AnswerFit.statement("timeline.sequence", o, listOf(io.yamsergey.dta.daemon.answers.AnswerFit.Left("steps", left, p.matched, null)), sequenceSpec) else o
+                }
             if (file != null) {
                 encode(io.yamsergey.dta.protocol.timeline.SequencePage.serializer(), sequenceToFile(read(Int.MAX_VALUE), file, c))
             } else {
@@ -909,9 +920,9 @@ class OperationDispatcher(
             "runtime_heap_instances", io.yamsergey.dta.protocol.data.HeapInstancesPage.serializer(),
             buildJsonObject { put("class", className); put("offset", offset); put("limit", limit); put("subclasses", subclasses) },
         )
-        override suspend fun fields(instance: Long, values: Boolean) = data.runtime(
+        override suspend fun fields(instance: Long, values: Boolean, offset: Int, limit: Int?) = data.runtime(
             "runtime_heap_fields", io.yamsergey.dta.protocol.data.HeapFieldsRead.serializer(),
-            buildJsonObject { put("instance", instance); put("values", values) },
+            buildJsonObject { put("instance", instance); put("values", values); if (offset > 0) put("offset", offset); limit?.let { put("limit", it) } },
         )
         override suspend fun walk(maxPauseMs: Long, gc: Boolean, timeout: kotlin.time.Duration) = data.runtime(
             "runtime_heap_walk", io.yamsergey.dta.protocol.data.HeapWalk.serializer(),
@@ -974,7 +985,16 @@ class OperationDispatcher(
                 ((a["offset"] as? JsonPrimitive)?.longOrNull ?: 0L).plus(kept.size).toString()
             },
             "runtime.viewmodels" to io.yamsergey.dta.daemon.answers.AnswerFit.Spec(listOf("viewModels"), "filter by a class name, or open one with runtime.viewmodel (part=<id>)", ownFile = true),
-            "runtime.heap.fields" to spec("fieldList", narrowing = "open one field's object with its id (runtime.heap.fields instance=<ref>)"),
+            "runtime.heap.fields" to io.yamsergey.dta.daemon.answers.AnswerFit.Spec(
+                listOf("fieldList"), "open one field's object with its id (runtime.heap.fields instance=<ref>)", cursorParam = "offset",
+                cursor = { a, _, kept -> (((a["fields"] as? JsonObject)?.get("offset") as? JsonPrimitive)?.longOrNull ?: 0L).plus(kept.size).toString() },
+                // D-262: the elements of an array past the page's cap (1000), stated with the ones cut for the budget.
+                beyond = { a ->
+                    val f = a["fields"] as? JsonObject
+                    val elements = (f?.get("elements") as? JsonPrimitive)?.longOrNull
+                    if (elements == null) emptyMap() else mapOf("fieldList" to (elements - ((f["offset"] as? JsonPrimitive)?.longOrNull ?: 0L) - ((a["fieldList"] as? JsonArray)?.size ?: 0)).toInt())
+                },
+            ),
             HEAP_COMPARE to spec("rows", narrowing = "top, package or origin, or a comparison against a nearer snapshot"),
             "runtime.threads" to spec("threads", narrowing = "filter by a name, stacks=false leaves the stacks off"),
             "runtime.functions" to spec("functions"),
@@ -986,6 +1006,8 @@ class OperationDispatcher(
             "runtime.heap.instances" to io.yamsergey.dta.daemon.answers.AnswerFit.Spec(
                 listOf("instances"), "a smaller limit, or the exact class", cursorParam = "offset", ownFile = true,
                 cursor = { a, _, kept -> (((a["offset"] as? JsonPrimitive)?.longOrNull ?: 0L) + kept.size).toString() },
+                // D-261: the instances of the class after this page (the page's own limit).
+                beyond = { a -> mapOf("instances" to (((a["total"] as? JsonPrimitive)?.longOrNull ?: 0L) - ((a["offset"] as? JsonPrimitive)?.longOrNull ?: 0L) - ((a["instances"] as? JsonArray)?.size ?: 0)).toInt()) },
             ),
             "network.list" to pageSpec(), "network.search" to pageSpec(), "links.list" to pageSpec(),
             "network.script.logs" to spec("lines", param = "since", field = "next") { _, _, kept -> ((kept.lastOrNull() as? JsonObject)?.get("seq") as? JsonPrimitive)?.longOrNull?.plus(1)?.toString() },

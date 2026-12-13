@@ -43,6 +43,8 @@ object AnswerFit {
         val cursorField: String? = null,
         /** Top-level objects keyed by an item's `id`, cut with the items (a network page's `hits`). */
         val byRow: List<String> = emptyList(),
+        /** Items of a list the handler never put in the answer (a page's limit, an array's cap), per list key: stated with the ones cut here (X: no silent cut). */
+        val beyond: ((JsonObject) -> Map<String, Int>)? = null,
         /** The handler writes the file itself (`output` pages through the operation); only the cut is done here. */
         val ownFile: Boolean = false,
     )
@@ -63,11 +65,13 @@ object AnswerFit {
     /** [answer] within [budget] bytes: the longest lists cut until it fits, with `omitted` and `how` saying what is left out. */
     fun fit(op: String, answer: JsonObject, spec: Spec, whole: Int = BUDGET): JsonObject {
         val budget = whole - ENVELOPE
-        if (size(answer) <= budget) return answer
+        val extra = spec.beyond?.invoke(answer).orEmpty().filterValues { it > 0 }
+        if (extra.isEmpty() && size(answer) <= budget) return answer
         var cur = answer
-        val removed = linkedMapOf<String, Int>()
-        val totals = spec.keys.associateWith { itemsOf(answer[it]).size }
+        val removed = linkedMapOf<String, Int>().also { it.putAll(extra) }
+        val totals = spec.keys.associateWith { itemsOf(answer[it]).size + (extra[it] ?: 0) }
         val cursors = linkedMapOf<String, String>()
+        extra.keys.forEach { cursors.putAll(cursorFor(spec, answer, it, answer)) }
 
         fun candidate(base: JsonObject, key: String, keep: Int): JsonObject {
             val all = itemsOf(base[key])
