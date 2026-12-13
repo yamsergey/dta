@@ -988,7 +988,7 @@ class OperationDispatcher(
                 cursor = { a, _, kept -> (((a["offset"] as? JsonPrimitive)?.longOrNull ?: 0L) + kept.size).toString() },
             ),
             "network.list" to pageSpec(), "network.search" to pageSpec(), "links.list" to pageSpec(),
-            "network.script.logs" to spec("lines", param = "since", field = "next") { _, _, kept -> ((kept.lastOrNull() as? JsonObject)?.get("seq") as? JsonPrimitive)?.content },
+            "network.script.logs" to spec("lines", param = "since", field = "next") { _, _, kept -> ((kept.lastOrNull() as? JsonObject)?.get("seq") as? JsonPrimitive)?.longOrNull?.plus(1)?.toString() },
         )
 
         /** The operations whose answers carry secrets: to an agent kind they carry a redaction statement (feature 072). */

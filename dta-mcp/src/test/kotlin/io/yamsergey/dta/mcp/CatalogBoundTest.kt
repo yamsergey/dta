@@ -190,7 +190,7 @@ class CatalogBoundTest {
                 next = if (start + page.size < bigEntries.size) page.last().id else null,
             )
         }
-        override suspend fun networkScriptLogs(serial: String, pkg: String, since: Long) = ScriptLogPage(scriptLines.lines.filter { it.seq > since }, scriptLines.next)
+        override suspend fun networkScriptLogs(serial: String, pkg: String, since: Long) = ScriptLogPage(scriptLines.lines.filter { it.seq >= since }, scriptLines.next)
         override suspend fun timelineEvents(serial: String, pkg: String, since: String?, sinceMs: Long?, sources: Set<String>, kinds: Set<String>, limit: Int, ignoreSavedFilters: Boolean, spans: Boolean) =
             TimelinePage(bigEvents.take(limit), next = "s:$limit", more = bigEvents.size > limit)
         override suspend fun timelineSequence(serial: String, pkg: String, limit: Int, q: String?, sinceMs: Long?, flow: String?, ignoreSavedFilters: Boolean, redact: Boolean, kinds: Set<String>, spans: Boolean) =

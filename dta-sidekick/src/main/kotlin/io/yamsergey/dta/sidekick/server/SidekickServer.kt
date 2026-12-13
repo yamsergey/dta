@@ -85,7 +85,8 @@ object SidekickServer {
                     capabilities.buildIdentity(packageName, sidekickVersion, runCatching(installation).getOrNull()),
                 )
             }
-            register("layout_tree") { ctx ->
+            // D-257: a capture takes long on a big screen; it must not hold up the ping and the subscribes behind it.
+            registerSlow("layout_tree") { ctx ->
                 val params = LayoutTreeParams.parse(ctx.params)
                 DtaJson.encodeToJsonElement(LayoutCapture.serializer(), layoutMethod.capture(params))
             }

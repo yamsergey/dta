@@ -107,4 +107,19 @@ class RowFieldsTest {
         runBlocking { masked.dispatch("network.search", buildJsonObject { put("q", "a"); put("output", ide.path) }, ClientKind.IDE) }
         assertEquals(null, Json.parseToJsonElement(ide.readLines().first()).jsonObject["redaction"], "the plugin's file is not marked")
     }
+
+    /** D-259 (CLIENT-078): the cursor of a cut page of script logs is the next line (`since` reads seq >= since), so pages join once, in order. */
+    @Test
+    fun `script log pages cut for an agent join without a repeat`() {
+        fake.scriptLogLines = (1L..400L).map { ScriptLogLine(it, it, ScriptLogLevel.LOG, message = "qa-big $it " + "0".repeat(300)) }
+        val seen = mutableListOf<Long>()
+        var since = 0L
+        for (page in 0 until 20) {
+            val a = call("network.script.logs", "since" to since, "form" to "detailed")
+            seen += a["lines"]!!.jsonArray.map { (it.jsonObject["seq"] as JsonPrimitive).content.toLong() }
+            if (seen.lastOrNull() == 400L) break
+            since = (a["next"] as JsonPrimitive).content.toLong()
+        }
+        assertEquals((1L..400L).toList(), seen)
+    }
 }

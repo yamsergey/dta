@@ -47,6 +47,16 @@ class MethodRegistry {
     }
 
     operator fun get(method: String): MethodHandler? = handlers[method]
+
+    private val slow = ConcurrentHashMap.newKeySet<String>()
+
+    /** [method] takes long (a layout capture, 1 s and more): it runs off the reader, so that a ping or a subscribe is answered while it runs (D-257). */
+    fun registerSlow(method: String, handler: MethodHandler) {
+        register(method, handler)
+        slow += method
+    }
+
+    fun isSlow(method: String): Boolean = method in slow
 }
 
 /**
@@ -60,6 +70,11 @@ class RpcConnection(
     private val sendBinary: (ByteArray) -> Unit = {},
 ) {
     private val eventSeq = AtomicLong(0)
+
+    /** One lane for the slow methods, in order, off the reader; it ends when idle. */
+    private val slowLane = java.util.concurrent.ThreadPoolExecutor(0, 1, 10, java.util.concurrent.TimeUnit.SECONDS, java.util.concurrent.LinkedBlockingQueue()) { r ->
+        Thread(r, "dta-rpc-slow").apply { isDaemon = true }
+    }
 
     fun handleText(text: String) {
         val message = try {
@@ -83,6 +98,10 @@ class RpcConnection(
             return
         }
 
+        if (registry.isSlow(request.method)) slowLane.execute { run(request, handler) } else run(request, handler)
+    }
+
+    private fun run(request: Request, handler: MethodHandler) {
         val context = RpcContext(request.params, ::sendEvent)
         val response = try {
             val result = handler(context) ?: buildJsonObject { }

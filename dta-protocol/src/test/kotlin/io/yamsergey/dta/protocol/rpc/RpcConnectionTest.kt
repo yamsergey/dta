@@ -156,4 +156,20 @@ class RpcConnectionTest {
         val response = assertIs<Response>(h.sentMessages().single())
         assertNull(response.error)
     }
+
+    @Test
+    fun `a slow method runs off the reader, so a ping is answered while it runs (D-257)`() {
+        val h = Harness()
+        val release = CountDownLatch(1)
+        h.registry.registerSlow("layout_tree") { release.await(5, java.util.concurrent.TimeUnit.SECONDS); JsonPrimitive("tree") }
+        h.registry.register("ping") { JsonPrimitive("pong") }
+        h.receive(Request(id = 1, method = "layout_tree"))
+        h.receive(Request(id = 2, method = "ping"))
+        val first = h.sentMessages()
+        assertEquals(listOf(2L), first.map { (it as Response).id }, "the ping was answered while the capture still ran")
+        release.countDown()
+        val deadline = System.currentTimeMillis() + 3_000
+        while (h.sentMessages().size < 2 && System.currentTimeMillis() < deadline) Thread.sleep(10)
+        assertEquals(setOf(1L, 2L), h.sentMessages().map { (it as Response).id }.toSet())
+    }
 }
