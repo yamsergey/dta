@@ -83,4 +83,6 @@ data class SequencePage(
     val file: io.yamsergey.dta.protocol.answers.FileTarget? = null,
     /** Present iff redaction was asked (decision 2026-11-22): what was masked. */
     val redaction: io.yamsergey.dta.protocol.network.RedactionInfo? = null,
+    /** 077 FR-002 (D-233): with filters given and no step left, what was searched and that nothing matched. */
+    val note: String? = null,
 )
