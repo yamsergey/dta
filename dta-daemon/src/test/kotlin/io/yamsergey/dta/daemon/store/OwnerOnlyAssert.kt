@@ -12,4 +12,9 @@ fun assertOwnerOnly(root: File) {
         .filter { f -> Files.getPosixFilePermissions(f.toPath()).any { it in others } }
         .map { it.relativeTo(root).path }.toList()
     assertEquals(emptyList(), open, "files others can read")
+    // D-246: and no folder below the home is open to group or others (the home itself is the caller's).
+    val folders = root.walkTopDown().filter { it.isDirectory && it != root }
+        .filter { d -> Files.getPosixFilePermissions(d.toPath()).any { it in others } }
+        .map { it.relativeTo(root).path }.toList()
+    assertEquals(emptyList(), folders, "folders open to group or others")
 }

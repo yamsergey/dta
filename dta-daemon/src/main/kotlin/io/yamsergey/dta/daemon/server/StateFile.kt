@@ -37,7 +37,7 @@ class StateFile(val dir: File) {
     fun read(): DaemonState? = runCatching { json.decodeFromString(DaemonState.serializer(), stateFile.readText()) }.getOrNull()
 
     fun write(state: DaemonState) {
-        dir.mkdirs()
+        io.yamsergey.dta.daemon.store.OwnerOnlyFiles.mkdirs(dir)
         val tmp = File(dir, "daemon.json.tmp")
         tmp.writeText(json.encodeToString(DaemonState.serializer(), state))
         Files.move(tmp.toPath(), stateFile.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
@@ -50,7 +50,7 @@ class StateFile(val dir: File) {
 
     /** A fresh random token, readable only by the owning user. */
     fun newToken(): String {
-        dir.mkdirs()
+        io.yamsergey.dta.daemon.store.OwnerOnlyFiles.mkdirs(dir)
         val token = ByteArray(32).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) }
         val tmp = File(dir, "token.tmp")
         tmp.delete()

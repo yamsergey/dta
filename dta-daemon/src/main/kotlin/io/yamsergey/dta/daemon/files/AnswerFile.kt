@@ -82,7 +82,7 @@ class AnswerFile(
         val target = resolve(path, op, ext)
         val dir = target.parentFile
         try {
-            dir?.mkdirs()
+            if (path.isNullOrEmpty()) io.yamsergey.dta.daemon.store.OwnerOnlyFiles.mkdirs(dir) else dir?.mkdirs()
         } catch (e: Exception) {
             throw IllegalArgumentException("cannot write $target: ${e.message}", e)
         }

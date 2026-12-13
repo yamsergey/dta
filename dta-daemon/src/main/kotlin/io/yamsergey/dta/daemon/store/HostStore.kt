@@ -108,7 +108,7 @@ class HostStore(
 
     init {
         hostStoresOpened.incrementAndGet()
-        root.mkdirs()
+        OwnerOnlyFiles.mkdirs(root)
         ownerOnly(root, directory = true)
         remover.resume(root)
         val file = File(root, "dta.db")
@@ -252,7 +252,7 @@ class HostStore(
 
     /** Where [partial] keeps its bytes. */
     internal fun partialFile(epochId: String, entryId: String, part: BodyPart): File =
-        File(root, "partial/" + "$epochId-$entryId-${part.name}".replace(Regex("[^A-Za-z0-9_.-]"), "_")).apply { parentFile.mkdirs() }
+        File(root, "partial/" + "$epochId-$entryId-${part.name}".replace(Regex("[^A-Za-z0-9_.-]"), "_")).apply { OwnerOnlyFiles.mkdirs(parentFile) }
 
     /** Feature 069: one entry of an epoch, read from disk. */
     @Synchronized

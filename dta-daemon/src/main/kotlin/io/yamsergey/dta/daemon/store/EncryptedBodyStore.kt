@@ -208,7 +208,7 @@ class EncryptedPartialBody(private val file: File, key: SessionKey) : PartialBod
     override fun append(bytes: ByteArray) {
         tail += bytes
         if (tail.size < ChunkCipher.CHUNK) return
-        file.parentFile?.mkdirs()
+        OwnerOnlyFiles.mkdirs(file.parentFile)
         if (!file.exists()) {
             base = ChunkCipher.newBase()
             runCatching { Files.createFile(file.toPath(), PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------"))) }

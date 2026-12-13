@@ -37,7 +37,7 @@ class SchemaRegistry(
         }
         val types = types(files)
         val set = SchemaSet(name, source, files.map { it.name }, types.keys.toList(), clock())
-        val dir = dir(pkg).apply { mkdirs() }
+        val dir = dir(pkg).apply { io.yamsergey.dta.daemon.store.OwnerOnlyFiles.mkdirs(this) }
         OwnerOnlyFiles.write(File(dir, "$name.desc"), FileDescriptorSet.newBuilder().addAllFile(files.map { it.toProto() }).build().toByteArray())
         OwnerOnlyFiles.write(File(dir, "$name.json"), json.encodeToString(SchemaSet.serializer(), set))
         state(pkg).sets[name] = Loaded(set, types)
@@ -84,7 +84,7 @@ class SchemaRegistry(
         val types = types(compiled)
         val replaced = state.sets.containsKey(name)
         val set = SchemaSet(name, SchemaSource.PROTO_SOURCES, compiled.map { it.name }, types.keys.toList(), clock(), stamped)
-        val dir = dir(pkg).apply { mkdirs() }
+        val dir = dir(pkg).apply { io.yamsergey.dta.daemon.store.OwnerOnlyFiles.mkdirs(this) }
         OwnerOnlyFiles.write(File(dir, "$name.desc"), FileDescriptorSet.newBuilder().addAllFile(compiled.map { it.toProto() }).build().toByteArray())
         OwnerOnlyFiles.write(File(dir, "$name.json"), json.encodeToString(SchemaSet.serializer(), set))
         state.sets[name] = Loaded(set, types)
@@ -230,7 +230,7 @@ class SchemaRegistry(
     }
 
     private fun saveMappings(pkg: String, state: AppState) {
-        val dir = dir(pkg).apply { mkdirs() }
+        val dir = dir(pkg).apply { io.yamsergey.dta.daemon.store.OwnerOnlyFiles.mkdirs(this) }
         OwnerOnlyFiles.write(File(dir, MAPPINGS), json.encodeToString(MappingsFile.serializer(), state.mappings))
     }
 

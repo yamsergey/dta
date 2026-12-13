@@ -60,7 +60,7 @@ class AgentSettings(private val home: File?, redaction: Boolean? = null) {
             check(bytes.size == KEY_BYTES) { "${keyFile.path} is ${bytes.size} bytes, not $KEY_BYTES: delete it to make a new key (earlier fingerprints stop matching)" }
             return FingerprintKey(bytes)
         }
-        home.mkdirs()
+        io.yamsergey.dta.daemon.store.OwnerOnlyFiles.mkdirs(home)
         val bytes = ByteArray(KEY_BYTES).also { SecureRandom().nextBytes(it) }
         val tmp = File(home, "fingerprint.key.tmp")
         tmp.delete()

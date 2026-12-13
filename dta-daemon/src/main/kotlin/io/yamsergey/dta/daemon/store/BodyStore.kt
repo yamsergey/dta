@@ -26,7 +26,7 @@ interface BodyStore {
 
 open class FileBodyStore(private val root: File, private val remover: DirRemover = DirRemover()) : BodyStore {
     override fun put(input: InputStream): BodyStore.Stored {
-        root.mkdirs()
+        OwnerOnlyFiles.mkdirs(root)
         val temp = File.createTempFile("body-", ".part", root)
         try {
             val (sha, bytes) = write(input, temp)
@@ -34,7 +34,7 @@ open class FileBodyStore(private val root: File, private val remover: DirRemover
             if (target.isFile) {
                 temp.delete()
             } else {
-                target.parentFile.mkdirs()
+                OwnerOnlyFiles.mkdirs(target.parentFile)
                 Files.move(temp.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE)
                 runCatching { Files.setPosixFilePermissions(target.toPath(), PosixFilePermissions.fromString("rw-------")) }
             }

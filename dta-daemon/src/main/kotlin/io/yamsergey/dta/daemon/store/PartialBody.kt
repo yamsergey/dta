@@ -24,7 +24,8 @@ class FilePartialBody(private val file: File) : PartialBody {
     override val size: Long get() = file.length()
 
     override fun append(bytes: ByteArray) {
-        file.parentFile?.mkdirs()
+        OwnerOnlyFiles.mkdirs(file.parentFile)
+        if (!file.exists()) runCatching { java.nio.file.Files.createFile(file.toPath(), java.nio.file.attribute.PosixFilePermissions.asFileAttribute(java.nio.file.attribute.PosixFilePermissions.fromString("rw-------"))) }
         java.io.FileOutputStream(file, true).use { it.write(bytes) }
     }
 
