@@ -235,7 +235,7 @@ class Cli(
         private fun register(p: io.yamsergey.dta.protocol.ops.ParamSpec): () -> JsonElement? {
             val longName = "--" + (p.cliName ?: p.name.replace(Regex("([A-Z])")) { "-" + it.value.lowercase() })
             val names = listOfNotNull(p.cliShort, longName).toTypedArray()
-            val absolute: (String) -> String = { if (p.path) File(it).let { f -> if (f.isAbsolute) f else File(cwd, it) }.normalize().path else it }
+            val absolute: (String) -> String = { if (p.path) absolutePath(cwd, it) else it }
             if (p.cliWords) {
                 val v = holder(argument(p.name.uppercase(), help = p.description).multiple(required = p.required).provideDelegate(this, ::dummy))
                 return { v().takeIf { it.isNotEmpty() }?.let { JsonPrimitive(it.joinToString(" ")) } }
@@ -289,3 +289,7 @@ internal fun positionalJson(p: io.yamsergey.dta.protocol.ops.ParamSpec, text: St
     io.yamsergey.dta.protocol.ops.ParamType.INT -> text.toIntOrNull()?.let(::JsonPrimitive)
     else -> null
 } ?: JsonPrimitive(text)
+
+/** A path parameter made absolute against [cwd]. D-215: an empty one stays empty, it means "no path" (the daemon writes under <home>/answers/), not the working directory. */
+internal fun absolutePath(cwd: File, text: String): String =
+    if (text.isEmpty()) text else File(text).let { f -> if (f.isAbsolute) f else File(cwd, text) }.normalize().path

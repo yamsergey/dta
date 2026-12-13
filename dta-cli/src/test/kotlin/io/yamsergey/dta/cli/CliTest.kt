@@ -214,6 +214,13 @@ class CliTest {
         assertTrue("Network script abc123 active" in stdout, stdout)
     }
 
+    @Test
+    fun `an empty path stays empty so the daemon picks the answers folder`() {
+        assertEquals("", absolutePath(File("/work"), ""))
+        assertEquals("/work/a.jsonl", absolutePath(File("/work"), "a.jsonl"))
+        assertEquals("/x/a.jsonl", absolutePath(File("/work"), "/x/a.jsonl"))
+    }
+
     // --- Layout with the screen (feature 014, T008)
 
     @Test
