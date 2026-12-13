@@ -75,6 +75,11 @@ class DataServiceTest {
         val big = ByteArray(DataService.INLINE + 10) { (it % 251).toByte() }
         val fake = FakeFiles(big, DataService.CHUNK)
         assertFailsWith<InvalidParamsException> { DataService("app", schemas) { fake }.filesRead("data:/files/big", null) }
+        // D-221 (077 R10): the plugin's limit is higher; the same file over 1 MiB comes whole inline.
+        val ideText = ByteArray(DataService.INLINE + 1) { 'x'.code.toByte() }
+        val ide = DataService("app", schemas) { FakeFiles(ideText, DataService.CHUNK) }.filesRead("data:/files/t.txt", null, DataService.IDE_INLINE)
+        assertEquals(ideText.size, ide.text!!.length)
+        assertFailsWith<InvalidParamsException> { DataService("app", schemas) { FakeFiles(ByteArray((DataService.IDE_INLINE + 1).toInt()), DataService.CHUNK) }.filesRead("data:/files/huge", null, DataService.IDE_INLINE) }
         val out = File(Files.createTempDirectory("out").toFile(), "big.bin")
         val saved = DataService("app", schemas) { fake }.filesRead("data:/files/big", out.path)
         assertContentEquals(big, out.readBytes())

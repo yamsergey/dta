@@ -1040,7 +1040,7 @@ class OperationDispatcher(
                     keep /= 2
                 }
             }
-            return encode(io.yamsergey.dta.protocol.data.FileContent.serializer(), data.filesRead(path, c.string("output")))
+            return encode(io.yamsergey.dta.protocol.data.FileContent.serializer(), data.filesRead(path, c.string("output"), if (c.kind == ClientKind.IDE) io.yamsergey.dta.daemon.data.DataService.IDE_INLINE else io.yamsergey.dta.daemon.data.DataService.INLINE.toLong()))
         }
         val content = try {
             data.filesRead(path, null)

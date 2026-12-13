@@ -99,9 +99,9 @@ class DataService(
     suspend fun filesList(params: JsonObject): FileListing = call("data_files_list", FileListing.serializer(), params)
 
     /** The whole file: inline when it is text up to 1 MiB (or base64 when binary), else written to [output]. */
-    suspend fun filesRead(path: String, output: String?): FileContent {
+    suspend fun filesRead(path: String, output: String?, inlineLimit: Long = INLINE.toLong()): FileContent {
         val first = chunk(path, 0)
-        if (output == null && first.sizeBytes > INLINE) {
+        if (output == null && first.sizeBytes > inlineLimit) {
             throw InvalidParamsException("$path is ${first.sizeBytes} bytes; give output to save it on this machine")
         }
         if (output != null) {
@@ -194,6 +194,9 @@ class DataService(
     companion object {
         const val CHUNK = 256 * 1024
         const val INLINE = 1024 * 1024
+
+        /** D-221 (077 R10): what the plugin reads inline; agents are held to [INLINE]. */
+        const val IDE_INLINE = 16L * 1024 * 1024
 
         fun textOrNull(bytes: ByteArray): String? {
             val decoder = Charsets.UTF_8.newDecoder()
