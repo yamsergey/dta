@@ -226,6 +226,28 @@ class TimelineTest {
         assertEquals(Sources.UI, page.events[1].gapSource)
     }
 
+    /** D-218 (FR-007): a touch inside a span must not be skipped when the page ends at the span. */
+    @Test
+    fun `paging with a limit across a pause span skips nothing and repeats nothing`() {
+        ingestBig(
+            pause(7, 1, 10_000), click(7, 2), pause(7, 3, 15_000), click(7, 4), pause(7, 5, 20_000), click(7, 6),
+            pause(7, 7, 30_000, source = Sources.APP), click(7, 8),
+        )
+        val all = big.page(null, 50, spans = true).events.map { it.id }
+        for (limit in 1..4) {
+            val seen = mutableListOf<String>()
+            var at: String? = null
+            var guard = 0
+            do {
+                val page = big.page(at, limit, spans = true)
+                seen += page.events.map { it.id }
+                at = page.next
+                assertTrue(guard++ < 20, "the cursor does not advance")
+            } while (page.more)
+            assertEquals(all, seen, "limit $limit: every event once, in order")
+        }
+    }
+
     @Test
     fun `a single pause gap is a span of one when spans are asked, and unchanged when they are not`() {
         ingestBig(pause(7, 2, 10_000))
