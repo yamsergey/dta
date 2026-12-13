@@ -429,7 +429,22 @@ class HostStore(
             update("DELETE FROM body WHERE ref_count<=0")
         }
         val bytes = freed.sumOf { bodies.delete(it) }
+        if (ids.isNotEmpty() && medium is DiskMedium) wipe(ids)
         return ArchiveDeleted(ids.size, entries, freed.size, bytes)
+    }
+
+    /**
+     * D-206: a delete leaves no byte of the deleted history in the files. Rows removed from tables stay readable in freed pages and in the
+     * write-ahead log until those are rewritten, so the log is folded in and emptied, the database is rebuilt without its free pages, and the
+     * log is emptied again; copies of bodies still being collected for the deleted epochs go too.
+     */
+    private fun wipe(epochIds: List<String>) {
+        File(root, "partial").listFiles()?.filter { f -> epochIds.any { f.name.startsWith(it.replace(Regex("[^A-Za-z0-9_.-]"), "_") + "-") } }?.forEach { it.delete() }
+        db.createStatement().use { st ->
+            st.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+            st.execute("VACUUM")
+            st.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        }
     }
 
     /**
