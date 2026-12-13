@@ -57,7 +57,7 @@ object ValueRedaction {
         val pass = Pass(MAX_LISTED)
         val fields = f.fields.map { fld -> fld.value?.let { fld.copy(value = pass.json("instance ${f.instance} field ${fld.name}", it)) } ?: fld }
         val notes = if (pass.unlisted > 0) f.notes + "${pass.unlisted} more masked values are not listed individually" else f.notes
-        return f.copy(fields = fields, notes = notes) to RedactionInfo(masked = pass.info().masked)
+        return f.copy(fields = fields, notes = notes) to pass.info()
     }
 
     private fun property(pass: Pass, place: String, p: PropertyInfo): PropertyInfo {

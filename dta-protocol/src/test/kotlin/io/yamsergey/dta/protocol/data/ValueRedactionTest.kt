@@ -40,6 +40,15 @@ class ValueRedactionTest {
         assertTrue(info.applied)
     }
 
+    /** D-265 (077 R10): what the listing of masked places leaves out is stated in the redaction statement, not only in the notes. */
+    @Test fun theMaskedPlacesNotListedAreCountedInTheStatement() {
+        val many = (0 until 300).map { field("[$it]", JsonPrimitive("v$it")) }.toTypedArray()
+        val (r, info) = ValueRedaction.heapFields(fields(*many))
+        assertEquals(200, info.masked.size)
+        assertTrue(info.withheld.any { "100 more masked values" in it }, info.withheld.toString())
+        assertTrue(r.notes.any { "100 more masked values" in it })
+    }
+
     @Test fun namesTypesStaticAndLengthsStayReadable() {
         val (r, _) = ValueRedaction.heapFields(fields(field("title", JsonPrimitive("Home"), length = 4, static = true)))
         assertEquals("title", r.fields[0].name)
