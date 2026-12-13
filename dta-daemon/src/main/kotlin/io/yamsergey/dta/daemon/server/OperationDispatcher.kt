@@ -383,9 +383,13 @@ class OperationDispatcher(
      */
     private fun shape(method: String, c: Call, answer: JsonElement): JsonElement {
         val spec = FITS[method] ?: return answer
-        val obj = answer as? JsonObject ?: return answer
+        val obj = (answer as? JsonObject ?: return answer).let { if (method == HEAP_COMPARE) io.yamsergey.dta.daemon.answers.NestedList.lift(it, "comparison", "rows") else it }
+        return shapeLifted(method, c, obj, spec).let { if (method == HEAP_COMPARE && it is JsonObject) io.yamsergey.dta.daemon.answers.NestedList.lower(it, "comparison", "rows") else it }
+    }
+
+    private fun shapeLifted(method: String, c: Call, obj: JsonObject, spec: io.yamsergey.dta.daemon.answers.AnswerFit.Spec): JsonElement {
         if (c.params["output"] != null) {
-            if (spec.ownFile) return answer
+            if (spec.ownFile) return obj
             val header = buildJsonObject { put("op", method); put("device", c.device); put("app", c.app); put("time", java.time.Instant.now().toString()) }
             val target = try {
                 io.yamsergey.dta.daemon.answers.AnswerFit.write(answerFiles, c.string("output"), method, header, obj, spec)
@@ -867,6 +871,8 @@ class OperationDispatcher(
         /** The first bytes of a long text file an agent's concise read shows (G1); more of it goes to a file. */
         private const val FILE_HEAD = 24 * 1024
 
+        private const val HEAP_COMPARE = "runtime.heap.compare"
+
         private val DI = io.yamsergey.dta.daemon.answers.AnswerFit.Spec(
             listOf("bindings"), "filter by a graph name or a type, or open one binding with binding=<id> (what it depends on and what uses it)",
         )
@@ -892,6 +898,7 @@ class OperationDispatcher(
             "data.files.list" to spec("entries", narrowing = "path names a smaller folder", param = "offset") { a, _, kept ->
                 ((a["offset"] as? JsonPrimitive)?.longOrNull ?: 0L).plus(kept.size).toString()
             },
+            HEAP_COMPARE to spec("rows", narrowing = "top, package or origin, or a comparison against a nearer snapshot"),
             "runtime.threads" to spec("threads", narrowing = "filter by a name, stacks=false leaves the stacks off"),
             "runtime.functions" to spec("functions"),
             "runtime.activities" to spec("activities"),
