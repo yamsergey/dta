@@ -324,7 +324,7 @@ class CatalogBoundTest {
             assertTrue(out.text.toByteArray().size <= bound, "${case.label}: ${out.text.length} bytes")
             val answer = DtaJson.parseToJsonElement(out.text.substringBefore("\n\n"))
             assertFalse(out.text.contains("\"tooLarge\""), "${case.label}: tooLarge")
-            if (case.leavesOut && !(masking && case.op in maskedWhole)) assertTrue(says(answer), "${case.label}: left items out without saying so (no omitted/how, cursor or file)")
+            if (case.leavesOut && !(masking && case.op in maskedWhole)) assertEquals(emptyList(), statementMisses(answer, case.op), "${case.label}: left items out without a concrete statement")
         }
     } }
 
@@ -345,7 +345,7 @@ class CatalogBoundTest {
                 assertFalse(out.text.contains("\"tooLarge\""), "${case.label}: tooLarge")
                 assertTrue(out.text.toByteArray().size <= bound, "${case.label}: ${out.text.length} bytes")
                 val answer = DtaJson.parseToJsonElement(out.text.substringBefore("\n\n"))
-                if (case.leavesOut && case.op !in whollyFitDetailed && !(masking && case.op in maskedWhole)) assertTrue(says(answer), "${case.label}: left items out without saying so")
+                if (case.leavesOut && case.op !in whollyFitDetailed && !(masking && case.op in maskedWhole)) assertEquals(emptyList(), statementMisses(answer, case.op), "${case.label}: left items out without a concrete statement")
             }
         }
     }
@@ -356,12 +356,41 @@ class CatalogBoundTest {
     /** Answers that are one masked value while masking is on (a text file is masked whole): nothing is left out of them. */
     private val maskedWhole = setOf("data.files.read")
 
-    /** An answer states what it left out: `omitted`/`how`, a cursor to read on, or a file. */
-    private fun says(e: JsonElement): Boolean = when (e) {
-        is JsonObject -> e.keys.any { it == "omitted" || it == "how" || it == "file" || it == "more" && (e[it] as? JsonPrimitive)?.content == "true" } ||
-            e["next"].let { it is JsonPrimitive && it.content != "null" } || e.values.any(::says)
-        is JsonArray -> e.any(::says)
+    /**
+     * CLIENT-060: an answer that left items out states it concretely: an object holding `omitted` (each item with a count above zero, or a
+     * cursor) and a `how` that names a parameter of this very operation the caller can pass (`output=`, `since=`, `offset=`, `node=` ...),
+     * not any one of omitted/how/file/next anywhere. The misses; empty is a statement that holds.
+     */
+    private fun statementMisses(e: JsonElement, op: String): List<String> {
+        // A page that ended at its own `limit` (not cut for the budget) says where it goes on: its cursor, which the operation takes back (069: no counts).
+        val holder = findHolder(e) ?: return if (op in pagedByLimit && hasCursor(e)) emptyList() else listOf("no object holds both `omitted` and `how` (answer keys: ${(e as? JsonObject)?.keys})")
+        val misses = mutableListOf<String>()
+        val omitted = holder["omitted"] as? JsonArray ?: return listOf("`omitted` is not a list")
+        if (omitted.isEmpty()) misses += "`omitted` is empty"
+        omitted.forEach { o ->
+            val count = ((o as? JsonObject)?.get("count") as? JsonPrimitive)?.content?.toLongOrNull()
+            val hasCursor = ((o as? JsonObject)?.get("next") as? JsonPrimitive)?.content?.let { it != "null" } == true
+            if ((count == null || count <= 0) && !hasCursor) misses += "omitted item without a count above zero or a cursor: $o"
+        }
+        val how = (holder["how"] as? JsonPrimitive)?.content.orEmpty()
+        val params = Catalog.agentTools.first { it.name == op }.params.map { it.name }.toSet() + setOf("output", "form", "fields")
+        val named = Regex("""([A-Za-z]+)=""").findAll(how).map { it.groupValues[1] }.toSet()
+        if (named.none { it in params }) misses += "`how` names no parameter of $op ($params) in the form name=: '$how'"
+        return misses
+    }
+
+    private val pagedByLimit = setOf("network.list", "network.search", "links.list", "timeline.events")
+
+    private fun hasCursor(e: JsonElement): Boolean = when (e) {
+        is JsonObject -> (e["next"] as? JsonPrimitive)?.let { it.content != "null" && it.content.isNotBlank() } == true || e.values.any(::hasCursor)
+        is JsonArray -> e.any(::hasCursor)
         else -> false
+    }
+
+    private fun findHolder(e: JsonElement): JsonObject? = when (e) {
+        is JsonObject -> if (e["omitted"] is JsonArray && (e["how"] as? JsonPrimitive)?.content?.isNotBlank() == true) e else e.values.firstNotNullOfOrNull(::findHolder)
+        is JsonArray -> e.firstNotNullOfOrNull(::findHolder)
+        else -> null
     }
 
     /**
