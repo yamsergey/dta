@@ -523,7 +523,7 @@ class OperationDispatcher(
             suspend fun read(n: Int) = ops.timelineSequence(
                 c.device, c.app, n, c.string("q"), c.long("sinceMs"), flow, c.bool("ignoreSavedFilters"), c.redact,
                 c.strings("kinds").orEmpty().toSet(), spans = c.kind != ClientKind.IDE,
-            ).let { p -> if (p.steps.isEmpty()) p.copy(note = nothingMatchedSteps(c, p.total)) else p }
+            ).let { p -> if (p.steps.none { !it.boundary }) p.copy(note = nothingMatchedSteps(c, p.total)) else p }
             fun json(p: io.yamsergey.dta.protocol.timeline.SequencePage) =
                 io.yamsergey.dta.daemon.timeline.TimelineFields.steps(encode(io.yamsergey.dta.protocol.timeline.SequencePage.serializer(), p) as JsonObject, fields)
             if (file != null) {

@@ -40,4 +40,16 @@ class NothingMatchedTest {
         assertTrue("nothing matched" in note && "app/qa.none" in note, note)
         assertEquals(null, call("timeline.sequence", JsonObject(emptyMap()))["note"])
     }
+
+    /** D-233 again: process boundaries come whatever the filter (as loss gaps do for events); they are not a match. */
+    @Test
+    fun `a sequence holding only a process boundary still says nothing matched`() {
+        fake.sequence = io.yamsergey.dta.protocol.timeline.SequencePage(
+            listOf(io.yamsergey.dta.protocol.timeline.SequenceStep(wallMs = 1, from = "app", label = "process started", boundary = true)), 1, emptyList(),
+        )
+        val kinds = JsonArray(listOf(kotlinx.serialization.json.JsonPrimitive("app/qa.none")))
+        val note = call("timeline.sequence", buildJsonObject { put("kinds", kinds) })["note"]!!.jsonPrimitive.content
+        assertTrue("nothing matched" in note && "app/qa.none" in note, note)
+        assertEquals(null, call("timeline.sequence", JsonObject(emptyMap()))["note"], "no filter, no statement")
+    }
 }
