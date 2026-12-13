@@ -23,6 +23,12 @@ object AnswerFit {
     /** Half of the agent server's default bound, as the layout overview (R4). */
     const val BUDGET = io.yamsergey.dta.daemon.layout.LayoutOverview.BUDGET
 
+    /** A detailed answer to an agent is held to the bound's room (the layout's opening budget), not to half of it. */
+    const val BOUND_BUDGET = io.yamsergey.dta.daemon.layout.LayoutOverview.OPEN_BUDGET
+
+    /** What the call adds around the handler's answer (the selection, the masking statement): kept free in every budget (D-244). */
+    const val ENVELOPE = 1024
+
     class Spec(
         /** Top-level keys of the lists, each an array or (a map) an object. */
         val keys: List<String>,
@@ -55,7 +61,8 @@ object AnswerFit {
     }
 
     /** [answer] within [budget] bytes: the longest lists cut until it fits, with `omitted` and `how` saying what is left out. */
-    fun fit(op: String, answer: JsonObject, spec: Spec, budget: Int = BUDGET): JsonObject {
+    fun fit(op: String, answer: JsonObject, spec: Spec, whole: Int = BUDGET): JsonObject {
+        val budget = whole - ENVELOPE
         if (size(answer) <= budget) return answer
         var cur = answer
         val removed = linkedMapOf<String, Int>()

@@ -109,6 +109,9 @@ class OperationDispatcher(
         fun required(name: String): String = string(name) ?: throw InvalidParamsException("missing required parameter '$name'")
 
         /** The operation's own params, for a sidekick method that takes them as they are (027). */
+        /** The agent server's kinds (and an unknown one) have a bound; the plugin and the command line do not. */
+        val bounded: Boolean get() = kind == ClientKind.MCP || kind == ClientKind.MCP_HTTP || kind == null
+
         fun forward(): JsonObject = JsonObject(params.filterKeys { it != "device" && it != "app" && it != "output" && it != "form" && it != "fields" })
     }
 
@@ -401,7 +404,12 @@ class OperationDispatcher(
             } catch (e: IllegalArgumentException) { invalid(e.message ?: "the file cannot be written") }
             return io.yamsergey.dta.daemon.answers.AnswerFit.fileAnswer(target, obj, spec)
         }
-        return if (c.form == io.yamsergey.dta.protocol.answers.AnswerForm.CONCISE) io.yamsergey.dta.daemon.answers.AnswerFit.fit(method, obj, spec) else obj
+        // D-244, D-237: a detailed answer to an agent that does not fit the bound is fitted too; the bound is a net nothing falls into.
+        return when {
+            c.form == io.yamsergey.dta.protocol.answers.AnswerForm.CONCISE -> io.yamsergey.dta.daemon.answers.AnswerFit.fit(method, obj, spec)
+            c.bounded -> io.yamsergey.dta.daemon.answers.AnswerFit.fit(method, obj, spec, io.yamsergey.dta.daemon.answers.AnswerFit.BOUND_BUDGET)
+            else -> obj
+        }
     }
 
     /** An answer to an agent kind says whether redaction was applied: what masked it, or that the setting is off (FR-004). */
@@ -962,6 +970,10 @@ class OperationDispatcher(
             "state.graph" to spec("nodes", "transitions", narrowing = "facets, fewer facets give coarser states, or minHoldMs"),
             "state.path" to spec("steps", narrowing = "facets"),
             "timeline.causes" to spec("nodes", "links", narrowing = "a smaller depth"),
+            "runtime.heap.instances" to io.yamsergey.dta.daemon.answers.AnswerFit.Spec(
+                listOf("instances"), "a smaller limit, or the exact class", cursorParam = "offset", ownFile = true,
+                cursor = { a, _, kept -> (((a["offset"] as? JsonPrimitive)?.longOrNull ?: 0L) + kept.size).toString() },
+            ),
             "network.list" to pageSpec(), "network.search" to pageSpec(), "links.list" to pageSpec(),
             "network.script.logs" to spec("lines", param = "since", field = "next") { _, _, kept -> ((kept.lastOrNull() as? JsonObject)?.get("seq") as? JsonPrimitive)?.content },
         )
@@ -1053,8 +1065,8 @@ class OperationDispatcher(
             val shown = narrow(redacted)
             val answer = encode(io.yamsergey.dta.protocol.data.QueryPage.serializer(), shown)
             val withInfo = (info?.let { withRedaction(answer, it) } ?: answer) as JsonObject
-            if (c.form != AnswerForm.CONCISE) return withInfo
-            val fitted = io.yamsergey.dta.daemon.answers.AnswerFit.fit("data.db.query", withInfo, ROWS)
+            if (c.form != AnswerForm.CONCISE && !c.bounded) return withInfo
+            val fitted = io.yamsergey.dta.daemon.answers.AnswerFit.fit("data.db.query", withInfo, ROWS, if (c.form == AnswerForm.CONCISE) io.yamsergey.dta.daemon.answers.AnswerFit.BUDGET else io.yamsergey.dta.daemon.answers.AnswerFit.BOUND_BUDGET)
             // A page that fits still says that the result goes on, and where.
             val left = (shown.total ?: 0) - shown.offset - shown.rows.size
             if (fitted !== withInfo || left <= 0) return fitted
