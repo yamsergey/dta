@@ -56,6 +56,14 @@ class ScriptTimerTest {
     }
 
     @Test
+    fun `an every that cancels itself from its own function ticks no more (D-234)`() {
+        compile("""var n = 0; var t = every(50, function () { n++; log("tick " + n); if (n === 3) cancel(t); });""")
+        scheduler.advance(1000)
+        assertEquals(listOf("tick 1", "tick 2", "tick 3"), logs.map { it.third })
+        assertEquals(0, scheduler.pending)
+    }
+
+    @Test
     fun `a timer that throws is logged and keeps running`() {
         compile("""var n = 0; every(100, function () { n++; if (n === 1) throw new Error("bad tick"); log("tick " + n); });""")
         scheduler.advance(300)

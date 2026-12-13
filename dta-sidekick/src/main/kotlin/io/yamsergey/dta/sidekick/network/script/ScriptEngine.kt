@@ -182,7 +182,8 @@ internal class ScriptGlobals(
             val cancel = scheduler.schedule(ms.toLong()) {
                 if (closed || synchronized(timers) { id !in timers }) return@schedule
                 run(fn, scope)
-                if (repeat) arm() else synchronized(timers) { timers.remove(id) }
+                // D-234: a function that cancelled its own timer ends it; arming again would bring it back
+                if (repeat) { if (synchronized(timers) { id in timers }) arm() } else synchronized(timers) { timers.remove(id) }
             }
             synchronized(timers) { if (!closed) timers[id] = cancel else cancel() }
         }
