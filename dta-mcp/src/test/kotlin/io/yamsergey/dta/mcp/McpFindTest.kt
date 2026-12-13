@@ -133,4 +133,20 @@ class McpFindTest {
             }
         }
     }
+
+    /** D-234 (077 FR-003): the streamed search's items keep the chosen field and the id, not the hits. */
+    @Test
+    fun `network_search with fields keeps the chosen field and the id`() {
+        TestDaemon().use { daemon ->
+            val hit = SearchHit("r1-1:2", SearchPlace.URL, "cart", 27, 31, io.yamsergey.dta.protocol.network.Fuzzy.Excerpt("…/v1/cart", 4, 8))
+            daemon.ops.searchHits = listOf(EntryHits("r1-1:2", 1_700_000_001_000, listOf(hit)))
+            Stdio(daemon).use { s ->
+                s.send("""{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"network_search","arguments":{"q":"cart","fields":["timeMs"]}}}""")
+                val result = s.receive(6)["result"]!!.jsonObject
+                assertFalse(result["isError"]!!.jsonPrimitive.content.toBoolean(), result.toString())
+                val selected = DtaJson.decodeFromString(Selected.serializer(), result["content"]!!.jsonArray[0].jsonObject["text"]!!.jsonPrimitive.content)
+                assertEquals(setOf("id", "timeMs"), selected.result.jsonObject["entries"]!!.jsonArray.single().jsonObject.keys)
+            }
+        }
+    }
 }

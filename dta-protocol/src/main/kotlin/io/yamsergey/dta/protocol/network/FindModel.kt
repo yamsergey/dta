@@ -98,13 +98,29 @@ class FindCollector {
     fun page(): SearchPage = SearchPage(entries.toList(), next = final?.next, notSearched = final?.notSearched, degraded = final?.degraded, saved = saved, scope = final?.scope ?: scope, redaction = final?.redaction)
 
     /** The page as JSON with the stream's final `state` (and `reason` or `error`). */
-    fun json(): kotlinx.serialization.json.JsonObject {
-        val page = io.yamsergey.dta.protocol.rpc.DtaJson.encodeToJsonElement(SearchPage.serializer(), page()) as kotlinx.serialization.json.JsonObject
+    fun json(fields: List<String>? = null): kotlinx.serialization.json.JsonObject {
+        val whole = io.yamsergey.dta.protocol.rpc.DtaJson.encodeToJsonElement(SearchPage.serializer(), page()) as kotlinx.serialization.json.JsonObject
+        val page = narrowed(whole, fields)
         val end = final
         return kotlinx.serialization.json.JsonObject(page + listOfNotNull(
             "state" to io.yamsergey.dta.protocol.rpc.DtaJson.encodeToJsonElement(FindState.serializer(), end?.state ?: FindState.STOPPED),
             end?.reason?.let { "reason" to io.yamsergey.dta.protocol.rpc.DtaJson.encodeToJsonElement(StopReason.serializer(), it) },
             end?.error?.let { "error" to kotlinx.serialization.json.JsonPrimitive(it) },
         ))
+    }
+
+    private companion object {
+        /** 077 FR-003 (D-234): only [fields] of each found entry, and its `id`; an unknown field is refused naming the ones there are. */
+        fun narrowed(page: kotlinx.serialization.json.JsonObject, fields: List<String>?): kotlinx.serialization.json.JsonObject {
+            if (fields == null) return page
+            val d = EntryHits.serializer().descriptor
+            val valid = (0 until d.elementsCount).map { d.getElementName(it) }
+            val unknown = fields.filter { it !in valid }
+            if (unknown.isNotEmpty()) throw io.yamsergey.dta.protocol.rpc.InvalidParamsException("fields: ${unknown.joinToString { "'$it'" }} is not a field of a search result; they are ${valid.joinToString()}")
+            val list = page["entries"] as? kotlinx.serialization.json.JsonArray ?: return page
+            return kotlinx.serialization.json.JsonObject(page + ("entries" to kotlinx.serialization.json.JsonArray(list.map { e ->
+                if (e is kotlinx.serialization.json.JsonObject) kotlinx.serialization.json.JsonObject(e.filterKeys { it == "id" || it in fields }) else e
+            })))
+        }
     }
 }

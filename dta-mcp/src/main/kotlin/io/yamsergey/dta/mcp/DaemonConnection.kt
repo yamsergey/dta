@@ -46,7 +46,7 @@ class DaemonConnection(private val connect: suspend () -> DaemonLauncher.Connect
         val limit = (params["limit"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toIntOrNull() ?: io.yamsergey.dta.protocol.network.NetworkQuery.DEFAULT_LIMIT
         val collector = io.yamsergey.dta.protocol.network.FindCollector()
         var selection: io.yamsergey.dta.protocol.ops.SelectionStatement? = null
-        client().find(JsonObject(params + ("limit" to kotlinx.serialization.json.JsonPrimitive(limit))), window = limit).collect { e ->
+        client().find(JsonObject((params - "fields") + ("limit" to kotlinx.serialization.json.JsonPrimitive(limit))), window = limit).collect { e ->
             val started = e["selection"] as? JsonObject
             if (started != null) {
                 selection = io.yamsergey.dta.protocol.rpc.DtaJson.decodeFromJsonElement(Selected.serializer(), started).selection
@@ -59,7 +59,7 @@ class DaemonConnection(private val connect: suspend () -> DaemonLauncher.Connect
         collector.final?.takeIf { it.state == io.yamsergey.dta.protocol.network.FindState.FAILED }?.let {
             throw io.yamsergey.dta.client.DaemonCallException(io.yamsergey.dta.protocol.rpc.ErrorCodes.INTERNAL, it.error ?: "the search failed")
         }
-        return Selected(selection, collector.json())
+        return Selected(selection, collector.json((params["fields"] as? kotlinx.serialization.json.JsonArray)?.map { (it as kotlinx.serialization.json.JsonPrimitive).content }))
     }
 
     private suspend fun client(): DaemonClient {

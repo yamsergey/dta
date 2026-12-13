@@ -108,7 +108,7 @@ class Runner(
         val collector = io.yamsergey.dta.protocol.network.FindCollector()
         var selection: io.yamsergey.dta.protocol.ops.SelectionStatement? = null
         var shown = 0
-        client.find(JsonObject(params + ("limit" to JsonPrimitive(limit))), window = minOf(limit, 500)).collect { e ->
+        client.find(JsonObject((params - "fields") + ("limit" to JsonPrimitive(limit))), window = minOf(limit, 500)).collect { e ->
             (e["selection"] as? JsonObject)?.let { started ->
                 selection = DtaJson.decodeFromJsonElement(Selected.serializer(), started).selection
                 if (!globals.json) selection(selection)?.let(err::println)
@@ -119,7 +119,7 @@ class Runner(
             if (!globals.json) (e["items"] as? kotlinx.serialization.json.JsonArray)?.forEach { item -> out.println(formatters.foundLines(item as JsonObject)); shown++ }
             if (!globals.json && event.state == io.yamsergey.dta.protocol.network.FindState.WAITING) err.println("Waiting: ${event.position} search(es) of other clients run first.")
         }
-        val page = collector.json()
+        val page = collector.json((params["fields"] as? kotlinx.serialization.json.JsonArray)?.map { (it as kotlinx.serialization.json.JsonPrimitive).content })
         if (globals.json) out.println(DtaJson.encodeToString(Selected.serializer(), Selected(selection, page)))
         else out.println(formatters.findEnd(page, shown))
         return if (collector.final?.state == io.yamsergey.dta.protocol.network.FindState.FAILED) ExitCodes.INTERNAL else ExitCodes.OK
