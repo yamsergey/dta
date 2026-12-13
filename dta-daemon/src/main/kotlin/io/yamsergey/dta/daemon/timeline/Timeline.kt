@@ -161,25 +161,32 @@ class Timeline(
         val groups = if (spans) GapSpans.group(scanned.map { it.event }) else null
         val seqOf = IdentityHashMap<TimelineEvent, Long>().also { m -> scanned.forEach { m[it.event] = it.hostSeq } }
         fun pass(e: TimelineEvent) = matches(e, sinceMs, sources, kinds)
-        val matching = ArrayList<Kept>()
+        // [firstSeq]: where the entry sits in the stream (a span sits at its first member); its Kept's hostSeq is its cursor (a span's last member).
+        val matching = ArrayList<Pair<Long, Kept>>()
         for (k in scanned) {
             if (!pass(k.event)) continue
             val group = groups?.get(k.event)
-            if (group == null) { matching += k; continue }
+            if (group == null) { matching += k.hostSeq to k; continue }
             // A span is one event at its first member's place; its cursor is its last member, so the rest is not read twice.
             if (group.first(::pass) === k.event) {
                 val live = group.filter(::pass)
-                matching += Kept(seqOf.getValue(live.last()), GapSpans.merged(live))
+                matching += k.hostSeq to Kept(seqOf.getValue(live.last()), GapSpans.merged(live))
             }
         }
-        val page = matching.take(limit)
-        val covered = if (matching.size > page.size) page.last().hostSeq else Long.MAX_VALUE
+        // D-218 (FR-007): the cursor is the highest hostSeq on the page, so the page does not end inside a span: an entry that sits
+        // at or before the cursor (a touch between two members, another span begun inside this one) comes on this page, else the next
+        // read, from after the cursor, would never see it.
+        var count = minOf(limit, matching.size)
+        var cursor = matching.take(count).maxOfOrNull { it.second.hostSeq } ?: 0L
+        while (count < matching.size && matching[count].first <= cursor) { cursor = maxOf(cursor, matching[count].second.hostSeq); count++ }
+        val page = matching.take(count).map { it.second }
+        val covered = if (matching.size > page.size) cursor else Long.MAX_VALUE
         val omitted = omitted(scanned, covered, sinceMs, kinds)
         val events = buildList {
             gap?.let { add(synthetic(Kinds.GAP, clock(), it)) }
             page.forEach { add(it.event) }
         }
-        val next = page.lastOrNull()?.hostSeq ?: maxOf(after, if (gap != null) oldest - 1 else after).coerceAtMost(hostSeq)
+        val next = page.takeIf { it.isNotEmpty() }?.let { cursor } ?: maxOf(after, if (gap != null) oldest - 1 else after).coerceAtMost(hostSeq)
         return TimelinePage(
             events,
             "$session:${if (page.isEmpty() && matching.isEmpty()) hostSeq else next}",
