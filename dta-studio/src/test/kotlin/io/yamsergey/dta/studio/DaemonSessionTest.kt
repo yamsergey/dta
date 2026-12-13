@@ -138,7 +138,32 @@ class DaemonSessionTest {
         assertEquals(1, connects.get())
     }
 
+    // D-222: the daemon this IDE lost is stated; when another client (the plugin's own agent server, a CLI) starts
+    // one on the same home, the IDE takes it up by itself instead of staying on "stopped" until Start.
     @Test
+    fun `a stopped daemon is taken up again when another client starts one on the same home`() = runBlocking<Unit> {
+        val second = TestDaemon()
+        try {
+            val running = java.util.concurrent.atomic.AtomicBoolean(false)
+            val connects = AtomicInteger()
+            val session = DaemonSession(
+                connect = { if (connects.incrementAndGet() == 1) daemon.connect(ClientKind.IDE) else second.connect(ClientKind.IDE) },
+                scope = scope,
+                conflicting = { if (running.get()) second.connect(ClientKind.IDE).client else null },
+                rejoinPollMs = 50,
+            ).also { it.start() }
+            session.awaitState<DaemonSession.State.Connected> { it as? DaemonSession.State.Connected }
+            daemon.server.stop("stopped by a client (cli)")
+            session.awaitState { it as? DaemonSession.State.Failed }
+            kotlinx.coroutines.delay(200)
+            assertEquals(1, connects.get(), "nothing runs: not restarted behind the person's back")
+            running.set(true)
+            val again = session.awaitState { (it as? DaemonSession.State.Connected)?.takeIf { connects.get() == 2 } }
+            assertTrue(again.statements.any { "running again" in it }, "${again.statements}")
+        } finally { second.close() }
+    }
+
+     @Test
     fun `a daemon that vanishes without a word is stated as lost, with a retry`() = runBlocking<Unit> {
         val session = DaemonSession(connect = { daemon.connect(ClientKind.IDE) }, scope = scope).also { it.start() }
         session.awaitState<DaemonSession.State.Connected> { it as? DaemonSession.State.Connected }
