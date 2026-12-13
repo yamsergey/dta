@@ -981,6 +981,7 @@ object Catalog {
             listOf(
                 ParamSpec("filter", ParamType.STRING, "Only graphs or bindings whose framework, graph name or type contains this.", positional = true),
                 ParamSpec("binding", ParamType.STRING, "Open one binding by the id the overview gives: its type, kind, qualifier, runtime class and creation, what it depends on and what uses it (each with its own id)."),
+                ParamSpec("depth", ParamType.INT, "With binding: how many levels of what it depends on to include, 1..8 (default 1); each level is nested under the binding that needs it."),
             ),
         ),
         OperationSpec(

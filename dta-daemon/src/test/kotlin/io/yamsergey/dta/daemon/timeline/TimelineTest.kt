@@ -226,6 +226,17 @@ class TimelineTest {
         assertEquals(Sources.UI, page.events[1].gapSource)
     }
 
+    /** D-216 (FR-005): a filter that matches no event of the app says so and names what was searched. */
+    @Test
+    fun `kinds that match nothing say so and name what was searched`() {
+        ingestBig(click(7, 1), click(7, 2))
+        val none = big.page(null, 50, kinds = setOf("app/qa.none"))
+        assertTrue(none.events.isEmpty())
+        assertTrue(none.note!!.contains("nothing matched") && none.note!!.contains("app/qa.none") && none.note!!.contains("2 events"), none.note)
+        assertNull(big.page(null, 50, kinds = setOf(Kinds.CLICK)).note)
+        assertNull(big.page(null, 50).note)
+    }
+
     /** D-218 (FR-007): a touch inside a span must not be skipped when the page ends at the span. */
     @Test
     fun `paging with a limit across a pause span skips nothing and repeats nothing`() {

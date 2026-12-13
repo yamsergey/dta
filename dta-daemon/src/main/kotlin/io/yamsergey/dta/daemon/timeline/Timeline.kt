@@ -195,7 +195,18 @@ class Timeline(
             bounds = TimelineBoundsInfo(hostBound = bound),
             gapsOmitted = omitted,
             how = if (omitted.isEmpty()) null else Omitted.of(omitted)?.how,
+            note = nothingMatched(scanned.size, since, sources, kinds, matching.none { it.second.event.source != Sources.TIMELINE }),
         )
+    }
+
+    /** D-216: filters given and no event of the app matched them (loss gaps and process ends come whatever the filter): say so, and what was searched. */
+    private fun nothingMatched(scanned: Int, since: String?, sources: Set<String>, kinds: Set<String>, none: Boolean): String? {
+        if (!none || (sources.isEmpty() && kinds.isEmpty())) return null
+        val what = listOfNotNull(
+            kinds.takeIf { it.isNotEmpty() }?.let { "kinds ${it.joinToString(", ")}" },
+            sources.takeIf { it.isNotEmpty() }?.let { "sources ${it.joinToString(", ")}" },
+        ).joinToString(" and ")
+        return "nothing matched $what among the $scanned events read${if (since != null) " after cursor $since" else " from the start of the kept timeline"}; timeline.events without those filters lists every event"
     }
 
     /** The pause gaps in [scanned] up to [covered] that [kinds] leaves out, counted per cause and gap source. */

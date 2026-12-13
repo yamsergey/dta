@@ -301,6 +301,8 @@ data class TimelinePage(
     val lines: List<String>? = null,
     /** 077 FR-006: with `output`, the file the whole range went to (in place of [events]). */
     val file: io.yamsergey.dta.protocol.answers.FileTarget? = null,
+    /** 077 FR-005 (D-216): with kinds or sources given and no event of them read, what was searched and that nothing matched. */
+    val note: String? = null,
 )
 
 /**

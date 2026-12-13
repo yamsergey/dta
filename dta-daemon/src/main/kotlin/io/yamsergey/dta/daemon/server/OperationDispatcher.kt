@@ -1057,8 +1057,9 @@ class OperationDispatcher(
      * `output` writes every binding, one a line. Detailed (the plugin, the command line) is the whole report.
      */
     private suspend fun di(c: Call): JsonElement {
-        val report = ops.data(c.device, c.app).runtime("runtime_di", io.yamsergey.dta.protocol.data.DiReport.serializer(), c.forward().let { JsonObject(it - "binding") })
-        c.string("binding")?.let { return diBinding(report, it) }
+        val fetched = ops.data(c.device, c.app).runtime("runtime_di", io.yamsergey.dta.protocol.data.DiReport.serializer(), c.forward().let { JsonObject(it - "binding" - "depth") })
+        val report = io.yamsergey.dta.daemon.runtime.RuntimeAnswers.diFiltered(fetched, c.string("filter"))
+        c.string("binding")?.let { return diBinding(report, it, (c.long("depth")?.toInt() ?: 1).also { d -> if (d !in 1..8) invalid("depth must be within 1..8, was $d") }) }
         if (c.params["output"] == null && c.form != AnswerForm.CONCISE) return encode(io.yamsergey.dta.protocol.data.DiReport.serializer(), report)
         fun graphRef(g: io.yamsergey.dta.protocol.data.DiGraph) = buildJsonObject { put("framework", g.framework); put("name", g.name) }
         val graphs = JsonArray(report.graphs.map { g ->
@@ -1093,7 +1094,7 @@ class OperationDispatcher(
     }
 
     /** One binding in full, from the report: where it is, what it depends on and what depends on it (each as an id, type and kind to open next). */
-    private fun diBinding(report: io.yamsergey.dta.protocol.data.DiReport, id: String): JsonElement {
+    private fun diBinding(report: io.yamsergey.dta.protocol.data.DiReport, id: String, depth: Int = 1): JsonElement {
         val all = report.graphs.flatMap { g -> g.bindings.map { g to it } }
         val (graph, binding) = all.firstOrNull { it.second.id == id }
             ?: throw ClientException(ClientErrorCodes.NOT_FOUND, "binding $id is not in the report (the app restarted, or the id was mistyped); list the bindings again with runtime.di")
@@ -1101,7 +1102,13 @@ class OperationDispatcher(
         return buildJsonObject {
             put("graph", buildJsonObject { put("framework", graph.framework); put("name", graph.name) })
             put("binding", encode(io.yamsergey.dta.protocol.data.DiBinding.serializer(), binding))
-            put("dependsOn", JsonArray(binding.dependsOn.map { d -> all.firstOrNull { it.second.id == d }?.second?.let(::ref) ?: buildJsonObject { put("id", d) } }))
+            // D-217 (FR-004): `depth` levels of what it depends on, each level nested under the binding that needs it.
+            fun deps(of: io.yamsergey.dta.protocol.data.DiBinding, level: Int, seen: Set<String>): JsonArray = JsonArray(of.dependsOn.map { d ->
+                val b = all.firstOrNull { it.second.id == d }?.second
+                if (b == null) buildJsonObject { put("id", d) }
+                else JsonObject(ref(b) + (if (level < depth && d !in seen && b.dependsOn.isNotEmpty()) mapOf("dependsOn" to deps(b, level + 1, seen + d)) else emptyMap()))
+            })
+            put("dependsOn", deps(binding, 1, setOfNotNull(binding.id)))
             put("usedBy", JsonArray(all.filter { id in it.second.dependsOn }.map { ref(it.second) }))
             graph.note?.let { put("note", it) }
         }

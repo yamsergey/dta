@@ -54,6 +54,13 @@ object RuntimeAnswers {
         } + extra)
     }
 
+    /** D-216 (FR-005): a [filter] that left no graph says so and what was searched (in the report's note, which every form carries). */
+    fun diFiltered(report: io.yamsergey.dta.protocol.data.DiReport, filter: String?): io.yamsergey.dta.protocol.data.DiReport {
+        if (filter == null || report.graphs.isNotEmpty()) return report
+        val said = "nothing matched '$filter' (a graph's framework or name, or a binding's type, runtime type or name that contains it) among the app's dependency-injection graphs; runtime.di without a filter lists them all"
+        return report.copy(note = listOfNotNull(report.note, said).joinToString("; "))
+    }
+
     /** What an instance in the listing can carry. */
     val INSTANCE_FIELDS = listOf("id", "className", "bytes", "link", "state", "class")
 
