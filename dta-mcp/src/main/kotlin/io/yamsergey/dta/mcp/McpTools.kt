@@ -97,7 +97,7 @@ class McpTools(
     private suspend fun runTool(spec: OperationSpec, arguments: JsonObject, progress: (Int) -> Unit): Ran {
         var selected: Selected? = null
         val outcome = try {
-            val streamed = find?.takeIf { spec.name == "network.search" }
+            val streamed = find?.takeIf { spec.name == "network.search" && arguments["output"] == null } // 077 D-231: a file target is the plain call, written whole
             val (result, image) = (if (streamed != null) streamed(arguments, progress) else call(spec.name, arguments)).let { s ->
                 selected = s
                 if (spec.name == "layout.tree") ScreenImageBound.split(s.result).let { (r, i) -> s.copy(result = r) to i } else s to null

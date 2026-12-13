@@ -69,6 +69,18 @@ class CliTest {
     }
 
     @Test
+    fun `network search --output writes the file target, not the stream (D-231)`() {
+        val file = java.nio.file.Files.createTempDirectory("dta-cli-search").resolve("search.jsonl").toFile()
+        assertEquals(0, dta("--json", "network", "search", "cart", "--output", file.path), stderr)
+        assertTrue(file.isFile, "the file is written: $stdout")
+        val result = kotlinx.serialization.json.Json.parseToJsonElement(stdout.trim()).let { it as kotlinx.serialization.json.JsonObject }["result"] as kotlinx.serialization.json.JsonObject
+        val target = result["file"] as? kotlinx.serialization.json.JsonObject
+        assertTrue(target != null, "a file target: $stdout")
+        assertEquals(file.path, (target!!["path"] as kotlinx.serialization.json.JsonPrimitive).content)
+        assertTrue(daemon.ops.finds.isEmpty(), "no stream was started")
+    }
+
+    @Test
     fun `--archive includes the whole history, and --json prints the search page once with its state`() {
         assertEquals(0, dta("--json", "network", "search", "cart", "--archive"), stderr)
         assertEquals(true, daemon.ops.finds.single().archive)

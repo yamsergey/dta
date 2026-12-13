@@ -336,8 +336,26 @@ class CatalogBoundTest {
         else -> false
     }
 
-    @TestFactory
-    fun `a file target holds the whole answer`(): List<DynamicTest> = listOf(
+    /**
+     * D-231: an operation that advertises `output` must honour it. Each is driven here, or named with the test that does (an operation
+     * that ignored `output` in the client's own path, as the streamed search did, is caught by the test named).
+     */
+    private val outputElsewhere = mapOf(
+        "timeline.events" to "QaAgentPartsTest CLIENT-063 and PartsParityTest", "timeline.sequence" to "QaAgentPartsTest CLIENT-063",
+        "runtime.viewmodels" to "PartsParityTest", "runtime.heap.instances" to "QaAgentPartsTest CLIENT-063", "runtime.heap.compare" to "McpHeapCompareBoundTest",
+        "data.files.read" to "McpDataFilesTest / QaAgentPartsTest CLIENT-063 (the file's own bytes)", "network.body" to "network body tests (the body's bytes)",
+        "network.export" to "its own HAR file (required output)",
+    )
+
+    @Test
+    fun `every operation that advertises output is driven with it or named with the test that does`() {
+        val advertising = Catalog.agentTools.filter { it.param("output") != null }.map { it.name }.toSet()
+        val driven = fileTargetCases.map { it.first }.toSet()
+        assertEquals(emptyList(), advertising.filter { it !in driven && it !in outputElsewhere }, "operations offering output that nothing drives")
+        assertEquals(emptyList(), (driven + outputElsewhere.keys).filter { it !in advertising }, "cases for operations that do not offer output")
+    }
+
+    private val fileTargetCases = listOf(
         Triple("data.db.query", params("store" to "db:app.db", "sql" to "SELECT * FROM notes"), queryRows.rows.size),
         Triple("network.script.logs", JsonObject(emptyMap()), scriptLines.lines.size),
         Triple("runtime.di", JsonObject(emptyMap()), di.graphs.sumOf { it.bindings.size }),
@@ -357,7 +375,10 @@ class CatalogBoundTest {
         Triple("network.list", JsonObject(emptyMap()), bigEntries.size),
         Triple("network.search", params("q" to "match"), bigEntries.size),
         Triple("links.list", JsonObject(emptyMap()), bigEntries.size),
-    ).map { (op, base, items) ->
+    )
+
+    @TestFactory
+    fun `a file target holds the whole answer`(): List<DynamicTest> = fileTargetCases.map { (op, base, items) ->
         DynamicTest.dynamicTest("$op output") {
             val tools = toolsWith(true)
             val file = File(dir, "$op.jsonl")

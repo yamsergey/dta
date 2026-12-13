@@ -75,7 +75,7 @@ class Runner(
             connected.statements.forEach { err.println(it) }
             if (spec.streaming) return@runBlocking watch(spec, connected.client, full, globals)
             // Feature 071: a search prints its rows as they are found; Ctrl-C ends the process, and the daemon stops it.
-            if (spec.name == "network.search") return@runBlocking find(connected.client, full, globals)
+            if (spec.name == "network.search" && full["output"] == null) return@runBlocking find(connected.client, full, globals)
             val selected = connected.client.call(spec.name, full)
             if (globals.json) {
                 out.println(DtaJson.encodeToString(Selected.serializer(), selected))

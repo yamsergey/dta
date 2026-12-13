@@ -113,4 +113,24 @@ class McpFindTest {
             }
         }
     }
+
+    /** D-231 (077 FR-006): a search asked for a file is a file target, not the stream's inline page. */
+    @Test
+    fun `network_search with output writes the file target`() {
+        TestDaemon().use { daemon ->
+            val file = Files.createTempDirectory("dta-search-out").resolve("search.jsonl").toFile()
+            Stdio(daemon).use { s ->
+                val path = file.path.replace("\\", "\\\\")
+                s.send("""{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"network_search","arguments":{"q":"cart","output":"$path"}}}""")
+                val result = s.receive(4)["result"]!!.jsonObject
+                assertFalse(result["isError"]!!.jsonPrimitive.content.toBoolean(), result.toString())
+                val text = result["content"]!!.jsonArray[0].jsonObject["text"]!!.jsonPrimitive.content
+                val target = DtaJson.parseToJsonElement(text.substringBefore("\n\n")).jsonObject["result"]!!.jsonObject["file"]?.jsonObject
+                assertTrue(target != null, "a file target: $text")
+                assertEquals(file.path, target!!["path"]!!.jsonPrimitive.content)
+                assertTrue(file.isFile, "the file is written")
+                assertEquals(file.length(), target["sizeBytes"]!!.jsonPrimitive.content.toLong())
+            }
+        }
+    }
 }
