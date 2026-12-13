@@ -645,6 +645,8 @@ class Formatters(private val style: Style) {
             appendLine(label.format("") + "keeps ${bytes(d.long("keepBytes") ?: 0)}, warns above ${bytes(d.long("warnBytes") ?: 0)}")
             // Feature 068: how far behind the app the archive was lately (the channel's own delay not in it).
             d.long("feedLagMs")?.let { appendLine(label.format("") + style.paint("archived at most $it ms after the app wrote it (last 10 s)", Token.INK_MUTED)) }
+            // 069 FR-010 (D-247): the catch-up's progress the structured answer already has.
+            d.long("catchingUp")?.takeIf { it > 0 }?.let { appendLine(label.format("") + style.mark(StatementKind.NOT_CAPTURED, "Catching up: ${"%,d".format(java.util.Locale.ROOT, it)} records left to read from the device")) }
             val reason = when (d.str("trimHeld")) {
                 "no-archive" -> "nothing archived yet"
                 "stale-archive" -> "nothing archived since ${time(d.long("lastArchivedMs"))}"

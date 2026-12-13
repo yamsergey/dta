@@ -77,4 +77,13 @@ class HistoryFormatTest {
         assertTrue("mcp-http 0.10.0 — claude-code 2.1.330 · http://127.0.0.1:7341/mcp" in text, text)
         assertTrue("cli 0.10.0 — dta CLI" in text, text)
     }
+
+    @Test
+    fun `a device the archive is still catching up with says how many records are left (069 FR-010)`() {
+        fun text(catching: String) = f.format("network.history", Json.parseToJsonElement(
+            """{"device":{"entries":10,"bytes":1,"keepBytes":${mb},"warnBytes":${mb}$catching},"archive":{"entries":0,"bytes":0}}""",
+        ))
+        assertTrue("Catching up: 4,966 records left to read from the device" in text(""","catchingUp":4966"""), text(""","catchingUp":4966"""))
+        assertTrue("Catching up" !in text(""))
+    }
 }
