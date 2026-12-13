@@ -80,8 +80,5 @@ fun compareHeap(a: HeapSnapshot, b: HeapSnapshot, filter: HeapFilter = HeapFilte
     )
 }
 
-private fun inPackage(className: String, prefix: String): Boolean {
-    val p = prefix.removeSuffix(".").removeSuffix("*").removeSuffix(".")
-    val n = className.trimEnd('[', ']')
-    return n == p || n.startsWith("$p.")
-}
+/** D-204: [prefix] is a plain prefix of the fully qualified class name (`io.x.Held` matches HeldA and HeldB); ending in a dot it is a package and all below it. */
+private fun inPackage(className: String, prefix: String): Boolean = className.trimEnd('[', ']').startsWith(prefix.removeSuffix("*"))

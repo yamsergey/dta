@@ -62,6 +62,16 @@ class HeapCompareTest {
         assertEquals(40L, c.leftOut.bytesDelta)
     }
 
+    /** D-204 (074): the filter is a plain prefix of the class's fully qualified name. */
+    @Test fun packagePrefixIsAPlainStringPrefix() {
+        val a = snap("s1", emptyList())
+        val b = snap("s2", listOf(row("com.x.HeldA", 1, 10), row("com.x.HeldB", 1, 20), row("com.x.HeldC", 1, 30), row("com.x.Other", 1, 40), row("com.xy.HeldD", 1, 50)))
+        fun names(prefix: String) = ok(compareHeap(a, b, HeapFilter(origin = HeapOriginFilter.ALL, packagePrefix = prefix, top = 30))).rows.map { it.className }.sorted()
+        assertEquals(listOf("com.x.HeldA", "com.x.HeldB", "com.x.HeldC"), names("com.x.Held"))
+        assertEquals(listOf("com.x.HeldA", "com.x.HeldB", "com.x.HeldC", "com.x.Other"), names("com.x."), "a prefix ending in a dot is the package and everything below it")
+        assertEquals(listOf("com.x.HeldA", "com.x.HeldB", "com.x.HeldC", "com.x.Other", "com.xy.HeldD"), names("com.x"), "a plain prefix: com.xy matches too")
+    }
+
     @Test fun sameNameDifferentLoadersAreDifferentRows() {
         val a = snap("s1", listOf(row("A", 1, 10, loader = "l1"), row("A", 1, 10, loader = "l2")))
         val b = snap("s2", listOf(row("A", 2, 20, loader = "l1"), row("A", 1, 10, loader = "l2")))

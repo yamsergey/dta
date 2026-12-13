@@ -1023,7 +1023,7 @@ object Catalog {
                 ParamSpec("a", ParamType.STRING, "The earlier snapshot: id (s1) or name; empty shows b's classes alone.", required = true, positional = true),
                 ParamSpec("b", ParamType.STRING, "The later snapshot: id or name.", required = true, positional = true),
                 ParamSpec("origin", ParamType.ENUM, "Which classes: app (default), library, platform or all.", enumValues = listOf("app", "library", "platform", "all")),
-                ParamSpec("package", ParamType.STRING, "Only classes in this package (and below)."),
+                ParamSpec("package", ParamType.STRING, "Only classes whose fully qualified name starts with this text: io.x.Held matches io.x.HeldA and io.x.HeldB; ending in a dot (io.x.) it is a package and everything below it."),
                 ParamSpec("top", ParamType.INT, "At most this many rows (default 30)."),
             ),
             cliPathOverride = listOf("runtime", "heap", "compare"),
