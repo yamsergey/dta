@@ -24,6 +24,9 @@ data class OmittedItem(
         const val GAPS = "gaps"
         const val VALUE = "value"
 
+        /** `more`: [count] items after the page the call asked for (its limit), not part of that page; [next] is where they begin. */
+        const val MORE = "more"
+
         /** A layout node whose [count] children are not in the answer; open it with `node=<id>`. */
         fun children(id: Long, count: Int) = OmittedItem(CHILDREN, id = id, count = count)
 

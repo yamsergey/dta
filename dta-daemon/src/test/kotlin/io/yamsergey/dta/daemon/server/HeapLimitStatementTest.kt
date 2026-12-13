@@ -48,6 +48,7 @@ class HeapLimitStatementTest {
             val a = call("runtime.heap.instances", kind, "class" to "app.A", "limit" to 2)
             assertEquals(2, a["instances"]!!.jsonArray.size)
             val left = a["omitted"]!!.jsonArray.single().jsonObject
+            assertEquals("more", left["kind"]!!.jsonPrimitive.content)
             assertEquals("38", left["count"]!!.jsonPrimitive.content, "$kind")
             assertEquals("2", left["next"]!!.jsonPrimitive.content)
             assertTrue("offset=2" in a["how"]!!.jsonPrimitive.content, a["how"].toString())
@@ -69,5 +70,28 @@ class HeapLimitStatementTest {
         val next = call("runtime.heap.fields", ClientKind.CLI, "instance" to 1, "values" to true, "offset" to 4500, "limit" to 500)
         assertEquals(500, next["fields"]!!.jsonObject["fields"]!!.jsonArray.size)
         assertEquals(null, next["omitted"], "the last page states nothing")
+    }
+
+    /** D-264: a page of 1000 cut for the budget and followed by more: the page's cut and the rest after it are two entries, and the counts add up. */
+    @Test
+    fun `a page cut for the budget and followed by more states each reason once`() {
+        val big = FakeOperations().also { f ->
+            f.sidekick = FakeSidekick { _, p ->
+                val offset = (p["offset"] as JsonPrimitive).content.toInt()
+                val limit = (p["limit"] as JsonPrimitive).content.toInt()
+                val rows = (offset until offset + limit).joinToString(",") { """{"id":${4294967296L + it},"className":"java.lang.String","bytes":24,"state":"${"s".repeat(60)}"}""" }
+                Json.parseToJsonElement("""{"className":"java.lang.String","total":5000,"offset":$offset,"instances":[$rows]}""")
+            }
+        }
+        val d = OperationDispatcher(big, Selector(big::devices, big::apps), agents = AgentSettings.inMemory(false))
+        val a = runBlocking { d.dispatch("runtime.heap.instances", buildJsonObject { put("class", "java.lang.String"); put("limit", 1000) }, ClientKind.MCP).result.jsonObject }
+        val shown = a["instances"]!!.jsonArray.size
+        val omitted = a["omitted"]!!.jsonArray.map { it.jsonObject }
+        assertEquals(listOf("items", "more"), omitted.map { it["kind"]!!.jsonPrimitive.content })
+        assertEquals(1000, shown + omitted[0]["count"]!!.jsonPrimitive.content.toInt(), "shown plus cut for the budget is the page of 1000")
+        assertEquals(4000, omitted[1]["count"]!!.jsonPrimitive.content.toInt(), "the rest after the page")
+        assertEquals(5000, shown + omitted.sumOf { it["count"]!!.jsonPrimitive.content.toInt() })
+        assertEquals(shown.toString(), omitted[0]["next"]!!.jsonPrimitive.content)
+        assertEquals(shown.toString(), omitted[1]["next"]!!.jsonPrimitive.content, "both read on where the shown ones end")
     }
 }

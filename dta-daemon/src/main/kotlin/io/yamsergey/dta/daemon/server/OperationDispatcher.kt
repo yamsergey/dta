@@ -1006,7 +1006,8 @@ class OperationDispatcher(
             "runtime.heap.instances" to io.yamsergey.dta.daemon.answers.AnswerFit.Spec(
                 listOf("instances"), "a smaller limit, or the exact class", cursorParam = "offset", ownFile = true,
                 cursor = { a, _, kept -> (((a["offset"] as? JsonPrimitive)?.longOrNull ?: 0L) + kept.size).toString() },
-                // D-261: the instances of the class after this page (the page's own limit).
+                // D-261, D-264: the instances of the class after this page (the page's own limit) are their own entry (`more`); the page's cut for the budget is `items`.
+                beyondKind = io.yamsergey.dta.protocol.answers.OmittedItem.MORE,
                 beyond = { a -> mapOf("instances" to (((a["total"] as? JsonPrimitive)?.longOrNull ?: 0L) - ((a["offset"] as? JsonPrimitive)?.longOrNull ?: 0L) - ((a["instances"] as? JsonArray)?.size ?: 0)).toInt()) },
             ),
             "network.list" to pageSpec(), "network.search" to pageSpec(), "links.list" to pageSpec(),

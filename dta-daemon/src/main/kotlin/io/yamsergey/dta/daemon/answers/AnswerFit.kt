@@ -45,6 +45,8 @@ object AnswerFit {
         val byRow: List<String> = emptyList(),
         /** Items of a list the handler never put in the answer (a page's limit, an array's cap), per list key: stated with the ones cut here (X: no silent cut). */
         val beyond: ((JsonObject) -> Map<String, Int>)? = null,
+        /** With [beyond]: the kind its entry has in `omitted` (null: it joins the items cut for the budget). A page's rest is its own reason: `more`. */
+        val beyondKind: String? = null,
         /** The handler writes the file itself (`output` pages through the operation); only the cut is done here. */
         val ownFile: Boolean = false,
     )
@@ -68,8 +70,9 @@ object AnswerFit {
         val extra = spec.beyond?.invoke(answer).orEmpty().filterValues { it > 0 }
         if (extra.isEmpty() && size(answer) <= budget) return answer
         var cur = answer
-        val removed = linkedMapOf<String, Int>().also { it.putAll(extra) }
-        val totals = spec.keys.associateWith { itemsOf(answer[it]).size + (extra[it] ?: 0) }
+        val separate = spec.beyondKind != null
+        val removed = linkedMapOf<String, Int>().also { if (!separate) it.putAll(extra) }
+        val totals = spec.keys.associateWith { itemsOf(answer[it]).size + (if (separate) 0 else extra[it] ?: 0) }
         val cursors = linkedMapOf<String, String>()
         extra.keys.forEach { cursors.putAll(cursorFor(spec, answer, it, answer)) }
 
@@ -85,8 +88,9 @@ object AnswerFit {
         }
 
         fun withStatement(base: JsonObject, left: Map<String, Int>, cursorBy: Map<String, String>): JsonObject {
-            if (left.isEmpty()) return base
-            return statement(op, base, left.map { (key, n) -> Left(key, n, totals.getValue(key), cursorBy[key]) }, spec)
+            val rest = if (separate) extra.map { (key, n) -> Left(key, n, itemsOf(answer[key]).size + n, cursorBy[key], spec.beyondKind!!) } else emptyList()
+            if (left.isEmpty() && rest.isEmpty()) return base
+            return statement(op, base, left.map { (key, n) -> Left(key, n, totals.getValue(key), cursorBy[key]) } + rest, spec)
         }
 
         while (size(withStatement(cur, removed, cursors)) > budget) {
@@ -109,12 +113,12 @@ object AnswerFit {
     }
 
     /** [n] items of the list [key] (of [total]) left out; [cursor] is the value of the spec's cursor parameter that reads on. */
-    class Left(val key: String, val n: Int, val total: Int, val cursor: String?)
+    class Left(val key: String, val n: Int, val total: Int, val cursor: String?, val kind: String = OmittedItem.ITEMS)
 
     /** [answer] with `omitted` and `how` for what [left] names (the one place the words are). */
     fun statement(op: String, answer: JsonObject, left: List<Left>, spec: Spec): JsonObject {
-        val omitted = left.map { OmittedItem.items(it.n, it.cursor, it.key) }
-        val parts = left.map { "${it.n} of ${it.total} ${it.key}" + if (spec.keepTail) " (the oldest)" else " (the last ones)" }
+        val omitted = left.map { OmittedItem(it.kind, count = it.n, next = it.cursor, list = it.key) }
+        val parts = left.map { if (it.kind == OmittedItem.MORE) "${it.n} more ${it.key} after this page" else "${it.n} of ${it.total} ${it.key}" + if (spec.keepTail) " (the oldest)" else " (the last ones)" }
         val cursor = left.firstNotNullOfOrNull { it.cursor }
         val cursorText = if (spec.cursorParam != null && cursor != null) "call again with ${spec.cursorParam}=$cursor to read on, " else ""
         val how = "$op left out ${parts.joinToString(", ")}: ${cursorText}${spec.narrowing?.let { "narrow it ($it), or " } ?: ""}give output=<file> to write the whole answer to a file"
