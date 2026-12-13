@@ -92,4 +92,19 @@ class RowFieldsTest {
         assertEquals(setOf("id", "token"), row.keys)
         assertEquals("t", (row["token"]!!.jsonObject["value"] as JsonPrimitive).content)
     }
+
+    /** D-248: the search file's header line says it is masked for an agent (072 FR-004), as the list file's does. */
+    @Test
+    fun `a network search file written for an agent says in its header that it is redacted`() {
+        val masked = OperationDispatcher(fake, Selector(fake::devices, fake::apps), agents = AgentSettings.inMemory(true))
+        for (op in listOf("network.search", "network.list")) {
+            val f = java.io.File(java.nio.file.Files.createTempDirectory("hdr").toFile(), "o.jsonl")
+            runBlocking { masked.dispatch(op, buildJsonObject { put("q", "a"); put("archive", true); put("output", f.path) }, ClientKind.MCP) }
+            val header = Json.parseToJsonElement(f.readLines().first()).jsonObject
+            assertEquals("true", header["redaction"]!!.jsonObject["applied"]!!.toString(), "$op header $header")
+        }
+        val ide = java.io.File(java.nio.file.Files.createTempDirectory("hdr").toFile(), "o.jsonl")
+        runBlocking { masked.dispatch("network.search", buildJsonObject { put("q", "a"); put("output", ide.path) }, ClientKind.IDE) }
+        assertEquals(null, Json.parseToJsonElement(ide.readLines().first()).jsonObject["redaction"], "the plugin's file is not marked")
+    }
 }

@@ -680,7 +680,10 @@ class OperationDispatcher(
                 val rowMaps = listOf("archived", "hits", "matches", "fields")
                 if (summary == null) {
                     summary = JsonObject(json.filterKeys { it != "entries" && it != "next" && it !in rowMaps })
-                    line(JsonObject(buildJsonObject { put("op", op); put("device", c.device); put("app", c.app); put("time", java.time.Instant.now().toString()) } + summary))
+                    // D-248 (072 FR-004): a file written for an agent says in its header that it is masked, whatever the page carried.
+                    val head = if (c.kind == ClientKind.IDE || summary["redaction"] != null) summary
+                        else (statedForAgents(summary, c.redact) as JsonObject)
+                    line(JsonObject(buildJsonObject { put("op", op); put("device", c.device); put("app", c.app); put("time", java.time.Instant.now().toString()) } + head))
                 }
                 for (row in json["entries"] as? JsonArray ?: JsonArray(emptyList())) {
                     val id = ((row as? JsonObject)?.get("id") as? JsonPrimitive)?.content
