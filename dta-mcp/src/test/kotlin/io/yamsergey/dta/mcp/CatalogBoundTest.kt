@@ -97,6 +97,10 @@ class CatalogBoundTest {
         responseHeaders = (1..700).map { Header("x-fat-$it", "v".repeat(1000)) },
     )
 
+    /** One entry with a single response header of 1 MB (D-268: a value is windowed inside its item). */
+    private val megaHeader = "m".repeat(1_000_000)
+    private val megaEntry = fatEntry.copy(id = "r1-1:2", responseHeaders = listOf(Header("x-small", "1"), Header("x-mega", megaHeader), Header("x-after", "2")))
+
     private val bigEvents = (1..3000).map { i ->
         TimelineEvent("e:$i", i.toLong(), i * 10L, 1_700_000_000_000 + i, "ui", "ui/toast", title = "Toast number $i with a long text that says what happened on the screen")
     }
@@ -187,7 +191,7 @@ class CatalogBoundTest {
             val found = tree.windows.flatMap { w -> w.root.walk().filter { it.id != null && it.id!! % 100 != 0L && it.id!! > 1000 }.map { Match(0, it.withChildren(emptyList())) }.toList() }
             return tree.copy(windows = emptyList(), filtersApplied = true, matches = found)
         }
-        override suspend fun networkEntry(serial: String, pkg: String, id: String, redact: Boolean) = NetworkEntryDetail(fatEntry)
+        override suspend fun networkEntry(serial: String, pkg: String, id: String, redact: Boolean) = NetworkEntryDetail(if (id == "r1-1:2") megaEntry else fatEntry)
         private fun startAfter(before: String?) = before?.let { id -> bigEntries.indexOfFirst { it.id == id } + 1 } ?: 0
         override suspend fun network(serial: String, pkg: String, query: NetworkQuery): NetworkPage {
             val start = startAfter(query.before)
@@ -236,7 +240,7 @@ class CatalogBoundTest {
             }
             "runtime_viewmodels" -> json("""{"viewModels":[${(1..400).joinToString(",") { i -> """{"id":"v$i","className":"app.Vm$i","key":"vm-$i","owner":"activity Main","properties":[${(1..12).joinToString(",") { j -> """{"path":"p$j","name":"p$j","kind":"field","type":"String","value":"${"x".repeat(150)}","short":"${"x".repeat(30)}","editable":false}""" }}]}""" }}]}""")
             "runtime_heap_fields" -> json("""{"fields":{"instance":4294967297,"className":"app.Wide","fields":[${(1..2000).joinToString(",") { i -> """{"name":"f$i","declaredIn":"app.Wide","type":"java.lang.String","value":"${"y".repeat(60)}","length":60}""" }}]}}""")
-            "runtime_viewmodel" -> json("""{"part":"v1","name":"state","type":"State","kind":"stateflow","short":"State","total":3000,"offset":0,"value":{"items":[${(1..3000).joinToString(",") { i -> "\"item number $i " + "z".repeat(20) + "\"" }}]},"children":[${(1..3000).joinToString(",") { i -> """{"path":"c$i","name":"c$i","kind":"field","type":"String","value":"${"y".repeat(150)}","short":"${"y".repeat(30)}","editable":false}""" }}]}""")
+            "runtime_viewmodel" -> if (p["part"]?.jsonPrimitive?.content == "v2") json("""{"part":"v2","name":"state","type":"State","kind":"field","short":"text","total":1000000,"offset":0,"value":"${"s".repeat(1_000_000)}","children":[{"path":"big","name":"big","kind":"field","type":"String","value":"${"f".repeat(1_000_000)}","editable":false,"part":"v2/big"},{"path":"small","name":"small","kind":"field","type":"String","value":"ok","editable":false}]}""") else json("""{"part":"v1","name":"state","type":"State","kind":"stateflow","short":"State","total":3000,"offset":0,"value":{"items":[${(1..3000).joinToString(",") { i -> "\"item number $i " + "z".repeat(20) + "\"" }}]},"children":[${(1..3000).joinToString(",") { i -> """{"path":"c$i","name":"c$i","kind":"field","type":"String","value":"${"y".repeat(150)}","short":"${"y".repeat(30)}","editable":false}""" }}]}""")
             "runtime_threads" -> enc(ThreadList.serializer(), threads)
             "runtime_di" -> enc(DiReport.serializer(), di)
             "runtime_functions" -> enc(FunctionList.serializer(), functions)
@@ -265,6 +269,8 @@ class CatalogBoundTest {
         Case("layout.tree", params("type" to "TextView"), label = "layout.tree with a filter of many matches"),
         Case("network.entry", params("id" to "r1-1:1")),
         Case("runtime.viewmodel", params("part" to "v1")),
+        Case("network.entry", params("id" to "r1-1:2"), label = "network.entry with one 1 MB header"),
+        Case("runtime.viewmodel", params("part" to "v2"), label = "runtime.viewmodel with a 1 MB string value and a 1 MB string field"),
         Case("network.list"),
         Case("network.list", params("limit" to 1000), label = "network.list limit=1000"),
         Case("network.search", params("q" to "match")),
@@ -419,6 +425,36 @@ class CatalogBoundTest {
         "data.files.read" to "McpDataFilesTest / QaAgentPartsTest CLIENT-063 (the file's own bytes)", "network.body" to "network body tests (the body's bytes)",
         "network.export" to "its own HAR file (required output)",
     )
+
+    /** D-268: a header value over the budget is a window of characters inside its item; `part` and `offset` read the next windows to the end. */
+    @Test
+    fun `a 1 MB header is read in windows by part and offset, each within the bound`() {
+        val tools = toolsWith(false)
+        fun call(vararg p: Pair<String, Any>): JsonObject {
+            val out = runBlocking { tools.invoke("network_entry", params(*p)) }
+            assertFalse(out.isError, out.text)
+            assertTrue(out.text.toByteArray().size <= bound)
+            return DtaJson.parseToJsonElement(out.text.substringBefore("\n\n")).jsonObject["result"]!!.jsonObject
+        }
+        val head = call("id" to "r1-1:2")
+        val shown = head["entry"]!!.jsonObject["responseHeaders"]!!.jsonArray.map { it.jsonObject }.single { it["name"]!!.jsonPrimitive.content == "x-mega" }
+        val part = shown["part"]!!.jsonPrimitive.content
+        assertEquals(1_000_000, shown["total"]!!.jsonPrimitive.content.toInt())
+        val read = StringBuilder(shown["value"]!!.jsonPrimitive.content)
+        assertTrue(read.length in 1 until 1_000_000)
+        val item = head["omitted"]!!.jsonArray.map { it.jsonObject }.single { it["kind"]!!.jsonPrimitive.content == "value" }
+        assertEquals(1_000_000 - read.length, item["count"]!!.jsonPrimitive.content.toInt())
+        assertEquals(read.length.toString(), item["next"]!!.jsonPrimitive.content)
+        assertTrue("offset=" in head["how"]!!.jsonPrimitive.content && "part=" in head["how"]!!.jsonPrimitive.content, head["how"].toString())
+        var guard = 0
+        while (read.length < 1_000_000 && guard++ < 200) {
+            val w = call("id" to "r1-1:2", "part" to part, "offset" to read.length)
+            val text = w["value"]!!.jsonPrimitive.content
+            assertTrue(text.isNotEmpty())
+            read.append(text)
+        }
+        assertEquals(megaHeader, read.toString(), "the windows read to the end are the header")
+    }
 
     @Test
     fun `every operation that advertises output is driven with it or named with the test that does`() {
