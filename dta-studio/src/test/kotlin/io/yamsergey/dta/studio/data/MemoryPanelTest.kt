@@ -32,6 +32,7 @@ class MemoryPanelTest : BasePlatformTestCase() {
                 "runtime.heap.instances" -> """{"className":"io.x.broker.ui.OrderActivity","total":2,"offset":0,"instances":[
                     {"id":4294967297,"className":"io.x.broker.ui.OrderActivity","bytes":400,"link":{"kind":"activity","ref":"7a3c01"},"state":"resumed"},
                     {"id":4294967298,"className":"io.x.broker.ui.OrderActivity","bytes":400,"link":{"kind":"activity","ref":"5e12f4"},"state":"destroyed"}],"note":"now"}"""
+                "runtime.heap.fields" -> """{"fields":{"instance":${p["instance"]!!.jsonPrimitive.content},"className":"io.x.broker.ui.OrderActivity","fields":[{"name":"count","declaredIn":"io.x.broker.ui.OrderActivity","type":"int","value":7}]},"valuesShown":true,"note":"as the app holds them"}"""
                 else -> "{}"
             },
         ).jsonObject.also { calls += op to p }
@@ -97,6 +98,27 @@ class MemoryPanelTest : BasePlatformTestCase() {
         p.instanceList.selectedIndex = 1
         assertEquals("@100000002", p.instanceList.selectedValue.label)
         assertEquals("destroyed", p.instanceList.selectedValue.state)
+    }
+
+    // D-284 (074 FR-009): an instance's fields are read only on request; the fields of one instance are never shown for another.
+    fun testFieldsOfAnEarlierInstanceAreNotShownForTheNewlySelectedOne() {
+        snapshots = true
+        val p = panel()
+        p.load()
+        p.table.setRowSelectionInterval(0, 0)
+        p.instanceList.selectedIndex = 0
+        assertEquals("", p.fieldsShown)
+        p.readFields.doClick()
+        assertTrue(p.fieldsShown, p.fieldsShown.contains("count"))
+        p.instanceList.selectedIndex = 1
+        assertEquals("", p.fieldsShown)
+        assertFalse(p.fieldsVisible)
+        // the class shown again (a new list) starts without fields too
+        p.instanceList.selectedIndex = 0
+        p.readFields.doClick()
+        p.table.setRowSelectionInterval(0, 0)
+        p.table.clearSelection(); p.table.setRowSelectionInterval(0, 0)
+        assertEquals("", p.fieldsShown)
     }
 
     fun testARefusalIsShownWithItsReason() {

@@ -207,9 +207,12 @@ class MemoryPanel(
     private val instanceHeader = JBLabel(" ").apply { font = mono.deriveFont(Font.BOLD); name = "memory.instances.header" }
     private val instanceSummary = WrappingText("", JBColor.GRAY)
     private val instanceLink = ActionLink("") { instanceList.selectedValue?.let { r -> r.target?.let { openView(it, r.ref) } } }.apply { isVisible = false; name = "memory.instances.link" }
-    private val readFields = JButton("Read fields").apply { name = "memory.fields"; isEnabled = false; addActionListener { readSelectedFields() } }
+    internal val readFields = JButton("Read fields").apply { name = "memory.fields"; isEnabled = false; addActionListener { readSelectedFields() } }
     private val fieldsText = JBTextArea().apply { isEditable = false; font = mono; lineWrap = false; name = "memory.fields.text" }
     private val fieldsScroll = JBScrollPane(fieldsText).apply { isVisible = false; preferredSize = java.awt.Dimension(JBUI.scale(200), JBUI.scale(160)) }
+
+    internal val fieldsShown: String get() = fieldsText.text
+    internal val fieldsVisible: Boolean get() = fieldsScroll.isVisible
 
     /** The last message shown (what tests read). */
     internal val statusLine: String get() = status.text
