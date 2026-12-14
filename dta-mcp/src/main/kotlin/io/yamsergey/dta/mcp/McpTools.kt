@@ -114,14 +114,15 @@ class McpTools(
                 if (spec.name == "layout.tree") ScreenImageBound.split(s.result).let { (r, i) -> s.copy(result = r) to i } else s to null
             }
             if (spec.name == TimelineSummary.OPERATION) summary.read(arguments, result.result)
-            val text = bound.apply(spec.name, result.copy(result = withBoundHits(spec.name, withStatement(result.result))))
-            if (spec.name == "network.body" && ("truncated" in text || "\"tooLarge\"" in text) && arguments["output"] == null) {
+            val answer = result.copy(result = withBoundHits(spec.name, withStatement(result.result)))
+            // D-282: a body too large for the answer is rewritten to a file; that is not a cut, so no bound hit is recorded for it.
+            if (spec.name == "network.body" && arguments["output"] == null && !bound.fits(answer)) {
                 // A body too large for the response goes to a file instead (contract mcp.md).
                 val file = scratch.file(BODY_USE, "dta-body-", ".bin")
                 val written = call(spec.name, JsonObject(arguments + ("output" to JsonPrimitive(file.absolutePath))))
                 ToolOutcome(bound.apply(spec.name, written), isError = false)
             } else {
-                ToolOutcome(text, isError = false, images = listOfNotNull(image))
+                ToolOutcome(bound.apply(spec.name, answer), isError = false, images = listOfNotNull(image))
             }
         } catch (e: DaemonCallException) {
             ToolOutcome(errorText(spec, e) + (autoSync(spec, arguments, e)?.let { "\n$it" } ?: ""), isError = true)

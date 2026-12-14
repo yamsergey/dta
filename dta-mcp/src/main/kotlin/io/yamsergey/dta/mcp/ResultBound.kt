@@ -16,6 +16,9 @@ import kotlinx.serialization.json.put
  */
 class ResultBound(val maxBytes: Int = DEFAULT_MAX_BYTES, private val hits: BoundHits = BoundHits.shared) {
 
+    /** Whether [selected] goes out whole (nothing cut, nothing recorded). */
+    fun fits(selected: Selected): Boolean = encode(selected, null).toByteArray().size <= maxBytes
+
     fun apply(operation: String, selected: Selected): String {
         val full = encode(selected, null)
         val size = full.toByteArray().size
