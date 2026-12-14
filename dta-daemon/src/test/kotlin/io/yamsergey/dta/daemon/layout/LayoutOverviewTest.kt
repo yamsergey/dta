@@ -264,7 +264,7 @@ class LayoutOverviewTest {
         assertEquals(400, capture(ask(plugin, "type" to "ListItem")).matches!!.size)
     }
 
-    /** D-268 (077 FR-006, contracts/answers.md): with output a filter's answer is the file target plus statements, and the file holds every match. */
+    /** D-268 (077 FR-006): with output a filter's answer is the file target plus statements, and the file holds every match. */
     @Test
     fun `a filter with output writes every match to the file and answers the file target, small`() {
         val n = list.windows.single().root.walk().filterIsInstance<ComposeNode>().first { it.callChain != null }
