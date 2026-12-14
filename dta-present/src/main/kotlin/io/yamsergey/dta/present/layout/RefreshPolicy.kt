@@ -13,7 +13,12 @@ class RefreshPolicy {
 
     enum class Signal { WAITING, WATCHING, UNSUPPORTED, RECONNECTING, NO_DTA }
 
+    /** D-283: choosing Auto starts a new run: the slow back-off begins again at [MIN_GAP_MS], whatever slow captures came by hand. */
     var mode = Mode.MANUAL
+        set(value) {
+            if (value == Mode.AUTO && field != Mode.AUTO) gapMs = MIN_GAP_MS
+            field = value
+        }
     var shown = false
     /** A window that is not the app's is in front: Auto waits for the app (US4). */
     var inFront: String? = null
