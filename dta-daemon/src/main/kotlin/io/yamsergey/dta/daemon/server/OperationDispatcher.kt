@@ -670,12 +670,15 @@ class OperationDispatcher(
     private suspend fun layoutTree(c: Call): JsonElement {
         val capture = layout(c)
         if (c.params["output"] == null) return encode(LayoutCapture.serializer(), capture)
-        val head = encode(LayoutCapture.serializer(), capture.copy(windows = emptyList(), screenImage = null, screenWindows = null)) as JsonObject
+        // D-268: a filtered capture's matches are the file's items, not the header's and not the answer's.
+        val head = (encode(LayoutCapture.serializer(), capture.copy(windows = emptyList(), matches = null, screenImage = null, screenWindows = null)) as JsonObject)
+            .let { h -> if (capture.matches != null) JsonObject(h + ("matchCount" to JsonPrimitive(capture.matches!!.size))) else h }
         val header = buildJsonObject {
             put("op", "layout.tree"); put("device", c.device); c.pkg?.let { put("app", it) }; put("time", java.time.Instant.now().toString())
             head.forEach { (k, v) -> put(k, v) }
         }
-        fun nodes(): Sequence<JsonElement> = capture.windows.asSequence().flatMapIndexed { w, window ->
+        fun nodes(): Sequence<JsonElement> = capture.matches?.asSequence()?.map { DtaJson.encodeToJsonElement(io.yamsergey.dta.protocol.layout.Match.serializer(), it) }
+            ?: capture.windows.asSequence().flatMapIndexed { w, window ->
             sequence {
                 suspend fun SequenceScope<JsonElement>.visit(node: io.yamsergey.dta.protocol.layout.Node, parent: Long?) {
                     val flat = DtaJson.encodeToJsonElement(io.yamsergey.dta.protocol.layout.Node.serializer(), node.withChildren(emptyList())) as JsonObject

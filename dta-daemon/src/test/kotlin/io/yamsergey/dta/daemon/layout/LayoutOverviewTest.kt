@@ -264,6 +264,24 @@ class LayoutOverviewTest {
         assertEquals(400, capture(ask(plugin, "type" to "ListItem")).matches!!.size)
     }
 
+    /** D-268 (077 FR-006): with output a filter's answer is the file target plus statements, and the file holds every match. */
+    @Test
+    fun `a filter with output writes every match to the file and answers the file target, small`() {
+        val n = list.windows.single().root.walk().filterIsInstance<ComposeNode>().first { it.callChain != null }
+        val many = (1..400).map { io.yamsergey.dta.protocol.layout.Match(0, n.copy(id = 1000L + it, children = emptyList())) }
+        filtered = LayoutCapture(list.screen, list.source, emptyList(), filtersApplied = true, matches = many)
+        val file = java.io.File.createTempFile("matches", ".jsonl").also { it.deleteOnExit() }
+        val answer = ask(agent, "type" to "ListItem", "output" to file.path)
+        assertTrue(answer.toString().toByteArray().size < 4096, "${answer.toString().length}")
+        assertNull(answer["matches"], "the matches are in the file, not beside it")
+        val target = answer["file"]!!.jsonObject
+        assertEquals(400, target["items"]!!.jsonPrimitive.content.toInt())
+        val lines = file.readLines().filter { it.isNotBlank() }
+        assertEquals(401, lines.size, "a header, then a match a line")
+        val ids = lines.drop(1).map { DtaJson.parseToJsonElement(it).jsonObject["node"]!!.jsonObject["id"]!!.jsonPrimitive.content.toLong() }
+        assertEquals((1..400).map { 1000L + it }, ids)
+    }
+
     @Test
     fun `a filter and a node together are refused, naming both`() {
         ask(agent)

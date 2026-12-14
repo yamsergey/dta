@@ -81,6 +81,8 @@ class CatalogBoundTest {
         )
     }
 
+    private val treeMatches = tree.windows.flatMap { w -> w.root.walk().filter { it.id != null && it.id!! % 100 != 0L && it.id!! > 1000 }.map { Match(0, it.withChildren(emptyList())) }.toList() }
+
     private val bigEntries = (1..4000).map { i ->
         HttpEntry(
             "r1-1:$i", "r1-1", 1_700_000_000_000 + i, "okhttp3", method = "GET", url = "https://api.example.com/v1/catalog/items/$i?page=$i&sort=name&filter=${"abc".repeat(10)}",
@@ -188,8 +190,7 @@ class CatalogBoundTest {
     private inner class BigOperations : FakeOperations() {
         override suspend fun layout(serial: String, pkg: String?, filters: LayoutFilter?, detail: DetailLevel, frameworkFrames: Boolean, screen: io.yamsergey.dta.daemon.layout.ScreenRequest?): LayoutCapture {
             if (filters == null) return tree
-            val found = tree.windows.flatMap { w -> w.root.walk().filter { it.id != null && it.id!! % 100 != 0L && it.id!! > 1000 }.map { Match(0, it.withChildren(emptyList())) }.toList() }
-            return tree.copy(windows = emptyList(), filtersApplied = true, matches = found)
+            return tree.copy(windows = emptyList(), filtersApplied = true, matches = treeMatches)
         }
         override suspend fun networkEntry(serial: String, pkg: String, id: String, redact: Boolean) = NetworkEntryDetail(if (id == "r1-1:2") megaEntry else fatEntry)
         private fun startAfter(before: String?) = before?.let { id -> bigEntries.indexOfFirst { it.id == id } + 1 } ?: 0
@@ -469,6 +470,7 @@ class CatalogBoundTest {
         Triple("network.script.logs", JsonObject(emptyMap()), scriptLines.lines.size),
         Triple("runtime.di", JsonObject(emptyMap()), di.graphs.sumOf { it.bindings.size }),
         Triple("layout.tree", JsonObject(emptyMap()), 0),
+        Triple("layout.tree", params("type" to "TextView"), treeMatches.size),
         Triple("network.entry", params("id" to "r1-1:1"), fatEntry.requestHeaders!!.size + fatEntry.responseHeaders!!.size),
         Triple("runtime.viewmodel", params("part" to "v1"), 0),
         Triple("data.list", JsonObject(emptyMap()), storeList.stores.size),
