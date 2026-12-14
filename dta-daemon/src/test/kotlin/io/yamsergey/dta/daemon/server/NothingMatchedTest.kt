@@ -52,4 +52,20 @@ class NothingMatchedTest {
         assertTrue("nothing matched" in note && "app/qa.none" in note, note)
         assertEquals(null, call("timeline.sequence", JsonObject(emptyMap()))["note"], "no filter, no statement")
     }
+
+    /** D-285 (072): to an agent whose values are redacted the note does not echo the query's words; the plugin's connection may read them. */
+    @Test
+    fun `the note does not echo the query's words to a redacted connection`() {
+        val masked = OperationDispatcher(fake, Selector(fake::devices, fake::apps), agents = AgentSettings.inMemory(true))
+        fun note(kind: io.yamsergey.dta.protocol.ops.ClientKind, op: String, vararg p: Pair<String, String>) = runBlocking {
+            masked.dispatch(op, buildJsonObject { p.forEach { (k, v) -> put(k, v) } }, kind).result.jsonObject["note"]!!.jsonPrimitive.content
+        }
+        for (kind in listOf(io.yamsergey.dta.protocol.ops.ClientKind.MCP, io.yamsergey.dta.protocol.ops.ClientKind.CLI, io.yamsergey.dta.protocol.ops.ClientKind.MCP_HTTP)) {
+            val listed = note(kind, "network.list", "q" to "SEED-TOKEN-abc", "url" to "/x")
+            assertTrue("SEED-TOKEN-abc" !in listed && "q: 1 word" in listed && "url=/x" in listed, "$kind: $listed")
+            val sequence = note(kind, "timeline.sequence", "q" to "SEED-TOKEN-abc")
+            assertTrue("SEED-TOKEN-abc" !in sequence && "q: 1 word" in sequence, "$kind: $sequence")
+        }
+        assertTrue("SEED-TOKEN-abc" in note(io.yamsergey.dta.protocol.ops.ClientKind.IDE, "network.list", "q" to "SEED-TOKEN-abc"))
+    }
 }
