@@ -1,0 +1,96 @@
+package io.yamsergey.dta.studio.data
+
+import com.intellij.testFramework.fixtures.BasePlatformTestCase
+import io.yamsergey.dta.studio.ui.JsonValueView
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import javax.swing.tree.DefaultMutableTreeNode
+import javax.swing.tree.TreePath
+
+/** D-270 (mockup approved 2026-12-14): the Runtime tab reads a list the sidekick cut at 200 items on, page by page. */
+class RuntimePagingTest : BasePlatformTestCase() {
+    private val calls = mutableListOf<Pair<String, JsonObject>>()
+    private var failNext: String? = null
+
+    private fun items(from: Int, to: Int) = (from until to).joinToString(",") { """{"id":$it}""" }
+
+    private fun answer(op: String, params: JsonObject): JsonObject {
+        calls += op to params
+        return Json.parseToJsonElement(
+            when (op) {
+                "runtime.viewmodels" -> """{"viewModels":[{"id":"67c4cd9","className":"com.example.shop.CatalogViewModel","properties":[
+                    {"path":"products","kind":"stateflow","type":"ArrayList","value":[${items(0, 200)}],"editable":false,"name":"products",
+                     "omitted":[{"kind":"items","count":300,"next":"200","part":"67c4cd9/products","list":"products"}],
+                     "how":"runtime.viewmodel part=67c4cd9/products offset=200 limit=200 reads the next page of products (300 left)"},
+                    {"path":"selected","kind":"stateflow","type":"String","value":null,"editable":true}]}]}"""
+                "runtime.viewmodel" -> {
+                    failNext?.let { failNext = null; throw RuntimeException(it) }
+                    val offset = params["offset"]!!.jsonPrimitive.content.toInt()
+                    val limit = params["limit"]!!.jsonPrimitive.content.toInt()
+                    """{"part":"67c4cd9/products","name":"products","type":"ArrayList","kind":"field","short":"[500]","value":[${items(offset, offset + limit)}],"offset":$offset,"total":500}"""
+                }
+                else -> "{}"
+            },
+        ).jsonObject
+    }
+
+    private fun panel(): RuntimePanel {
+        val p = RuntimePanel(project, CoroutineScope(Dispatchers.Unconfined), ui = { it.run() }) { op, params -> answer(op, params) }
+        p.load()
+        val node = p.tree.model.root as DefaultMutableTreeNode
+        val vms = node.children().asSequence().map { it as DefaultMutableTreeNode }.first { it.userObject.toString().contains("ViewModels", ignoreCase = true) }
+        p.tree.selectionPath = TreePath((vms.firstChild as DefaultMutableTreeNode).path)
+        p.propsTable.setRowSelectionInterval(0, 0)
+        return p
+    }
+
+    fun `test the table gives the real size and the header the counts`() {
+        val p = panel()
+        assertTrue(p.propsTable.getValueAt(0, 2).toString(), p.propsTable.getValueAt(0, 2).toString().startsWith("[500] "))
+        assertTrue(p.valueView.header, p.valueView.header.startsWith("products · 500 items, 200 read · stateflow · ArrayList"))
+    }
+
+    fun `test the tree ends with a row that reads the next page, and when all is read the row goes`() {
+        val p = panel()
+        p.valueView.select(JsonValueView.Mode.TREE)
+        assertEquals(listOf("300 more · Show next 200"), p.valueView.moreRows)
+        p.valueView.pressMore(0)
+        val read = calls.last { it.first == "runtime.viewmodel" }.second
+        assertEquals("67c4cd9/products", read["part"]!!.jsonPrimitive.content)
+        assertEquals("200", read["offset"]!!.jsonPrimitive.content)
+        assertEquals("200", read["limit"]!!.jsonPrimitive.content)
+        assertEquals(listOf("100 more · Show next 100"), p.valueView.moreRows)
+        assertTrue(p.valueView.header, p.valueView.header.startsWith("products · 500 items, 400 read"))
+        p.valueView.pressMore(0)
+        assertEquals(emptyList<String>(), p.valueView.moreRows)
+        assertTrue(p.valueView.header, p.valueView.header.startsWith("products · 500 items · "))
+        assertTrue(p.valueView.text.contains("\"id\": 499"))
+    }
+
+    fun `test a failed read keeps the items and says why in the row, with Try again`() {
+        val p = panel()
+        p.valueView.select(JsonValueView.Mode.TREE)
+        failNext = "the app did not answer in 10 s"
+        p.valueView.pressMore(0)
+        assertEquals(listOf("Not read: the app did not answer in 10 s · Try again"), p.valueView.moreRows)
+        assertTrue(p.valueView.header, p.valueView.header.contains("200 read"))
+        p.valueView.pressMore(0)
+        assertEquals(listOf("100 more · Show next 100"), p.valueView.moreRows)
+    }
+
+    fun `test formatted mode names what is shown of the whole at the right of the actions`() {
+        val p = panel()
+        p.valueView.select(JsonValueView.Mode.FORMATTED)
+        assertEquals("200 of 500 · Show next 200", p.valueView.asideLine)
+        p.valueView.pressMore(0)
+        assertEquals("400 of 500 · Show next 100", p.valueView.asideLine)
+        assertTrue(p.valueView.text.startsWith("[") && p.valueView.text.trimEnd().endsWith("]"))
+        Json.parseToJsonElement(p.valueView.text)
+        p.valueView.pressMore(0)
+        assertEquals("", p.valueView.asideLine)
+    }
+}
