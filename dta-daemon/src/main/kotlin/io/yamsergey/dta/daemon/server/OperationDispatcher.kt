@@ -396,21 +396,21 @@ class OperationDispatcher(
         return shapeLifted(method, c, obj, spec).let { if (nested != null && it is JsonObject) io.yamsergey.dta.daemon.answers.NestedList.lower(it, nested.first, nested.second, nested.third) else it }
     }
 
-    private fun shapeLifted(method: String, c: Call, obj: JsonObject, spec: io.yamsergey.dta.daemon.answers.AnswerFit.Spec): JsonElement {
+    private fun shapeLifted(method: String, c: Call, obj: JsonObject, spec: io.yamsergey.dta.protocol.answers.AnswerFit.Spec): JsonElement {
         if (c.params["output"] != null) {
             if (spec.ownFile) return obj
             val header = buildJsonObject { put("op", method); put("device", c.device); put("app", c.app); put("time", java.time.Instant.now().toString()) }
             val target = try {
-                io.yamsergey.dta.daemon.answers.AnswerFit.write(answerFiles, c.string("output"), method, header, obj, spec)
+                io.yamsergey.dta.protocol.answers.AnswerFitFile.write(answerFiles, c.string("output"), method, header, obj, spec)
             } catch (e: IllegalArgumentException) { invalid(e.message ?: "the file cannot be written") }
-            return io.yamsergey.dta.daemon.answers.AnswerFit.fileAnswer(target, obj, spec)
+            return io.yamsergey.dta.protocol.answers.AnswerFit.fileAnswer(target, obj, spec)
         }
         // D-244, D-237: a detailed answer to an agent that does not fit the bound is fitted too; the bound is a net nothing falls into.
         return when {
-            c.form == io.yamsergey.dta.protocol.answers.AnswerForm.CONCISE -> io.yamsergey.dta.daemon.answers.AnswerFit.fit(method, obj, spec)
-            c.bounded -> io.yamsergey.dta.daemon.answers.AnswerFit.fit(method, obj, spec, io.yamsergey.dta.daemon.answers.AnswerFit.BOUND_BUDGET)
+            c.form == io.yamsergey.dta.protocol.answers.AnswerForm.CONCISE -> io.yamsergey.dta.protocol.answers.AnswerFit.fit(method, obj, spec)
+            c.bounded -> io.yamsergey.dta.protocol.answers.AnswerFit.fit(method, obj, spec, io.yamsergey.dta.protocol.answers.AnswerFit.BOUND_BUDGET)
             // The command line and the plugin get no cut for the budget, but what the handler's own limit left out is still stated (X).
-            spec.beyond != null -> io.yamsergey.dta.daemon.answers.AnswerFit.fit(method, obj, spec, Int.MAX_VALUE)
+            spec.beyond != null -> io.yamsergey.dta.protocol.answers.AnswerFit.fit(method, obj, spec, Int.MAX_VALUE)
             else -> obj
         }
     }
@@ -473,8 +473,8 @@ class OperationDispatcher(
      * 077 G1: [first] read again with fewer rows when it is over the budget for an agent's concise read, the way the service pages
      * (its cursor stays exact); the answer says how many rows that left out and how to read on. [json] is the answer as JSON.
      */
-    private suspend fun <P> fitRead(c: Call, op: String, limit: Int, first: P, read: suspend (Int) -> P, rows: (P) -> Int, json: (P) -> JsonObject, list: String, cursor: (P) -> String?, spec: io.yamsergey.dta.daemon.answers.AnswerFit.Spec): JsonObject {
-        val budget = (if (c.form == AnswerForm.CONCISE) io.yamsergey.dta.daemon.answers.AnswerFit.BUDGET else io.yamsergey.dta.daemon.answers.AnswerFit.BOUND_BUDGET) - io.yamsergey.dta.daemon.answers.AnswerFit.ENVELOPE
+    private suspend fun <P> fitRead(c: Call, op: String, limit: Int, first: P, read: suspend (Int) -> P, rows: (P) -> Int, json: (P) -> JsonObject, list: String, cursor: (P) -> String?, spec: io.yamsergey.dta.protocol.answers.AnswerFit.Spec): JsonObject {
+        val budget = (if (c.form == AnswerForm.CONCISE) io.yamsergey.dta.protocol.answers.AnswerFit.BUDGET else io.yamsergey.dta.protocol.answers.AnswerFit.BOUND_BUDGET) - io.yamsergey.dta.protocol.answers.AnswerFit.ENVELOPE
         fun bytes(o: JsonObject) = DtaJson.encodeToString(JsonObject.serializer(), o).toByteArray(Charsets.UTF_8).size
         var page = first
         var out = json(first)
@@ -487,11 +487,11 @@ class OperationDispatcher(
         }
         val left = rows(first) - rows(page)
         // A reduced page read again states everything after it itself (its own limit); the statement is not made twice.
-        return if (left <= 0 || out.containsKey("omitted")) out else io.yamsergey.dta.daemon.answers.AnswerFit.statement(op, out, listOf(io.yamsergey.dta.daemon.answers.AnswerFit.Left(list, left, rows(first), cursor(page))), spec)
+        return if (left <= 0 || out.containsKey("omitted")) out else io.yamsergey.dta.protocol.answers.AnswerFit.statement(op, out, listOf(io.yamsergey.dta.protocol.answers.AnswerFit.Left(list, left, rows(first), cursor(page))), spec)
     }
 
-    private val eventsSpec = io.yamsergey.dta.daemon.answers.AnswerFit.Spec(listOf("events"), "kinds, sources or sinceMs, a smaller limit, or compact", cursorParam = "since")
-    private val sequenceSpec = io.yamsergey.dta.daemon.answers.AnswerFit.Spec(listOf("steps"), "sinceMs, q, kinds or a smaller limit", keepTail = true)
+    private val eventsSpec = io.yamsergey.dta.protocol.answers.AnswerFit.Spec(listOf("events"), "kinds, sources or sinceMs, a smaller limit, or compact", cursorParam = "since")
+    private val sequenceSpec = io.yamsergey.dta.protocol.answers.AnswerFit.Spec(listOf("steps"), "sinceMs, q, kinds or a smaller limit", keepTail = true)
 
     /** 077: a file target takes the whole range from the cursor, not one page; compact is one line per event; an agent's concise page fits the budget. */
     private suspend fun timelineEvents(c: Call): JsonElement {
@@ -519,7 +519,7 @@ class OperationDispatcher(
             timelineFields(encode(io.yamsergey.dta.protocol.timeline.TimelinePage.serializer(), timelineShaped(p, compact, null)) as JsonObject, fields).let { o ->
                 // D-261 (X: no silent cut): a page that stopped at its limit says how many events come after it and where to read on.
                 val more = p.moreCount ?: 0
-                if (more > 0) io.yamsergey.dta.daemon.answers.AnswerFit.statement("timeline.events", o, listOf(io.yamsergey.dta.daemon.answers.AnswerFit.Left(if (compact) "lines" else "events", more, (if (compact) p.lines?.size ?: 0 else p.events.size) + more, p.next)), eventsSpec) else o
+                if (more > 0) io.yamsergey.dta.protocol.answers.AnswerFit.statement("timeline.events", o, listOf(io.yamsergey.dta.protocol.answers.AnswerFit.Left(if (compact) "lines" else "events", more, (if (compact) p.lines?.size ?: 0 else p.events.size) + more, p.next)), eventsSpec) else o
             }
         val first = read(n)
         if (c.form != io.yamsergey.dta.protocol.answers.AnswerForm.CONCISE && !c.bounded) return json(first)
@@ -545,7 +545,7 @@ class OperationDispatcher(
                 io.yamsergey.dta.daemon.timeline.TimelineFields.steps(encode(io.yamsergey.dta.protocol.timeline.SequencePage.serializer(), p) as JsonObject, fields).let { o ->
                     // D-261: the rows the limit cut (the oldest) are stated with their count.
                     val left = p.matched - p.steps.size
-                    if (p.file == null && left > 0) io.yamsergey.dta.daemon.answers.AnswerFit.statement("timeline.sequence", o, listOf(io.yamsergey.dta.daemon.answers.AnswerFit.Left("steps", left, p.matched, null)), sequenceSpec) else o
+                    if (p.file == null && left > 0) io.yamsergey.dta.protocol.answers.AnswerFit.statement("timeline.sequence", o, listOf(io.yamsergey.dta.protocol.answers.AnswerFit.Left("steps", left, p.matched, null)), sequenceSpec) else o
                 }
             if (file != null) {
                 encode(io.yamsergey.dta.protocol.timeline.SequencePage.serializer(), sequenceToFile(read(Int.MAX_VALUE), file, c))
@@ -935,7 +935,7 @@ class OperationDispatcher(
 
     companion object {
         private fun spec(vararg keys: String, narrowing: String? = null, param: String? = null, field: String? = null, cursor: ((JsonObject, String, List<JsonElement>) -> String?)? = null) =
-            io.yamsergey.dta.daemon.answers.AnswerFit.Spec(keys.toList(), narrowing, cursorParam = param, cursor = cursor, cursorField = field)
+            io.yamsergey.dta.protocol.answers.AnswerFit.Spec(keys.toList(), narrowing, cursorParam = param, cursor = cursor, cursorField = field)
 
         /** The most rows of one `data.db.query` page (G1); a file takes the whole result [DB_FILE_PAGE] rows at a time. */
         const val DB_MAX_PAGE = 1000
@@ -961,24 +961,20 @@ class OperationDispatcher(
             "runtime.heap.fields" to Triple("fields", "fields", "fieldList"),
         )
 
-        private val DI = io.yamsergey.dta.daemon.answers.AnswerFit.Spec(
+        private val DI = io.yamsergey.dta.protocol.answers.AnswerFit.Spec(
             listOf("bindings"), "filter by a graph name or a type, or open one binding with binding=<id> (what it depends on and what uses it)",
         )
 
-        private val ROWS = io.yamsergey.dta.daemon.answers.AnswerFit.Spec(
+        private val ROWS = io.yamsergey.dta.protocol.answers.AnswerFit.Spec(
             listOf("rows"), "a smaller limit, fewer columns, a where clause", cursorParam = "offset",
             cursor = { a, _, kept -> (((a["offset"] as? JsonPrimitive)?.longOrNull ?: 0L) + kept.size).toString() },
         )
 
         /** A network page's rows: cut with their per-row maps, and read on with `before` = the last row kept (D-049, 071 FR-003). */
-        private fun pageSpec() = io.yamsergey.dta.daemon.answers.AnswerFit.Spec(
-            listOf("entries"), "narrow the filters or the query line, or a smaller limit", cursorParam = "before", cursorField = "next",
-            cursor = { _, _, kept -> ((kept.lastOrNull() as? JsonObject)?.get("id") as? JsonPrimitive)?.content },
-            byRow = listOf("archived", "hits", "matches", "fields"), ownFile = true,
-        )
+        private fun pageSpec() = io.yamsergey.dta.protocol.answers.AnswerFit.networkPage()
 
         /** 077 G1: the operations whose answer is a list (or lists) cut to the budget for an agent, and written whole to `output`. */
-        private val FITS: Map<String, io.yamsergey.dta.daemon.answers.AnswerFit.Spec> = mapOf(
+        private val FITS: Map<String, io.yamsergey.dta.protocol.answers.AnswerFit.Spec> = mapOf(
             "data.list" to spec("stores"),
             "data.db.schema" to spec("objects"),
             "data.prefs.read" to spec("entries"),
@@ -986,8 +982,8 @@ class OperationDispatcher(
             "data.files.list" to spec("entries", narrowing = "path names a smaller folder", param = "offset") { a, _, kept ->
                 ((a["offset"] as? JsonPrimitive)?.longOrNull ?: 0L).plus(kept.size).toString()
             },
-            "runtime.viewmodels" to io.yamsergey.dta.daemon.answers.AnswerFit.Spec(listOf("viewModels"), "filter by a class name, or open one with runtime.viewmodel (part=<id>)", ownFile = true),
-            "runtime.heap.fields" to io.yamsergey.dta.daemon.answers.AnswerFit.Spec(
+            "runtime.viewmodels" to io.yamsergey.dta.protocol.answers.AnswerFit.Spec(listOf("viewModels"), "filter by a class name, or open one with runtime.viewmodel (part=<id>)", ownFile = true),
+            "runtime.heap.fields" to io.yamsergey.dta.protocol.answers.AnswerFit.Spec(
                 listOf("fieldList"), "open one field's object with its id (runtime.heap.fields instance=<ref>)", cursorParam = "offset",
                 cursor = { a, _, kept -> (((a["fields"] as? JsonObject)?.get("offset") as? JsonPrimitive)?.longOrNull ?: 0L).plus(kept.size).toString() },
                 // D-262: the elements of an array past the page's cap (1000), stated with the ones cut for the budget.
@@ -1005,7 +1001,7 @@ class OperationDispatcher(
             "state.graph" to spec("nodes", "transitions", narrowing = "facets, fewer facets give coarser states, or minHoldMs"),
             "state.path" to spec("steps", narrowing = "facets"),
             "timeline.causes" to spec("nodes", "links", narrowing = "a smaller depth"),
-            "runtime.heap.instances" to io.yamsergey.dta.daemon.answers.AnswerFit.Spec(
+            "runtime.heap.instances" to io.yamsergey.dta.protocol.answers.AnswerFit.Spec(
                 listOf("instances"), "a smaller limit, or the exact class", cursorParam = "offset", ownFile = true,
                 cursor = { a, _, kept -> (((a["offset"] as? JsonPrimitive)?.longOrNull ?: 0L) + kept.size).toString() },
                 // D-261, D-264: the instances of the class after this page (the page's own limit) are their own entry (`more`); the page's cut for the budget is `items`.
@@ -1104,12 +1100,12 @@ class OperationDispatcher(
             val answer = encode(io.yamsergey.dta.protocol.data.QueryPage.serializer(), shown)
             val withInfo = (info?.let { withRedaction(answer, it) } ?: answer) as JsonObject
             if (c.form != AnswerForm.CONCISE && !c.bounded) return withInfo
-            val fitted = io.yamsergey.dta.daemon.answers.AnswerFit.fit("data.db.query", withInfo, ROWS, if (c.form == AnswerForm.CONCISE) io.yamsergey.dta.daemon.answers.AnswerFit.BUDGET else io.yamsergey.dta.daemon.answers.AnswerFit.BOUND_BUDGET)
+            val fitted = io.yamsergey.dta.protocol.answers.AnswerFit.fit("data.db.query", withInfo, ROWS, if (c.form == AnswerForm.CONCISE) io.yamsergey.dta.protocol.answers.AnswerFit.BUDGET else io.yamsergey.dta.protocol.answers.AnswerFit.BOUND_BUDGET)
             // A page that fits still says that the result goes on, and where.
             val left = (shown.total ?: 0) - shown.offset - shown.rows.size
             if (fitted !== withInfo || left <= 0) return fitted
-            return io.yamsergey.dta.daemon.answers.AnswerFit.statement(
-                "data.db.query", fitted, listOf(io.yamsergey.dta.daemon.answers.AnswerFit.Left("rows", left, shown.total!! - shown.offset, (shown.offset + shown.rows.size).toString())), ROWS,
+            return io.yamsergey.dta.protocol.answers.AnswerFit.statement(
+                "data.db.query", fitted, listOf(io.yamsergey.dta.protocol.answers.AnswerFit.Left("rows", left, shown.total!! - shown.offset, (shown.offset + shown.rows.size).toString())), ROWS,
             )
         }
         val start = c.long("offset")?.toInt() ?: 0
@@ -1163,7 +1159,7 @@ class OperationDispatcher(
                         answer + ("omitted" to JsonArray(listOf(DtaJson.encodeToJsonElement(io.yamsergey.dta.protocol.answers.OmittedItem.serializer(), io.yamsergey.dta.protocol.answers.OmittedItem.items((head.sizeBytes - (head.text?.toByteArray()?.size ?: 0)).toInt(), null, "bytes"))))) +
                             ("how" to JsonPrimitive("data.files.read shows the first ${head.text?.toByteArray()?.size} of ${head.sizeBytes} bytes of $path: give output=<file> to save the whole file on this machine")),
                     )
-                    if (DtaJson.encodeToString(JsonObject.serializer(), said).toByteArray().size <= (if (c.form == AnswerForm.CONCISE) io.yamsergey.dta.daemon.answers.AnswerFit.BUDGET else io.yamsergey.dta.daemon.answers.AnswerFit.BOUND_BUDGET) - io.yamsergey.dta.daemon.answers.AnswerFit.ENVELOPE || keep < 1024) return said
+                    if (DtaJson.encodeToString(JsonObject.serializer(), said).toByteArray().size <= (if (c.form == AnswerForm.CONCISE) io.yamsergey.dta.protocol.answers.AnswerFit.BUDGET else io.yamsergey.dta.protocol.answers.AnswerFit.BOUND_BUDGET) - io.yamsergey.dta.protocol.answers.AnswerFit.ENVELOPE || keep < 1024) return said
                     keep /= 2
                 }
             }
@@ -1203,7 +1199,7 @@ class OperationDispatcher(
                 io.yamsergey.dta.daemon.answers.RowFields.pick(g as JsonObject, "bindings", fields, DI_FIELDS, setOf("id"), "a binding")
             })))
             // D-237: an agent's detailed report that does not fit the bound is the overview below (every binding one line, how to open one).
-            if (!c.bounded || DtaJson.encodeToString(JsonObject.serializer(), shown).toByteArray(Charsets.UTF_8).size <= io.yamsergey.dta.daemon.answers.AnswerFit.BOUND_BUDGET - io.yamsergey.dta.daemon.answers.AnswerFit.ENVELOPE) return shown
+            if (!c.bounded || DtaJson.encodeToString(JsonObject.serializer(), shown).toByteArray(Charsets.UTF_8).size <= io.yamsergey.dta.protocol.answers.AnswerFit.BOUND_BUDGET - io.yamsergey.dta.protocol.answers.AnswerFit.ENVELOPE) return shown
         }
         fun graphRef(g: io.yamsergey.dta.protocol.data.DiGraph) = buildJsonObject { put("framework", g.framework); put("name", g.name) }
         val graphs = JsonArray(report.graphs.map { g ->
@@ -1234,7 +1230,7 @@ class OperationDispatcher(
         val answer = buildJsonObject {
             put("graphs", graphs); put("bindings", lines); note?.let { put("note", it) }
         }
-        return io.yamsergey.dta.daemon.answers.AnswerFit.fit("runtime.di", answer, DI, if (c.form == AnswerForm.CONCISE) io.yamsergey.dta.daemon.answers.AnswerFit.BUDGET else io.yamsergey.dta.daemon.answers.AnswerFit.BOUND_BUDGET)
+        return io.yamsergey.dta.protocol.answers.AnswerFit.fit("runtime.di", answer, DI, if (c.form == AnswerForm.CONCISE) io.yamsergey.dta.protocol.answers.AnswerFit.BUDGET else io.yamsergey.dta.protocol.answers.AnswerFit.BOUND_BUDGET)
     }
 
     /** One binding in full, from the report: where it is, what it depends on and what depends on it (each as an id, type and kind to open next). */

@@ -1,8 +1,5 @@
-package io.yamsergey.dta.daemon.answers
+package io.yamsergey.dta.protocol.answers
 
-import io.yamsergey.dta.daemon.files.AnswerFile
-import io.yamsergey.dta.protocol.answers.FileTarget
-import io.yamsergey.dta.protocol.answers.OmittedItem
 import io.yamsergey.dta.protocol.rpc.DtaJson
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -21,7 +18,7 @@ import kotlinx.serialization.json.put
  */
 object AnswerFit {
     /** Half of the agent server's default bound, as the layout overview (R4). */
-    const val BUDGET = io.yamsergey.dta.daemon.layout.LayoutOverview.BUDGET
+    const val BUDGET = 32 * 1024
 
     /** A detailed answer to an agent is held to the bound's room (the layout's opening budget), not to half of it. */
     const val BOUND_BUDGET = io.yamsergey.dta.daemon.layout.LayoutOverview.OPEN_BUDGET
@@ -51,9 +48,16 @@ object AnswerFit {
         val ownFile: Boolean = false,
     )
 
+    /** A network page's rows: cut with their per-row maps, and read on with `before` = the last row kept (D-049, 071 FR-003). */
+    fun networkPage() = Spec(
+        listOf("entries"), "narrow the filters or the query line, or a smaller limit", cursorParam = "before", cursorField = "next",
+        cursor = { _, _, kept -> ((kept.lastOrNull() as? JsonObject)?.get("id") as? JsonPrimitive)?.content },
+        byRow = listOf("archived", "hits", "matches", "fields"), ownFile = true,
+    )
+
     private fun size(answer: JsonObject) = DtaJson.encodeToString(JsonObject.serializer(), answer).toByteArray(Charsets.UTF_8).size
 
-    private fun itemsOf(e: JsonElement?): List<JsonElement> = when (e) {
+    fun itemsOf(e: JsonElement?): List<JsonElement> = when (e) {
         is JsonArray -> e.toList()
         is JsonObject -> e.entries.map { (k, v) -> JsonObject(mapOf("key" to JsonPrimitive(k), "value" to v)) }
         else -> emptyList()
@@ -135,16 +139,6 @@ object AnswerFit {
         val kept = itemsOf(answer[key])
         val c = spec.cursor?.invoke(base, key, kept) ?: return emptyMap()
         return mapOf(key to c)
-    }
-
-    /** The whole answer as JSON Lines: a header line (everything but the lists), then one line per item (`{"<list>": item}` when there are several lists). */
-    fun write(files: AnswerFile, path: String?, op: String, header: JsonObject, answer: JsonObject, spec: Spec): FileTarget {
-        val lists = spec.keys.filter { answer[it] != null }
-        val head = JsonObject(header + answer.filterKeys { it !in lists })
-        val items = lists.asSequence().flatMap { key ->
-            itemsOf(answer[key]).asSequence().map { item -> if (lists.size == 1) item else JsonObject(mapOf(key to item)) }
-        }
-        return files.writeLines(path, op, head, items)
     }
 
     /** What an operation with `output` answers: where the whole answer went, and what else the answer says besides its lists. */

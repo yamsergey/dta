@@ -21,7 +21,7 @@ import java.util.IdentityHashMap
  */
 object LayoutOverview {
     /** Half of the agent server's default bound (R4); the same for the command line's text. */
-    const val BUDGET = 32 * 1024
+    const val BUDGET = io.yamsergey.dta.protocol.answers.AnswerFit.BUDGET
 
     /** The rest of the answer around the tree (the selection statement, the screen, the capture's statements). */
     private const val ENVELOPE = 1024
