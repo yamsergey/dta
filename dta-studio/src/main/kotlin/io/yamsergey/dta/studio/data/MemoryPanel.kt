@@ -288,6 +288,8 @@ class MemoryPanel(
         table.selectionModel.addListSelectionListener { if (!it.valueIsAdjusting) tableModel.rows.getOrNull(table.selectedRow)?.let { r -> showInstances(r.className) } }
         instanceList.addListSelectionListener {
             val r = instanceList.selectedValue
+            // D-284 (074 FR-009): fields are read on request only; what an earlier selection read is not this instance's.
+            clearFields()
             readFields.isEnabled = r != null
             readFields.text = r?.let { "Read fields of ${it.label}" } ?: "Read fields"
             instanceLink.isVisible = r?.linkText != null
@@ -458,7 +460,7 @@ class MemoryPanel(
                     instanceHeader.text = MemoryRows.instanceHeader(a)
                     instanceSummary.text = MemoryRows.instanceSummary(a)
                     instanceModel.clear(); MemoryRows.instanceRows(a).forEach(instanceModel::addElement)
-                    fieldsScroll.isVisible = false
+                    clearFields()
                     instancesPanel().isVisible = true
                     splitter.revalidate()
                 }, { say(MemoryRows.refusal(it)) })
@@ -466,12 +468,14 @@ class MemoryPanel(
         }
     }
 
+    private fun clearFields() { fieldsText.text = ""; fieldsScroll.isVisible = false; splitter.revalidate() }
+
     private fun readSelectedFields() {
         val r = instanceList.selectedValue ?: return
         scope.launch {
             val result = runCatching { decode(HeapFieldsAnswer.serializer(), call("runtime.heap.fields", JsonObject(mapOf("instance" to JsonPrimitive(r.id), "values" to JsonPrimitive(true))))) }
             ui.invoke(Runnable {
-                result.fold({ a -> fieldsText.text = HeapText.fields(a); fieldsText.caretPosition = 0; fieldsScroll.isVisible = true; splitter.revalidate() }, { say(MemoryRows.refusal(it)) })
+                result.fold({ a -> if (instanceList.selectedValue?.id != r.id) return@fold; fieldsText.text = HeapText.fields(a); fieldsText.caretPosition = 0; fieldsScroll.isVisible = true; splitter.revalidate() }, { say(MemoryRows.refusal(it)) })
             })
         }
     }
