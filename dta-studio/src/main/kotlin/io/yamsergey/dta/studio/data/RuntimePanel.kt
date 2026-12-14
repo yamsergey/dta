@@ -25,6 +25,7 @@ import io.yamsergey.dta.protocol.data.NavigationState
 import io.yamsergey.dta.protocol.data.RuntimeActivities
 import io.yamsergey.dta.protocol.data.ThreadList
 import io.yamsergey.dta.protocol.data.ViewModelInfo
+import io.yamsergey.dta.protocol.data.ViewModelPart
 import io.yamsergey.dta.protocol.data.ViewModelList
 import io.yamsergey.dta.protocol.rpc.DtaJson
 import io.yamsergey.dta.studio.ui.JsonValueView
@@ -89,7 +90,7 @@ class RuntimePanel(
         override fun getRowCount() = rows?.rows?.size ?: 0
         override fun getColumnCount() = 3
         override fun getColumnName(column: Int) = listOf("Property", "Kind", "Value")[column]
-        override fun getValueAt(row: Int, column: Int): Any = rows!!.rows[row].let { listOf((if (it.editable) "✎ " else "") + it.label, it.kind, it.preview)[column] }
+        override fun getValueAt(row: Int, column: Int): Any = rows!!.rows[row].let { listOf((if (it.editable) "✎ " else "") + it.label, it.kind, rows!!.preview(row))[column] }
         // In the cell only a short scalar (its preview is the whole value); the rest in the viewer below (031).
         override fun isCellEditable(row: Int, column: Int) = column == 2 && rows!!.rows[row].let { it.editable && !rows!!.structured(row) && it.preview == it.value }
         override fun setValueAt(value: Any?, row: Int, column: Int) {
@@ -384,13 +385,38 @@ class RuntimePanel(
         val i = propsTable.selectedRow
         if (i < 0 || i >= r.rows.size) return valueView.show("All properties of ${vm.className.substringAfterLast('.')}", r.whole(), structured = true)
         val label = r.rows[i].label
-        valueView.show(r.header(i), r.pretty(i), r.structured(i), onApply = if (!r.rows[i].editable) null else { text ->
+        valueView.show(r.header(i), r.pretty(i), r.structured(i), paged = r.paged(i), onRead = { cut -> readMore(r, i, cut) }, onApply = if (!r.rows[i].editable) null else { text ->
             runCatching { r.edit(i, text) }.fold(
                 { (op, params) -> write(op, JsonObject(params.mapValues { JsonPrimitive(it.value) })) { reloadViewModels(vm.id, label) } },
                 { valueView.refuse(it.message ?: "not JSON") },
             )
         })
     }
+
+    /** D-270: reads the next page of a cut list of row [i] (the [cutIndex]th of its cuts); the viewer keeps the items it has. */
+    private fun readMore(r: PropertyRows, i: Int, cutIndex: Int) {
+        val paged = r.paged(i) ?: return
+        val segments = paged.cuts.getOrNull(cutIndex)?.segments ?: return
+        val request = paged.begin(cutIndex)
+        showing(r, i)?.let { valueView.refresh(r.header(i), r.pretty(i)) }
+        scope.launch {
+            val params = JsonObject(mapOf(
+                "part" to JsonPrimitive(request.part), "offset" to JsonPrimitive(request.offset), "limit" to JsonPrimitive(request.limit), "depth" to JsonPrimitive(PAGE_DEPTH),
+            ))
+            val result = runCatching { kotlinx.coroutines.withTimeout(READ_TIMEOUT_MS) { decode(ViewModelPart.serializer(), call("runtime.viewmodel", params)) } }
+            ui.invoke(Runnable {
+                val at = paged.cuts.indexOfFirst { it.segments == segments }
+                if (at >= 0) result.fold(
+                    { answer -> paged.applied(at, answer) },
+                    { e -> paged.failed(at, if (e is kotlinx.coroutines.TimeoutCancellationException) "the app did not answer in ${READ_TIMEOUT_MS / 1000} s" else e.message ?: e.javaClass.simpleName) },
+                )
+                showing(r, i)?.let { valueView.refresh(r.header(i), r.pretty(i)) }
+            })
+        }
+    }
+
+    /** [r]'s row [i] when it is the value the viewer shows now (the person may have chosen another meanwhile). */
+    private fun showing(r: PropertyRows, i: Int): Unit? = if (rows === r && propsTable.selectedRow == i) Unit else null
 
     private fun reloadViewModels(selectId: String?, selectRow: String? = null) {
         scope.launch {
@@ -469,6 +495,10 @@ class RuntimePanel(
         /** D-122: how often and how many times a just-connected app is read while its answers still change. */
         private const val SETTLE_EVERY_MS = 700L
         private const val SETTLE_MAX_READS = 10
+
+        /** D-270: how long one page read may take, and how deep the items of a page are rendered. */
+        private const val READ_TIMEOUT_MS = 10_000L
+        private const val PAGE_DEPTH = 4
         private const val EMPTY = "empty"
 
         /** D-278: the chooser is on the left when wide and a combo box above when narrow, so the sentence names no side. */

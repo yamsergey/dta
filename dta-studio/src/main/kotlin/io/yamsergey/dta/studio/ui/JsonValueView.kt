@@ -28,6 +28,10 @@ class JsonValueView(project: Project) : JPanel(BorderLayout()) {
     private val content = JPanel(BorderLayout())
     private val editor = BodyEditor(project)
     private val error = JBLabel().apply { foreground = JBColor.RED }
+    /** D-270: at the right of the Copy / Expand all / Collapse all row, how much of a cut list is shown and how to read on. */
+    private val aside = JPanel(FlowLayout(FlowLayout.RIGHT, JBUI.scale(4), 0)).apply { border = JBUI.Borders.empty(2, 0, 2, 12) }
+    private var paged: io.yamsergey.dta.present.data.PagedValue? = null
+    private var onRead: (Int) -> Unit = {}
 
     private var text = ""
     private var structured = false
@@ -46,7 +50,10 @@ class JsonValueView(project: Project) : JPanel(BorderLayout()) {
             add(modes, BorderLayout.EAST)
         }, BorderLayout.NORTH)
         add(JPanel(BorderLayout()).apply {
-            add(actions.apply { border = JBUI.Borders.empty(2, 0) }, BorderLayout.NORTH)
+            add(JPanel(BorderLayout()).apply {
+                add(actions.apply { border = JBUI.Borders.empty(2, 0) }, BorderLayout.CENTER)
+                add(aside, BorderLayout.EAST)
+            }, BorderLayout.NORTH)
             add(content, BorderLayout.CENTER)
         }, BorderLayout.CENTER)
     }
@@ -55,7 +62,13 @@ class JsonValueView(project: Project) : JPanel(BorderLayout()) {
      * Shows [pretty] (indented JSON) titled [header]; [structured] adds the Tree mode;
      * [onApply], when given, makes it editable: it hears the edited text after Apply.
      */
-    fun show(header: String, pretty: String, structured: Boolean, onApply: ((String) -> Unit)? = null) {
+    fun show(
+        header: String, pretty: String, structured: Boolean, onApply: ((String) -> Unit)? = null,
+        /** D-270: a list or map the app cut at 200 items; [onRead] hears the index (in its cuts) of the one to read on. */
+        paged: io.yamsergey.dta.present.data.PagedValue? = null, onRead: (Int) -> Unit = {},
+    ) {
+        this.paged = paged
+        this.onRead = onRead
         title.text = header
         text = pretty
         this.structured = structured
@@ -66,6 +79,61 @@ class JsonValueView(project: Project) : JPanel(BorderLayout()) {
         selectedPath = null
         if (!structured) mode = Mode.FORMATTED
         rebuild()
+    }
+
+    /**
+     * D-270: the same value with a page read on (or a read begun or failed): the text and header follow, the tree keeps
+     * its open nodes and selection.
+     */
+    fun refresh(header: String, pretty: String) {
+        title.text = header
+        if (pretty == text) {
+            tree?.refreshMore()
+            renderAside()
+            return
+        }
+        text = pretty
+        val open = tree?.expandedPaths()
+        tree = null
+        graph = null
+        render()
+        open?.let { tree?.expandPaths(it) }
+    }
+
+    /** What the Formatted aside says ("200 of 500 · Show next 200"); empty when nothing is cut. */
+    internal val asideLine: String get() = asideTexts().let { (a, b) -> if (a == null) "" else listOfNotNull(a, b).joinToString(" · ") }
+
+    /** The text the viewer shows (Formatted). */
+    internal val shownText: String get() = text
+
+    /** What the tree's "more" rows read, in order. */
+    internal val moreRows: List<String> get() = if (mode == Mode.TREE) tree?.moreRows.orEmpty() else emptyList()
+
+    /** Presses the [i]th "more" row of the tree, or the Formatted aside's action, as a click does. */
+    internal fun pressMore(i: Int) {
+        if (mode == Mode.TREE) tree?.pressMore(i) else paged?.cuts?.firstOrNull()?.takeIf { !it.loading }?.let { onRead(0) }
+    }
+
+    private fun asideTexts(): Pair<String?, String?> {
+        val c = paged?.cuts?.firstOrNull()
+        if (c == null || mode != Mode.FORMATTED || editing) return null to null
+        return when {
+            c.loading -> c.loadingText to null
+            c.error != null -> c.errorText to c.errorAction
+            else -> "${c.read} of ${c.total}" to c.actionText
+        }
+    }
+
+    private fun renderAside() {
+        aside.removeAll()
+        val (text, action) = asideTexts()
+        if (text != null) {
+            aside.add(JBLabel(text + if (action != null) " ·" else "").apply { foreground = if (paged?.cuts?.firstOrNull()?.error != null) JBColor.RED else JBColor.GRAY })
+            action?.let { aside.add(ActionLink(it) { onRead(0) }) }
+        }
+        aside.isVisible = aside.componentCount > 0
+        aside.revalidate()
+        aside.repaint()
     }
 
     /** Edit in place (the Formatted editor becomes writable); nothing when the value is read-only. */
@@ -131,7 +199,7 @@ class JsonValueView(project: Project) : JPanel(BorderLayout()) {
                 setContent(editor)
             }
             Mode.TREE -> {
-                val t = tree ?: DataTrees.json(text)?.let { root -> BodyTree(root) { selectedPath = it } }?.also { tree = it }
+                val t = tree ?: DataTrees.json(text)?.let { root -> BodyTree(root, paged, onRead) { selectedPath = it } }?.also { tree = it }
                 if (t == null) { mode = Mode.FORMATTED; return render() }
                 selectedPath?.let(t::select)
                 actions.add(ActionLink("Expand all") { t.expandAll(true) })
@@ -146,6 +214,7 @@ class JsonValueView(project: Project) : JPanel(BorderLayout()) {
                 setContent(g)
             }
         }
+        renderAside()
         actions.isVisible = actions.componentCount > 0
         actions.revalidate()
         actions.repaint()

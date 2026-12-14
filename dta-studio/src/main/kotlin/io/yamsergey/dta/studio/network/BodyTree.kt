@@ -33,12 +33,22 @@ import javax.swing.tree.TreePath
  * it, counts on objects, arrays and elements; copy a value or its path; type to search.
  * [onSelect] hears the selected node's path (the graph follows it).
  */
-class BodyTree(root: DataNode, private val onSelect: (String) -> Unit) : JPanel(BorderLayout()) {
+class BodyTree(
+    root: DataNode,
+    /** D-270: the lists the app cut; each ends with a row that reads the next page ([onMore] hears its index in [PagedValue.cuts]). */
+    private val paged: io.yamsergey.dta.present.data.PagedValue? = null,
+    private val onMore: (Int) -> Unit = {},
+    private val onSelect: (String) -> Unit,
+) : JPanel(BorderLayout()) {
+    /** The row after the last item read of a cut list: "300 more · Show next 200", "Reading items 200–399…", or the reason and "Try again". */
+    class MoreRow(val segments: List<String>)
+
     private val nodes = HashMap<String, DefaultMutableTreeNode>()
-    private val tree = Tree(DefaultTreeModel(build(root))).apply {
+    private val moreNodes = ArrayList<DefaultMutableTreeNode>()
+    private val tree = Tree(DefaultTreeModel(build(root).also { addMoreRows(it) })).apply {
         isRootVisible = true
         showsRootHandles = true
-        cellRenderer = Renderer()
+        cellRenderer = Renderer { row -> paged?.cuts?.firstOrNull { it.segments == row.segments } }
     }
     private var quiet = false
 
@@ -47,6 +57,13 @@ class BodyTree(root: DataNode, private val onSelect: (String) -> Unit) : JPanel(
         // The root and its members open; the rest on demand.
         tree.expandPath(TreePath((tree.model.root as DefaultMutableTreeNode).path))
         TreeUIHelper.getInstance().installTreeSpeedSearch(tree)
+        tree.addMouseListener(object : java.awt.event.MouseAdapter() {
+            override fun mouseClicked(e: java.awt.event.MouseEvent) {
+                val node = (tree.getPathForLocation(e.x, e.y)?.lastPathComponent as? DefaultMutableTreeNode) ?: return
+                if (node.userObject is MoreRow) press(node)
+            }
+        })
+        tree.registerKeyboardAction({ (tree.lastSelectedPathComponent as? DefaultMutableTreeNode)?.takeIf { it.userObject is MoreRow }?.let(::press) }, KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, 0), JComponent.WHEN_FOCUSED)
         tree.addTreeSelectionListener { if (!quiet) selected()?.let { onSelect(it.path) } }
         val group = DefaultActionGroup(
             action("Copy Value") { it.copyValue },
@@ -73,6 +90,51 @@ class BodyTree(root: DataNode, private val onSelect: (String) -> Unit) : JPanel(
         if (expand) TreeUtil.expandAll(tree) else { TreeUtil.collapseAll(tree, 1) }
     }
 
+    private fun cutOf(node: DefaultMutableTreeNode): io.yamsergey.dta.present.data.PagedValue.Cut? =
+        (node.userObject as? MoreRow)?.let { row -> paged?.cuts?.firstOrNull { it.segments == row.segments } }
+
+    private fun press(node: DefaultMutableTreeNode) {
+        val cut = cutOf(node) ?: return
+        if (!cut.loading) onMore(paged!!.cuts.indexOf(cut))
+    }
+
+    /** What the rows read, in order ("300 more · Show next 200"); what tests and the robot read. */
+    val moreRows: List<String> get() = moreNodes.mapNotNull { n -> cutOf(n)?.let { rowText(it) } }
+
+    /** Presses the [i]th row, as a click on it does. */
+    fun pressMore(i: Int) { moreNodes.getOrNull(i)?.let(::press) }
+
+    /** A read started or failed: the rows show it (the items stay as they are). */
+    fun refreshMore() { moreNodes.forEach { (tree.model as DefaultTreeModel).nodeChanged(it) } }
+
+    /** The nodes opened, by path: a rebuilt tree (a page was merged) opens the same ones. */
+    fun expandedPaths(): Set<String> {
+        val rootPath = TreePath((tree.model.root as DefaultMutableTreeNode).path)
+        val open = tree.getExpandedDescendants(rootPath)?.toList().orEmpty()
+        return (open + rootPath).mapNotNull { ((it.lastPathComponent as? DefaultMutableTreeNode)?.userObject as? DataNode)?.path }.toSet()
+    }
+
+    fun expandPaths(paths: Set<String>) {
+        paths.forEach { p -> nodes[p]?.let { tree.expandPath(TreePath(it.path)) } }
+    }
+
+    private fun addMoreRows(rootNode: DefaultMutableTreeNode) {
+        paged?.cuts?.forEach { cut ->
+            var at: DefaultMutableTreeNode? = rootNode
+            for (segment in cut.segments) {
+                val data = at?.userObject as? DataNode ?: break
+                at = when (data.kind) {
+                    NodeKind.ARRAY -> segment.toIntOrNull()?.let { i -> (0 until at.childCount).map { at.getChildAt(it) as DefaultMutableTreeNode }.filter { it.userObject is DataNode }.getOrNull(i) }
+                    else -> (0 until at.childCount).map { at.getChildAt(it) as DefaultMutableTreeNode }.firstOrNull { (it.userObject as? DataNode)?.key == segment }
+                }
+            }
+            val list = at?.takeIf { it.userObject is DataNode } ?: return@forEach
+            val row = DefaultMutableTreeNode(MoreRow(cut.segments))
+            list.add(row)
+            moreNodes += row
+        }
+    }
+
     private fun selected(): DataNode? = (tree.lastSelectedPathComponent as? DefaultMutableTreeNode)?.userObject as? DataNode
 
     private fun copy(what: (DataNode) -> String) {
@@ -90,8 +152,17 @@ class BodyTree(root: DataNode, private val onSelect: (String) -> Unit) : JPanel(
         node.children.forEach { t.add(build(it)) }
     }
 
-    private class Renderer : ColoredTreeCellRenderer() {
+    private class Renderer(private val cutOf: (MoreRow) -> io.yamsergey.dta.present.data.PagedValue.Cut?) : ColoredTreeCellRenderer() {
         override fun customizeCellRenderer(tree: JTree, value: Any?, selected: Boolean, expanded: Boolean, leaf: Boolean, row: Int, hasFocus: Boolean) {
+            ((value as? DefaultMutableTreeNode)?.userObject as? MoreRow)?.let { m ->
+                val cut = cutOf(m) ?: return
+                when {
+                    cut.loading -> append(cut.loadingText, SimpleTextAttributes.GRAYED_ATTRIBUTES)
+                    cut.error != null -> { append(cut.errorText, SimpleTextAttributes.ERROR_ATTRIBUTES); append(" · ", SimpleTextAttributes.GRAYED_ATTRIBUTES); append(cut.errorAction, SimpleTextAttributes.LINK_ATTRIBUTES) }
+                    else -> { append(cut.moreText, SimpleTextAttributes.GRAYED_ATTRIBUTES); append(" · ", SimpleTextAttributes.GRAYED_ATTRIBUTES); append(cut.actionText, SimpleTextAttributes.LINK_ATTRIBUTES) }
+                }
+                return
+            }
             val node = (value as? DefaultMutableTreeNode)?.userObject as? DataNode ?: return
             append(node.title, attributes(if (node.kind == NodeKind.ELEMENT) DefaultLanguageHighlighterColors.MARKUP_TAG else DefaultLanguageHighlighterColors.INSTANCE_FIELD))
             if (node.container) {
@@ -105,6 +176,13 @@ class BodyTree(root: DataNode, private val onSelect: (String) -> Unit) : JPanel(
     }
 
     companion object {
+        /** A "more" row as text: what it says and its action. */
+        fun rowText(cut: io.yamsergey.dta.present.data.PagedValue.Cut): String = when {
+            cut.loading -> cut.loadingText
+            cut.error != null -> "${cut.errorText} · ${cut.errorAction}"
+            else -> "${cut.moreText} · ${cut.actionText}"
+        }
+
         fun valueKey(kind: NodeKind): TextAttributesKey = when (kind) {
             NodeKind.STRING, NodeKind.ATTRIBUTE -> DefaultLanguageHighlighterColors.STRING
             NodeKind.NUMBER -> DefaultLanguageHighlighterColors.NUMBER
