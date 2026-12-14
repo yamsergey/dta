@@ -100,6 +100,38 @@ class ValuesTest {
         assertTrue("nested deeper than 2" in deep!!, deep)
     }
 
+    /** D-270: the cap of 200 items is a page; every cut list says where it is, how many it has and how many are left. */
+    data class Order(val id: Int)
+    data class Shop(val name: String, val products: List<Order>, val tags: Map<String, Int>)
+
+    @Test
+    fun `every cut list or map is named with its path, its total and what was shown`() {
+        val shop = Shop("s", (1..500).map { Order(it) }, (1..250).associate { "k$it" to it })
+        val r = Values.renderCut(shop)
+        val lists = r.lists.associateBy { it.path.joinToString(".") }
+        assertEquals(setOf("products", "tags"), lists.keys)
+        assertEquals(500, lists.getValue("products").total)
+        assertEquals(Values.ITEMS, lists.getValue("products").shown)
+        assertEquals(250, lists.getValue("tags").total)
+        assertTrue(r.note!!.contains("200"), r.note)
+        val top = Values.renderCut((1..500).toList())
+        assertEquals(listOf(emptyList<String>()), top.lists.map { it.path })
+        assertEquals(emptyList(), Values.renderCut((1..Values.ITEMS).toList()).lists)
+    }
+
+    @Test
+    fun `a cut is stated as omitted items with the part that reads on and the offset`() {
+        val shop = Shop("s", (1..500).map { Order(it) }, emptyMap())
+        val (omitted, how) = ValueParts.cutStatement("vm1", listOf("shop"), Values.renderCut(shop).lists)
+        val one = omitted.single()
+        assertEquals("items", one.kind)
+        assertEquals(300, one.count)
+        assertEquals("200", one.next)
+        assertEquals("vm1/shop/products", one.part)
+        assertTrue("runtime.viewmodel part=vm1/shop/products offset=200 limit=200" in how!!, how)
+        assertEquals(null, ValueParts.cutStatement("vm1", listOf("x"), emptyList()).second)
+    }
+
     // --- 077 D1 (R8): short forms and parts ---
 
     data class Item(val id: Int, val name: String, val tags: List<String>)

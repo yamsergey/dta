@@ -164,6 +164,9 @@ data class HeapField(
     /** 077 FR-024: an object or array field is the referenced instance's id (open it with runtime.heap.fields) and class, not a copy. */
     val ref: Long? = null,
     @SerialName("class") val refClass: String? = null,
+    /** D-270: a list or map inside a copied [value] shows its first page only: how many are left (`count`), where (`list`), and [how]. */
+    val omitted: List<io.yamsergey.dta.protocol.answers.OmittedItem>? = null,
+    val how: String? = null,
 )
 
 @Serializable

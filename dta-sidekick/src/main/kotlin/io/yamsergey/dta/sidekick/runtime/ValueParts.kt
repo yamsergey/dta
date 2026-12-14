@@ -28,6 +28,21 @@ internal object ValueParts {
     private const val NESTED_ITEMS = 20
     private const val NESTED_TEXT = 200
 
+    /**
+     * D-270: the statement for the lists and maps [lists] of a property whose value is shown with only the first page of each: of what (the part that
+     * opens it), how many are left, the offset to read on at, and how. [property] is the path of the property below the ViewModel.
+     */
+    fun cutStatement(vmId: String, property: List<String>, lists: List<Values.CutList>): Pair<List<OmittedItem>, String?> {
+        if (lists.isEmpty()) return emptyList<OmittedItem>() to null
+        val omitted = lists.map { l ->
+            val path = property + l.path
+            OmittedItem(OmittedItem.ITEMS, count = l.total - l.shown, next = l.shown.toString(), part = part(vmId, path), list = path.joinToString("."))
+        }
+        val how = omitted.joinToString("; ") { "runtime.viewmodel part=${it.part} offset=${it.next} limit=${Values.ITEMS} reads the next page of ${it.list} (${it.count} left)" } +
+            "; or runtime.viewmodels output=<file> for the whole listing"
+        return omitted to how
+    }
+
     /** A one-line form; [hasValues] says it shows values (scalars), as opposed to types, counts and null. */
     data class Short(val text: String, val hasValues: Boolean)
 

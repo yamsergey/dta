@@ -355,6 +355,7 @@ class CatalogBoundTest {
             assertEquals(emptyList(), hits, "${case.label}: the bound cut or replaced the answer")
             assertTrue(out.text.toByteArray().size <= bound, "${case.label}: ${out.text.length} bytes")
             val answer = DtaJson.parseToJsonElement(out.text.substringBefore("\n\n"))
+            assertEquals(emptyList(), internalNames(answer), "${case.label}: a note or how names an internal parameter")
             assertFalse(out.text.contains("\"tooLarge\""), "${case.label}: tooLarge")
             if (case.leavesOut && !(masking && (case.op in maskedWhole || case.maskedFits))) assertEquals(emptyList(), statementMisses(answer, case.op), "${case.label}: left items out without a concrete statement")
         }
@@ -377,6 +378,7 @@ class CatalogBoundTest {
                 assertFalse(out.text.contains("\"tooLarge\""), "${case.label}: tooLarge")
                 assertTrue(out.text.toByteArray().size <= bound, "${case.label}: ${out.text.length} bytes")
                 val answer = DtaJson.parseToJsonElement(out.text.substringBefore("\n\n"))
+                assertEquals(emptyList(), internalNames(answer), "${case.label}: a note or how names an internal parameter")
                 if (case.leavesOut && case.op !in whollyFitDetailed && !(masking && (case.op in maskedWhole || case.maskedFits))) assertEquals(emptyList(), statementMisses(answer, case.op), "${case.label}: left items out without a concrete statement")
             }
         }
@@ -409,6 +411,15 @@ class CatalogBoundTest {
         val named = Regex("""([A-Za-z]+)=""").findAll(how).map { it.groupValues[1] }.toSet()
         if (named.none { it in params }) misses += "`how` names no parameter of $op ($params) in the form name=: '$how'"
         return misses
+    }
+
+    /** D-286: the words of a `note` or a `how` never name a parameter that starts with `_` (the connection's own plumbing, `_agentSession`). */
+    private fun internalNames(e: JsonElement): List<String> = when (e) {
+        is JsonObject -> e.flatMap { (k, v) ->
+            if ((k == "note" || k == "how") && v is JsonPrimitive && v.isString) Regex("""(^|[^A-Za-z0-9_])_[A-Za-z][A-Za-z0-9]*\s*[=:]""").findAll(v.content).map { it.value.trim() }.toList() else internalNames(v)
+        }
+        is JsonArray -> e.flatMap(::internalNames)
+        else -> emptyList()
     }
 
     private val pagedByLimit = setOf("network.list", "network.search", "links.list", "timeline.events")

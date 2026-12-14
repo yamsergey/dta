@@ -212,7 +212,7 @@ internal class Runtime(private val context: Context) {
         val vms = viewModelObjects() ?: return ViewModelList(emptyList(), listOf(DegradationMarker(NAME, "ViewModels cannot be found: ${LiveObjects.reason}")))
         val (keys, owners) = owners()
         return ViewModelList(vms.filter { filter == null || it.javaClass.name.contains(filter, ignoreCase = true) }.map { vm ->
-            val (props, saved) = properties(vm, if (concise) id(vm) else null)
+            val (props, saved) = properties(vm, if (concise) id(vm) else null, id(vm))
             ViewModelInfo(id(vm), vm.javaClass.name, keys[vm], owners[vm], props, saved)
         })
     }
@@ -226,7 +226,7 @@ internal class Runtime(private val context: Context) {
         val vmId = names.first()
         val vm = viewModel(vmId)
         if (names.size == 1) {
-            val (props, saved) = properties(vm, vmId)
+            val (props, saved) = properties(vm, vmId, vmId)
             val (keys, owners) = owners()
             val children = props + listOfNotNull(saved?.let {
                 PropertyInfo("savedState", "savedstate", "SavedStateHandle", null, false, name = "savedState", short = "SavedStateHandle (${it.size})", part = "$vmId/savedState")
@@ -343,7 +343,7 @@ internal class Runtime(private val context: Context) {
     }
 
     /** [conciseFor] is the ViewModel's id for the concise form (a line and a part per property, no value), null for the detailed one. */
-    private fun properties(vm: Any, conciseFor: String? = null): Pair<List<PropertyInfo>, List<PropertyInfo>?> {
+    private fun properties(vm: Any, conciseFor: String? = null, vmId: String = id(vm)): Pair<List<PropertyInfo>, List<PropertyInfo>?> {
         var saved: List<PropertyInfo>? = null
         val list = props(vm).mapNotNull { p ->
             val v = p.value
@@ -353,14 +353,16 @@ internal class Runtime(private val context: Context) {
                 val (kind, inner) = holder
                 val mutable = Values.isA(v.javaClass, MUTABLE[kind]!!)
                 // A value shown cut cannot be set whole (it would write the cut copy back): fields inside it by path still can.
-                val (json, cut) = Values.renderChecked(inner)
+                val rendered = Values.renderCut(inner)
+                val (json, cut) = rendered.json to rendered.note
+                val (omitted, how) = ValueParts.cutStatement(vmId, listOf(p.name), rendered.lists)
                 val note = when {
                     !mutable -> "read-only $kind"
                     cut != null -> "shown cut ($cut): set a field inside it by path (${p.name}.field), not the whole value"
                     else -> null
                 }
                 if (conciseFor != null) ValueParts.concise(conciseFor, p.name, kind, inner, editable = mutable && cut == null, note = note).copy(type = inner?.javaClass?.simpleName ?: "null")
-                else PropertyInfo(p.name, kind, inner?.javaClass?.simpleName ?: "null", json, mutable && cut == null, note, name = p.name)
+                else PropertyInfo(p.name, kind, inner?.javaClass?.simpleName ?: "null", json, mutable && cut == null, note, name = p.name, omitted = omitted.takeIf { it.isNotEmpty() }, how = how)
             } else if (Values.isReference(v)) {
                 PropertyInfo(
                     p.name, "reference", v!!.javaClass.simpleName.ifEmpty { v.javaClass.name },
@@ -370,10 +372,12 @@ internal class Runtime(private val context: Context) {
                 )
             } else {
                 val simple = v == null || v is Number || v is String || v is Boolean || v is Enum<*> || (Values.copyMethod(v.javaClass) != null)
-                val (json, cut) = Values.renderChecked(v)
+                val rendered = Values.renderCut(v)
+                val (json, cut) = rendered.json to rendered.note
+                val (omitted, how) = ValueParts.cutStatement(vmId, listOf(p.name), rendered.lists)
                 val editable = !Modifier.isFinal(p.field.modifiers) && simple && cut == null
                 if (conciseFor != null) ValueParts.concise(conciseFor, p.name, "field", v, editable = editable, note = cut?.let { "shown cut ($it)" }).copy(type = p.field.type.simpleName)
-                else PropertyInfo(p.name, "field", p.field.type.simpleName, json, editable, cut?.let { "shown cut ($it)" }, name = p.name)
+                else PropertyInfo(p.name, "field", p.field.type.simpleName, json, editable, cut?.let { "shown cut ($it)" }, name = p.name, omitted = omitted.takeIf { it.isNotEmpty() }, how = how)
             }
         }
         if (saved == null) handleOf(vm)?.let { saved = savedState(it, conciseFor) }

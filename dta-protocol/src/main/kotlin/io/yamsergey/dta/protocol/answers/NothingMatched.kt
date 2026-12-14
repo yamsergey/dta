@@ -1,0 +1,43 @@
+package io.yamsergey.dta.protocol.answers
+
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+
+/**
+ * 077 FR-002: what a call asked, for the note of an answer that found nothing. Never the plumbing (the connection's own parameters,
+ * anything starting with `_`), and, to an agent whose values are redacted (072: a redacted value never appears in any output), not the free text
+ * the caller typed (the query line, a url, a host, a body or header text, a pattern): those are named by field, "url: given, not shown", the
+ * query line with its number of words. The structured values (kinds, status, method, a flow, a class) stay named.
+ */
+object NothingMatched {
+    /** Parameters that say how to answer, not what was asked. */
+    private val ANSWER_SHAPE = setOf("device", "app", "output", "form", "fields", "limit", "before", "view", "archive", "archiveScope", "ignoreSavedFilters", "redact", "typos", "allRows", "order", "counts")
+
+    /** What the call asked, as `name=value` (a query line's words only when [redacted] is false), or `q: N words` when they are not shown. */
+    fun asked(params: JsonObject, redacted: Boolean): List<String> =
+        params.filterKeys { it !in ANSWER_SHAPE && !it.startsWith("_") }.map { (k, v) ->
+            val text = (v as? JsonPrimitive)?.content ?: v.toString()
+            when {
+                !redacted || k !in FREE_TEXT -> "$k=$text"
+                k == QUERY_LINE -> "q: ${words(text)} word${if (words(text) == 1) "" else "s"}, not shown"
+                else -> "$k: given, not shown"
+            }
+        }
+
+    private const val QUERY_LINE = "q"
+
+    /** What a caller types as text to find: it can carry a secret (a token in a url, a header value, a body word), so it is not echoed to a redacted connection. */
+    private val FREE_TEXT = setOf(
+        QUERY_LINE, "url", "uri", "host", "bodyContains", "requestContains", "responseContains", "bodyPattern", "requestPattern", "responsePattern",
+        "headerValue", "topic", "envelopeType", "connection",
+    )
+
+    private fun words(line: String) = line.trim().split(Regex("\\s+")).count { it.isNotEmpty() }
+
+    /** The statement itself; null when the call named nothing. [where] says the scope searched (`in the app's current run`), [way] the way out. */
+    fun note(params: JsonObject, redacted: Boolean, where: String?, way: String): String? {
+        val given = asked(params, redacted)
+        if (given.isEmpty()) return null
+        return "nothing matched ${given.joinToString(", ")}${where?.let { " $it" } ?: ""}; $way"
+    }
+}

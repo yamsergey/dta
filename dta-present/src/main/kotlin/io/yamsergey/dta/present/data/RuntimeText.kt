@@ -56,7 +56,11 @@ object RuntimeText {
             if (i > 0) append("\n\n")
             append("${vm.className.substringAfterLast('.')}  ${vm.id}")
             vm.owner?.let { append("  ($it)") }
-            vm.properties.forEach { p -> append("\n  ${if (p.editable) "✎" else " "} ${p.path}  ${p.kind}  ${shown(p)}") }
+            vm.properties.forEach { p ->
+                append("\n  ${if (p.editable) "✎" else " "} ${p.path}  ${p.kind}  ${shown(p)}")
+                // D-270: a list shown with its first page only says how many it has left and how to read on.
+                p.omitted?.forEach { o -> append("\n    ${o.count} more items of ${o.list}: ${p.how}") }
+            }
             vm.savedState?.let { saved ->
                 append("\n  saved state")
                 saved.forEach { p -> append("\n  ✎ ${p.path}  ${shown(p)}") }

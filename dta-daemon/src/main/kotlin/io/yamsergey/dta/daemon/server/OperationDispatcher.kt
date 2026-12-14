@@ -589,25 +589,18 @@ class OperationDispatcher(
 
     /** D-233: filters given (kinds, words, a flow, a start) and no step left: what was searched, and that nothing matched. */
     private fun nothingMatchedSteps(c: Call, total: Int): String? {
-        val given = listOfNotNull(
-            c.strings("kinds")?.takeIf { it.isNotEmpty() }?.let { "kinds ${it.joinToString(", ")}" },
-            c.string("q")?.takeIf { it.isNotBlank() }?.let { "q \"$it\"" },
-            c.string("flow")?.let { "flow $it" },
-            c.long("sinceMs")?.let { "sinceMs $it" },
+        return io.yamsergey.dta.protocol.answers.NothingMatched.note(
+            c.params.filterKeys { it in setOf("kinds", "q", "flow", "sinceMs") }.let(::JsonObject), c.redact, "among the $total rows read", "timeline.sequence without those filters lists every step",
         )
-        if (given.isEmpty()) return null
-        return "nothing matched ${given.joinToString(" and ")} among the $total rows read; timeline.sequence without those filters lists every step"
     }
 
     /** D-233: a network page with no entry, for a call that gave filters: what was searched, and that nothing matched. */
     private fun withNothingMatched(c: Call, page: JsonElement): JsonElement {
         val obj = page as? JsonObject ?: return page
         if ((obj["entries"] as? JsonArray)?.isEmpty() != true) return page
-        val ignored = setOf("device", "app", "output", "form", "fields", "limit", "before", "view", "archive", "archiveScope", "ignoreSavedFilters", "redact", "typos", "allRows", "order")
-        val given = c.params.filterKeys { it !in ignored }.map { (k, v) -> "$k=${(v as? JsonPrimitive)?.content ?: v}" }
-        if (given.isEmpty()) return page
         val searched = ((obj["coverage"] as? JsonObject)?.get("searched") as? JsonPrimitive)?.content
-        return JsonObject(obj + ("note" to JsonPrimitive("nothing matched ${given.joinToString(", ")}${searched?.let { " among the $it entries searched" } ?: ""}; the same call without those filters lists every entry")))
+        val note = io.yamsergey.dta.protocol.answers.NothingMatched.note(c.params, c.redact, searched?.let { "among the $it entries searched" }, "the same call without those filters lists every entry") ?: return page
+        return JsonObject(obj + ("note" to JsonPrimitive(note)))
     }
 
     /** 077 T017: the page as one line per event (`compact`), or its whole range written to [file] (an empty path: under the DTA home). */

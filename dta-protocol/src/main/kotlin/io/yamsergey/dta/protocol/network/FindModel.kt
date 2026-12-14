@@ -101,10 +101,11 @@ class FindCollector {
     /** D-267 (077 FR-002): a search that ended done with nothing found says so and what was searched (the call's [params], not the plumbing). */
     fun nothingMatched(params: kotlinx.serialization.json.JsonObject): String? {
         if (entries.isNotEmpty() || final?.state != FindState.DONE) return null
-        val ignored = setOf("device", "app", "output", "form", "fields", "limit", "before", "view", "archive", "archiveScope", "ignoreSavedFilters", "redact", "typos", "allRows", "order")
-        val given = params.filterKeys { it !in ignored }.map { (k, v) -> "$k=${(v as? kotlinx.serialization.json.JsonPrimitive)?.content ?: v}" }
-        if (given.isEmpty()) return null
-        return "nothing matched ${given.joinToString(", ")}${scope?.let { " in ${if (it.archive) "the whole archive" else "the app's current run"}" } ?: ""}; network.list without the query lists every entry"
+        // D-285 (072): the answer says whether values are redacted for this connection; then the query's words are not echoed.
+        val redacted = final?.redaction?.applied == true
+        return io.yamsergey.dta.protocol.answers.NothingMatched.note(
+            params, redacted, scope?.let { "in ${if (it.archive) "the whole archive" else "the app's current run"}" }, "network.list without the query lists every entry",
+        )
     }
 
     fun json(fields: List<String>? = null, params: kotlinx.serialization.json.JsonObject? = null): kotlinx.serialization.json.JsonObject {

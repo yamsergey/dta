@@ -162,7 +162,9 @@ class McpFindTest {
                 val answer = DtaJson.decodeFromString(Selected.serializer(), text).result.jsonObject
                 assertEquals(0, answer["entries"]!!.jsonArray.size)
                 val note = answer["note"]!!.jsonPrimitive.content
-                assertTrue("nothing matched" in note && "qa-no-such-word" in note, note)
+                assertTrue("nothing matched" in note && "_agentSession" !in note, note)
+                // D-285: with values redacted for agents the words are not echoed; on a plain connection they are.
+                assertTrue("qa-no-such-word" in note || "q: 1 word" in note, note)
             }
         }
     }
