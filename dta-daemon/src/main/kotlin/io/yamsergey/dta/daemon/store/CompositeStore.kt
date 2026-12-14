@@ -78,7 +78,8 @@ class CompositeStore(active: HostStore, readable: List<HostStore> = listOf(activ
     override fun putEntries(epochId: String, entries: List<NetworkEntry>): Set<String> = write { resolve(epochId).let { id -> ownerOf(id).putEntries(id, entries) } }
     override fun entries(epochId: String, afterSeq: Long, limit: Int): List<NetworkEntry> = ownerOf(epochId).entries(epochId, afterSeq, limit)
     override fun runs(epochId: String): List<RunCount> = ownerOf(epochId).runs(epochId)
-    override fun networkCount(epochId: String): Int = ownerOf(epochId).networkCount(epochId)
+    // D-269: an epoch whose entries the successor carried is not counted twice (the successor holds them).
+    override fun networkCount(epochId: String): Int = if (successors.containsKey(epochId)) 0 else ownerOf(epochId).networkCount(epochId)
     override fun entryCount(epochId: String): Int = ownerOf(epochId).entryCount(epochId)
     override fun putBody(epochId: String, entryId: String, part: BodyPart, input: InputStream): BodyRef = write { resolve(epochId).let { id -> ownerOf(id).putBody(id, entryId, part, input) } }
     override fun markNotArchived(epochId: String, entryId: String, part: BodyPart, reason: String) = write { resolve(epochId).let { id -> ownerOf(id).markNotArchived(id, entryId, part, reason) } }
@@ -134,23 +135,11 @@ class CompositeStore(active: HostStore, readable: List<HostStore> = listOf(activ
             else -> state.readable
         }
         val local = if (target is DeleteTarget.Installation) DeleteTarget.Installation(target.id % SESSION_IDS) else target
-        // D-269 (011 FR-018, 076 FR-005 in the other direction): a closed epoch on disk that a live epoch of this run continues (Keep on disk was
-        // turned off during the run) is the live history's. It is carried into the session store first, so the live list stays as it is, and then
-        // goes from disk with the rest, the wipe included. The other stores delete first, so they never reach what was just carried.
-        val live = state.readable.flatMap { it.liveJournals() }.toSet()
-        val session = state.readable.firstOrNull { it.medium is SessionMedium }
-        var moved = 0
-        val parts = stores.sortedBy { it.medium is DiskMedium }.map { store ->
-            if (session != null && store.medium is DiskMedium) {
-                val held = store.reached(local).filter { it.second in live }.map { it.first }
-                if (held.isNotEmpty()) {
-                    if (!dryRun) { session.importEpochs(store, held); held.forEach { owners[it] = session } }
-                    moved += held.size
-                }
-            }
-            store.delete(local, dryRun)
-        }
-        return ArchiveDeleted(parts.sumOf { it.epochs }, parts.sumOf { it.entries }, parts.sumOf { it.bodiesFreed }, parts.sumOf { it.bytesFreed }, moved)
+        val parts = stores.map { it.delete(local, dryRun) }
+        // D-269 (011 FR-018): the epochs still open on disk (Keep on disk is on) are the live history; a delete never takes them, and says how many it left.
+        val pkg = when (target) { is DeleteTarget.ClosedBefore -> target.packageName; is DeleteTarget.App -> target.packageName; is DeleteTarget.Package -> target.packageName; else -> null }
+        val keptLive = if (target is DeleteTarget.Epoch) 0 else stores.filter { it.medium is DiskMedium }.sumOf { it.openEpochCount(pkg) }
+        return ArchiveDeleted(parts.sumOf { it.epochs }, parts.sumOf { it.entries }, parts.sumOf { it.bodiesFreed }, parts.sumOf { it.bytesFreed }, keptLive)
     }
 
     // --- the word index: rowids belong to one store, so each store is asked for its own epochs
@@ -183,9 +172,11 @@ class CompositeStore(active: HostStore, readable: List<HostStore> = listOf(activ
     }
 
     internal fun sourcesOf(epochs: List<String>, run: RunBound?, filter: io.yamsergey.dta.protocol.network.NetworkFilter?, need: io.yamsergey.dta.protocol.network.Need): io.yamsergey.dta.protocol.network.EntrySource {
+        // D-269: an epoch closed by turning Keep on disk off, whose run goes on in a successor that carried all its entries, is read through the successor only.
+        val covered = epochs.filter { e -> successors[e]?.id?.let { it in epochs } == true }.toSet()
         // Consecutive epochs of one store are read as one; epochs come in the order their entries come.
         val groups = mutableListOf<Pair<HostStore, MutableList<String>>>()
-        epochs.forEach { id ->
+        epochs.filter { it !in covered }.forEach { id ->
             val owner = ownerOf(id)
             if (groups.lastOrNull()?.first === owner) groups.last().second += id else groups += owner to mutableListOf(id)
         }

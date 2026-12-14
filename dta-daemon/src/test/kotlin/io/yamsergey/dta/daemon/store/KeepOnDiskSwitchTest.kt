@@ -181,7 +181,8 @@ class KeepOnDiskSwitchTest {
         // New history goes to the session; the disk is not written.
         val onDiskBefore = sw.diskForTest().entryCount(old)
         sw.store.putEntries(live.id, listOf(late("r9-1:1")))
-        assertEquals(1, sw.store.entryCount(live.id))
+        // D-269: the new epoch carries the run's entries from before the switch (1,000) and takes the new one.
+        assertEquals(1_001, sw.store.entryCount(live.id))
         assertEquals(onDiskBefore, sw.diskForTest().entryCount(old))
         assertFalse(sw.diskForTest().hasEpoch(live.id))
         assertEquals(1_000, sw.store.entryCount(old), "what was on disk is still read")
@@ -193,7 +194,7 @@ class KeepOnDiskSwitchTest {
         runBlocking { sw.off() }
         val live = sw.store.liveEpoch(ArchiveFixtures.DEVICE, ArchiveFixtures.PACKAGE)!!
         sw.store.putEntries(old, listOf(late("r9-1:2")))
-        assertEquals(1, sw.store.entryCount(live.id))
+        assertEquals(201, sw.store.entryCount(live.id), "the 200 carried at the switch and the late write")
         assertEquals(200, sw.store.entryCount(old))
         assertEquals(live.id, sw.store.successorOf(old)?.id)
     }

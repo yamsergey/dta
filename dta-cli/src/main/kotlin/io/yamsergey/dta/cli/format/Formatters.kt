@@ -689,7 +689,7 @@ class Formatters(private val style: Style) {
 
     private fun archiveDelete(o: JsonObject): String {
         val r = o.obj("removed") ?: JsonObject(emptyMap())
-        val what = "${r.long("epochs")} epochs, ${r.long("entries")} entries and ${r.long("bodiesFreed")} bodies (${bytes(r.long("bytesFreed") ?: 0)})" + (r.long("movedToSession")?.takeIf { it > 0 }?.let { "; $it of those epoch${if (it == 1L) "" else "s"} belong to the run that is still going: moved to this run's session history first, so its live list is unchanged" } ?: "")
+        val what = "${r.long("epochs")} epochs, ${r.long("entries")} entries and ${r.long("bodiesFreed")} bodies (${bytes(r.long("bytesFreed") ?: 0)})" + (r.long("keptLive")?.takeIf { it > 0 }?.let { "; $it epoch${if (it == 1L) "" else "s"} on disk still open (Keep on disk is on): the live history is not deleted" } ?: "")
         return if (o.bool("confirmed")) "Removed $what." else "Would remove $what. Run again with --confirm to delete them."
     }
 

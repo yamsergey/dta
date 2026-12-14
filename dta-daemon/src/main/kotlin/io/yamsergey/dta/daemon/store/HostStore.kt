@@ -390,38 +390,6 @@ class HostStore(
     }
 
     /**
-     * The closed epochs [target] reaches, each with its journal. A live epoch elsewhere can continue a journal (after Keep on disk was
-     * turned off during the run): such an epoch is the current run's history, and a delete moves it to the session first (D-269).
-     */
-    @Synchronized
-    fun reached(target: DeleteTarget): List<Pair<String, String>> {
-        fun pairs(sql: String, vararg args: Any?) = query(sql, *args) { it.getString(1) to it.getString(2) }
-        return when (target) {
-            is DeleteTarget.Epoch -> {
-                val closed = query("SELECT closed_ms, journal_id FROM epoch WHERE id=?", target.id) { it.getLongOrNull(1) to it.getString(2) }
-                if (closed.isNotEmpty() && closed.single().first == null) {
-                    throw LiveEpochException("Epoch ${target.id} is the live history; it is not deleted from the archive. Clear it on the device (dta network clear): that archives it.")
-                }
-                closed.map { target.id to it.second }
-            }
-            is DeleteTarget.Installation -> pairs("SELECT id, journal_id FROM epoch WHERE installation_id=? AND closed_ms IS NOT NULL", target.id)
-            is DeleteTarget.App -> pairs(
-                "SELECT e.id, e.journal_id FROM epoch e JOIN installation i ON e.installation_id=i.id WHERE i.device_key=? AND i.package=? AND e.closed_ms IS NOT NULL",
-                target.deviceKey, target.packageName,
-            )
-            is DeleteTarget.Package -> pairs(
-                "SELECT e.id, e.journal_id FROM epoch e JOIN installation i ON e.installation_id=i.id WHERE i.package=? AND e.closed_ms IS NOT NULL", target.packageName,
-            )
-            is DeleteTarget.ClosedBefore -> target.packageName?.let { pkg ->
-                pairs(
-                    "SELECT e.id, e.journal_id FROM epoch e JOIN installation i ON e.installation_id=i.id WHERE i.package=? AND e.closed_ms IS NOT NULL AND e.closed_ms<?",
-                    pkg, target.ms,
-                )
-            } ?: pairs("SELECT id, journal_id FROM epoch WHERE closed_ms IS NOT NULL AND closed_ms<?", target.ms)
-        }
-    }
-
-    /**
      * Deletes archived epochs; never the live one (it is cleared on the device, which archives
      * it). [dryRun] says what would be removed and removes nothing.
      */
@@ -429,7 +397,29 @@ class HostStore(
     override fun delete(target: DeleteTarget, dryRun: Boolean): ArchiveDeleted {
         // Feature 076: "history on disk only" reaches nothing in a session store.
         if (target is DeleteTarget.ClosedBefore && target.diskOnly && medium !is DiskMedium) return ArchiveDeleted(0, 0, 0, 0)
-        val ids = reached(target).map { it.first }
+        val ids: List<String> = when (target) {
+            is DeleteTarget.Epoch -> {
+                val closed = query("SELECT closed_ms FROM epoch WHERE id=?", target.id) { it.getLongOrNull(1) }
+                if (closed.isNotEmpty() && closed.single() == null) {
+                    throw LiveEpochException("Epoch ${target.id} is the live history; it is not deleted from the archive. Clear it on the device (dta network clear): that archives it.")
+                }
+                closed.map { target.id }
+            }
+            is DeleteTarget.Installation -> query("SELECT id FROM epoch WHERE installation_id=? AND closed_ms IS NOT NULL", target.id) { it.getString(1) }
+            is DeleteTarget.App -> query(
+                "SELECT e.id FROM epoch e JOIN installation i ON e.installation_id=i.id WHERE i.device_key=? AND i.package=? AND e.closed_ms IS NOT NULL",
+                target.deviceKey, target.packageName,
+            ) { it.getString(1) }
+            is DeleteTarget.Package -> query(
+                "SELECT e.id FROM epoch e JOIN installation i ON e.installation_id=i.id WHERE i.package=? AND e.closed_ms IS NOT NULL", target.packageName,
+            ) { it.getString(1) }
+            is DeleteTarget.ClosedBefore -> target.packageName?.let { pkg ->
+                query(
+                    "SELECT e.id FROM epoch e JOIN installation i ON e.installation_id=i.id WHERE i.package=? AND e.closed_ms IS NOT NULL AND e.closed_ms<?",
+                    pkg, target.ms,
+                ) { it.getString(1) }
+            } ?: query("SELECT id FROM epoch WHERE closed_ms IS NOT NULL AND closed_ms<?", target.ms) { it.getString(1) }
+        }
         if (dryRun) {
             val entries = ids.sumOf { id -> query("SELECT count(*) FROM entry WHERE epoch_id=?", id) { it.getInt(1) }.single() }
             val refs = ids.flatMap { id -> query("SELECT sha256 FROM body_ref WHERE epoch_id=? AND sha256 IS NOT NULL", id) { it.getString(1) } }.groupingBy { it }.eachCount()
@@ -501,10 +491,6 @@ class HostStore(
     @Synchronized
     fun hasEpoch(epochId: String): Boolean = query("SELECT 1 FROM epoch WHERE id=?", epochId) { 1 }.isNotEmpty()
 
-    /** The journals of the epochs that are open here: the runs going on now. */
-    @Synchronized
-    fun liveJournals(): Set<String> = query("SELECT DISTINCT journal_id FROM epoch WHERE closed_ms IS NULL") { it.getString(1) }.toSet()
-
     /** Writes the WAL into the database file and empties it (feature 076, before the file is read by another connection). */
     @Synchronized
     fun checkpoint() {
@@ -519,7 +505,7 @@ class HostStore(
      * it was, and removes the body files that came with the attempt. [at] hears each step's name first.
      */
     @Synchronized
-    fun importFrom(source: HostStore, at: (step: String) -> Unit = {}, only: List<String>? = null): ImportResult {
+    fun importFrom(source: HostStore, at: (step: String) -> Unit = {}): ImportResult {
         fun <T> step(name: String, block: () -> T): T {
             try {
                 at(name)
@@ -532,16 +518,14 @@ class HostStore(
         }
         step("checkpointing the session") { source.checkpoint() }
         val uri = source.medium.attachUri(File(source.root, "dta.db"))
-        // A history on disk is plain: attached to an encrypted session store it says so (an empty key), or the cipher of this connection would be tried on it.
-        val attach = if (source.medium is DiskMedium && medium !is DiskMedium) "ATTACH DATABASE ? AS s KEY ''" else "ATTACH DATABASE ? AS s"
-        step("attaching the session") { db.prepareStatement(attach).use { it.setString(1, uri); it.execute() } }
+        step("attaching the session") { db.prepareStatement("ATTACH DATABASE ? AS s").use { it.setString(1, uri); it.execute() } }
         val fresh = mutableListOf<String>()
         try {
             db.autoCommit = false
             try {
-                val entries = step("copying entries") { copyTables(only) }
+                val entries = step("copying entries") { copyTables() }
                 val bodyCount = step("copying bodies") {
-                    val shas = if (only == null) query("SELECT sha256 FROM s.body") { it.getString(1) } else query("SELECT DISTINCT sha256 FROM s.body_ref WHERE sha256 IS NOT NULL AND epoch_id IN (${quoted(only)})") { it.getString(1) }
+                    val shas = query("SELECT sha256 FROM s.body") { it.getString(1) }
                     shas.forEach { sha ->
                         if (bodies.open(sha)?.also { it.close() } != null) return@forEach
                         val stream = source.openBody(sha) ?: throw IOException("the session has no body file $sha")
@@ -565,26 +549,68 @@ class HostStore(
         }
     }
 
-    private fun quoted(ids: List<String>) = ids.joinToString(",") { "'" + it.replace("'", "''") + "'" }
-
     /**
-     * D-269: the epochs [epochIds] of [source] (a history on disk), moved into this store whole: the run's own history that a delete on disk
-     * would otherwise take from the live list. The cursors stay as they are here (the run goes on from this store's).
+     * D-269: when Keep on disk is turned off, the run that goes on in this (session) store keeps what it already had: the entries of the live epoch
+     * [fromEpoch] of the history on disk [source], with their bodies and the bodies still to copy, are copied into [toEpoch], this store's epoch for
+     * the same journal. The run's list is then the same before and after, and a later delete of the disk epoch takes nothing from it.
      */
     @Synchronized
-    fun importEpochs(source: HostStore, epochIds: List<String>): ImportResult = importFrom(source, only = epochIds)
+    fun carryEpoch(source: HostStore, fromEpoch: String, toEpoch: String): Int {
+        source.checkpoint()
+        db.prepareStatement("ATTACH DATABASE ? AS s KEY ''").use { it.setString(1, source.medium.attachUri(File(source.root, "dta.db"))); it.execute() }
+        val fresh = mutableListOf<String>()
+        try {
+            db.autoCommit = false
+            try {
+                val n = update(
+                    """INSERT INTO entry(epoch_id, entry_id, seq, time_ms, kind, url, status, method, host, connection_id, direction, library, run_id, state, has_body, derived, json)
+                       SELECT ?, entry_id, seq, time_ms, kind, url, status, method, host, connection_id, direction, library, run_id, state, has_body, derived, json
+                       FROM s.entry WHERE epoch_id=? ORDER BY seq""",
+                    toEpoch, fromEpoch,
+                )
+                update("INSERT OR REPLACE INTO pending_body(epoch_id, entry_id, part, bytes) SELECT ?, entry_id, part, bytes FROM s.pending_body WHERE epoch_id=?", toEpoch, fromEpoch)
+                update("INSERT OR REPLACE INTO body_ref(epoch_id, entry_id, part, sha256, bytes, not_archived) SELECT ?, entry_id, part, sha256, bytes, not_archived FROM s.body_ref WHERE epoch_id=?", toEpoch, fromEpoch)
+                update(
+                    """INSERT INTO body(sha256, bytes, ref_count)
+                       SELECT b.sha256, b.bytes, (SELECT count(*) FROM s.body_ref r WHERE r.sha256=b.sha256 AND r.epoch_id=?) FROM s.body b
+                       WHERE b.sha256 IN (SELECT sha256 FROM s.body_ref WHERE epoch_id=?) ON CONFLICT(sha256) DO UPDATE SET ref_count=ref_count+excluded.ref_count""",
+                    fromEpoch, fromEpoch,
+                )
+                query("SELECT DISTINCT sha256 FROM s.body_ref WHERE sha256 IS NOT NULL AND epoch_id=?", fromEpoch) { it.getString(1) }.forEach { sha ->
+                    if (bodies.open(sha)?.also { it.close() } != null) return@forEach
+                    val stream = source.openBody(sha) ?: throw IOException("history on disk has no body file $sha")
+                    val stored = stream.use { bodies.put(it) }
+                    fresh += stored.sha256
+                    if (stored.sha256 != sha) throw IOException("a body file did not hold what its address says")
+                }
+                db.commit()
+                return n
+            } catch (e: Throwable) {
+                runCatching { db.rollback() }
+                fresh.forEach { runCatching { bodies.delete(it) } }
+                throw e
+            } finally {
+                db.autoCommit = true
+            }
+        } finally {
+            runCatching { db.createStatement().use { it.execute("DETACH DATABASE s") } }
+        }
+    }
+
+    /** How many epochs are open here (the live history), of [packageName]'s app or of every app. */
+    @Synchronized
+    fun openEpochCount(packageName: String? = null): Int =
+        if (packageName == null) query("SELECT count(*) FROM epoch WHERE closed_ms IS NULL") { it.getInt(1) }.single()
+        else query("SELECT count(*) FROM epoch e JOIN installation i ON e.installation_id=i.id WHERE e.closed_ms IS NULL AND i.package=?", packageName) { it.getInt(1) }.single()
 
     /** The tables of the attached session, into this store; returns the entries copied. Epoch and run counts come from the triggers. */
-    private fun copyTables(only: List<String>? = null): Long {
-        val ids = only?.let(::quoted)
-        fun epochs(col: String) = if (ids == null) "" else " WHERE $col IN ($ids)"
+    private fun copyTables(): Long {
         update("INSERT INTO device(key, serial, model, release) SELECT key, serial, model, release FROM s.device WHERE true ON CONFLICT(key) DO UPDATE SET serial=excluded.serial, model=excluded.model, release=excluded.release")
         update(
             """INSERT INTO installation(device_key, package, version_name, version_code, last_update_ms, signing_sha256, build_id)
                SELECT i.device_key, i.package, i.version_name, i.version_code, i.last_update_ms, i.signing_sha256, i.build_id FROM s.installation i
                WHERE NOT EXISTS (SELECT 1 FROM main.installation m WHERE m.device_key=i.device_key AND m.package=i.package AND m.version_name IS i.version_name
-                 AND m.version_code IS i.version_code AND m.last_update_ms IS i.last_update_ms AND m.signing_sha256 IS i.signing_sha256)""" +
-                (if (ids == null) "" else " AND i.id IN (SELECT installation_id FROM s.epoch WHERE id IN ($ids))"),
+                 AND m.version_code IS i.version_code AND m.last_update_ms IS i.last_update_ms AND m.signing_sha256 IS i.signing_sha256)""",
         )
         update(
             """INSERT INTO epoch(id, installation_id, journal_id, opened_ms, closed_ms, close_reason, never_received, entries, links, body_bytes, not_archived)
@@ -592,21 +618,18 @@ class HostStore(
                              WHERE m.device_key=i.device_key AND m.package=i.package AND m.version_name IS i.version_name AND m.version_code IS i.version_code
                                AND m.last_update_ms IS i.last_update_ms AND m.signing_sha256 IS i.signing_sha256),
                       e.journal_id, e.opened_ms, e.closed_ms, e.close_reason, e.never_received, 0, 0, 0, 0
-               FROM s.epoch e${epochs("e.id")}""",
+               FROM s.epoch e""",
         )
         val entries = update(
             """INSERT INTO entry(epoch_id, entry_id, seq, time_ms, kind, url, status, method, host, connection_id, direction, library, run_id, state, has_body, derived, json)
                SELECT epoch_id, entry_id, seq, time_ms, kind, url, status, method, host, connection_id, direction, library, run_id, state, has_body, derived, json
-               FROM s.entry${epochs("epoch_id")} ORDER BY epoch_id, seq""",
+               FROM s.entry ORDER BY epoch_id, seq""",
         )
-        update("INSERT OR REPLACE INTO pending_body(epoch_id, entry_id, part, bytes) SELECT epoch_id, entry_id, part, bytes FROM s.pending_body${epochs("epoch_id")}")
-        if (ids == null) update("INSERT INTO body(sha256, bytes, ref_count) SELECT sha256, bytes, ref_count FROM s.body WHERE true ON CONFLICT(sha256) DO UPDATE SET ref_count=ref_count+excluded.ref_count")
-        else update("INSERT INTO body(sha256, bytes, ref_count) SELECT b.sha256, b.bytes, (SELECT count(*) FROM s.body_ref r WHERE r.sha256=b.sha256 AND r.epoch_id IN ($ids)) FROM s.body b WHERE b.sha256 IN (SELECT sha256 FROM s.body_ref WHERE epoch_id IN ($ids)) ON CONFLICT(sha256) DO UPDATE SET ref_count=ref_count+excluded.ref_count")
-        update("INSERT OR REPLACE INTO body_ref(epoch_id, entry_id, part, sha256, bytes, not_archived) SELECT epoch_id, entry_id, part, sha256, bytes, not_archived FROM s.body_ref${epochs("epoch_id")}")
-        if (ids == null) {
-            update("INSERT OR REPLACE INTO cursor(device_key, package, journal_id, position, last_id) SELECT device_key, package, journal_id, position, last_id FROM s.cursor")
-            update("INSERT OR REPLACE INTO word_generation(device_key, package, fingerprint) SELECT device_key, package, fingerprint FROM s.word_generation")
-        }
+        update("INSERT OR REPLACE INTO pending_body(epoch_id, entry_id, part, bytes) SELECT epoch_id, entry_id, part, bytes FROM s.pending_body")
+        update("INSERT INTO body(sha256, bytes, ref_count) SELECT sha256, bytes, ref_count FROM s.body WHERE true ON CONFLICT(sha256) DO UPDATE SET ref_count=ref_count+excluded.ref_count")
+        update("INSERT OR REPLACE INTO body_ref(epoch_id, entry_id, part, sha256, bytes, not_archived) SELECT epoch_id, entry_id, part, sha256, bytes, not_archived FROM s.body_ref")
+        update("INSERT OR REPLACE INTO cursor(device_key, package, journal_id, position, last_id) SELECT device_key, package, journal_id, position, last_id FROM s.cursor")
+        update("INSERT OR REPLACE INTO word_generation(device_key, package, fingerprint) SELECT device_key, package, fingerprint FROM s.word_generation")
         return entries.toLong()
     }
 
