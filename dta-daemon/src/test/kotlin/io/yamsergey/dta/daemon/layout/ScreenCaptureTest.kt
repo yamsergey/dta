@@ -7,6 +7,8 @@ import io.yamsergey.dta.protocol.layout.LayoutCapture
 import io.yamsergey.dta.protocol.layout.Rect
 import io.yamsergey.dta.protocol.layout.Screen
 import io.yamsergey.dta.protocol.layout.ScreenImageState
+import io.yamsergey.dta.protocol.layout.ScreenWindow
+import io.yamsergey.dta.protocol.layout.ScreenWindowKind
 import io.yamsergey.dta.protocol.layout.ViewNode
 import io.yamsergey.dta.protocol.layout.Window
 import io.yamsergey.dta.protocol.layout.WindowType
@@ -108,6 +110,31 @@ class ScreenCaptureTest {
         val c = Device(images = listOf({ png() }, { png(spot = Rect(200, 300, 400, 500)) })).run()
         val changed = c.degraded!!.single { it.reason.startsWith(DegradationCodes.SCREEN_CHANGED_DURING_CAPTURE) }
         assertTrue("[200,300][400,500]" in changed.reason, changed.reason)
+    }
+
+    // D-277 (014 FR-016): a popup that is still listed on both looks but already closing changes pixels inside its own
+    // area only; the statement names the window that holds the changed area, not just the box.
+    private fun window(name: String, bounds: Rect, kind: ScreenWindowKind, z: Int) =
+        ScreenWindow(name = name, owner = pkg, app = true, kind = kind, type = "APPLICATION", bounds = bounds, zOrder = z)
+
+    @Test
+    fun `pixels that changed inside a window that is still listed name that window`() {
+        val activity = window("MainActivity", Rect(0, 0, 1080, 2400), ScreenWindowKind.ACTIVITY, 1)
+        val popup = window("PopupWindow:96d5b89", Rect(0, 268, 582, 655), ScreenWindowKind.POPUP, 0)
+        val windows = listOf(popup, activity)
+        val text = Device().capture.changes(windows, windows, png(), png(spot = Rect(0, 268, 582, 655)))!!
+        assertTrue("[0,268][582,655]" in text, text)
+        assertTrue("PopupWindow:96d5b89" in text, text)
+        assertTrue("MainActivity" !in text, "the smallest window that holds the area: $text")
+    }
+
+    @Test
+    fun `pixels that changed in the activity name the activity`() {
+        val activity = window("MainActivity", Rect(0, 0, 1080, 2400), ScreenWindowKind.ACTIVITY, 1)
+        val popup = window("PopupWindow:96d5b89", Rect(0, 268, 582, 655), ScreenWindowKind.POPUP, 0)
+        val windows = listOf(popup, activity)
+        val text = Device().capture.changes(windows, windows, png(), png(spot = Rect(700, 1000, 900, 1200)))!!
+        assertTrue("MainActivity" in text && "PopupWindow" !in text, text)
     }
 
     @Test

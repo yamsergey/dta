@@ -113,7 +113,7 @@ class ScreenCapture(
     }
 
     /** What changed between the two looks, or null when nothing did. */
-    private fun changes(before: List<ScreenWindow>, after: List<ScreenWindow>, a: ByteArray, b: ByteArray): String? {
+    internal fun changes(before: List<ScreenWindow>, after: List<ScreenWindow>, a: ByteArray, b: ByteArray): String? {
         val parts = mutableListOf<String>()
         val beforeKeys = before.map { it.name to it.bounds }
         val afterKeys = after.map { it.name to it.bounds }
@@ -125,12 +125,25 @@ class ScreenCapture(
         if (parts.isEmpty() && beforeKeys.sortedBy { it.toString() } != afterKeys.sortedBy { it.toString() }) parts += "the windows on screen changed"
         // The comparison only says whether the screen moved; an image it cannot read never fails the capture.
         when (val diff = runCatching { ScreenDiff.compare(a, b, after.filter { it.app }.map { it.bounds }) }.getOrElse { e -> e }) {
-            is ScreenDiff.Result.Changed -> parts += "the app's pixels changed in ${diff.box.show()}"
+            is ScreenDiff.Result.Changed -> parts += "the app's pixels changed in ${diff.box.show()}${windowHolding(diff.box, after, before)?.let { " (in $it)" }.orEmpty()}"
             is ScreenDiff.Result.Resized -> parts += "the screen changed size from ${diff.widthA}×${diff.heightA} to ${diff.widthB}×${diff.heightB}"
             ScreenDiff.Result.Same -> {}
             is Throwable -> parts += "the two images could not be compared (${diff.message ?: diff.javaClass.simpleName}), so a change on screen during the capture may be missed"
         }
         return parts.takeIf { it.isNotEmpty() }?.joinToString("; ")
+    }
+
+    /**
+     * D-277: a window already closing or animating is still listed on both looks, so no event names it, but its
+     * pixels change inside its own area. The smallest app window that holds [box] (else the smallest it overlaps)
+     * is the one that changed; the topmost wins a tie.
+     */
+    private fun windowHolding(box: Rect, after: List<ScreenWindow>, before: List<ScreenWindow>): String? {
+        val candidates = (after + before.filter { b -> after.none { it.name == b.name } }).filter { it.app }
+        fun holds(r: Rect) = r.left <= box.left && r.top <= box.top && r.right >= box.right && r.bottom >= box.bottom
+        fun overlaps(r: Rect) = r.left < box.right && box.left < r.right && r.top < box.bottom && box.top < r.bottom
+        val pick = candidates.filter { holds(it.bounds) }.ifEmpty { candidates.filter { overlaps(it.bounds) } }
+        return pick.minWithOrNull(compareBy<ScreenWindow> { it.bounds.area.toLong() }.thenBy { it.zOrder })?.name
     }
 
     private fun write(path: String, bytes: ByteArray): FileTarget = files.write(path, "layout.screen", "png", bytes)
