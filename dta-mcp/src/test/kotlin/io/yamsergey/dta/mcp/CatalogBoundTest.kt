@@ -90,6 +90,13 @@ class CatalogBoundTest {
         )
     }
 
+    /** One entry whose response headers alone are ten times the bound (a header is one value of 1000 characters). */
+    private val fatEntry = HttpEntry(
+        "r1-1:1", "r1-1", 1_700_000_000_000, "okhttp3", method = "GET", url = "https://api.example.com/fat", state = HttpState.COMPLETE, status = 200,
+        requestHeaders = listOf(Header("accept", "*/*")),
+        responseHeaders = (1..700).map { Header("x-fat-$it", "v".repeat(1000)) },
+    )
+
     private val bigEvents = (1..3000).map { i ->
         TimelineEvent("e:$i", i.toLong(), i * 10L, 1_700_000_000_000 + i, "ui", "ui/toast", title = "Toast number $i with a long text that says what happened on the screen")
     }
@@ -175,7 +182,12 @@ class CatalogBoundTest {
 
     /** The service behind the dispatcher, answering the way the real ones page: by the call's own limit. */
     private inner class BigOperations : FakeOperations() {
-        override suspend fun layout(serial: String, pkg: String?, filters: LayoutFilter?, detail: DetailLevel, frameworkFrames: Boolean, screen: io.yamsergey.dta.daemon.layout.ScreenRequest?) = tree
+        override suspend fun layout(serial: String, pkg: String?, filters: LayoutFilter?, detail: DetailLevel, frameworkFrames: Boolean, screen: io.yamsergey.dta.daemon.layout.ScreenRequest?): LayoutCapture {
+            if (filters == null) return tree
+            val found = tree.windows.flatMap { w -> w.root.walk().filter { it.id != null && it.id!! % 100 != 0L && it.id!! > 1000 }.map { Match(0, it.withChildren(emptyList())) }.toList() }
+            return tree.copy(windows = emptyList(), filtersApplied = true, matches = found)
+        }
+        override suspend fun networkEntry(serial: String, pkg: String, id: String, redact: Boolean) = NetworkEntryDetail(fatEntry)
         private fun startAfter(before: String?) = before?.let { id -> bigEntries.indexOfFirst { it.id == id } + 1 } ?: 0
         override suspend fun network(serial: String, pkg: String, query: NetworkQuery): NetworkPage {
             val start = startAfter(query.before)
@@ -224,6 +236,7 @@ class CatalogBoundTest {
             }
             "runtime_viewmodels" -> json("""{"viewModels":[${(1..400).joinToString(",") { i -> """{"id":"v$i","className":"app.Vm$i","key":"vm-$i","owner":"activity Main","properties":[${(1..12).joinToString(",") { j -> """{"path":"p$j","name":"p$j","kind":"field","type":"String","value":"${"x".repeat(150)}","short":"${"x".repeat(30)}","editable":false}""" }}]}""" }}]}""")
             "runtime_heap_fields" -> json("""{"fields":{"instance":4294967297,"className":"app.Wide","fields":[${(1..2000).joinToString(",") { i -> """{"name":"f$i","declaredIn":"app.Wide","type":"java.lang.String","value":"${"y".repeat(60)}","length":60}""" }}]}}""")
+            "runtime_viewmodel" -> json("""{"part":"v1","name":"state","type":"State","kind":"stateflow","short":"State","total":3000,"offset":0,"value":{"items":[${(1..3000).joinToString(",") { i -> "\"item number $i " + "z".repeat(20) + "\"" }}]},"children":[${(1..3000).joinToString(",") { i -> """{"path":"c$i","name":"c$i","kind":"field","type":"String","value":"${"y".repeat(150)}","short":"${"y".repeat(30)}","editable":false}""" }}]}""")
             "runtime_threads" -> enc(ThreadList.serializer(), threads)
             "runtime_di" -> enc(DiReport.serializer(), di)
             "runtime_functions" -> enc(FunctionList.serializer(), functions)
@@ -249,6 +262,9 @@ class CatalogBoundTest {
 
     private val cases = listOf(
         Case("layout.tree"),
+        Case("layout.tree", params("type" to "TextView"), label = "layout.tree with a filter of many matches"),
+        Case("network.entry", params("id" to "r1-1:1")),
+        Case("runtime.viewmodel", params("part" to "v1")),
         Case("network.list"),
         Case("network.list", params("limit" to 1000), label = "network.list limit=1000"),
         Case("network.search", params("q" to "match")),
@@ -282,7 +298,7 @@ class CatalogBoundTest {
     private val smallByNature = mapOf(
         "devices.list" to "one line per connected device", "apps.list" to "one line per app with DTA inside", "capability.report" to "a fixed report",
         "layout.selection" to "the developer's selection", "layout.select" to "the selection it set",
-        "network.entry" to "one entry; its bodies are read with network.body (output)", "network.body" to "a body too large goes to a file (McpTools)",
+        "network.body" to "a body too large goes to a file (McpTools)",
         "network.clear" to "a count", "network.history" to "a summary", "network.history.set" to "a summary",
         "network.export" to "writes the file it is told", "network.script.set" to "a status", "network.script.clear" to "a flag", "network.script.status" to "a status",
         "network.ws.push" to "a result", "network.schema.add" to "one set", "network.schema.sync" to "a result", "network.schema.list" to "the app's own schema sets",
@@ -298,7 +314,7 @@ class CatalogBoundTest {
         "runtime.navigate" to "a write's result", "runtime.back" to "a write's result", "runtime.vm.set" to "a write's result", "runtime.saved.set" to "a write's result",
         "runtime.memory" to "fixed numbers", "runtime.invoke" to "a function's own result", "runtime.heap.snapshot" to "a summary", "runtime.heap.snapshots" to "at most 20 snapshots",
         "runtime.heap.compare" to "top rows (default 100), cut by test McpHeapCompareBoundTest", "runtime.heap.instances" to "a page (limit), with file and fields (E1)",
-                "runtime.viewmodel" to "one part, opened by id (D1)", "archive.list" to "one row per kept epoch", "archive.delete" to "a count",
+                "archive.list" to "one row per kept epoch", "archive.delete" to "a count",
         "daemon.status" to "a status", "network.storage" to "a status", "agents.redaction" to "a flag",
     )
 
@@ -417,6 +433,8 @@ class CatalogBoundTest {
         Triple("network.script.logs", JsonObject(emptyMap()), scriptLines.lines.size),
         Triple("runtime.di", JsonObject(emptyMap()), di.graphs.sumOf { it.bindings.size }),
         Triple("layout.tree", JsonObject(emptyMap()), 0),
+        Triple("network.entry", params("id" to "r1-1:1"), fatEntry.requestHeaders!!.size + fatEntry.responseHeaders!!.size),
+        Triple("runtime.viewmodel", params("part" to "v1"), 0),
         Triple("data.list", JsonObject(emptyMap()), storeList.stores.size),
         Triple("data.db.schema", params("store" to "db:app.db"), schemaDb.objects.size),
         Triple("data.prefs.read", params("store" to "prefs:settings"), prefs.entries.size),
