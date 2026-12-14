@@ -95,6 +95,10 @@ data class PropertyInfo(
     val hasValues: Boolean = false,
     /** What opens this value with `runtime.viewmodel part=<part>`; absent when [short] is all there is. */
     val part: String? = null,
+    /** D-270: each list or map inside [value] that shows only its first page (200 items): where (`part`), how many are left (`count`), where to read on (`next`). */
+    val omitted: List<io.yamsergey.dta.protocol.answers.OmittedItem>? = null,
+    /** D-270: how to read what [omitted] names, with the parameters to give. */
+    val how: String? = null,
 )
 
 @Serializable

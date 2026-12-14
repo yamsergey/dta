@@ -114,9 +114,14 @@ internal object HeapFieldReader {
                 !values || !d.readable -> HeapField(d.name, d.declaredIn, d.type, d.static, null, d.length)
                 d in idOf && idOf[d] != null -> HeapField(d.name, d.declaredIn, d.type, d.static, null, d.length, ref = idOf[d], refClass = HeapRows.className(d.value!!.javaClass))
                 isReference(d.value) -> {
-                    val (j, what) = Values.renderChecked(d.value, 3)
-                    if (what != null) cut = true
-                    HeapField(d.name, d.declaredIn, d.type, d.static, j, d.length)
+                    val r = Values.renderCut(d.value, 3)
+                    if (r.note != null) cut = true
+                    // D-270: a copy has no object id to open, so the rest of a cut list cannot be read on; the answer says how many it has and why.
+                    val left = r.lists.map { l -> io.yamsergey.dta.protocol.answers.OmittedItem(io.yamsergey.dta.protocol.answers.OmittedItem.ITEMS, count = l.total - l.shown, next = l.shown.toString(), list = (listOf(d.name) + l.path).joinToString(".")) }
+                    HeapField(
+                        d.name, d.declaredIn, d.type, d.static, r.json, d.length, omitted = left.takeIf { it.isNotEmpty() },
+                        how = left.takeIf { it.isNotEmpty() }?.let { "the first ${Values.ITEMS} items of each list are shown; this value is a copy (the DTA agent gave it no object id), so the rest cannot be read on: read the owner of the list through its own id when ids are available" },
+                    )
                 }
                 else -> HeapField(d.name, d.declaredIn, d.type, d.static, scalar(d.value), d.length)
             }

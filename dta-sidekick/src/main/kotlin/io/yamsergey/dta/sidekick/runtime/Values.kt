@@ -20,22 +20,31 @@ import java.util.IdentityHashMap
 internal object Values {
     const val ITEMS = 200
 
-    fun render(value: Any?, maxDepth: Int = 4): JsonElement = render(value, 0, maxDepth, IdentityHashMap(), Cuts())
+    fun render(value: Any?, maxDepth: Int = 4): JsonElement = render(value, 0, maxDepth, IdentityHashMap(), Cuts(), emptyList())
 
-    /** What a render left out: longer collections, deeper levels. */
-    class Cuts { var items = false; var depth = false }
+    /** One list or map the render cut: where it is in the value, how many items it has, how many were shown (the page). */
+    class CutList(val path: List<String>, val total: Int, val shown: Int)
+
+    /** What a render left out: longer collections (each named), deeper levels. */
+    class Cuts { var items = false; var depth = false; val lists = mutableListOf<CutList>() }
+
+    /** A render with what it cut: the JSON, the note in plain words (null when whole) and every cut list or map. */
+    class Rendered(val json: JsonElement, val note: String?, val lists: List<CutList>)
 
     /** [value] as JSON and, when the JSON is not the whole value, what was cut (plain words); null when whole. */
-    fun renderChecked(value: Any?, maxDepth: Int = 6): Pair<JsonElement, String?> {
+    fun renderChecked(value: Any?, maxDepth: Int = 6): Pair<JsonElement, String?> = renderCut(value, maxDepth).let { it.json to it.note }
+
+    /** D-270: as [renderChecked], with each cut list or map named (path, total, shown): the first [ITEMS] are a page, the rest is read on by offset. */
+    fun renderCut(value: Any?, maxDepth: Int = 6): Rendered {
         val cuts = Cuts()
-        val json = render(value, 0, maxDepth, IdentityHashMap(), cuts)
-        val what = listOfNotNull("lists and maps over $ITEMS items show their first $ITEMS".takeIf { cuts.items }, "objects nested deeper than $maxDepth levels show their class".takeIf { cuts.depth })
-        return json to what.takeIf { it.isNotEmpty() }?.joinToString("; ")
+        val json = render(value, 0, maxDepth, IdentityHashMap(), cuts, emptyList())
+        val what = listOfNotNull("lists and maps over $ITEMS items show their first $ITEMS (the answer says how many are left and how to read on)".takeIf { cuts.items }, "objects nested deeper than $maxDepth levels show their class".takeIf { cuts.depth })
+        return Rendered(json, what.takeIf { it.isNotEmpty() }?.joinToString("; "), cuts.lists.toList())
     }
 
-    private fun <T> List<T>.cut(c: Cuts, size: Int): List<T> { if (size > ITEMS) c.items = true; return this }
+    private fun <T> List<T>.cut(c: Cuts, size: Int, path: List<String>): List<T> { if (size > ITEMS) { c.items = true; c.lists += CutList(path, size, ITEMS) }; return this }
 
-    private fun render(v: Any?, depth: Int, max: Int, seen: IdentityHashMap<Any, Boolean>, c: Cuts): JsonElement = when {
+    private fun render(v: Any?, depth: Int, max: Int, seen: IdentityHashMap<Any, Boolean>, c: Cuts, path: List<String>): JsonElement = when {
         v == null -> JsonNull
         v is String -> JsonPrimitive(v)
         v is Boolean -> JsonPrimitive(v)
@@ -49,15 +58,15 @@ internal object Values {
             seen[v] = true
             try {
                 when (v) {
-                    is Map<*, *> -> JsonObject(v.entries.take(ITEMS).cut(c, v.size).associate { (k, x) -> k.toString() to render(x, depth + 1, max, seen, c) })
-                    is Collection<*> -> JsonArray(v.take(ITEMS).cut(c, v.size).map { render(it, depth + 1, max, seen, c) })
-                    is Iterable<*> -> JsonArray(v.take(ITEMS + 1).let { l -> l.take(ITEMS).cut(c, l.size) }.map { render(it, depth + 1, max, seen, c) })
-                    is Array<*> -> JsonArray(v.take(ITEMS).cut(c, v.size).map { render(it, depth + 1, max, seen, c) })
-                    is IntArray -> JsonArray(v.take(ITEMS).cut(c, v.size).map { JsonPrimitive(it) })
-                    is LongArray -> JsonArray(v.take(ITEMS).cut(c, v.size).map { JsonPrimitive(it) })
+                    is Map<*, *> -> JsonObject(v.entries.take(ITEMS).cut(c, v.size, path).associate { (k, x) -> k.toString() to render(x, depth + 1, max, seen, c, path + k.toString()) })
+                    is Collection<*> -> JsonArray(v.take(ITEMS).cut(c, v.size, path).mapIndexed { i, it -> render(it, depth + 1, max, seen, c, path + i.toString()) })
+                    is Iterable<*> -> JsonArray(v.take(ITEMS + 1).let { l -> l.take(ITEMS).cut(c, l.size, path) }.mapIndexed { i, it -> render(it, depth + 1, max, seen, c, path + i.toString()) })
+                    is Array<*> -> JsonArray(v.take(ITEMS).cut(c, v.size, path).mapIndexed { i, it -> render(it, depth + 1, max, seen, c, path + i.toString()) })
+                    is IntArray -> JsonArray(v.take(ITEMS).cut(c, v.size, path).map { JsonPrimitive(it) })
+                    is LongArray -> JsonArray(v.take(ITEMS).cut(c, v.size, path).map { JsonPrimitive(it) })
                     is ByteArray -> JsonPrimitive("${v.size} bytes")
-                    is android.os.Bundle -> JsonObject(v.keySet().associateWith { k -> @Suppress("DEPRECATION") render(v.get(k), depth + 1, max, seen, c) })
-                    else -> holder(v)?.let { render(it.second, depth, max, seen, c) } ?: fields(v, depth, max, seen, c)
+                    is android.os.Bundle -> JsonObject(v.keySet().associateWith { k -> @Suppress("DEPRECATION") render(v.get(k), depth + 1, max, seen, c, path + k) })
+                    else -> holder(v)?.let { render(it.second, depth, max, seen, c, path) } ?: fields(v, depth, max, seen, c, path)
                 }
             } finally {
                 seen.remove(v)
@@ -115,12 +124,12 @@ internal object Values {
         return false
     }
 
-    private fun fields(v: Any, depth: Int, max: Int, seen: IdentityHashMap<Any, Boolean>, c: Cuts): JsonElement {
+    private fun fields(v: Any, depth: Int, max: Int, seen: IdentityHashMap<Any, Boolean>, c: Cuts, path: List<String>): JsonElement {
         val fs = instanceFields(v.javaClass)
         if (fs.isEmpty() || v.javaClass.name.startsWith("java.") || v.javaClass.name.startsWith("android.")) {
             return JsonPrimitive(runCatching { v.toString() }.getOrDefault(v.javaClass.name).take(200))
         }
-        return JsonObject(fs.take(ITEMS).cut(c, fs.size).associate { f -> f.name to render(runCatching { f.get(v) }.getOrNull(), depth + 1, max, seen, c) })
+        return JsonObject(fs.take(ITEMS).cut(c, fs.size, path).associate { f -> f.name to render(runCatching { f.get(v) }.getOrNull(), depth + 1, max, seen, c, path + f.name) })
     }
 
     /** Instance fields in declaration order, the class's own last-declared hierarchy first. */
