@@ -41,9 +41,9 @@ class RuntimePagingTest : BasePlatformTestCase() {
     private fun panel(): RuntimePanel {
         val p = RuntimePanel(project, CoroutineScope(Dispatchers.Unconfined), ui = { it.run() }) { op, params -> answer(op, params) }
         p.load()
-        val node = p.tree.model.root as DefaultMutableTreeNode
-        val vms = node.children().asSequence().map { it as DefaultMutableTreeNode }.first { it.userObject.toString().contains("ViewModels", ignoreCase = true) }
-        p.tree.selectionPath = TreePath((vms.firstChild as DefaultMutableTreeNode).path)
+        val root = p.tree.model.root as DefaultMutableTreeNode
+        val node = root.depthFirstEnumeration().toList().map { it as DefaultMutableTreeNode }.first { it.userObject.toString().contains("CatalogViewModel") }
+        p.tree.selectionPath = TreePath(node.path)
         p.propsTable.setRowSelectionInterval(0, 0)
         return p
     }
@@ -68,7 +68,7 @@ class RuntimePagingTest : BasePlatformTestCase() {
         p.valueView.pressMore(0)
         assertEquals(emptyList<String>(), p.valueView.moreRows)
         assertTrue(p.valueView.header, p.valueView.header.startsWith("products · 500 items · "))
-        assertTrue(p.valueView.text.contains("\"id\": 499"))
+        assertTrue(p.valueView.shownText.contains("\"id\": 499"))
     }
 
     fun `test a failed read keeps the items and says why in the row, with Try again`() {
@@ -88,8 +88,8 @@ class RuntimePagingTest : BasePlatformTestCase() {
         assertEquals("200 of 500 · Show next 200", p.valueView.asideLine)
         p.valueView.pressMore(0)
         assertEquals("400 of 500 · Show next 100", p.valueView.asideLine)
-        assertTrue(p.valueView.text.startsWith("[") && p.valueView.text.trimEnd().endsWith("]"))
-        Json.parseToJsonElement(p.valueView.text)
+        assertTrue(p.valueView.shownText.startsWith("[") && p.valueView.shownText.trimEnd().endsWith("]"))
+        Json.parseToJsonElement(p.valueView.shownText)
         p.valueView.pressMore(0)
         assertEquals("", p.valueView.asideLine)
     }
