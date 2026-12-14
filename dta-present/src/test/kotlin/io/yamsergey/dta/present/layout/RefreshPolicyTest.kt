@@ -55,6 +55,23 @@ class RefreshPolicyTest {
         assertEquals(1_000, p.gapMs)
     }
 
+    // D-283 (lead decision 2026-12-14): every new Auto run starts the slow back-off at the beginning (1 s, then doubling),
+    // whatever slow captures a Manual stretch took by hand before.
+    @Test
+    fun `a new Auto run after Manual starts the slow gap over`() {
+        val p = auto()
+        repeat(5) { p.captureStarted(0); p.captureDone(0, 600) }
+        assertEquals(8_000, p.gapMs)
+        p.mode = RefreshPolicy.Mode.MANUAL
+        p.captureStarted(0); p.captureDone(0, 600)
+        p.mode = RefreshPolicy.Mode.AUTO
+        assertEquals(1_000, p.gapMs)
+        p.captureStarted(0); p.captureDone(0, 600)
+        assertEquals(2_000, p.gapMs)
+        p.captureStarted(0); p.captureDone(0, 600)
+        assertEquals(4_000, p.gapMs)
+    }
+
     // D-197 (057 decision 3): a failed (slow) capture doubles the gap; the line never names a main-thread time under 100 ms or "null".
     @Test
     fun `a failed capture states the wait without a main-thread time under the threshold`() {
