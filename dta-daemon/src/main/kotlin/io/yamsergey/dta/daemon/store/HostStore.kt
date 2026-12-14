@@ -164,22 +164,37 @@ class HostStore(
     @Synchronized
     override fun putEntries(epochId: String, entries: List<NetworkEntry>): Set<String> = tx {
         val created = HashSet<String>()
-        entries.forEach { e ->
-            if (e.id !in created && query("SELECT 1 FROM entry WHERE epoch_id=? AND entry_id=?", epochId, e.id) { 1 }.isEmpty()) created += e.id
-            update(
+        // D-272: one prepared statement of each for the whole batch, and the sequence read once: a new entry takes the next number after it.
+        var seq = query("SELECT coalesce(max(seq),0) FROM entry WHERE epoch_id=?", epochId) { it.getLong(1) }.first()
+        db.prepareStatement("SELECT 1 FROM entry WHERE epoch_id=? AND entry_id=?").use { exists ->
+            db.prepareStatement(
                 """INSERT INTO entry(epoch_id, entry_id, seq, time_ms, kind, url, status, method, host, connection_id, direction, library, run_id, state, has_body, derived, json)
-                   VALUES (?,?,(SELECT coalesce(max(seq),0)+1 FROM entry WHERE epoch_id=?),?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                    ON CONFLICT(epoch_id, entry_id) DO UPDATE SET time_ms=excluded.time_ms, kind=excluded.kind, url=excluded.url, status=excluded.status,
                      method=excluded.method, host=excluded.host, connection_id=excluded.connection_id, direction=excluded.direction, library=excluded.library,
                      run_id=excluded.run_id, state=excluded.state, has_body=excluded.has_body, derived=excluded.derived, json=excluded.json""",
-                epochId, e.id, epochId, e.timeMs, kindOf(e), urlOf(e), (e as? HttpEntry)?.status,
-                (e as? HttpEntry)?.method, urlOf(e)?.takeUnless { e is WsMessageEntry }?.let(io.yamsergey.dta.protocol.network.NetworkFilterEval::hostOf),
-                connectionOf(e), (e as? WsMessageEntry)?.direction?.name, e.library, e.runId, stateOf(e),
-                if (io.yamsergey.dta.protocol.network.NetworkHistoryView.bodiesOf(e).isNotEmpty()) 1 else 0,
-                // Feature 070 (research R8): a binary body is searched as the app's schemas decode it, so its words follow them.
-                if (io.yamsergey.dta.protocol.network.NetworkHistoryView.bodiesOf(e).any { it.binary }) 1 else 0,
-                DtaJson.encodeToString(NetworkEntry.serializer(), e),
-            )
+            ).use { insert ->
+                entries.forEach { e ->
+                    var isNew = false
+                    if (e.id !in created) {
+                        exists.setString(1, epochId); exists.setString(2, e.id)
+                        isNew = exists.executeQuery().use { !it.next() }
+                        if (isNew) created += e.id
+                    }
+                    val bodies = io.yamsergey.dta.protocol.network.NetworkHistoryView.bodiesOf(e)
+                    val args = arrayOf<Any?>(
+                        epochId, e.id, if (isNew) ++seq else seq + 1, e.timeMs, kindOf(e), urlOf(e), (e as? HttpEntry)?.status,
+                        (e as? HttpEntry)?.method, urlOf(e)?.takeUnless { x -> e is WsMessageEntry }?.let(io.yamsergey.dta.protocol.network.NetworkFilterEval::hostOf),
+                        connectionOf(e), (e as? WsMessageEntry)?.direction?.name, e.library, e.runId, stateOf(e),
+                        if (bodies.isNotEmpty()) 1 else 0,
+                        // Feature 070 (research R8): a binary body is searched as the app's schemas decode it, so its words follow them.
+                        if (bodies.any { it.binary }) 1 else 0,
+                        DtaJson.encodeToString(NetworkEntry.serializer(), e),
+                    )
+                    args.forEachIndexed { i, a -> insert.setObject(i + 1, a) }
+                    insert.executeUpdate()
+                }
+            }
         }
         created
     }
