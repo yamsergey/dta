@@ -47,15 +47,22 @@ data class Cursor(
 /** A body of an entry on the host: its content, or why it will never be here. */
 data class BodyRef(val sha256: String?, val bytes: Long, val notArchived: String? = null)
 
+/**
+ * What a delete reaches. Every target carries [keepJournals]: epochs of these journals are the current run's (a live epoch continues
+ * them elsewhere, as after Keep on disk is turned off) and are never deleted, only counted as kept (D-269, 011 FR-018).
+ */
 sealed interface DeleteTarget {
-    data class Epoch(val id: String) : DeleteTarget
-    data class Installation(val id: Long) : DeleteTarget
-    data class App(val deviceKey: String, val packageName: String) : DeleteTarget
+    val keepJournals: Set<String>
+
+    fun keeping(journals: Set<String>): DeleteTarget
+
+    data class Epoch(val id: String, override val keepJournals: Set<String> = emptySet()) : DeleteTarget { override fun keeping(journals: Set<String>) = copy(keepJournals = journals) }
+    data class Installation(val id: Long, override val keepJournals: Set<String> = emptySet()) : DeleteTarget { override fun keeping(journals: Set<String>) = copy(keepJournals = journals) }
+    data class App(val deviceKey: String, val packageName: String, override val keepJournals: Set<String> = emptySet()) : DeleteTarget { override fun keeping(journals: Set<String>) = copy(keepJournals = journals) }
     /** An app's archive on every device. */
-    data class Package(val packageName: String) : DeleteTarget
+    data class Package(val packageName: String, override val keepJournals: Set<String> = emptySet()) : DeleteTarget { override fun keeping(journals: Set<String>) = copy(keepJournals = journals) }
     /** Every epoch closed before [ms]; only [packageName]'s when given (feature 066). */
-    /** [keepJournals]: epochs of these journals are the current run's (a live epoch continues them elsewhere) and are not touched (D-269, 011 FR-018). */
-    data class ClosedBefore(val ms: Long, val packageName: String? = null, val diskOnly: Boolean = false, val keepJournals: Set<String> = emptySet()) : DeleteTarget
+    data class ClosedBefore(val ms: Long, val packageName: String? = null, val diskOnly: Boolean = false, override val keepJournals: Set<String> = emptySet()) : DeleteTarget { override fun keeping(journals: Set<String>) = copy(keepJournals = journals) }
 }
 
 class LiveEpochException(message: String) : Exception(message)
@@ -383,36 +390,40 @@ class HostStore(
     override fun delete(target: DeleteTarget, dryRun: Boolean): ArchiveDeleted {
         // Feature 076: "history on disk only" reaches nothing in a session store.
         if (target is DeleteTarget.ClosedBefore && target.diskOnly && medium !is DiskMedium) return ArchiveDeleted(0, 0, 0, 0)
-        val ids: List<String> = when (target) {
+        fun pairs(sql: String, vararg args: Any?) = query(sql, *args) { it.getString(1) to it.getString(2) }
+        val all: List<Pair<String, String>> = when (target) {
             is DeleteTarget.Epoch -> {
-                val closed = query("SELECT closed_ms FROM epoch WHERE id=?", target.id) { it.getLongOrNull(1) }
-                if (closed.isNotEmpty() && closed.single() == null) {
+                val closed = query("SELECT closed_ms, journal_id FROM epoch WHERE id=?", target.id) { it.getLongOrNull(1) to it.getString(2) }
+                if (closed.isNotEmpty() && closed.single().first == null) {
                     throw LiveEpochException("Epoch ${target.id} is the live history; it is not deleted from the archive. Clear it on the device (dta network clear): that archives it.")
                 }
-                closed.map { target.id }
+                closed.map { target.id to it.second }
             }
-            is DeleteTarget.Installation -> query("SELECT id FROM epoch WHERE installation_id=? AND closed_ms IS NOT NULL", target.id) { it.getString(1) }
-            is DeleteTarget.App -> query(
-                "SELECT e.id FROM epoch e JOIN installation i ON e.installation_id=i.id WHERE i.device_key=? AND i.package=? AND e.closed_ms IS NOT NULL",
+            is DeleteTarget.Installation -> pairs("SELECT id, journal_id FROM epoch WHERE installation_id=? AND closed_ms IS NOT NULL", target.id)
+            is DeleteTarget.App -> pairs(
+                "SELECT e.id, e.journal_id FROM epoch e JOIN installation i ON e.installation_id=i.id WHERE i.device_key=? AND i.package=? AND e.closed_ms IS NOT NULL",
                 target.deviceKey, target.packageName,
-            ) { it.getString(1) }
-            is DeleteTarget.Package -> query(
-                "SELECT e.id FROM epoch e JOIN installation i ON e.installation_id=i.id WHERE i.package=? AND e.closed_ms IS NOT NULL", target.packageName,
-            ) { it.getString(1) }
-            is DeleteTarget.ClosedBefore -> (target.packageName?.let { pkg ->
-                query(
+            )
+            is DeleteTarget.Package -> pairs(
+                "SELECT e.id, e.journal_id FROM epoch e JOIN installation i ON e.installation_id=i.id WHERE i.package=? AND e.closed_ms IS NOT NULL", target.packageName,
+            )
+            is DeleteTarget.ClosedBefore -> target.packageName?.let { pkg ->
+                pairs(
                     "SELECT e.id, e.journal_id FROM epoch e JOIN installation i ON e.installation_id=i.id WHERE i.package=? AND e.closed_ms IS NOT NULL AND e.closed_ms<?",
                     pkg, target.ms,
-                ) { it.getString(1) to it.getString(2) }
-            } ?: query("SELECT id, journal_id FROM epoch WHERE closed_ms IS NOT NULL AND closed_ms<?", target.ms) { it.getString(1) to it.getString(2) })
-                .filter { it.second !in target.keepJournals }.map { it.first }
+                )
+            } ?: pairs("SELECT id, journal_id FROM epoch WHERE closed_ms IS NOT NULL AND closed_ms<?", target.ms)
         }
+        // D-269 (011 FR-018): what a live epoch continues is the live history's: skipped, and said.
+        val (held, free) = all.partition { it.second in target.keepJournals }
+        val ids = free.map { it.first }
+        val keptLive = held.size
         if (dryRun) {
             val entries = ids.sumOf { id -> query("SELECT count(*) FROM entry WHERE epoch_id=?", id) { it.getInt(1) }.single() }
             val refs = ids.flatMap { id -> query("SELECT sha256 FROM body_ref WHERE epoch_id=? AND sha256 IS NOT NULL", id) { it.getString(1) } }.groupingBy { it }.eachCount()
             val freed = refs.filter { (sha, n) -> query("SELECT ref_count, bytes FROM body WHERE sha256=?", sha) { it.getInt(1) to it.getLong(2) }.firstOrNull()?.first == n }
             val bytes = freed.keys.sumOf { sha -> query("SELECT bytes FROM body WHERE sha256=?", sha) { it.getLong(1) }.single() }
-            return ArchiveDeleted(ids.size, entries, freed.size, bytes)
+            return ArchiveDeleted(ids.size, entries, freed.size, bytes, keptLive)
         }
         var entries = 0
         val freed = mutableListOf<String>()
@@ -432,7 +443,7 @@ class HostStore(
         }
         val bytes = freed.sumOf { bodies.delete(it) }
         if (ids.isNotEmpty() && medium is DiskMedium) wipe(ids)
-        return ArchiveDeleted(ids.size, entries, freed.size, bytes)
+        return ArchiveDeleted(ids.size, entries, freed.size, bytes, keptLive)
     }
 
     /**

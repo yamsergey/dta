@@ -103,7 +103,7 @@ data class ArchiveListing(val devices: List<ArchiveDevice>, val bytes: Long)
 
 /** What `archive.delete` removed. */
 @Serializable
-data class ArchiveDeleted(val epochs: Int, val entries: Int, val bodiesFreed: Int, val bytesFreed: Long)
+data class ArchiveDeleted(val epochs: Int, val entries: Int, val bodiesFreed: Int, val bytesFreed: Long, val keptLive: Int = 0)
 
 /** The answer of `archive.delete`: without `confirm` only what it would remove. */
 @Serializable

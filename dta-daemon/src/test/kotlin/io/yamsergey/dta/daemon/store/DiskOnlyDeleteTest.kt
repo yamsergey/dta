@@ -76,4 +76,36 @@ class DiskOnlyDeleteTest {
             d.closeStore()
         }
     }
+
+    /** D-269 (011 FR-018): every way to name the run's own disk epoch is refused the same: it is kept, and the preview and the answer say so. */
+    @Test
+    fun `no target deletes the disk epoch of the run that is still going, and the answer says it was kept`() {
+        val d = DtaDaemon.withoutAdb("no adb in this test", home)
+        try {
+            val s = d.hostStoreForTest()
+            s.openEpoch(DeviceIdentity(ArchiveFixtures.DEVICE, "emulator-5554"), ArchiveFixtures.PACKAGE, InstallationInfo("1.0", 1, 1, "aa"), "j1", 1)
+            ArchiveFixtures.fill(s, 50)
+            runBlocking { d.storage.set(true) }
+            runBlocking { d.storage.set(false) }
+            val all = io.yamsergey.dta.protocol.network.ArchiveScope(all = true)
+            val diskEpoch = s.epochs(ArchiveFixtures.DEVICE, ArchiveFixtures.PACKAGE, all).single { it.closedMs != null }.id
+            val installation = s.listing().devices.flatMap { it.apps }.flatMap { it.installations }.first { i -> i.epochs.any { it.id == diskEpoch } }.id
+            val targets = listOf(
+                DeleteTarget.Epoch(diskEpoch), DeleteTarget.Installation(installation),
+                DeleteTarget.App(ArchiveFixtures.DEVICE, ArchiveFixtures.PACKAGE), DeleteTarget.Package(ArchiveFixtures.PACKAGE),
+                DeleteTarget.ClosedBefore(Long.MAX_VALUE), DeleteTarget.ClosedBefore(Long.MAX_VALUE, diskOnly = true),
+            )
+            for (t in targets) {
+                for (confirm in listOf(false, true)) {
+                    val removed = d.archiveDelete(t, confirm).removed
+                    assertEquals(0, removed.epochs, "$t confirm=$confirm deleted an epoch of the live run")
+                    assertEquals(0, removed.entries, "$t confirm=$confirm")
+                    assertEquals(1, removed.keptLive, "$t confirm=$confirm says the epoch was kept")
+                }
+                assertEquals(true, s.epochs(ArchiveFixtures.DEVICE, ArchiveFixtures.PACKAGE, all).any { it.id == diskEpoch }, "$t: the epoch is still there")
+            }
+        } finally {
+            d.closeStore()
+        }
+    }
 }

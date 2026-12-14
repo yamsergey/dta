@@ -134,13 +134,13 @@ class CompositeStore(active: HostStore, readable: List<HostStore> = listOf(activ
             else -> state.readable
         }
         // D-269 (011 FR-018): a closed epoch on disk that a live epoch continues (Keep on disk was turned off during this run) is the live history's.
+        val live = state.readable.flatMap { it.liveJournals() }.toSet()
         val local = when (target) {
-            is DeleteTarget.Installation -> DeleteTarget.Installation(target.id % SESSION_IDS)
-            is DeleteTarget.ClosedBefore -> target.copy(keepJournals = state.readable.flatMap { it.liveJournals() }.toSet())
-            else -> target
+            is DeleteTarget.Installation -> DeleteTarget.Installation(target.id % SESSION_IDS, live)
+            else -> target.keeping(live)
         }
         val parts = stores.map { it.delete(local, dryRun) }
-        return ArchiveDeleted(parts.sumOf { it.epochs }, parts.sumOf { it.entries }, parts.sumOf { it.bodiesFreed }, parts.sumOf { it.bytesFreed })
+        return ArchiveDeleted(parts.sumOf { it.epochs }, parts.sumOf { it.entries }, parts.sumOf { it.bodiesFreed }, parts.sumOf { it.bytesFreed }, parts.sumOf { it.keptLive })
     }
 
     // --- the word index: rowids belong to one store, so each store is asked for its own epochs
