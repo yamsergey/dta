@@ -391,9 +391,9 @@ class OperationDispatcher(
      */
     private fun shape(method: String, c: Call, answer: JsonElement): JsonElement {
         val spec = FITS[method] ?: return answer
-        val nested = NESTED[method]
-        val obj = (answer as? JsonObject ?: return answer).let { if (nested != null) io.yamsergey.dta.daemon.answers.NestedList.lift(it, nested.first, nested.second, nested.third) else it }
-        return shapeLifted(method, c, obj, spec).let { if (nested != null && it is JsonObject) io.yamsergey.dta.daemon.answers.NestedList.lower(it, nested.first, nested.second, nested.third) else it }
+        val nested = NESTED[method].orEmpty()
+        val obj = (answer as? JsonObject ?: return answer).let { a -> nested.fold(a) { acc, n -> io.yamsergey.dta.daemon.answers.NestedList.lift(acc, n.first, n.second, n.third) } }
+        return shapeLifted(method, c, obj, spec).let { r -> if (r is JsonObject) nested.fold(r) { acc, n -> io.yamsergey.dta.daemon.answers.NestedList.lower(acc, n.first, n.second, n.third) } else r }
     }
 
     private fun shapeLifted(method: String, c: Call, obj: JsonObject, spec: io.yamsergey.dta.protocol.answers.AnswerFit.Spec): JsonElement {
@@ -957,8 +957,10 @@ class OperationDispatcher(
 
         /** Answers whose list sits inside an object: (the object, the list in it, the name it is cut under). */
         private val NESTED = mapOf(
-            HEAP_COMPARE to Triple("comparison", "rows", "rows"),
-            "runtime.heap.fields" to Triple("fields", "fields", "fieldList"),
+            HEAP_COMPARE to listOf(Triple("comparison", "rows", "rows")),
+            "runtime.heap.fields" to listOf(Triple("fields", "fields", "fieldList")),
+            // D-268: an entry's head is whole; its headers are the lists that are cut (the bodies are read with network.body).
+            "network.entry" to listOf(Triple("entry", "requestHeaders", "requestHeaders"), Triple("entry", "responseHeaders", "responseHeaders")),
         )
 
         private val DI = io.yamsergey.dta.protocol.answers.AnswerFit.Spec(
@@ -993,6 +995,10 @@ class OperationDispatcher(
                     if (elements == null) emptyMap() else mapOf("fieldList" to (elements - ((f["offset"] as? JsonPrimitive)?.longOrNull ?: 0L) - ((a["fieldList"] as? JsonArray)?.size ?: 0)).toInt())
                 },
             ),
+            "network.entry" to spec("requestHeaders", "responseHeaders", "messages", narrowing = "network.body reads one body whole; the rest of the entry is in the answer"),
+            "runtime.viewmodel" to spec("children", "value", narrowing = "a smaller limit or depth, or open a child by its part", param = "offset") { a, _, kept ->
+                (((a["offset"] as? JsonPrimitive)?.longOrNull ?: 0L) + kept.size).toString()
+            },
             HEAP_COMPARE to spec("rows", narrowing = "top, package or origin, or a comparison against a nearer snapshot"),
             "runtime.threads" to spec("threads", narrowing = "filter by a name, stacks=false leaves the stacks off"),
             "runtime.functions" to spec("functions"),

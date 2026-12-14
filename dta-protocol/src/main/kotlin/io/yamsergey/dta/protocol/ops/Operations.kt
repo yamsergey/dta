@@ -291,7 +291,7 @@ object Catalog {
         "runtime.heap.instances", "runtime.di", "data.db.query", "data.files.read", "network.script.logs",
         // FR-011 (G1): the other operations whose answer is a list that can outgrow the overview: they too can write the whole answer to a file.
         "links.list", "timeline.causes", "state.graph", "state.path", "data.list", "data.db.schema", "data.prefs.read", "data.proto.read",
-        "data.files.list", "runtime.threads", "runtime.functions", "runtime.activities", "runtime.navigation", "runtime.heap.compare",
+        "data.files.list", "runtime.threads", "runtime.functions", "runtime.activities", "runtime.navigation", "runtime.heap.compare", "network.entry", "runtime.viewmodel",
     )
     private val WITH_FIELDS = setOf(
         "timeline.events", "timeline.sequence", "network.list", "network.search", "runtime.viewmodels", "runtime.heap.instances",
