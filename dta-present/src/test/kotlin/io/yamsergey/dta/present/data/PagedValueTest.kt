@@ -1,0 +1,162 @@
+package io.yamsergey.dta.present.data
+
+import io.yamsergey.dta.protocol.answers.OmittedItem
+import io.yamsergey.dta.protocol.data.PropertyInfo
+import io.yamsergey.dta.protocol.data.ViewModelInfo
+import io.yamsergey.dta.protocol.data.ViewModelPart
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/** D-270: a list or map the sidekick cut at 200 items is read on in pages; the tab keeps what it has read. */
+class PagedValueTest {
+    private fun items(from: Int, to: Int): JsonArray = JsonArray((from until to).map { i -> buildJsonObject { put("id", i) } })
+
+    private fun products(read: Int = 200, total: Int = 500) = PropertyInfo(
+        "products", "stateflow", "ArrayList", items(0, read), editable = false, note = "shown cut", name = "products",
+        omitted = listOf(OmittedItem(OmittedItem.ITEMS, count = total - read, next = read.toString(), part = "67c4cd9/products", list = "products")),
+        how = "runtime.viewmodel part=67c4cd9/products offset=$read limit=200 reads the next page of products (${total - read} left)",
+    )
+
+    private fun page(from: Int, to: Int, total: Int = 500, part: String = "67c4cd9/products") =
+        ViewModelPart(part, "products", "ArrayList", "field", "[500]", value = items(from, to), offset = from, total = total)
+
+    @Test
+    fun `a property that was not cut has no paging`() {
+        assertNull(PagedValue.of(PropertyInfo("selected", "stateflow", "String", JsonPrimitive("a"), false)))
+    }
+
+    @Test
+    fun `a cut list states its real size and what was read`() {
+        val p = PagedValue.of(products())!!
+        val cut = p.cuts.single()
+        assertEquals(emptyList(), cut.segments)
+        assertEquals(500, cut.total)
+        assertEquals(200, cut.read)
+        assertEquals("300 more", cut.moreText)
+        assertEquals("Show next 200", cut.actionText)
+        assertEquals("products · 500 items, 200 read", p.countsLine("products"))
+        assertEquals(500, p.rootSize)
+    }
+
+    @Test
+    fun `reading on asks the next page by offset and limit`() {
+        val p = PagedValue.of(products())!!
+        val request = p.begin(0)
+        assertEquals("67c4cd9/products", request.part)
+        assertEquals(200, request.offset)
+        assertEquals(200, request.limit)
+        assertEquals("Reading items 200–399…", p.cuts.single().loadingText)
+        assertTrue(p.cuts.single().loading)
+    }
+
+    @Test
+    fun `a page is appended to what is shown, the last page is the remainder, and the row goes when all is read`() {
+        val p = PagedValue.of(products())!!
+        p.begin(0); p.applied(0, page(200, 400))
+        assertEquals(400, p.value.jsonArray.size)
+        assertEquals(399, p.value.jsonArray.last().jsonObject["id"]!!.jsonPrimitive.int)
+        assertEquals("100 more", p.cuts.single().moreText)
+        assertEquals("Show next 100", p.cuts.single().actionText)
+        val request = p.begin(0)
+        assertEquals(400, request.offset)
+        assertEquals(100, request.limit)
+        p.applied(0, page(400, 500))
+        assertEquals(500, p.value.jsonArray.size)
+        assertTrue(p.cuts.isEmpty())
+        assertEquals("products · 500 items", p.countsLine("products"))
+    }
+
+    @Test
+    fun `a failed read keeps the items, names the reason and can be tried again`() {
+        val p = PagedValue.of(products())!!
+        p.begin(0); p.failed(0, "the app did not answer in 10 s")
+        val cut = p.cuts.single()
+        assertEquals("the app did not answer in 10 s", cut.error)
+        assertFalse(cut.loading)
+        assertEquals(200, p.value.jsonArray.size)
+        assertEquals("Not read: the app did not answer in 10 s", cut.errorText)
+        assertEquals("Try again", cut.errorAction)
+        p.begin(0)
+        assertNull(p.cuts.single().error)
+        assertTrue(p.cuts.single().loading)
+    }
+
+    @Test
+    fun `a page that holds no item is an error, not an endless row`() {
+        val p = PagedValue.of(products())!!
+        p.begin(0); p.applied(0, page(200, 200))
+        assertNotNull(p.cuts.single().error)
+        assertEquals(200, p.value.jsonArray.size)
+    }
+
+    @Test
+    fun `a list inside an item is read on at its own place`() {
+        val value = JsonArray((0 until 5).map { i ->
+            buildJsonObject { put("id", i); put("tags", if (i == 3) JsonArray((0 until 200).map { JsonPrimitive("t$it") }) else JsonArray(listOf(JsonPrimitive("x")))) }
+        })
+        val info = PropertyInfo(
+            "products", "stateflow", "ArrayList", value, false, name = "products",
+            omitted = listOf(OmittedItem(OmittedItem.ITEMS, count = 100, next = "200", part = "67c4cd9/products/3/tags", list = "products.3.tags")),
+        )
+        val p = PagedValue.of(info)!!
+        val cut = p.cuts.single()
+        assertEquals(listOf("3", "tags"), cut.segments)
+        assertEquals(300, cut.total)
+        assertEquals("products[3].tags", cut.label)
+        assertEquals(5, p.rootSize)
+        p.begin(0)
+        p.applied(0, ViewModelPart("67c4cd9/products/3/tags", "tags", "ArrayList", "field", "[300]", value = JsonArray((200 until 300).map { JsonPrimitive("t$it") }), offset = 200, total = 300))
+        val tags = p.value.jsonArray[3].jsonObject["tags"]!!.jsonArray
+        assertEquals(300, tags.size)
+        assertEquals("t299", tags.last().jsonPrimitive.content)
+        assertTrue(p.cuts.isEmpty())
+    }
+
+    @Test
+    fun `a map is read on by its entries`() {
+        val obj = JsonObject((0 until 200).associate { "k$it" to JsonPrimitive(it) })
+        val info = PropertyInfo("byId", "stateflow", "HashMap", obj, false, name = "byId",
+            omitted = listOf(OmittedItem(OmittedItem.ITEMS, count = 50, next = "200", part = "vm/byId", list = "byId")))
+        val p = PagedValue.of(info)!!
+        p.begin(0)
+        p.applied(0, ViewModelPart("vm/byId", "byId", "HashMap", "field", "{250}", value = JsonObject((200 until 250).associate { "k$it" to JsonPrimitive(it) }), offset = 200, total = 250))
+        assertEquals(250, p.value.jsonObject.size)
+        assertTrue(p.cuts.isEmpty())
+    }
+
+    @Test
+    fun `the viewer text names what is shown of the whole`() {
+        val p = PagedValue.of(products())!!
+        assertEquals("200 of 500", p.asideText())
+        assertEquals("Show next 200", p.asideAction())
+        p.begin(0); p.applied(0, page(200, 400)); p.begin(0); p.applied(0, page(400, 500))
+        assertNull(p.asideText())
+    }
+
+    @Test
+    fun `rows use the real size in the table and the counts in the header`() {
+        val vm = ViewModelInfo("67c4cd9", "com.example.shop.CatalogViewModel", properties = listOf(products()))
+        val rows = PropertyRows(vm)
+        assertTrue(rows.preview(0).startsWith("[500] "), rows.preview(0))
+        assertTrue(rows.header(0).startsWith("products · 500 items, 200 read · stateflow · ArrayList"), rows.header(0))
+        val paged = rows.paged(0)!!
+        paged.begin(0); paged.applied(0, page(200, 400))
+        assertTrue(rows.pretty(0).contains("\"id\": 399"))
+        assertTrue(rows.header(0).startsWith("products · 500 items, 400 read"), rows.header(0))
+    }
+}
