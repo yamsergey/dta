@@ -103,7 +103,8 @@ class HeapService(private val store: HeapSnapshotStore = HeapSnapshotStore()) {
         require(top == null || top >= 0) { "top must not be negative" }
         val filter = HeapFilter(o, packagePrefix?.takeIf { it.isNotBlank() }, top ?: 30)
         learnRun(app, sidekick)
-        return when (val r = store.compare(app, a, b, filter)) {
+        // D-279: an empty first argument is the word `empty` (the CLI help allows it: `dta runtime heap compare "" s1`).
+        return when (val r = store.compare(app, a.ifBlank { HeapSnapshotStore.EMPTY }, b, filter)) {
             is HeapCompareResult.Ok -> HeapCompareAnswer(r.comparison, r.comparison.leftOut.describe(), store.get(app, b)?.notes.orEmpty())
             is HeapCompareResult.Refused -> throw HeapRefusal(r.reason)
         }
