@@ -17,6 +17,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 class RuntimeTextTest {
     @Test
@@ -127,5 +128,18 @@ class RuntimeTextTest {
         )
         val text = ViewModelPart(part = "v1/text", name = "text", type = "String", kind = "field", short = "lorem", value = JsonPrimitive("lorem-lorem"), offset = 0, total = 1_000_000)
         assertEquals("v1/text  lorem  characters 0..10 of 1000000\n\"lorem-lorem\"", RuntimeText.viewModelPart(text))
+    }
+
+    /** D-270: a property whose list shows only its first page says how many are left and how to read on, in the terminal too. */
+    @Test
+    fun `a property with a cut list says what is left and how to read on`() {
+        val omitted = listOf(io.yamsergey.dta.protocol.answers.OmittedItem(io.yamsergey.dta.protocol.answers.OmittedItem.ITEMS, count = 300, next = "200", part = "vm1/products", list = "products"))
+        val how = "runtime.viewmodel part=vm1/products offset=200 limit=200 reads the next page of products (300 left)"
+        val text = RuntimeText.viewModels(
+            io.yamsergey.dta.protocol.data.ViewModelList(listOf(io.yamsergey.dta.protocol.data.ViewModelInfo(
+                "vm1", "app.ShopViewModel", properties = listOf(io.yamsergey.dta.protocol.data.PropertyInfo("products", "field", "List", kotlinx.serialization.json.JsonArray(emptyList()), false, omitted = omitted, how = how)),
+            ))),
+        )
+        assertTrue("300 more items of products: $how" in text, text)
     }
 }
