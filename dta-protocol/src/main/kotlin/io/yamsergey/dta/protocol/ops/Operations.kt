@@ -417,6 +417,9 @@ object Catalog {
             Scope.APP,
             listOf(
                 ParamSpec("id", ParamType.STRING, "Entry id from network.list.", required = true, positional = true),
+                ParamSpec("part", ParamType.STRING, "A header value the entry showed as a window (requestHeaders/<n> or responseHeaders/<n>, from its part): read that value on from offset."),
+                ParamSpec("offset", ParamType.INT, "With part: the first character of the window (default 0)."),
+                ParamSpec("limit", ParamType.INT, "With part: characters of the window (default 2000, at most 16384)."),
             ),
         ),
         OperationSpec(

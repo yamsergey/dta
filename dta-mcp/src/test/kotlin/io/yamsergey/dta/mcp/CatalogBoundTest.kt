@@ -260,7 +260,7 @@ class CatalogBoundTest {
     private val settings = listOf(true to "masked", false to "values as they are")
 
     /** One case: [op] asked as an agent asks it, and whether its answer leaves items out (so it must say how to read them). */
-    private class Case(val op: String, val params: JsonObject = JsonObject(emptyMap()), val leavesOut: Boolean = true, val label: String = op)
+    private class Case(val op: String, val params: JsonObject = JsonObject(emptyMap()), val leavesOut: Boolean = true, val label: String = op, val maskedFits: Boolean = false)
 
     private fun params(vararg p: Pair<String, Any>) = buildJsonObject { p.forEach { (k, v) -> when (v) { is Boolean -> put(k, v); is Number -> put(k, v); else -> put(k, v.toString()) } } }
 
@@ -270,7 +270,7 @@ class CatalogBoundTest {
         Case("network.entry", params("id" to "r1-1:1")),
         Case("runtime.viewmodel", params("part" to "v1")),
         Case("network.entry", params("id" to "r1-1:2"), label = "network.entry with one 1 MB header"),
-        Case("runtime.viewmodel", params("part" to "v2"), label = "runtime.viewmodel with a 1 MB string value and a 1 MB string field"),
+        Case("runtime.viewmodel", params("part" to "v2"), label = "runtime.viewmodel with a 1 MB string value and a 1 MB string field", maskedFits = true),
         Case("network.list"),
         Case("network.list", params("limit" to 1000), label = "network.list limit=1000"),
         Case("network.search", params("q" to "match")),
@@ -346,7 +346,7 @@ class CatalogBoundTest {
             assertTrue(out.text.toByteArray().size <= bound, "${case.label}: ${out.text.length} bytes")
             val answer = DtaJson.parseToJsonElement(out.text.substringBefore("\n\n"))
             assertFalse(out.text.contains("\"tooLarge\""), "${case.label}: tooLarge")
-            if (case.leavesOut && !(masking && case.op in maskedWhole)) assertEquals(emptyList(), statementMisses(answer, case.op), "${case.label}: left items out without a concrete statement")
+            if (case.leavesOut && !(masking && (case.op in maskedWhole || case.maskedFits))) assertEquals(emptyList(), statementMisses(answer, case.op), "${case.label}: left items out without a concrete statement")
         }
     } }
 
@@ -367,7 +367,7 @@ class CatalogBoundTest {
                 assertFalse(out.text.contains("\"tooLarge\""), "${case.label}: tooLarge")
                 assertTrue(out.text.toByteArray().size <= bound, "${case.label}: ${out.text.length} bytes")
                 val answer = DtaJson.parseToJsonElement(out.text.substringBefore("\n\n"))
-                if (case.leavesOut && case.op !in whollyFitDetailed && !(masking && case.op in maskedWhole)) assertEquals(emptyList(), statementMisses(answer, case.op), "${case.label}: left items out without a concrete statement")
+                if (case.leavesOut && case.op !in whollyFitDetailed && !(masking && (case.op in maskedWhole || case.maskedFits))) assertEquals(emptyList(), statementMisses(answer, case.op), "${case.label}: left items out without a concrete statement")
             }
         }
     }
@@ -448,7 +448,7 @@ class CatalogBoundTest {
         assertTrue("offset=" in head["how"]!!.jsonPrimitive.content && "part=" in head["how"]!!.jsonPrimitive.content, head["how"].toString())
         var guard = 0
         while (read.length < 1_000_000 && guard++ < 200) {
-            val w = call("id" to "r1-1:2", "part" to part, "offset" to read.length)
+            val w = call("id" to "r1-1:2", "part" to part, "offset" to read.length, "limit" to 16_000)
             val text = w["value"]!!.jsonPrimitive.content
             assertTrue(text.isNotEmpty())
             read.append(text)

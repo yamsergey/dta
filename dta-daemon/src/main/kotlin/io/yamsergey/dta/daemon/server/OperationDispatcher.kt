@@ -133,7 +133,14 @@ class OperationDispatcher(
         "layout.tree" to { c -> layoutTree(c) },
         "network.list" to { c -> pagedRows(c, "network.list", query(c.params, c.redact), NetworkPage.serializer(), { q -> ops.network(c.device, c.app, q, c.string("view")) }, { it.next }) },
         "network.search" to { c -> pagedRows(c, "network.search", query(c.params, c.redact), io.yamsergey.dta.protocol.network.SearchPage.serializer(), { q -> ops.networkSearch(c.device, c.app, q, c.string("view")) }, { it.next }) },
-        "network.entry" to { c -> encode(NetworkEntryDetail.serializer(), ops.networkEntry(c.device, c.app, c.required("id"), c.redact)) },
+        "network.entry" to { c ->
+            val detail = encode(NetworkEntryDetail.serializer(), ops.networkEntry(c.device, c.app, c.required("id"), c.redact)) as JsonObject
+            val part = c.string("part")
+            if (part != null) {
+                try { io.yamsergey.dta.daemon.answers.ValueWindows.headerWindow(detail, part, c.long("offset")?.toInt() ?: 0, c.long("limit")?.toInt(), c.required("id")) }
+                catch (e: IllegalArgumentException) { invalid(e.message ?: "part $part cannot be read") }
+            } else detail
+        },
         "network.body" to { c -> encode(BodyResult.serializer(), body(c)) },
         "network.clear" to { c -> encode(ClearResult.serializer(), ops.networkClear(c.device, c.app)) },
         "network.history" to { c -> encode(io.yamsergey.dta.protocol.network.HistorySummary.serializer(), ops.networkHistory(c.device, c.app)) },
@@ -392,8 +399,18 @@ class OperationDispatcher(
     private fun shape(method: String, c: Call, answer: JsonElement): JsonElement {
         val spec = FITS[method] ?: return answer
         val nested = NESTED[method].orEmpty()
-        val obj = (answer as? JsonObject ?: return answer).let { a -> nested.fold(a) { acc, n -> io.yamsergey.dta.daemon.answers.NestedList.lift(acc, n.first, n.second, n.third) } }
+        val obj = (answer as? JsonObject ?: return answer).let { windowed(method, c, it) }.let { a -> nested.fold(a) { acc, n -> io.yamsergey.dta.daemon.answers.NestedList.lift(acc, n.first, n.second, n.third) } }
         return shapeLifted(method, c, obj, spec).let { r -> if (r is JsonObject) nested.fold(r) { acc, n -> io.yamsergey.dta.daemon.answers.NestedList.lower(acc, n.first, n.second, n.third) } else r }
+    }
+
+    /** D-268: for an agent, one value over the budget (a header, a string field) is a window inside its item. */
+    private fun windowed(method: String, c: Call, a: JsonObject): JsonObject {
+        if (!c.bounded || c.params["output"] != null) return a
+        return when (method) {
+            "network.entry" -> if (c.string("part") != null) a else io.yamsergey.dta.daemon.answers.ValueWindows.entryHeaders(a, c.required("id"))
+            "runtime.viewmodel" -> io.yamsergey.dta.daemon.answers.ValueWindows.viewModelPart(a)
+            else -> a
+        }
     }
 
     private fun shapeLifted(method: String, c: Call, obj: JsonObject, spec: io.yamsergey.dta.protocol.answers.AnswerFit.Spec): JsonElement {
