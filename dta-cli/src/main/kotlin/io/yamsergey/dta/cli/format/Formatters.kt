@@ -612,7 +612,7 @@ class Formatters(private val style: Style) {
                         inst.arr("epochs").forEach { e ->
                             val ep = e.obj
                             val closed = ep.long("closedMs")
-                            val state = if (closed == null) style.paint("live", Token.ACCENT) else ep.str("reason")?.replace('-', ' ') ?: "archived"
+                            val state = if (closed == null) style.paint("live", Token.ACCENT) else closeReason(ep.str("reason"))
                             val span = "${time(ep.long("openedMs"))} → ${closed?.let { time(it) } ?: "now"}"
                             val never = ep.long("neverReceived")?.takeIf { it > 0 }?.let { "  " + style.mark(StatementKind.DEGRADED, "$it never reached this computer") }.orEmpty()
                             appendLine("      ${ep.str("id")}  $span  $state  ${ep.long("entries")} entries  ${bytes(ep.long("bytes") ?: 0)}$never")
@@ -636,6 +636,13 @@ class Formatters(private val style: Style) {
     }
 
     /** Feature 066: the app's history on the device and on this computer, and what deletes each archived part. */
+    /** D-274 (076 contract): an epoch closed by switching Keep on disk off is named so; the others read as their code. */
+    private fun closeReason(code: String?): String = when (code) {
+        null -> "archived"
+        "storage-switched" -> "Keep on disk turned off"
+        else -> code.replace('-', ' ')
+    }
+
     private fun history(o: JsonObject): String = buildString {
         val label = "%-15s"
         fun span(from: Long?, to: Long?) = if (from == null) null else "${time(from)} – ${to?.let { time(it) } ?: "now"}"
@@ -673,7 +680,7 @@ class Formatters(private val style: Style) {
             inst.arr("epochs").forEach { e ->
                 val ep = e.obj
                 val closed = ep.long("closedMs")
-                val state = if (closed == null) style.paint("live", Token.ACCENT) else ep.str("reason")?.replace('-', ' ') ?: "archived"
+                val state = if (closed == null) style.paint("live", Token.ACCENT) else closeReason(ep.str("reason"))
                 val delete = if (closed == null) "" else "  " + style.paint("delete: dta archive delete --epoch ${ep.str("id")}", Token.INK_MUTED)
                 append("\n    ${time(ep.long("openedMs"))} → ${closed?.let { time(it) } ?: "now"}  $state  ${ep.long("entries")} entries  ${bytes(ep.long("bytes") ?: 0)}$delete")
             }

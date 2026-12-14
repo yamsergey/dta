@@ -86,4 +86,16 @@ class HistoryFormatTest {
         assertTrue("Catching up: 4,966 records left to read from the device" in text(""","catchingUp":4966"""), text(""","catchingUp":4966"""))
         assertTrue("Catching up" !in text(""))
     }
+
+    /** D-274 (076 contract network-storage): an epoch closed by turning Keep on disk off is labelled so in the history. */
+    @Test
+    fun `an epoch closed by turning Keep on disk off says so`() {
+        val text = f.format("network.history", Json.parseToJsonElement(
+            """{"deviceUnknown":"x","archive":{"entries":4,"bytes":1,"installations":[{"id":3,"versionName":"1","versionCode":1,"epochs":[
+               {"id":"e1","openedMs":0,"closedMs":30000,"reason":"storage-switched","entries":4,"bytes":1},
+               {"id":"e2","openedMs":0,"closedMs":30000,"reason":"cleared","entries":1,"bytes":1}]}]}}""",
+        ))
+        assertTrue("Keep on disk turned off" in text && "storage switched" !in text, text)
+        assertTrue("cleared" in text, text)
+    }
 }
