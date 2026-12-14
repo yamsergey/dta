@@ -29,6 +29,7 @@ class RefreshPolicy {
     private var lastSignal: Long? = null
     private var reasons = linkedSetOf<String>()
     private var lastMainMs: Long? = null
+    private var failedAt: Long = Long.MIN_VALUE / 2
 
     /** The current minimum time between captures. */
     var gapMs = MIN_GAP_MS
@@ -38,7 +39,7 @@ class RefreshPolicy {
     fun reset() {
         inFlight = false; capturedAt = null; startedAt = Long.MIN_VALUE / 2
         firstChange = null; lastChange = null; burstStart = null; lastSignal = null; reasons.clear(); lastMainMs = null
-        gapMs = MIN_GAP_MS; signal = Signal.WAITING
+        gapMs = MIN_GAP_MS; signal = Signal.WAITING; failedAt = Long.MIN_VALUE / 2
     }
 
     fun changed(at: Long, why: List<String>) {
@@ -62,9 +63,10 @@ class RefreshPolicy {
         gapMs = if (mainThreadMs != null && mainThreadMs > SLOW_MS) (gapMs * 2).coerceAtMost(MAX_GAP_MS) else MIN_GAP_MS
     }
 
-    /** [slow]: the app did not answer in time; the gap doubles (up to [MAX_GAP_MS]) and Auto tries again then. */
-    fun captureFailed(slow: Boolean = false) {
+    /** [at]: when the failed capture ended; the gap runs from there (057 decision 1: the last capture includes a failed one, D-198). [slow]: the app did not answer in time; the gap doubles (up to [MAX_GAP_MS]) and Auto tries again then. */
+    fun captureFailed(at: Long, slow: Boolean = false) {
         inFlight = false
+        failedAt = at
         if (slow) gapMs = (gapMs * 2).coerceAtMost(MAX_GAP_MS)
     }
 
@@ -83,7 +85,7 @@ class RefreshPolicy {
         val gap = if (keepsChanging(now)) maxOf(gapMs, STEADY_GAP_MS) else gapMs
         val settled = minOf(last + DEBOUNCE_MS, first + STEADY_MS)
         // D-191: the gap runs from the end of the last capture, so two captures are never closer than it by the app's clock.
-        return maxOf(settled, maxOf(startedAt, capturedAt ?: Long.MIN_VALUE / 2) + gap)
+        return maxOf(settled, maxOf(startedAt, capturedAt ?: Long.MIN_VALUE / 2, failedAt) + gap)
     }
 
     /** The line under the Refresh choice, and whether it is a caveat. */
