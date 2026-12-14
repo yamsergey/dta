@@ -1,5 +1,7 @@
 package io.yamsergey.dta.daemon.answers
 
+import io.yamsergey.dta.protocol.answers.AnswerFit
+
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 

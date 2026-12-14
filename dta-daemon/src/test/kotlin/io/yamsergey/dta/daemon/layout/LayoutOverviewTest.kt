@@ -245,6 +245,25 @@ class LayoutOverviewTest {
         assertTrue("qa-no-such-text-7c1" in c.how.orEmpty() && "no node matched" in c.how.orEmpty(), c.how)
     }
 
+    /** D-268 (077 FR-008, constitution X): a filter with many matches is the leading matches within the budget and what was left out, not the bound's cut. */
+    @Test
+    fun `a filter with more matches than fit says how many it left out and how to narrow or get all`() {
+        val n = list.windows.single().root.walk().filterIsInstance<ComposeNode>().first { it.callChain != null }
+        val many = (1..400).map { io.yamsergey.dta.protocol.layout.Match(0, n.copy(id = 1000L + it, children = emptyList())) }
+        filtered = LayoutCapture(list.screen, list.source, emptyList(), filtersApplied = true, matches = many)
+        val agentAnswer = ask(agent, "type" to "ListItem")
+        assertTrue(agentAnswer.toString().toByteArray().size <= LayoutOverview.BUDGET + 2048, "${agentAnswer.toString().length}")
+        val c = capture(agentAnswer)
+        val kept = c.matches!!.size
+        assertTrue(kept in 1 until 400, "$kept")
+        assertEquals(1001L, c.matches!!.first().node.id, "the leading matches stay")
+        val item = c.omitted!!.single()
+        assertEquals("items", item.kind); assertEquals(400 - kept, item.count)
+        assertTrue("type" in c.how.orEmpty() && "output=" in c.how.orEmpty(), c.how)
+        // The plugin reads every match.
+        assertEquals(400, capture(ask(plugin, "type" to "ListItem")).matches!!.size)
+    }
+
     @Test
     fun `a filter and a node together are refused, naming both`() {
         ask(agent)

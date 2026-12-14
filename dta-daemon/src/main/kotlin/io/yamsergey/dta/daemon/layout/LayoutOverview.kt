@@ -21,13 +21,13 @@ import java.util.IdentityHashMap
  */
 object LayoutOverview {
     /** Half of the agent server's default bound (R4); the same for the command line's text. */
-    const val BUDGET = 32 * 1024
+    const val BUDGET = io.yamsergey.dta.protocol.answers.AnswerFit.BUDGET
 
     /** The rest of the answer around the tree (the selection statement, the screen, the capture's statements). */
     private const val ENVELOPE = 1024
 
     /** An opening or overview that names its depth is held to the bound, not to half of it. */
-    const val OPEN_BUDGET = 60 * 1024
+    const val OPEN_BUDGET = io.yamsergey.dta.protocol.answers.AnswerFit.BOUND_BUDGET
 
     /** How deep an opening goes without `depth`. */
     const val OPEN_DEPTH = 3
@@ -121,6 +121,25 @@ object LayoutOverview {
     fun matched(capture: LayoutCapture, packages: List<String>?): LayoutCapture {
         val f = filtered(capture, packages)
         return f.copy(matches = f.matches?.map { m -> m.copy(node = ChainDelta.asBase(m.node)) })
+    }
+
+    /**
+     * D-268 (077 FR-008, constitution X): the leading matches that fit [budget], with `omitted` (items, `matches`) and a `how` naming
+     * the filter parameters that narrow it and `output`; unchanged when they all fit. At least one match is kept.
+     */
+    fun fitMatches(capture: LayoutCapture, budget: Int = BUDGET): LayoutCapture {
+        val all = capture.matches ?: return capture
+        fun with(n: Int) = capture.copy(matches = all.take(n))
+        if (size(capture) + ENVELOPE <= budget) return capture
+        var lo = 1
+        var hi = all.size - 1
+        while (lo < hi) {
+            val mid = (lo + hi + 1) / 2
+            if (size(with(mid)) + ENVELOPE <= budget) lo = mid else hi = mid - 1
+        }
+        val left = all.size - lo
+        val how = "layout.tree left out $left of ${all.size} matches (the first $lo are shown): narrow the filter (text, type, resourceId or rootId), or give output=<file> for every match"
+        return with(lo).copy(omitted = (capture.omitted.orEmpty()) + OmittedItem.items(left, null, "matches"), how = listOfNotNull(capture.how, how).joinToString("; "))
     }
 
     /** Chains cut to [packages] (and marked), or as they are. */

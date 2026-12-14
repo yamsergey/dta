@@ -61,6 +61,17 @@ class McpTools(
      * 072 FR-004 (D-113): the answer's `redaction` also carries the contract's text statement, inside the JSON (an agent
      * reads the one text; a block of its own would break clients that parse the answer).
      */
+    /**
+     * D-268 (077 FR-008 as amended by D-237): the gathered page of a streamed search does not pass through the daemon's dispatcher, so
+     * it is fitted here like a plain page: the leading entries within the budget, omitted items with the cursor (`before`) and how.
+     */
+    private fun fitted(operation: String, arguments: JsonObject, answer: Selected): Selected {
+        val page = answer.result as? JsonObject ?: return answer
+        val detailed = (arguments["form"] as? JsonPrimitive)?.content == io.yamsergey.dta.protocol.answers.AnswerForm.DETAILED
+        val budget = if (detailed) io.yamsergey.dta.protocol.answers.AnswerFit.BOUND_BUDGET else io.yamsergey.dta.protocol.answers.AnswerFit.BUDGET
+        return answer.copy(result = io.yamsergey.dta.protocol.answers.AnswerFit.fit(operation, page, io.yamsergey.dta.protocol.answers.AnswerFit.networkPage(), budget))
+    }
+
     private fun withStatement(result: kotlinx.serialization.json.JsonElement): kotlinx.serialization.json.JsonElement {
         val answer = result as? JsonObject ?: return result
         val said = answer["redaction"] as? JsonObject ?: return result
@@ -98,7 +109,7 @@ class McpTools(
         var selected: Selected? = null
         val outcome = try {
             val streamed = find?.takeIf { spec.name == "network.search" && arguments["output"] == null } // 077 D-231: a file target is the plain call, written whole
-            val (result, image) = (if (streamed != null) streamed(arguments, progress) else call(spec.name, arguments)).let { s ->
+            val (result, image) = (if (streamed != null) fitted(spec.name, arguments, streamed(arguments, progress)) else call(spec.name, arguments)).let { s ->
                 selected = s
                 if (spec.name == "layout.tree") ScreenImageBound.split(s.result).let { (r, i) -> s.copy(result = r) to i } else s to null
             }

@@ -328,7 +328,7 @@ class OperationCatalogTest {
         val op = Catalog["runtime.viewmodel"]
         assertEquals(listOf("runtime", "viewmodel"), op.cliPath)
         assertEquals("runtime_viewmodel", op.toolName)
-        assertEquals(listOf("part", "depth", "offset", "limit"), op.params.map { it.name })
+        assertEquals(listOf("part", "depth", "offset", "limit", "form", "output"), op.params.map { it.name })
         assertTrue(op.param("part")!!.positional && op.param("part")!!.required)
         assertEquals(ParamType.INT, op.param("depth")!!.type)
         assertTrue("runtime.viewmodels" in op.description, op.description)

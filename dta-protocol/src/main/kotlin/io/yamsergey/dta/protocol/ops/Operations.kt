@@ -291,7 +291,7 @@ object Catalog {
         "runtime.heap.instances", "runtime.di", "data.db.query", "data.files.read", "network.script.logs",
         // FR-011 (G1): the other operations whose answer is a list that can outgrow the overview: they too can write the whole answer to a file.
         "links.list", "timeline.causes", "state.graph", "state.path", "data.list", "data.db.schema", "data.prefs.read", "data.proto.read",
-        "data.files.list", "runtime.threads", "runtime.functions", "runtime.activities", "runtime.navigation", "runtime.heap.compare",
+        "data.files.list", "runtime.threads", "runtime.functions", "runtime.activities", "runtime.navigation", "runtime.heap.compare", "network.entry", "runtime.viewmodel",
     )
     private val WITH_FIELDS = setOf(
         "timeline.events", "timeline.sequence", "network.list", "network.search", "runtime.viewmodels", "runtime.heap.instances",
@@ -417,6 +417,9 @@ object Catalog {
             Scope.APP,
             listOf(
                 ParamSpec("id", ParamType.STRING, "Entry id from network.list.", required = true, positional = true),
+                ParamSpec("part", ParamType.STRING, "A header value the entry showed as a window (requestHeaders/<n> or responseHeaders/<n>, from its part): read that value on from offset."),
+                ParamSpec("offset", ParamType.INT, "With part: the first character of the window (default 0)."),
+                ParamSpec("limit", ParamType.INT, "With part: characters of the window (default 2000, at most 16384)."),
             ),
         ),
         OperationSpec(
