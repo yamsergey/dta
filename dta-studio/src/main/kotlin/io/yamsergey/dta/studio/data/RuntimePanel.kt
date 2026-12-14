@@ -162,7 +162,7 @@ class RuntimePanel(
             }
         }
         tree.addTreeSelectionListener { (tree.lastSelectedPathComponent as? DefaultMutableTreeNode)?.userObject?.let { open(it) } }
-        right.add(JBLabel("Choose a part of the running app on the left.").apply { border = JBUI.Borders.empty(12); foreground = JBColor.GRAY }, EMPTY)
+        right.add(JBLabel(CHOOSE_PART).apply { border = JBUI.Borders.empty(12); foreground = JBColor.GRAY }, EMPTY)
         right.add(JPanel(BorderLayout()).apply {
             add(textActions.apply { border = JBUI.Borders.empty(4, 8) }, BorderLayout.NORTH)
             add(JBScrollPane(text), BorderLayout.CENTER)
@@ -470,6 +470,9 @@ class RuntimePanel(
         private const val SETTLE_EVERY_MS = 700L
         private const val SETTLE_MAX_READS = 10
         private const val EMPTY = "empty"
+
+        /** D-278: the chooser is on the left when wide and a combo box above when narrow, so the sentence names no side. */
+        internal const val CHOOSE_PART = "Choose a part of the running app."
         private const val TEXT = "text"
         private const val PROPS = "props"
         private const val THREADS = "threads"
