@@ -23,15 +23,29 @@ class PropertyRows(private val vm: ViewModelInfo) {
     val rows: List<Row> = vm.properties.map { Row(it.path, it.kind, (it.value ?: JsonNull).toString(), it.editable, false, it.path, it.note, it.type, it.value ?: JsonNull) } +
         vm.savedState.orEmpty().map { Row("saved: ${it.path}", it.kind, (it.value ?: JsonNull).toString(), true, true, it.path, null, it.type, it.value ?: JsonNull) }
 
+    /** D-270: the paging of row [i] when a list or map in it was cut (the page read so far is merged into what is shown); null otherwise. */
+    fun paged(i: Int): PagedValue? = pagedRows.getOrPut(i) { vm.properties.getOrNull(i)?.let { PagedValue.of(it) } }
+    private val pagedRows = HashMap<Int, PagedValue?>()
+
+    /** What row [i] shows: the value, with every page read on merged in. */
+    fun json(i: Int): JsonElement = paged(i)?.value ?: rows[i].json
+
+    /** Row [i]'s value in one line for the table; the size of a cut list is the app's real one. */
+    fun preview(i: Int): String {
+        val real = paged(i)?.rootSize ?: return rows[i].preview
+        val r = rows[i]
+        return "[$real] " + preview(r.json).substringAfter("] ").let { if (it.length > PREVIEW_LIMIT) it.take(PREVIEW_LIMIT - 1) + "…" else it }
+    }
+
     /** Row [i]'s value indented, as the viewer shows it. */
-    fun pretty(i: Int): String = PRETTY.encodeToString(JsonElement.serializer(), rows[i].json)
+    fun pretty(i: Int): String = PRETTY.encodeToString(JsonElement.serializer(), json(i))
 
     /** Whether row [i] has structure to show as a tree (an object or an array). */
-    fun structured(i: Int): Boolean = rows[i].json.let { it is JsonObject || it is JsonArray }
+    fun structured(i: Int): Boolean = json(i).let { it is JsonObject || it is JsonArray }
 
     /** The viewer's header for row [i]: path · kind · type · editable or why not. */
     fun header(i: Int): String = rows[i].let { r ->
-        listOf(r.label, r.kind, r.type, if (r.editable) "editable" else "read-only" + (r.note?.let { " ($it)" } ?: "")).filter { it.isNotEmpty() }.joinToString(" · ")
+        listOf(paged(i)?.countsLine(r.label) ?: r.label, r.kind, r.type, if (r.editable) "editable" else "read-only" + (r.note?.let { " ($it)" } ?: "")).filter { it.isNotEmpty() }.joinToString(" · ")
     }
 
     /** Every property by its path, saved state under `savedState`, indented: shown when no row is chosen. */
