@@ -54,4 +54,21 @@ class RuntimeFormRoutingTest {
         assertTrue(property(listing(ClientKind.MCP, buildJsonObject { put("form", "detailed") }))["value"] != null)
         assertEquals("concise", run { listing(ClientKind.CLI, buildJsonObject { put("form", "concise") }); sidekick.requests.last().second["form"]!!.jsonPrimitive.content })
     }
+
+    /** D-270: the how of a cut list is in the syntax of the connection that asked. */
+    @Test
+    fun `how to read on a cut list names the command line's command to the command line and the tool to an agent`() {
+        val cutFake = FakeOperations().also {
+            it.sidekick = FakeSidekick { _, _ ->
+                Json.parseToJsonElement(
+                    """{"viewModels":[{"id":"vm1","className":"app.Shop","properties":[{"path":"products","name":"products","kind":"field","type":"List","value":[1],"editable":false,
+                        "omitted":[{"kind":"items","count":300,"next":"200","part":"vm1/products","list":"products"}],"how":"whatever the app said"}]}]}""",
+                )
+            }
+        }
+        val d = OperationDispatcher(cutFake, Selector(cutFake::devices, cutFake::apps), agents = AgentSettings.inMemory(false))
+        fun how(kind: ClientKind) = runBlocking { d.dispatch("runtime.viewmodels", JsonObject(emptyMap()), kind).result.jsonObject }["viewModels"]!!.let { (it as kotlinx.serialization.json.JsonArray)[0].jsonObject["properties"]!!.let { p -> (p as kotlinx.serialization.json.JsonArray)[0].jsonObject["how"]!!.jsonPrimitive.content } }
+        assertEquals("dta runtime viewmodel vm1/products --offset 200 --limit 200 reads the next page of products (300 left)", how(ClientKind.CLI))
+        assertEquals("runtime_viewmodel part=vm1/products offset=200 limit=200 reads the next page of products (300 left)", how(ClientKind.MCP))
+    }
 }

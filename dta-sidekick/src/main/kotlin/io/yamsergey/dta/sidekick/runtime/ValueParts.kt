@@ -38,10 +38,13 @@ internal object ValueParts {
             val path = property + l.path
             OmittedItem(OmittedItem.ITEMS, count = l.total - l.shown, next = l.shown.toString(), part = part(vmId, path), list = path.joinToString("."))
         }
-        val how = omitted.joinToString("; ") { "runtime.viewmodel part=${it.part} offset=${it.next} limit=${Values.ITEMS} reads the next page of ${it.list} (${it.count} left)" } +
-            "; or runtime.viewmodels output=<file> for the whole listing"
-        return omitted to how
+        // The agent's form; the daemon tells the command line's own (ViewModelHow).
+        return omitted to io.yamsergey.dta.protocol.data.ViewModelHow.text(io.yamsergey.dta.protocol.ops.ClientKind.MCP, omitted)
     }
+
+    /** The note of a value shown cut: that it is, and what can be set (the counts and the way on are in `omitted` and `how`); null when whole. */
+    fun cutNote(property: String, rendered: Values.Rendered): String? =
+        if (!rendered.cut) null else "shown cut${rendered.depthNote?.let { " ($it)" }.orEmpty()}: set a field inside it by path ($property.field), not the whole value"
 
     /** A one-line form; [hasValues] says it shows values (scalars), as opposed to types, counts and null. */
     data class Short(val text: String, val hasValues: Boolean)
