@@ -53,4 +53,27 @@ class DiskOnlyDeleteTest {
         val p = Catalog["archive.delete"].params.single { it.name == "store" }
         assertTrue("disk" in p.description)
     }
+
+    /** D-269 (011 FR-018, 076): what the current run wrote to disk while Keep on disk was on is the live history's, whatever the disk epoch's state; a delete leaves it. */
+    @Test
+    fun `a delete leaves the disk epoch of the run that is still going`() {
+        val d = DtaDaemon.withoutAdb("no adb in this test", home)
+        try {
+            val s = d.hostStoreForTest()
+            s.openEpoch(DeviceIdentity(ArchiveFixtures.DEVICE, "emulator-5554"), ArchiveFixtures.PACKAGE, InstallationInfo("1.0", 1, 1, "aa"), "j1", 1)
+            ArchiveFixtures.fill(s, 50)
+            runBlocking { d.storage.set(true) }
+            runBlocking { d.storage.set(false) }
+            val all = io.yamsergey.dta.protocol.network.ArchiveScope(all = true)
+            val before = s.epochs(ArchiveFixtures.DEVICE, ArchiveFixtures.PACKAGE, all)
+            assertTrue(s.liveEpoch(ArchiveFixtures.DEVICE, ArchiveFixtures.PACKAGE) != null, "the run goes on in the session store")
+            val target = DeleteTarget.ClosedBefore(Long.MAX_VALUE, diskOnly = true)
+            assertEquals(0, d.archiveDelete(target, confirm = false).removed.epochs, "the preview does not count the run's own epoch")
+            assertEquals(0, d.archiveDelete(target, confirm = true).removed.epochs)
+            assertEquals(before.map { it.id }, s.epochs(ArchiveFixtures.DEVICE, ArchiveFixtures.PACKAGE, all).map { it.id }, "every epoch of the run is still there")
+            assertEquals(0, d.archiveDelete(DeleteTarget.ClosedBefore(Long.MAX_VALUE), confirm = true).removed.epochs, "also with no scope: the live history is not deleted")
+        } finally {
+            d.closeStore()
+        }
+    }
 }

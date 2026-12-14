@@ -54,7 +54,8 @@ sealed interface DeleteTarget {
     /** An app's archive on every device. */
     data class Package(val packageName: String) : DeleteTarget
     /** Every epoch closed before [ms]; only [packageName]'s when given (feature 066). */
-    data class ClosedBefore(val ms: Long, val packageName: String? = null, val diskOnly: Boolean = false) : DeleteTarget
+    /** [keepJournals]: epochs of these journals are the current run's (a live epoch continues them elsewhere) and are not touched (D-269, 011 FR-018). */
+    data class ClosedBefore(val ms: Long, val packageName: String? = null, val diskOnly: Boolean = false, val keepJournals: Set<String> = emptySet()) : DeleteTarget
 }
 
 class LiveEpochException(message: String) : Exception(message)
@@ -398,12 +399,13 @@ class HostStore(
             is DeleteTarget.Package -> query(
                 "SELECT e.id FROM epoch e JOIN installation i ON e.installation_id=i.id WHERE i.package=? AND e.closed_ms IS NOT NULL", target.packageName,
             ) { it.getString(1) }
-            is DeleteTarget.ClosedBefore -> target.packageName?.let { pkg ->
+            is DeleteTarget.ClosedBefore -> (target.packageName?.let { pkg ->
                 query(
-                    "SELECT e.id FROM epoch e JOIN installation i ON e.installation_id=i.id WHERE i.package=? AND e.closed_ms IS NOT NULL AND e.closed_ms<?",
+                    "SELECT e.id, e.journal_id FROM epoch e JOIN installation i ON e.installation_id=i.id WHERE i.package=? AND e.closed_ms IS NOT NULL AND e.closed_ms<?",
                     pkg, target.ms,
-                ) { it.getString(1) }
-            } ?: query("SELECT id FROM epoch WHERE closed_ms IS NOT NULL AND closed_ms<?", target.ms) { it.getString(1) }
+                ) { it.getString(1) to it.getString(2) }
+            } ?: query("SELECT id, journal_id FROM epoch WHERE closed_ms IS NOT NULL AND closed_ms<?", target.ms) { it.getString(1) to it.getString(2) })
+                .filter { it.second !in target.keepJournals }.map { it.first }
         }
         if (dryRun) {
             val entries = ids.sumOf { id -> query("SELECT count(*) FROM entry WHERE epoch_id=?", id) { it.getInt(1) }.single() }
@@ -475,6 +477,10 @@ class HostStore(
     /** Whether this store holds epoch [epochId]. */
     @Synchronized
     fun hasEpoch(epochId: String): Boolean = query("SELECT 1 FROM epoch WHERE id=?", epochId) { 1 }.isNotEmpty()
+
+    /** The journals of the epochs that are open here: the runs going on now. */
+    @Synchronized
+    fun liveJournals(): Set<String> = query("SELECT DISTINCT journal_id FROM epoch WHERE closed_ms IS NULL") { it.getString(1) }.toSet()
 
     /** Writes the WAL into the database file and empties it (feature 076, before the file is read by another connection). */
     @Synchronized

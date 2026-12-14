@@ -133,7 +133,12 @@ class CompositeStore(active: HostStore, readable: List<HostStore> = listOf(activ
             is DeleteTarget.Installation -> listOf(state.readable.firstOrNull { offset(it) == target.id / SESSION_IDS * SESSION_IDS } ?: state.active)
             else -> state.readable
         }
-        val local = if (target is DeleteTarget.Installation) DeleteTarget.Installation(target.id % SESSION_IDS) else target
+        // D-269 (011 FR-018): a closed epoch on disk that a live epoch continues (Keep on disk was turned off during this run) is the live history's.
+        val local = when (target) {
+            is DeleteTarget.Installation -> DeleteTarget.Installation(target.id % SESSION_IDS)
+            is DeleteTarget.ClosedBefore -> target.copy(keepJournals = state.readable.flatMap { it.liveJournals() }.toSet())
+            else -> target
+        }
         val parts = stores.map { it.delete(local, dryRun) }
         return ArchiveDeleted(parts.sumOf { it.epochs }, parts.sumOf { it.entries }, parts.sumOf { it.bodiesFreed }, parts.sumOf { it.bytesFreed })
     }
