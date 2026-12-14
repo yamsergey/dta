@@ -107,6 +107,11 @@ class CatalogBoundTest {
         TimelineEvent("e:$i", i.toLong(), i * 10L, 1_700_000_000_000 + i, "ui", "ui/toast", title = "Toast number $i with a long text that says what happened on the screen")
     }
 
+    /** One event whose title alone is 200 KB, between two small ones (D-280: a value is windowed inside its item). */
+    private val bigTitle = "w".repeat(200_000)
+    private val bigEvent = TimelineEvent("e:big", 2, 20L, 1_700_000_000_002, "dta", "data/write", title = bigTitle)
+    private val bigEventKinds = buildJsonObject { put("kinds", JsonArray(listOf(JsonPrimitive("data/write")))) }
+
     private val steps = (1..4000).map { i ->
         SequenceStep(1_700_000_000_000 + i, "app", "server", "GET /v1/catalog/items/$i", eventId = "e:$i", entryId = "r1-1:$i", detail = "request $i " + "detail ".repeat(8))
     }
@@ -209,10 +214,12 @@ class CatalogBoundTest {
         }
         override suspend fun networkScriptLogs(serial: String, pkg: String, since: Long) = ScriptLogPage(scriptLines.lines.filter { it.seq >= since }, scriptLines.next)
         override suspend fun timelineEvents(serial: String, pkg: String, since: String?, sinceMs: Long?, sources: Set<String>, kinds: Set<String>, limit: Int, ignoreSavedFilters: Boolean, spans: Boolean) =
-            TimelinePage(bigEvents.take(limit), next = "s:$limit", more = bigEvents.size > limit)
+            if ("data/write" in kinds) TimelinePage(listOf(bigEvents[0], bigEvent, bigEvents[1]), next = "s:3")
+            else TimelinePage(bigEvents.take(limit), next = "s:$limit", more = bigEvents.size > limit)
         override suspend fun timelineSequence(serial: String, pkg: String, limit: Int, q: String?, sinceMs: Long?, flow: String?, ignoreSavedFilters: Boolean, redact: Boolean, kinds: Set<String>, spans: Boolean) =
             SequencePage(steps.takeLast(limit), steps.size, listOf(SequenceLane("app", "App"), SequenceLane("server", "Server")))
-        override suspend fun timelineCauses(serial: String, pkg: String, event: String, direction: ChainDirection, depth: Int, inferred: Boolean, ignoreSavedFilters: Boolean) = chain
+        override suspend fun timelineCauses(serial: String, pkg: String, event: String, direction: ChainDirection, depth: Int, inferred: Boolean, ignoreSavedFilters: Boolean) =
+            if (event == "e:big") CauseChain(bigEvent, ChainDirection.EFFECTS, listOf(bigEvent), emptyList()) else chain
         override suspend fun stateGraph(serial: String, pkg: String, facets: List<String>?, minHoldMs: Long, inferred: Boolean) = graph
         override suspend fun statePath(serial: String, pkg: String, from: String, to: String?, facets: List<String>?) = path
     }
@@ -280,6 +287,8 @@ class CatalogBoundTest {
         Case("timeline.events"),
         Case("timeline.events", params("limit" to 500), label = "timeline.events limit=500"),
         Case("timeline.sequence"),
+        Case("timeline.events", bigEventKinds, label = "timeline.events with one 200 KB event"),
+        Case("timeline.causes", params("event" to "e:big", "depth" to 1), label = "timeline.causes of one 200 KB event"),
         Case("timeline.sequence", params("limit" to 2000), label = "timeline.sequence limit=2000"),
         Case("timeline.causes", params("event" to "e:1")),
         Case("state.graph"),
@@ -455,6 +464,34 @@ class CatalogBoundTest {
             read.append(text)
         }
         assertEquals(megaHeader, read.toString(), "the windows read to the end are the header")
+    }
+
+    /** D-280: the 200 KB title is a window inside its event; the page keeps its other events; parts read it on to the end. */
+    @Test
+    fun `a 200 KB event is a window, the page keeps its other events and the title is read on by part and offset`() {
+        val tools = toolsWith(false)
+        fun call(tool: String, p: JsonObject): JsonObject {
+            val out = runBlocking { tools.invoke(tool, p) }
+            assertFalse(out.isError, out.text)
+            assertTrue(out.text.toByteArray().size <= bound)
+            return DtaJson.parseToJsonElement(out.text.substringBefore("\n\n")).jsonObject["result"]!!.jsonObject
+        }
+        val page = call("timeline_events", bigEventKinds)
+        assertEquals(listOf("e:1", "e:big", "e:2"), page["events"]!!.jsonArray.map { it.jsonObject["id"]!!.jsonPrimitive.content })
+        val item = page["omitted"]!!.jsonArray.map { it.jsonObject }.single { it["kind"]!!.jsonPrimitive.content == "value" }
+        val part = item["part"]!!.jsonPrimitive.content
+        assertEquals("e:big/title", part)
+        assertEquals(200_000, item["total"]!!.jsonPrimitive.content.toInt())
+        val causes = call("timeline_causes", params("event" to "e:big", "depth" to 1))
+        assertEquals("e:big", causes["root"]!!.jsonObject["id"]!!.jsonPrimitive.content)
+        val read = StringBuilder(page["events"]!!.jsonArray[1].jsonObject["title"]!!.jsonPrimitive.content)
+        assertEquals(item["next"]!!.jsonPrimitive.content.toInt(), read.length)
+        var guard = 0
+        while (read.length < 200_000 && guard++ < 50) {
+            val w = call("timeline_events", params("part" to part, "offset" to read.length, "limit" to 16_000))
+            read.append(w["value"]!!.jsonPrimitive.content)
+        }
+        assertEquals(bigTitle, read.toString())
     }
 
     @Test
