@@ -198,12 +198,13 @@ class OperationDispatcher(
                 "effects" -> io.yamsergey.dta.protocol.timeline.ChainDirection.EFFECTS
                 else -> invalid("direction must be causes or effects")
             }
+            c.string("part")?.let { return@to timelinePart(c, it, "timeline.causes") }
             try {
                 encode(
                     io.yamsergey.dta.protocol.timeline.CauseChain.serializer(),
                     ops.timelineCauses(c.device, c.app, c.required("event"), direction, c.long("depth")?.toInt() ?: 8, c.bool("inferred"), c.bool("ignoreSavedFilters"))
                         .let { if (c.redact) io.yamsergey.dta.protocol.timeline.TimelineRedaction.chain(it) else it },
-                )
+                ).let { if (c.bounded && c.params["output"] == null) io.yamsergey.dta.daemon.answers.ValueWindows.events(it as JsonObject, "timeline.causes", "root", "nodes") else it }
             } catch (e: io.yamsergey.dta.daemon.timeline.CauseGraph.UnknownEvent) {
                 throw ClientException(ClientErrorCodes.NOT_FOUND, e.message ?: "No event '${e.id}'", buildJsonObject { put("what", "event"); put("id", e.id) })
             }
@@ -511,7 +512,18 @@ class OperationDispatcher(
     private val sequenceSpec = io.yamsergey.dta.protocol.answers.AnswerFit.Spec(listOf("steps"), "sinceMs, q, kinds or a smaller limit", keepTail = true)
 
     /** 077: a file target takes the whole range from the cursor, not one page; compact is one line per event; an agent's concise page fits the budget. */
+    /** D-280: a long text of an event, read on from [part] (`<event id>/<field path>`) by offset and limit; the event as an agent reads it (masked when the setting is on). */
+    private suspend fun timelinePart(c: Call, part: String, op: String): JsonElement {
+        val id = part.substringBefore('/')
+        val whole = ops.timelineEvents(c.device, c.app, null, null, emptySet(), emptySet(), Int.MAX_VALUE, c.bool("ignoreSavedFilters"), spans = false)
+            .let { if (c.redact) io.yamsergey.dta.protocol.timeline.TimelineRedaction.page(it) else it }
+        val event = whole.events.firstOrNull { it.id == id } ?: throw ClientException(ClientErrorCodes.NOT_FOUND, "No event '$id' (it may have left the kept timeline); read $op again for a current part", buildJsonObject { put("what", "event"); put("id", id) })
+        val json = DtaJson.encodeToJsonElement(io.yamsergey.dta.protocol.timeline.TimelineEvent.serializer(), event) as JsonObject
+        return try { io.yamsergey.dta.daemon.answers.ValueWindows.eventText(json, part, c.long("offset")?.toInt() ?: 0, c.long("limit")?.toInt(), op) } catch (e: IllegalArgumentException) { invalid(e.message ?: "part $part cannot be read") }
+    }
+
     private suspend fun timelineEvents(c: Call): JsonElement {
+        c.string("part")?.let { return timelinePart(c, it, "timeline.events") }
         val file = c.string("output")
         val limit = c.long("limit")?.toInt() ?: 100
         suspend fun read(n: Int) = ops.timelineEvents(
@@ -533,7 +545,8 @@ class OperationDispatcher(
         }
         val n = limit.coerceIn(1, 500)
         fun json(p: io.yamsergey.dta.protocol.timeline.TimelinePage) =
-            timelineFields(encode(io.yamsergey.dta.protocol.timeline.TimelinePage.serializer(), timelineShaped(p, compact, null)) as JsonObject, fields).let { o ->
+            timelineFields(encode(io.yamsergey.dta.protocol.timeline.TimelinePage.serializer(), timelineShaped(p, compact, null)) as JsonObject, fields).let { o0 ->
+                val o = if (c.bounded) io.yamsergey.dta.daemon.answers.ValueWindows.events(o0, "timeline.events", "events") else o0
                 // D-261 (X: no silent cut): a page that stopped at its limit says how many events come after it and where to read on.
                 val more = p.moreCount ?: 0
                 if (more > 0) io.yamsergey.dta.protocol.answers.AnswerFit.statement("timeline.events", o, listOf(io.yamsergey.dta.protocol.answers.AnswerFit.Left(if (compact) "lines" else "events", more, (if (compact) p.lines?.size ?: 0 else p.events.size) + more, p.next)), eventsSpec) else o

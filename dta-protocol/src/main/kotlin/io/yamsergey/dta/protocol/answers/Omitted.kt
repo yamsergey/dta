@@ -17,6 +17,8 @@ data class OmittedItem(
     val part: String? = null,
     /** `items`: the list of the answer the items were left out of (`threads`, `rows`, …). */
     val list: String? = null,
+    /** `value`: the length of the whole text a window was cut from (D-280). */
+    val total: Int? = null,
 ) {
     companion object {
         const val CHILDREN = "children"

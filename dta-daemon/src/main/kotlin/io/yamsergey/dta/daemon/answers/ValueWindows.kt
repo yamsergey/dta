@@ -96,4 +96,53 @@ object ValueWindows {
         return if (next >= whole.length) base
         else with(base, listOf(item(part, whole.length - next, next)), listOf("network.entry shows characters $offset to $next of ${whole.length} of $part: read on with id=$id part=$part offset=$next"))
     }
+
+    private fun valueItem(part: String, total: Int, shown: Int) = DtaJson.encodeToJsonElement(
+        OmittedItem.serializer(), OmittedItem(OmittedItem.VALUE, count = total - shown, next = shown.toString(), part = part, total = total),
+    )
+
+    /** [e] with every text over [WINDOW] characters cut to its leading window; each cut is an omitted `value` item named `<id>/<path>` (D-280). */
+    private fun windowTexts(e: JsonElement, id: String, path: List<String>, items: MutableList<JsonElement>): JsonElement = when (e) {
+        is JsonPrimitive -> if (e.isString && e.content.length > WINDOW) {
+            items += valueItem((listOf(id) + path).joinToString("/"), e.content.length, WINDOW)
+            JsonPrimitive(e.content.take(WINDOW))
+        } else e
+        is JsonObject -> JsonObject(e.mapValues { (k, v) -> windowTexts(v, id, path + k, items) })
+        is JsonArray -> JsonArray(e.mapIndexed { i, v -> windowTexts(v, id, path + i.toString(), items) })
+    }
+
+    private fun windowHow(op: String) = "$op shows the first $WINDOW characters of each long text (an omitted value item names its part, its total and the offset it goes on at): read one on with $op part=<part> offset=<next> (limit sets the window)"
+
+    /** The events of [list] (`events`, or `nodes` and `root` of a chain): long texts are windows inside their event, the other events stay. */
+    fun events(answer: JsonObject, op: String, vararg keys: String): JsonObject {
+        val items = mutableListOf<JsonElement>()
+        var out = answer
+        for (key in keys) {
+            val v = answer[key] ?: continue
+            val windowed = when (v) {
+                is JsonArray -> JsonArray(v.map { ev -> (ev as? JsonObject)?.let { windowTexts(it, text(it["id"]) ?: "", emptyList(), items) } ?: ev })
+                is JsonObject -> windowTexts(v, text(v["id"]) ?: "", emptyList(), items)
+                else -> v
+            }
+            out = JsonObject(out + (key to windowed))
+        }
+        // The same long event can be the root and a node: one item per part.
+        val unique = items.distinctBy { (it as JsonObject)["part"] }
+        return with(out, unique, if (unique.isEmpty()) emptyList() else listOf(windowHow(op)))
+    }
+
+    /** The window of the text at [part] (`<event id>/<path>`) of [event]; [op] names the call that reads on. */
+    fun eventText(event: JsonObject, part: String, offset: Int, limit: Int?, op: String): JsonObject {
+        val path = part.substringAfter('/', "").split('/').filter { it.isNotEmpty() }
+        var cur: JsonElement? = event
+        for (seg in path) cur = when (cur) { is JsonObject -> cur[seg]; is JsonArray -> seg.toIntOrNull()?.let { cur.getOrNull(it) }; else -> null }
+        val whole = text(cur) ?: throw IllegalArgumentException("part $part is not a text of the event (parts are <event id>/<field path>, given by $op)")
+        if (offset < 0 || offset > whole.length) throw IllegalArgumentException("offset $offset is outside the ${whole.length} characters of $part")
+        val n = (limit ?: WINDOW).coerceIn(1, MAX_WINDOW)
+        val shown = whole.substring(offset, minOf(whole.length, offset + n))
+        val next = offset + shown.length
+        val base = buildJsonObject { put("part", part); put("total", whole.length); put("offset", offset); put("value", shown) }
+        return if (next >= whole.length) base
+        else with(base, listOf(valueItem(part, whole.length, next)), listOf("$op shows characters $offset to $next of ${whole.length} of $part: read on with $op part=$part offset=$next"))
+    }
 }
