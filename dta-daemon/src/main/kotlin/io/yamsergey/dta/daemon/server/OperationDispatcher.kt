@@ -198,7 +198,7 @@ class OperationDispatcher(
                         .let { if (c.redact) io.yamsergey.dta.protocol.timeline.TimelineRedaction.chain(it) else it },
                 )
             } catch (e: io.yamsergey.dta.daemon.timeline.CauseGraph.UnknownEvent) {
-                notFound("event", e.id)
+                throw ClientException(ClientErrorCodes.NOT_FOUND, e.message ?: "No event '${e.id}'", buildJsonObject { put("what", "event"); put("id", e.id) })
             }
         },
         "timeline.sequence" to { c -> timelineSequence(c) },

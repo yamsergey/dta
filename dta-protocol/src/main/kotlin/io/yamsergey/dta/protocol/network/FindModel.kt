@@ -98,7 +98,16 @@ class FindCollector {
     fun page(): SearchPage = SearchPage(entries.toList(), next = final?.next, notSearched = final?.notSearched, degraded = final?.degraded, saved = saved, scope = final?.scope ?: scope, redaction = final?.redaction)
 
     /** The page as JSON with the stream's final `state` (and `reason` or `error`). */
-    fun json(fields: List<String>? = null): kotlinx.serialization.json.JsonObject {
+    /** D-267 (077 FR-002): a search that ended done with nothing found says so and what was searched (the call's [params], not the plumbing). */
+    fun nothingMatched(params: kotlinx.serialization.json.JsonObject): String? {
+        if (entries.isNotEmpty() || final?.state != FindState.DONE) return null
+        val ignored = setOf("device", "app", "output", "form", "fields", "limit", "before", "view", "archive", "archiveScope", "ignoreSavedFilters", "redact", "typos", "allRows", "order")
+        val given = params.filterKeys { it !in ignored }.map { (k, v) -> "$k=${(v as? kotlinx.serialization.json.JsonPrimitive)?.content ?: v}" }
+        if (given.isEmpty()) return null
+        return "nothing matched ${given.joinToString(", ")}${scope?.let { " in ${if (it.archive) "the whole archive" else "the app's current run"}" } ?: ""}; network.list without the query lists every entry"
+    }
+
+    fun json(fields: List<String>? = null, params: kotlinx.serialization.json.JsonObject? = null): kotlinx.serialization.json.JsonObject {
         val whole = io.yamsergey.dta.protocol.rpc.DtaJson.encodeToJsonElement(SearchPage.serializer(), page()) as kotlinx.serialization.json.JsonObject
         val page = narrowed(whole, fields)
         val end = final
@@ -106,6 +115,7 @@ class FindCollector {
             "state" to io.yamsergey.dta.protocol.rpc.DtaJson.encodeToJsonElement(FindState.serializer(), end?.state ?: FindState.STOPPED),
             end?.reason?.let { "reason" to io.yamsergey.dta.protocol.rpc.DtaJson.encodeToJsonElement(StopReason.serializer(), it) },
             end?.error?.let { "error" to kotlinx.serialization.json.JsonPrimitive(it) },
+            params?.let { nothingMatched(it) }?.let { "note" to kotlinx.serialization.json.JsonPrimitive(it) },
         ))
     }
 

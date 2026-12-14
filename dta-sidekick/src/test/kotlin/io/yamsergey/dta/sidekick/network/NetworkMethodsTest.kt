@@ -87,6 +87,8 @@ class NetworkMethodsTest {
         val e = assertFailsWith<InvalidParamsException> { methods.entry(params("""{"id":"r0-0:1"}""")) }
         assertTrue("unknown entry id r0-0:1" in e.message!!, e.message)
         assertTrue("earliest stored" in e.message!!, e.message)
+        // D-267 (077 FR-005): and the way to a valid id.
+        assertTrue("network list" in e.message!! && "network search" in e.message!!, e.message)
         assertFailsWith<InvalidParamsException> { methods.entry(null) }
     }
 

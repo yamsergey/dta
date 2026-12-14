@@ -24,7 +24,11 @@ class CauseGraph(
     private val inferredRules: InferredRules = InferredRules(events),
 ) {
     class UnknownEvent(val id: String, val evicted: Boolean) :
-        RuntimeException(if (evicted) "event $id is no longer kept (older events were dropped)" else "no event $id in this app's timeline")
+        RuntimeException(
+            // D-267 (077 FR-005): why, and the read that gives valid ids.
+            if (evicted) "event $id was evicted: older events are no longer kept; read timeline.events for the ids it holds"
+            else "event $id is not in this app's timeline (this timeline never gave it out, or the app restarted since); read timeline.events for the ids it holds",
+        )
 
     private val byId = events.associateBy { it.id }
     private val order = events.withIndex().associate { (i, e) -> e.id to i }

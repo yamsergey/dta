@@ -267,7 +267,7 @@ class NetworkHistoryView private constructor(
     fun entry(id: String): NetworkEntryDetail = sources.open(null).use { src ->
         val ctx = context()
         val entry = src.byId(id) ?: throw InvalidParamsException(
-            "unknown entry id $id; it may have been evicted (earliest stored: ${ctx.coverage.earliestMs?.let(::iso) ?: "nothing stored"})",
+            "unknown entry id $id; it may have been evicted (earliest stored: ${ctx.coverage.earliestMs?.let(::iso) ?: "nothing stored"}); list entries with network list or network search for a valid id",
         )
         if (entry !is WsConnectionEntry) {
             return@use NetworkEntryDetail(entry = entry.withSocketUrl(src), degraded = degradations(ctx, listOf(entry)))

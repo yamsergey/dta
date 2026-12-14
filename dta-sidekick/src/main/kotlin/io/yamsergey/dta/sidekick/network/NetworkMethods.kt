@@ -156,7 +156,7 @@ class NetworkMethods(
         val part = BodyPart.entries.firstOrNull { wireName(it) == partName }
             ?: throw InvalidParamsException("unknown part '$partName'; valid values: ${BodyPart.entries.joinToString(", ") { wireName(it) }}")
         val entry = store.get(id) ?: throw InvalidParamsException(
-            "unknown entry id $id; it may have been evicted (earliest stored: ${store.coverage().earliestMs?.let(NetworkHistoryView::iso) ?: "nothing stored"})",
+            "unknown entry id $id; it may have been evicted (earliest stored: ${store.coverage().earliestMs?.let(NetworkHistoryView::iso) ?: "nothing stored"}); list entries with network list or network search for a valid id",
         )
         val info = NetworkHistoryView.bodyOf(entry, part) ?: throw InvalidParamsException("entry $id has no ${wireName(part)} body")
 

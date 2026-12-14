@@ -149,4 +149,21 @@ class McpFindTest {
             }
         }
     }
+
+    /** D-267 (077 FR-002): a search that finds nothing says so and names what was searched. */
+    @Test
+    fun `network_search that matches nothing says so and names the query`() {
+        TestDaemon().use { daemon ->
+            daemon.ops.searchPage = { io.yamsergey.dta.protocol.network.SearchPage(emptyList()) }
+            Stdio(daemon).use { s ->
+                s.send("""{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"network_search","arguments":{"q":"qa-no-such-word"}}}""")
+                val result = s.receive(8)["result"]!!.jsonObject
+                val text = result["content"]!!.jsonArray[0].jsonObject["text"]!!.jsonPrimitive.content
+                val answer = DtaJson.decodeFromString(Selected.serializer(), text).result.jsonObject
+                assertEquals(0, answer["entries"]!!.jsonArray.size)
+                val note = answer["note"]!!.jsonPrimitive.content
+                assertTrue("nothing matched" in note && "qa-no-such-word" in note, note)
+            }
+        }
+    }
 }

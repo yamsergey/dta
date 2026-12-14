@@ -95,6 +95,10 @@ class CauseGraphTest {
     fun `an id that is not kept is an error naming whether it was evicted`() {
         val e = assertFailsWith<CauseGraph.UnknownEvent> { CauseGraph(flow.drop(2)).walk(id(1), ChainDirection.CAUSES) }
         assertTrue(e.evicted)
+        // D-267 (077 FR-005): the error names the id, says why, and names the read that gives valid ids.
+        assertTrue(id(1) in e.message!! && "evicted" in e.message!! && "timeline.events" in e.message!!, e.message)
+        val never = assertFailsWith<CauseGraph.UnknownEvent> { CauseGraph(flow).walk("qa-no-such-event", ChainDirection.CAUSES) }
+        assertTrue("qa-no-such-event" in never.message!! && "never" in never.message!! && "timeline.events" in never.message!!, never.message)
     }
 
     @Test
