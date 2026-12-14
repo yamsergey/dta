@@ -74,13 +74,6 @@ class DaemonKeepOnDiskTest {
         d.storage.onChange { told += it }
         assertTrue(d.storage.status().onDisk.exists)
 
-        // D-269: while the run goes on (its journal lives in the session store) its disk epoch is the live history's and stays.
-        assertEquals(0, d.archiveDelete(DeleteTarget.ClosedBefore(Long.MAX_VALUE, null, diskOnly = true), confirm = true).removed.entries)
-        assertTrue(d.storage.status().onDisk.exists, "the live run's entries on disk are not deleted")
-        // The run is over (its epoch in the session ends): now the history on disk is the archive's, and goes.
-        val live = s.liveEpoch("dev1", "io.example")!!
-        s.closeEpoch(live.id, 50, io.yamsergey.dta.protocol.network.EpochCloseReason.CLEARED, 0)
-        told.clear()
         val deleted = d.archiveDelete(DeleteTarget.ClosedBefore(Long.MAX_VALUE, null, diskOnly = true), confirm = true)
         assertEquals(1, deleted.removed.entries)
 

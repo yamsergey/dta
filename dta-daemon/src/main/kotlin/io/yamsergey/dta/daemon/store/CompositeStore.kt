@@ -133,14 +133,24 @@ class CompositeStore(active: HostStore, readable: List<HostStore> = listOf(activ
             is DeleteTarget.Installation -> listOf(state.readable.firstOrNull { offset(it) == target.id / SESSION_IDS * SESSION_IDS } ?: state.active)
             else -> state.readable
         }
-        // D-269 (011 FR-018): a closed epoch on disk that a live epoch continues (Keep on disk was turned off during this run) is the live history's.
+        val local = if (target is DeleteTarget.Installation) DeleteTarget.Installation(target.id % SESSION_IDS) else target
+        // D-269 (011 FR-018, 076 FR-005 in the other direction): a closed epoch on disk that a live epoch of this run continues (Keep on disk was
+        // turned off during the run) is the live history's. It is carried into the session store first, so the live list stays as it is, and then
+        // goes from disk with the rest, the wipe included. The other stores delete first, so they never reach what was just carried.
         val live = state.readable.flatMap { it.liveJournals() }.toSet()
-        val local = when (target) {
-            is DeleteTarget.Installation -> DeleteTarget.Installation(target.id % SESSION_IDS, live)
-            else -> target.keeping(live)
+        val session = state.readable.firstOrNull { it.medium is SessionMedium }
+        var moved = 0
+        val parts = stores.sortedBy { it.medium is DiskMedium }.map { store ->
+            if (session != null && store.medium is DiskMedium) {
+                val held = store.reached(local).filter { it.second in live }.map { it.first }
+                if (held.isNotEmpty()) {
+                    if (!dryRun) { session.importEpochs(store, held); held.forEach { owners[it] = session } }
+                    moved += held.size
+                }
+            }
+            store.delete(local, dryRun)
         }
-        val parts = stores.map { it.delete(local, dryRun) }
-        return ArchiveDeleted(parts.sumOf { it.epochs }, parts.sumOf { it.entries }, parts.sumOf { it.bodiesFreed }, parts.sumOf { it.bytesFreed }, parts.sumOf { it.keptLive })
+        return ArchiveDeleted(parts.sumOf { it.epochs }, parts.sumOf { it.entries }, parts.sumOf { it.bodiesFreed }, parts.sumOf { it.bytesFreed }, moved)
     }
 
     // --- the word index: rowids belong to one store, so each store is asked for its own epochs
