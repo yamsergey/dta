@@ -5,9 +5,9 @@ import kotlinx.serialization.json.JsonPrimitive
 
 /**
  * 077 FR-002: what a call asked, for the note of an answer that found nothing. Never the plumbing (the connection's own parameters,
- * anything starting with `_`), and, to an agent whose values are redacted (072: a redacted value never appears in any output), not the words
- * of its query line: those say how many words and where it was searched. The structured filters (url, kinds, status, a flow) are what the caller
- * named, and stay named.
+ * anything starting with `_`), and, to an agent whose values are redacted (072: a redacted value never appears in any output), not the free text
+ * the caller typed (the query line, a url, a host, a body or header text, a pattern): those are named by field, "url: given, not shown", the
+ * query line with its number of words. The structured values (kinds, status, method, a flow, a class) stay named.
  */
 object NothingMatched {
     /** Parameters that say how to answer, not what was asked. */
@@ -17,10 +17,20 @@ object NothingMatched {
     fun asked(params: JsonObject, redacted: Boolean): List<String> =
         params.filterKeys { it !in ANSWER_SHAPE && !it.startsWith("_") }.map { (k, v) ->
             val text = (v as? JsonPrimitive)?.content ?: v.toString()
-            if (k == QUERY_LINE && redacted) "q: ${words(text)} word${if (words(text) == 1) "" else "s"} (not shown: values are redacted for this connection)" else "$k=$text"
+            when {
+                !redacted || k !in FREE_TEXT -> "$k=$text"
+                k == QUERY_LINE -> "q: ${words(text)} word${if (words(text) == 1) "" else "s"}, not shown"
+                else -> "$k: given, not shown"
+            }
         }
 
     private const val QUERY_LINE = "q"
+
+    /** What a caller types as text to find: it can carry a secret (a token in a url, a header value, a body word), so it is not echoed to a redacted connection. */
+    private val FREE_TEXT = setOf(
+        QUERY_LINE, "url", "uri", "host", "bodyContains", "requestContains", "responseContains", "bodyPattern", "requestPattern", "responsePattern",
+        "headerValue", "topic", "envelopeType", "connection",
+    )
 
     private fun words(line: String) = line.trim().split(Regex("\\s+")).count { it.isNotEmpty() }
 

@@ -45,18 +45,19 @@ class FindCollectorTest {
     /** D-285 (072: a redacted value never appears in any output) and D-286 (no answer names an internal parameter). */
     @Test
     fun `the nothing-matched note does not echo the query's words when values are redacted, and never names a parameter that starts with an underscore`() {
-        fun note(redaction: RedactionInfo?): String {
+        fun note(redaction: RedactionInfo?, vararg extra: Pair<String, String>): String {
             val c = FindCollector()
             c.take(FoundEvent("s1", FindState.DONE, redaction = redaction, scope = HistoryScope(false, 0)))
             val params = kotlinx.serialization.json.buildJsonObject {
-                put("q", "SEED-TOKEN-abc other"); put("url", "/status/404"); put("_agentSession", "0f1e2d3c-uuid"); put("device", "emulator-5554")
+                put("q", "SEED-TOKEN-abc other"); put("url", "/status/404"); put("_agentSession", "0f1e2d3c-uuid"); put("device", "emulator-5554"); extra.forEach { (k, v) -> put(k, v) }
             }
             return c.nothingMatched(params)!!
         }
         val redacted = note(RedactionInfo(applied = true, forAgents = true))
         assertTrue("SEED-TOKEN-abc" !in redacted && "other" !in redacted, redacted)
-        assertTrue("q: 2 words" in redacted && "the app's current run" in redacted && "network.list without the query" in redacted, redacted)
-        assertTrue("url=/status/404" in redacted, "a structured filter stays named: $redacted")
+        assertTrue("q: 2 words, not shown" in redacted && "the app's current run" in redacted && "network.list without the query" in redacted, redacted)
+        assertTrue("url: given, not shown" in redacted && "/status/404" !in redacted, "free text is named by field only: $redacted")
+        assertTrue("status=404" in note(RedactionInfo(applied = true, forAgents = true), "status" to "404"), "a structured value stays named")
         assertTrue("_agentSession" !in redacted && "0f1e2d3c" !in redacted, redacted)
         val plain = note(null)
         assertTrue("q=SEED-TOKEN-abc other" in plain && "_agentSession" !in plain, "the plugin's own connection may read its words: $plain")

@@ -62,9 +62,9 @@ class NothingMatchedTest {
         }
         for (kind in listOf(io.yamsergey.dta.protocol.ops.ClientKind.MCP, io.yamsergey.dta.protocol.ops.ClientKind.CLI, io.yamsergey.dta.protocol.ops.ClientKind.MCP_HTTP)) {
             val listed = note(kind, "network.list", "q" to "SEED-TOKEN-abc", "url" to "/x")
-            assertTrue("SEED-TOKEN-abc" !in listed && "q: 1 word" in listed && "url=/x" in listed, "$kind: $listed")
+            assertTrue("SEED-TOKEN-abc" !in listed && "q: 1 word, not shown" in listed && "url: given, not shown" in listed && "/x" !in listed, "$kind: $listed")
             val sequence = note(kind, "timeline.sequence", "q" to "SEED-TOKEN-abc")
-            assertTrue("SEED-TOKEN-abc" !in sequence && "q: 1 word" in sequence, "$kind: $sequence")
+            assertTrue("SEED-TOKEN-abc" !in sequence && "q: 1 word, not shown" in sequence, "$kind: $sequence")
         }
         assertTrue("SEED-TOKEN-abc" in note(io.yamsergey.dta.protocol.ops.ClientKind.IDE, "network.list", "q" to "SEED-TOKEN-abc"))
     }
