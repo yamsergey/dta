@@ -633,7 +633,9 @@ class OperationDispatcher(
         val capture = ops.layout(c.device, c.pkg, filter.takeUnless { it.isEmpty }, detail, c.bool("frameworkFrames") || packages != null, screen)
         if (capture.filtersApplied || capture.matches != null) {
             val matched = LayoutOverview.matched(capture, packages)
-            return if (matched.matches.isNullOrEmpty()) matched.copy(how = nothingMatched(c, filter)) else matched
+            if (matched.matches.isNullOrEmpty()) return matched.copy(how = nothingMatched(c, filter))
+            val bounded = c.kind == ClientKind.MCP || c.kind == ClientKind.MCP_HTTP || c.kind == null
+            return if (c.params["output"] == null && (c.form == AnswerForm.CONCISE || bounded)) LayoutOverview.fitMatches(matched) else matched
         }
         val taken = Instant.now()
         // The fallback's nodes carry no stable ids: nothing to open, so it is always whole.
