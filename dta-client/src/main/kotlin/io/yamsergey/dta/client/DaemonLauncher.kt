@@ -13,6 +13,7 @@ import java.io.File
 import java.io.RandomAccessFile
 import java.security.MessageDigest
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
 /** The daemon is newer than this client; [message] names both versions and the fix. */
@@ -139,6 +140,17 @@ class DaemonLauncher(
     private val spawner: DaemonSpawner = ClasspathSpawner(),
     private val startTimeout: Duration = 20.seconds,
     private val isAlive: (Long) -> Boolean = { pid -> ProcessHandle.of(pid).map { it.isAlive }.orElse(false) },
+    /** D-273: dials the daemon of the state file (a test makes it fail or slow). */
+    private val dial: suspend (port: Int, token: String, kind: ClientKind, identity: VersionIdentity) -> DaemonClient = { port, token, kind, identity -> DaemonClient.connect(port, token, kind, identity) },
+    /** D-273: how long the daemon of [pid] has run; null when not known. */
+    private val ageOf: (Long) -> Duration? = { pid -> ProcessHandle.of(pid).flatMap { it.info().startInstant() }.map { (System.currentTimeMillis() - it.toEpochMilli()).coerceAtLeast(0).milliseconds }.orElse(null) },
+    /** D-273: whether [pid] is this home's daemon (a reused pid of another program is never waited for, nor stopped). */
+    private val isOurs: (Long) -> Boolean = { pid -> ProcessHandle.of(pid).map { ClasspathSpawner.isDaemonOf(it.info().commandLine().orElse(""), home.root) }.orElse(false) },
+    /** D-273: stops a daemon that does not answer (a test watches it). */
+    private val retirer: (suspend (pid: Long, why: String) -> String?)? = null,
+    /** D-273: a daemon this young that does not answer yet is starting (or busy loading), not hung: it is waited for, never stopped. */
+    private val bootGrace: Duration = 60.seconds,
+    private val pause: suspend (Duration) -> Unit = { kotlinx.coroutines.delay(it) },
 ) {
     /** A connected client plus what happened on the way (replaced, recovered, started). */
     class Connected(val client: DaemonClient, val statements: List<String>)
@@ -193,11 +205,27 @@ class DaemonLauncher(
             return Attempt.Stale("recovered: the previous DTA daemon (pid ${state.pid}) was no longer running")
         }
         val token = readToken() ?: return Attempt.Stale("recovered: the DTA daemon token was missing")
-        val client = try {
-            DaemonClient.connect(state.port, token, kind, identity)
-        } catch (e: Exception) {
+        var client: DaemonClient? = null
+        var failure: Exception? = null
+        while (client == null) {
+            try {
+                client = dial(state.port, token, kind, identity)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                failure = e
+                // D-273: a daemon that has only just started (or is busy under load) is not hung. Stopping it killed the daemon of a client that
+                // came a moment earlier, and every client of it with it (a SIGTERM nobody sent on purpose). Only one that stays silent past
+                // the boot grace is stopped.
+                val age = ageOf(state.pid)
+                if (age == null || age >= bootGrace || !isAlive(state.pid) || !isOurs(state.pid)) break
+                pause(1.seconds)
+            }
+        }
+        if (client == null) {
+            val e = failure!!
             // Alive but not answering (hung, or its jars were replaced under it): stopped, never left beside a new one.
-            retire(state.pid, "did not answer")?.let { return Attempt.Stale(it) }
+            (retirer?.invoke(state.pid, "did not answer") ?: retire(state.pid, "did not answer"))?.let { return Attempt.Stale(it) }
             return Attempt.Stale("recovered: the DTA daemon state pointed at a port that does not answer (${e.message ?: e.javaClass.simpleName})")
         }
         return when (VersionIdentity.compare(client = identity, daemon = client.daemon.identity)) {

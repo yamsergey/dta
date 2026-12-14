@@ -145,6 +145,8 @@ class HeapServiceTest {
         val c = service.compare(app, "a", "b", null, null, null)
         assertTrue(c.notes.any { it.contains("of DTA itself left out") }, c.notes.toString())
         assertTrue(service.compare(app, "empty", "b", "all", null, null).notes.any { it.contains("of DTA itself left out") })
+        // D-279: an empty first argument is `empty` too.
+        assertEquals(service.compare(app, "empty", "b", "all", null, null).comparison.rows, service.compare(app, "", "b", "all", null, null).comparison.rows)
     }
 
     @Test fun listAfterANewProcessSaysTheCurrentRunHasNoSnapshot() = runBlocking<Unit> {
