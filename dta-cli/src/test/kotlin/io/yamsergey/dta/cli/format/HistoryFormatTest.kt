@@ -98,4 +98,16 @@ class HistoryFormatTest {
         assertTrue("Keep on disk turned off" in text && "storage switched" !in text, text)
         assertTrue("cleared" in text, text)
     }
+
+    /** D-269: what a delete left of the live history is said in the singular and the plural. */
+    @Test
+    fun `a delete says how many open epochs it left, singular and plural`() {
+        fun text(kept: Int, confirmed: Boolean = true) = f.format("archive.delete", Json.parseToJsonElement(
+            """{"confirmed":$confirmed,"removed":{"epochs":2,"entries":5,"bodiesFreed":1,"bytesFreed":10,"keptLive":$kept}}""",
+        ))
+        assertTrue("1 epoch on disk still open (Keep on disk is on): the live history is not deleted" in text(1), text(1))
+        assertTrue("2 epochs on disk still open (Keep on disk is on): the live history is not deleted" in text(2), text(2))
+        assertTrue("still open" !in text(0), text(0))
+        assertTrue(text(1, confirmed = false).startsWith("Would remove"), text(1, confirmed = false))
+    }
 }
