@@ -27,7 +27,7 @@ object LayoutOverview {
     private const val ENVELOPE = 1024
 
     /** An opening or overview that names its depth is held to the bound, not to half of it. */
-    const val OPEN_BUDGET = 60 * 1024
+    const val OPEN_BUDGET = io.yamsergey.dta.protocol.answers.AnswerFit.BOUND_BUDGET
 
     /** How deep an opening goes without `depth`. */
     const val OPEN_DEPTH = 3

@@ -21,7 +21,7 @@ object AnswerFit {
     const val BUDGET = 32 * 1024
 
     /** A detailed answer to an agent is held to the bound's room (the layout's opening budget), not to half of it. */
-    const val BOUND_BUDGET = io.yamsergey.dta.daemon.layout.LayoutOverview.OPEN_BUDGET
+    const val BOUND_BUDGET = 60 * 1024
 
     /** What the call adds around the handler's answer (the selection, the masking statement): kept free in every budget (D-244). */
     const val ENVELOPE = 1024

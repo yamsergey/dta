@@ -401,7 +401,7 @@ class OperationDispatcher(
             if (spec.ownFile) return obj
             val header = buildJsonObject { put("op", method); put("device", c.device); put("app", c.app); put("time", java.time.Instant.now().toString()) }
             val target = try {
-                io.yamsergey.dta.protocol.answers.AnswerFitFile.write(answerFiles, c.string("output"), method, header, obj, spec)
+                io.yamsergey.dta.daemon.answers.AnswerFitFile.write(answerFiles, c.string("output"), method, header, obj, spec)
             } catch (e: IllegalArgumentException) { invalid(e.message ?: "the file cannot be written") }
             return io.yamsergey.dta.protocol.answers.AnswerFit.fileAnswer(target, obj, spec)
         }
