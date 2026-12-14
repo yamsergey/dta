@@ -635,7 +635,7 @@ class OperationDispatcher(
             val matched = LayoutOverview.matched(capture, packages)
             if (matched.matches.isNullOrEmpty()) return matched.copy(how = nothingMatched(c, filter))
             val bounded = c.kind == ClientKind.MCP || c.kind == ClientKind.MCP_HTTP || c.kind == null
-            return if (c.params["output"] == null && (c.form == AnswerForm.CONCISE || bounded)) LayoutOverview.fitMatches(matched) else matched
+            return if (c.params["output"] == null && (c.form == AnswerForm.CONCISE || bounded)) LayoutOverview.fitMatches(matched, if (c.form == AnswerForm.CONCISE) io.yamsergey.dta.protocol.answers.AnswerFit.BUDGET else io.yamsergey.dta.protocol.answers.AnswerFit.BOUND_BUDGET) else matched
         }
         val taken = Instant.now()
         // The fallback's nodes carry no stable ids: nothing to open, so it is always whole.
