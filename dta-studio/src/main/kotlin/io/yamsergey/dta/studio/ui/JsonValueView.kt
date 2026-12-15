@@ -94,10 +94,13 @@ class JsonValueView(project: Project) : JPanel(BorderLayout()) {
         }
         text = pretty
         val open = tree?.expandedPaths()
+        val scrolled = tree?.scrollY()
         tree = null
         graph = null
         render()
         open?.let { tree?.expandPaths(it) }
+        // The rebuilt tree is laid out later: the position is set now and again once it has its size.
+        scrolled?.let { y -> tree?.scrollTo(y); javax.swing.SwingUtilities.invokeLater { tree?.scrollTo(y) } }
     }
 
     /** What the Formatted aside says ("200 of 500 · Show next 200"); empty when nothing is cut. */
