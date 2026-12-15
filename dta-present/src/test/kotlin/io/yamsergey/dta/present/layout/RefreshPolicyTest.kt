@@ -3,6 +3,7 @@ package io.yamsergey.dta.present.layout
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -33,7 +34,7 @@ class RefreshPolicyTest {
         p.changed(2_000, listOf("layout"))
         p.captureStarted(2_500)
         assertNull(p.due(2_600), "one in flight")
-        p.captureFailed()
+        p.captureFailed(2_700)
         p.shown = false
         assertNull(p.due(2_600))
         p.shown = true
@@ -76,12 +77,12 @@ class RefreshPolicyTest {
     @Test
     fun `a failed capture states the wait without a main-thread time under the threshold`() {
         val first = auto()
-        first.captureStarted(0); first.captureFailed(slow = true)
+        first.captureStarted(0); first.captureFailed(0, slow = true)
         val l1 = first.line(0).first
         assertTrue(l1.contains("2.0 s") && !l1.contains("null") && !l1.contains(" ms"), l1)
         val fast = auto()
         fast.captureStarted(0); fast.captureDone(0, 30)
-        fast.captureStarted(1); fast.captureFailed(slow = true)
+        fast.captureStarted(1); fast.captureFailed(1, slow = true)
         val l2 = fast.line(1).first
         assertTrue(l2.contains("2.0 s") && !l2.contains("30 ms") && !l2.contains("null"), l2)
     }
@@ -164,5 +165,18 @@ class RefreshPolicyTest {
         p.changed(1_000, listOf("layout")); p.changed(1_300, listOf("layout"))
         assertFalse(p.keepsChanging(1_400))
         assertFalse(p.line(2_000).first.startsWith("The screen keeps changing"))
+    }
+
+    // D-198 (057 decision 1: the last capture includes a failed one): the gap after a failed capture runs from its end.
+    @Test
+    fun `the gap after a failed capture counts from its end`() {
+        val p = auto()
+        p.changed(10_000, listOf("layout"))
+        p.captureStarted(10_500)
+        val end = 15_500L
+        p.captureFailed(end, slow = true)
+        p.changed(end + 100, listOf("layout"))
+        val due = assertNotNull(p.due(end + 200))
+        assertTrue(due >= end + 2_000, "next capture at $due, ${due - end} ms after the failed capture ended (expected >= 2000)")
     }
 }

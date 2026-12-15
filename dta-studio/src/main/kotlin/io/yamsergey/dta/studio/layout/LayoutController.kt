@@ -249,7 +249,7 @@ class LayoutController(
                     val failedReason = (result["fallbackReason"] as? JsonPrimitive)?.content
                         ?.takeIf { result["source"]?.let { (it as JsonPrimitive).content } == "uiautomator" && context.state.value.connection != io.yamsergey.dta.present.context.Connection.NO_DTA }
                     if (failedReason != null) {
-                        synchronized(policy) { policy.captureFailed(slow = true) }
+                        synchronized(policy) { policy.captureFailed(clock(), slow = true) }
                         mutable.update { it.copy(loading = false, error = failedReason) }
                         reason()
                         schedule()
@@ -268,7 +268,7 @@ class LayoutController(
                     schedule()
                 }
                 .onFailure { e ->
-                    synchronized(policy) { policy.captureFailed() }
+                    synchronized(policy) { policy.captureFailed(clock()) }
                     if (e !is kotlinx.coroutines.CancellationException) mutable.update { it.copy(loading = false, error = e.message ?: e.javaClass.simpleName) }
                 }
         }
