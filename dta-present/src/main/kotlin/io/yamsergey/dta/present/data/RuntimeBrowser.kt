@@ -45,7 +45,7 @@ class PropertyRows(private val vm: ViewModelInfo) {
 
     /** The viewer's header for row [i]: path · kind · type · editable or why not. */
     fun header(i: Int): String = rows[i].let { r ->
-        listOf(paged(i)?.countsLine(r.label) ?: r.label, r.kind, r.type, if (r.editable) "editable" else "read-only" + (r.note?.let { " ($it)" } ?: "")).filter { it.isNotEmpty() }.joinToString(" · ")
+        listOf(paged(i)?.countsLine(r.label) ?: r.label, r.kind, r.type, if (r.editable) "editable" else "read-only" + (r.note?.takeUnless { paged(i)?.let { p -> p.cuts.isEmpty() } == true && it.startsWith("shown cut") }?.let { " ($it)" } ?: "")).filter { it.isNotEmpty() }.joinToString(" · ")
     }
 
     /** Every property by its path, saved state under `savedState`, indented: shown when no row is chosen. */

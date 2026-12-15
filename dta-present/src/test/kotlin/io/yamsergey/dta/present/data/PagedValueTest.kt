@@ -159,4 +159,16 @@ class PagedValueTest {
         assertTrue(rows.pretty(0).contains("\"id\": 399"))
         assertTrue(rows.header(0).startsWith("products · 500 items, 400 read"), rows.header(0))
     }
+
+    // The sidekick's "shown cut" note is true only while something is cut: all read, the header does not say it.
+    @Test
+    fun `the shown cut note goes with the last page`() {
+        val vm = ViewModelInfo("67c4cd9", "com.example.shop.CatalogViewModel", properties = listOf(products()))
+        val rows = PropertyRows(vm)
+        assertTrue(rows.header(0).contains("shown cut"), rows.header(0))
+        val paged = rows.paged(0)!!
+        paged.begin(0); paged.applied(0, page(200, 400)); paged.begin(0); paged.applied(0, page(400, 500))
+        assertFalse(rows.header(0).contains("shown cut"), rows.header(0))
+        assertTrue(rows.header(0).startsWith("products · 500 items · stateflow"), rows.header(0))
+    }
 }
