@@ -29,7 +29,7 @@ internal object Values {
     class Cuts { var items = false; var depth = false; val lists = mutableListOf<CutList>() }
 
     /** A render with what it cut: the JSON, the note in plain words (null when whole) and every cut list or map. */
-    class Rendered(val json: JsonElement, val note: String?, val lists: List<CutList>)
+    class Rendered(val json: JsonElement, val note: String?, val lists: List<CutList>, val cut: Boolean = note != null, val depthNote: String? = null)
 
     /** [value] as JSON and, when the JSON is not the whole value, what was cut (plain words); null when whole. */
     fun renderChecked(value: Any?, maxDepth: Int = 6): Pair<JsonElement, String?> = renderCut(value, maxDepth).let { it.json to it.note }
@@ -38,8 +38,9 @@ internal object Values {
     fun renderCut(value: Any?, maxDepth: Int = 6): Rendered {
         val cuts = Cuts()
         val json = render(value, 0, maxDepth, IdentityHashMap(), cuts, emptyList())
-        val what = listOfNotNull("lists and maps over $ITEMS items show their first $ITEMS (the answer says how many are left and how to read on)".takeIf { cuts.items }, "objects nested deeper than $maxDepth levels show their class".takeIf { cuts.depth })
-        return Rendered(json, what.takeIf { it.isNotEmpty() }?.joinToString("; "), cuts.lists.toList())
+        val depthNote = "objects nested deeper than $maxDepth levels show their class".takeIf { cuts.depth }
+        val what = listOfNotNull("lists and maps over $ITEMS items show their first $ITEMS".takeIf { cuts.items }, depthNote)
+        return Rendered(json, what.takeIf { it.isNotEmpty() }?.joinToString("; "), cuts.lists.toList(), cut = cuts.items || cuts.depth, depthNote = depthNote)
     }
 
     private fun <T> List<T>.cut(c: Cuts, size: Int, path: List<String>): List<T> { if (size > ITEMS) { c.items = true; c.lists += CutList(path, size, ITEMS) }; return this }

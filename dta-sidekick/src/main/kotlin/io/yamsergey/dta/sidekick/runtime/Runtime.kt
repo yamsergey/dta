@@ -354,15 +354,16 @@ internal class Runtime(private val context: Context) {
                 val mutable = Values.isA(v.javaClass, MUTABLE[kind]!!)
                 // A value shown cut cannot be set whole (it would write the cut copy back): fields inside it by path still can.
                 val rendered = Values.renderCut(inner)
-                val (json, cut) = rendered.json to rendered.note
+                val json = rendered.json
+                val cut = rendered.cut
                 val (omitted, how) = ValueParts.cutStatement(vmId, listOf(p.name), rendered.lists)
                 val note = when {
                     !mutable -> "read-only $kind"
-                    cut != null -> "shown cut ($cut): set a field inside it by path (${p.name}.field), not the whole value"
+                    cut -> ValueParts.cutNote(p.name, rendered)
                     else -> null
                 }
-                if (conciseFor != null) ValueParts.concise(conciseFor, p.name, kind, inner, editable = mutable && cut == null, note = note).copy(type = inner?.javaClass?.simpleName ?: "null")
-                else PropertyInfo(p.name, kind, inner?.javaClass?.simpleName ?: "null", json, mutable && cut == null, note, name = p.name, omitted = omitted.takeIf { it.isNotEmpty() }, how = how)
+                if (conciseFor != null) ValueParts.concise(conciseFor, p.name, kind, inner, editable = mutable && !cut, note = note).copy(type = inner?.javaClass?.simpleName ?: "null")
+                else PropertyInfo(p.name, kind, inner?.javaClass?.simpleName ?: "null", json, mutable && !cut, note, name = p.name, omitted = omitted.takeIf { it.isNotEmpty() }, how = how)
             } else if (Values.isReference(v)) {
                 PropertyInfo(
                     p.name, "reference", v!!.javaClass.simpleName.ifEmpty { v.javaClass.name },
@@ -373,11 +374,11 @@ internal class Runtime(private val context: Context) {
             } else {
                 val simple = v == null || v is Number || v is String || v is Boolean || v is Enum<*> || (Values.copyMethod(v.javaClass) != null)
                 val rendered = Values.renderCut(v)
-                val (json, cut) = rendered.json to rendered.note
+                val json = rendered.json
                 val (omitted, how) = ValueParts.cutStatement(vmId, listOf(p.name), rendered.lists)
-                val editable = !Modifier.isFinal(p.field.modifiers) && simple && cut == null
-                if (conciseFor != null) ValueParts.concise(conciseFor, p.name, "field", v, editable = editable, note = cut?.let { "shown cut ($it)" }).copy(type = p.field.type.simpleName)
-                else PropertyInfo(p.name, "field", p.field.type.simpleName, json, editable, cut?.let { "shown cut ($it)" }, name = p.name, omitted = omitted.takeIf { it.isNotEmpty() }, how = how)
+                val editable = !Modifier.isFinal(p.field.modifiers) && simple && !rendered.cut
+                if (conciseFor != null) ValueParts.concise(conciseFor, p.name, "field", v, editable = editable, note = ValueParts.cutNote(p.name, rendered)).copy(type = p.field.type.simpleName)
+                else PropertyInfo(p.name, "field", p.field.type.simpleName, json, editable, ValueParts.cutNote(p.name, rendered), name = p.name, omitted = omitted.takeIf { it.isNotEmpty() }, how = how)
             }
         }
         if (saved == null) handleOf(vm)?.let { saved = savedState(it, conciseFor) }

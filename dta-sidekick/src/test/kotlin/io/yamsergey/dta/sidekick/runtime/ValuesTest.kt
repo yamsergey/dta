@@ -128,8 +128,19 @@ class ValuesTest {
         assertEquals(300, one.count)
         assertEquals("200", one.next)
         assertEquals("vm1/shop/products", one.part)
-        assertTrue("runtime.viewmodel part=vm1/shop/products offset=200 limit=200" in how!!, how)
+        assertEquals("runtime_viewmodel part=vm1/shop/products offset=200 limit=200 reads the next page of shop.products (300 left)", how)
         assertEquals(null, ValueParts.cutStatement("vm1", listOf("x"), emptyList()).second)
+    }
+
+    @Test
+    fun `the note of a cut value says it is cut and what can be set, and leaves the count to omitted and how`() {
+        assertEquals("shown cut: set a field inside it by path (products.field), not the whole value", ValueParts.cutNote("products", Values.renderCut(Shop("s", (1..500).map { Order(it) }, emptyMap()).products)))
+        data class Deep(val next: Deep?)
+        assertEquals(
+            "shown cut (objects nested deeper than 2 levels show their class): set a field inside it by path (d.field), not the whole value",
+            ValueParts.cutNote("d", Values.renderCut(Deep(Deep(Deep(Deep(null)))), maxDepth = 2)),
+        )
+        assertEquals(null, ValueParts.cutNote("small", Values.renderCut(listOf(1, 2, 3))))
     }
 
     // --- 077 D1 (R8): short forms and parts ---
