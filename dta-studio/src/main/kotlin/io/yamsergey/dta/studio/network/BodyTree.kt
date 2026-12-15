@@ -115,6 +115,17 @@ class BodyTree(
         return (open + rootPath).mapNotNull { ((it.lastPathComponent as? DefaultMutableTreeNode)?.userObject as? DataNode)?.path }.toSet()
     }
 
+    fun viewWidth(): Int = scroll.viewport.width
+
+    /** Where the last "more" row ends, in the viewport's coordinates (what a person sees of it). */
+    fun moreRowRight(): Int {
+        val node = moreNodes.lastOrNull() ?: return 0
+        val path = TreePath(node.path)
+        val b = tree.getPathBounds(path) ?: return 0
+        val c = tree.cellRenderer.getTreeCellRendererComponent(tree, node, false, false, true, tree.getRowForPath(path), false)
+        return b.x + c.preferredSize.width - scroll.viewport.viewPosition.x
+    }
+
     fun scrollY(): Int = scroll.viewport.viewPosition.y
 
     fun scrollTo(y: Int) { scroll.viewport.viewPosition = java.awt.Point(0, y) }
