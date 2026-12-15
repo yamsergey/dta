@@ -1,0 +1,90 @@
+package io.yamsergey.dta.daemon.server
+
+import io.yamsergey.dta.daemon.AgentSettings
+import io.yamsergey.dta.protocol.ops.ClientKind
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+/** D-290 (APP-VM-015): an agent's detailed ViewModel listing keeps at least one ViewModel, never tells it to add a filter it gave, and part pages join without a gap. */
+class ViewModelPagingFitTest {
+    private val pad = "p".repeat(100)
+
+    /** One such ViewModel alone is over the detailed budget (200 products of 400 characters). */
+    private val wide = "q".repeat(400)
+
+    private val fake = FakeOperations().also { f ->
+        f.sidekick = FakeSidekick { method, p ->
+            when (method) {
+                "runtime_viewmodels" -> Json.parseToJsonElement(
+                    """{"viewModels":[${(1..5).joinToString(",") { v ->
+                        """{"id":"vm$v","className":"app.CatalogViewModel","key":"vm-0$v","properties":[{"path":"products","name":"products","kind":"stateflow","type":"ArrayList","editable":false,
+                            "value":[${(1..200).joinToString(",") { i -> """{"id":$i,"name":"$wide"}""" }}],
+                            "omitted":[{"kind":"items","count":300,"next":"200","part":"vm$v/products","list":"products"}],"how":"x"}]}"""
+                    }}]}""",
+                )
+                "runtime_viewmodel" -> {
+                    val offset = (p["offset"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toInt() ?: 0
+                    Json.parseToJsonElement(
+                        """{"part":"vm1/products","name":"products","type":"ArrayList","kind":"field","short":"List (500)","offset":$offset,"total":500,
+                            "children":[${(offset until minOf(500, offset + 200)).joinToString(",") { i -> """{"path":"vm1.products.$i","kind":"item","type":"Product","editable":false,"name":"$i","short":"$pad","part":"vm1/products/$i"}""" }}],
+                            "value":[${(offset until minOf(500, offset + 200)).joinToString(",") { i -> """{"id":$i,"name":"$pad"}""" }}],
+                            "omitted":[{"kind":"items","count":${maxOf(0, 500 - offset - 200)},"next":"${offset + 200}"}],
+                            "how":"next page: part=vm1/products offset=${offset + 200} limit=200; or runtime.viewmodels output=<file> for the whole listing"}""",
+                    )
+                }
+                else -> error(method)
+            }
+        }
+    }
+    private val dispatcher = OperationDispatcher(fake, Selector(fake::devices, fake::apps), agents = AgentSettings.inMemory(false))
+
+    private fun call(op: String, kind: ClientKind, vararg p: Pair<String, Any>): JsonObject = runBlocking {
+        dispatcher.dispatch(op, buildJsonObject { p.forEach { (k, v) -> if (v is Number) put(k, v) else put(k, v.toString()) } }, kind).result.jsonObject
+    }
+
+    @Test
+    fun `a detailed listing whose first ViewModel alone is over the budget still gives that ViewModel, and does not ask for the filter it was given`() {
+        val a = call("runtime.viewmodels", ClientKind.MCP, "form" to "detailed", "filter" to "CatalogViewModel")
+        assertEquals(1, a["viewModels"]!!.jsonArray.size, "the first ViewModel stays; the rest is stated: ${a["omitted"]}")
+        assertEquals(4, a["omitted"]!!.jsonArray.single().jsonObject["count"]!!.jsonPrimitive.content.toInt())
+        val how = a["how"]!!.jsonPrimitive.content
+        assertTrue("filter by a class name" !in how, "the filter is already given: $how")
+        assertTrue("runtime.viewmodel" in how, how)
+        // Without a filter the advice to filter stays.
+        assertTrue("filter by a class name" in call("runtime.viewmodels", ClientKind.MCP, "form" to "detailed")["how"]!!.jsonPrimitive.content)
+    }
+
+    @Test
+    fun `a part page cut for the budget is one statement, its lists are the same length, and the next page starts where this one ends`() {
+        var offset = 200
+        var seen = 0
+        while (offset < 500) {
+            val a = call("runtime.viewmodel", ClientKind.MCP, "part" to "vm1/products", "offset" to offset, "limit" to 200)
+            val shown = a["children"]!!.jsonArray.size
+            assertEquals(shown, a["value"]!!.jsonArray.size, "children and value are the same items at offset $offset: ${a["omitted"]} ${a["how"]}")
+            val first = a["value"]!!.jsonArray.first().jsonObject["id"]!!.jsonPrimitive.content.toInt()
+            assertEquals(offset, first, "this page starts where the last one ended: no gap, no repeat")
+            seen += shown
+            if (a["omitted"] == null) { assertEquals(500, offset + shown, "the last page ends at the total and says nothing is left"); break }
+            val omitted = a["omitted"]!!.jsonArray.map { it.jsonObject }
+            assertEquals(1, omitted.size, "one statement: $omitted")
+            val next = omitted.single()["next"]!!.jsonPrimitive.content.toInt()
+            assertEquals(offset + shown, next, "the cursor is the end of what is shown")
+            assertEquals(500 - next, omitted.single()["count"]!!.jsonPrimitive.content.toInt())
+            val how = a["how"]!!.jsonPrimitive.content
+            assertTrue("offset=$next" in how && "offset=${offset + 200}" !in how.replace("offset=$next", ""), how)
+            offset = next
+
+        }
+        assertEquals(300, seen, "the pages from 200 on join to the end, once")
+    }
+}

@@ -398,10 +398,21 @@ class OperationDispatcher(
      * read gets what fits the budget and a statement of what is left out and how to read it ([AnswerFit]); detailed is whole.
      */
     private fun shape(method: String, c: Call, answer: JsonElement): JsonElement {
-        val spec = FITS[method] ?: return answer
+        // D-290: advice to filter is not given to a call that has the filter.
+        val spec = (FITS[method] ?: return answer).let { if (method == "runtime.viewmodels" && c.params["filter"] != null) it.narrowedBy("open one with runtime.viewmodel (part=<id>)") else it }
         val nested = NESTED[method].orEmpty()
-        val obj = (answer as? JsonObject ?: return answer).let { windowed(method, c, it) }.let { a -> nested.fold(a) { acc, n -> io.yamsergey.dta.daemon.answers.NestedList.lift(acc, n.first, n.second, n.third) } }
+        val obj = (answer as? JsonObject ?: return answer).let { if (method == "runtime.viewmodel") itemsStatedHere(it) else it }.let { windowed(method, c, it) }.let { a -> nested.fold(a) { acc, n -> io.yamsergey.dta.daemon.answers.NestedList.lift(acc, n.first, n.second, n.third) } }
         return shapeLifted(method, c, obj, spec).let { r -> if (r is JsonObject) nested.fold(r) { acc, n -> io.yamsergey.dta.daemon.answers.NestedList.lower(acc, n.first, n.second, n.third) } else r }
+    }
+
+    /**
+     * D-290: a page of a list part states what is left once, here (the fit knows what it cut and where the page ends): the app's own
+     * statement of the page's rest (`items`, with its next offset) would give a second cursor, past what the fit cut.
+     */
+    private fun itemsStatedHere(a: JsonObject): JsonObject {
+        if ((a["children"] as? JsonArray).isNullOrEmpty()) return a
+        val kept = (a["omitted"] as? JsonArray)?.filter { ((it as? JsonObject)?.get("kind") as? JsonPrimitive)?.content != "items" }.orEmpty()
+        return JsonObject(a - "omitted" - "how" + (if (kept.isEmpty()) emptyMap() else mapOf("omitted" to JsonArray(kept), "how" to (a["how"] ?: JsonPrimitive("")))))
     }
 
     /** D-268: for an agent, one value over the budget (a header, a string field) is a window inside its item. */
@@ -981,6 +992,11 @@ class OperationDispatcher(
 
         private const val HEAP_COMPARE = "runtime.heap.compare"
 
+        /** The ViewModel listing: the first ViewModel stays whatever its size (D-290), the rest is stated. */
+        private val VIEWMODELS_FIT = io.yamsergey.dta.protocol.answers.AnswerFit.Spec(
+            listOf("viewModels"), "filter by a class name, or open one with runtime.viewmodel (part=<id>)", ownFile = true, keepFirst = true,
+        )
+
         /** Answers whose list sits inside an object: (the object, the list in it, the name it is cut under). */
         private val NESTED = mapOf(
             HEAP_COMPARE to listOf(Triple("comparison", "rows", "rows")),
@@ -1010,7 +1026,7 @@ class OperationDispatcher(
             "data.files.list" to spec("entries", narrowing = "path names a smaller folder", param = "offset") { a, _, kept ->
                 ((a["offset"] as? JsonPrimitive)?.longOrNull ?: 0L).plus(kept.size).toString()
             },
-            "runtime.viewmodels" to io.yamsergey.dta.protocol.answers.AnswerFit.Spec(listOf("viewModels"), "filter by a class name, or open one with runtime.viewmodel (part=<id>)", ownFile = true),
+            "runtime.viewmodels" to VIEWMODELS_FIT,
             "runtime.heap.fields" to io.yamsergey.dta.protocol.answers.AnswerFit.Spec(
                 listOf("fieldList"), "open one field's object with its id (runtime.heap.fields instance=<ref>)", cursorParam = "offset",
                 cursor = { a, _, kept -> (((a["fields"] as? JsonObject)?.get("offset") as? JsonPrimitive)?.longOrNull ?: 0L).plus(kept.size).toString() },
@@ -1022,9 +1038,16 @@ class OperationDispatcher(
                 },
             ),
             "network.entry" to spec("requestHeaders", "responseHeaders", "messages", narrowing = "network.body reads one body whole; the rest of the entry is in the answer"),
-            "runtime.viewmodel" to spec("children", "value", narrowing = "a smaller limit or depth, or open a child by its part", param = "offset") { a, _, kept ->
-                (((a["offset"] as? JsonPrimitive)?.longOrNull ?: 0L) + kept.size).toString()
-            },
+            "runtime.viewmodel" to io.yamsergey.dta.protocol.answers.AnswerFit.Spec(
+                listOf("children", "value"), "a smaller limit or depth, or open a child by its part", cursorParam = "offset", parallel = true,
+                cursor = { a, _, kept -> (((a["offset"] as? JsonPrimitive)?.longOrNull ?: 0L) + kept.size).toString() },
+                // D-290: what comes after the page asked for (its limit) is read on from the same cursor as what the budget cut.
+                beyond = { a ->
+                    val shown = (a["children"] as? JsonArray)?.size ?: 0
+                    val total = (a["total"] as? JsonPrimitive)?.longOrNull
+                    if (shown == 0 || total == null) emptyMap() else mapOf("children" to (total - ((a["offset"] as? JsonPrimitive)?.longOrNull ?: 0L) - shown).toInt())
+                },
+            ),
             HEAP_COMPARE to spec("rows", narrowing = "top, package or origin, or a comparison against a nearer snapshot"),
             "runtime.threads" to spec("threads", narrowing = "filter by a name, stacks=false leaves the stacks off"),
             "runtime.functions" to spec("functions"),

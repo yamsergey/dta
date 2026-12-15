@@ -46,7 +46,14 @@ object AnswerFit {
         val beyondKind: String? = null,
         /** The handler writes the file itself (`output` pages through the operation); only the cut is done here. */
         val ownFile: Boolean = false,
-    )
+        /** D-290: the lists show the same items two ways (a page's `children` and its `value`): they are cut to one length and say it once, from the first. */
+        val parallel: Boolean = false,
+        /** D-290: the first item stays even when it alone is over the budget (an answer makes progress); the rest is stated. */
+        val keepFirst: Boolean = false,
+    ) {
+        /** This spec with other words for what narrows the answer (null: none to offer). */
+        fun narrowedBy(words: String?) = Spec(keys, words, keepTail, cursorParam, cursor, cursorField, byRow, beyond, beyondKind, ownFile, parallel, keepFirst)
+    }
 
     /** A network page's rows: cut with their per-row maps, and read on with `before` = the last row kept (D-049, 071 FR-003). */
     fun networkPage() = Spec(
@@ -84,6 +91,10 @@ object AnswerFit {
             val all = itemsOf(base[key])
             val kept = if (spec.keepTail) all.takeLast(keep) else all.take(keep)
             var next = JsonObject(base + (key to rebuild(base[key], kept)))
+            if (spec.parallel) for (other in spec.keys) if (other != key && next[other] != null) {
+                val items = itemsOf(next[other])
+                next = JsonObject(next + (other to rebuild(next[other], if (spec.keepTail) items.takeLast(keep) else items.take(keep))))
+            }
             val ids = if (spec.byRow.isEmpty()) emptySet() else kept.mapNotNull { ((it as? JsonObject)?.get("id") as? JsonPrimitive)?.content }.toSet()
             for (k in spec.byRow) (next[k] as? JsonObject)?.let { m -> next = JsonObject(next + (k to JsonObject(m.filterKeys { it in ids }))) }
             val cursorValue = spec.cursor?.invoke(answer, key, kept)
@@ -101,7 +112,7 @@ object AnswerFit {
             val key = spec.keys.filter { itemsOf(cur[it]).isNotEmpty() }.maxByOrNull { DtaJson.encodeToString(JsonElement.serializer(), cur[it]!!).length } ?: break
             val have = itemsOf(cur[key]).size
             // The most items of this list that keep the answer within the budget (none, when even one does not fit).
-            var lo = 0
+            var lo = if (spec.keepFirst) 1 else 0
             var hi = have - 1
             while (lo < hi) {
                 val mid = (lo + hi + 1) / 2
@@ -109,6 +120,7 @@ object AnswerFit {
                 val step = removed + (key to (removed[key] ?: 0) + have - mid)
                 if (size(withStatement(c, step, cursors + cursorFor(spec, answer, key, c))) <= budget) lo = mid else hi = mid - 1
             }
+            if (lo >= have) break // nothing more can be left out (the item kept alone is over the budget): the answer is what it is
             cur = candidate(cur, key, lo)
             removed[key] = (removed[key] ?: 0) + have - lo
             cursorFor(spec, answer, key, cur).let { cursors.putAll(it) }
