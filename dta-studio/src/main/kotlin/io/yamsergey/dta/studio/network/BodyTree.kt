@@ -50,10 +50,11 @@ class BodyTree(
         showsRootHandles = true
         cellRenderer = Renderer { row -> paged?.cuts?.firstOrNull { it.segments == row.segments } }
     }
+    private val scroll = JBScrollPane(tree)
     private var quiet = false
 
     init {
-        add(JBScrollPane(tree), BorderLayout.CENTER)
+        add(scroll, BorderLayout.CENTER)
         // The root and its members open; the rest on demand.
         tree.expandPath(TreePath((tree.model.root as DefaultMutableTreeNode).path))
         TreeUIHelper.getInstance().installTreeSpeedSearch(tree)
@@ -113,6 +114,10 @@ class BodyTree(
         val open = tree.getExpandedDescendants(rootPath)?.toList().orEmpty()
         return (open + rootPath).mapNotNull { ((it.lastPathComponent as? DefaultMutableTreeNode)?.userObject as? DataNode)?.path }.toSet()
     }
+
+    fun scrollY(): Int = scroll.viewport.viewPosition.y
+
+    fun scrollTo(y: Int) { scroll.viewport.viewPosition = java.awt.Point(0, y) }
 
     fun expandPaths(paths: Set<String>) {
         paths.forEach { p -> nodes[p]?.let { tree.expandPath(TreePath(it.path)) } }

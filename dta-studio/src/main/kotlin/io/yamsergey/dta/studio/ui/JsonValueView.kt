@@ -103,6 +103,9 @@ class JsonValueView(project: Project) : JPanel(BorderLayout()) {
     /** What the Formatted aside says ("200 of 500 · Show next 200"); empty when nothing is cut. */
     internal val asideLine: String get() = asideTexts().let { (a, b) -> if (a == null) "" else listOfNotNull(a, b).joinToString(" · ") }
 
+    internal val treeScrollY: Int get() = tree?.scrollY() ?: 0
+    internal fun scrollTreeTo(y: Int) { tree?.scrollTo(y) }
+
     /** The text the viewer shows (Formatted). */
     internal val shownText: String get() = text
 

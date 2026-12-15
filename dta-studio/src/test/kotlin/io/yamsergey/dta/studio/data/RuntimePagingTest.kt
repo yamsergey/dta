@@ -93,4 +93,19 @@ class RuntimePagingTest : BasePlatformTestCase() {
         p.valueView.pressMore(0)
         assertEquals("", p.valueView.asideLine)
     }
+
+    private fun layout(c: java.awt.Component) { c.doLayout(); (c as? java.awt.Container)?.components?.forEach(::layout) }
+
+    // The tree after "Show next 200" keeps its open nodes and where the person had scrolled to.
+    fun `test the tree keeps its scroll position when a page is read on`() {
+        val p = panel()
+        p.valueView.select(JsonValueView.Mode.TREE)
+        p.setSize(900, 700); layout(p)
+        p.valueView.scrollTreeTo(300)
+        assertEquals(300, p.valueView.treeScrollY)
+        p.valueView.pressMore(0)
+        com.intellij.util.ui.UIUtil.dispatchAllInvocationEvents()
+        layout(p)
+        assertEquals(300, p.valueView.treeScrollY)
+    }
 }
