@@ -14,6 +14,7 @@ import com.intellij.ui.SimpleTextAttributes
 import com.intellij.ui.TreeUIHelper
 import com.intellij.ui.components.JBScrollPane
 import com.intellij.ui.treeStructure.Tree
+import com.intellij.util.ui.JBUI
 import com.intellij.util.ui.tree.TreeUtil
 import io.yamsergey.dta.present.network.DataNode
 import io.yamsergey.dta.present.network.NodeKind
@@ -48,7 +49,7 @@ class BodyTree(
     private val tree = Tree(DefaultTreeModel(build(root).also { addMoreRows(it) })).apply {
         isRootVisible = true
         showsRootHandles = true
-        cellRenderer = Renderer { row -> paged?.cuts?.firstOrNull { it.segments == row.segments } }
+        cellRenderer = Renderer({ row -> paged?.cuts?.firstOrNull { it.segments == row.segments } }) { r -> this.visibleRect.width - (this.getRowBounds(r)?.x ?: 0) }
     }
     private val scroll = JBScrollPane(tree)
     private var quiet = false
@@ -168,13 +169,21 @@ class BodyTree(
         node.children.forEach { t.add(build(it)) }
     }
 
-    private class Renderer(private val cutOf: (MoreRow) -> io.yamsergey.dta.present.data.PagedValue.Cut?) : ColoredTreeCellRenderer() {
+    private class Renderer(private val cutOf: (MoreRow) -> io.yamsergey.dta.present.data.PagedValue.Cut?, private val roomOf: (Int) -> Int = { Int.MAX_VALUE }) : ColoredTreeCellRenderer() {
         override fun customizeCellRenderer(tree: JTree, value: Any?, selected: Boolean, expanded: Boolean, leaf: Boolean, row: Int, hasFocus: Boolean) {
             ((value as? DefaultMutableTreeNode)?.userObject as? MoreRow)?.let { m ->
                 val cut = cutOf(m) ?: return
                 when {
                     cut.loading -> append(cut.loadingText, SimpleTextAttributes.GRAYED_ATTRIBUTES)
-                    cut.error != null -> { append(cut.errorText, SimpleTextAttributes.ERROR_ATTRIBUTES); append(" · ", SimpleTextAttributes.GRAYED_ATTRIBUTES); append(cut.errorAction, SimpleTextAttributes.LINK_ATTRIBUTES) }
+                    cut.error != null -> {
+                        // D-292: the reason shrinks to what the view leaves, so "Try again" stays visible.
+                        val metrics = tree.getFontMetrics(tree.font)
+                        val tail = " · ${cut.errorAction}"
+                        val room = (roomOf(row) - metrics.stringWidth(tail) - JBUI.scale(40)).coerceAtLeast(JBUI.scale(60))
+                        var text = cut.errorText
+                        if (metrics.stringWidth(text) > room) { while (text.length > 1 && metrics.stringWidth("$text…") > room) text = text.dropLast(1); text += "…" }
+                        append(text, SimpleTextAttributes.ERROR_ATTRIBUTES); append(" · ", SimpleTextAttributes.GRAYED_ATTRIBUTES); append(cut.errorAction, SimpleTextAttributes.LINK_ATTRIBUTES)
+                    }
                     else -> { append(cut.moreText, SimpleTextAttributes.GRAYED_ATTRIBUTES); append(" · ", SimpleTextAttributes.GRAYED_ATTRIBUTES); append(cut.actionText, SimpleTextAttributes.LINK_ATTRIBUTES) }
                 }
                 return

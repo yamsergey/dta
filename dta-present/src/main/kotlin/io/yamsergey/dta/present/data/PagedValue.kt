@@ -32,7 +32,8 @@ class PagedValue private constructor(private val property: PropertyInfo, initial
         val moreText: String get() = "$left more"
         val actionText: String get() = "Show next $page"
         val loadingText: String get() = "Reading items $read–${read + page - 1}…"
-        val errorText: String get() = "Not read: ${error.orEmpty()}"
+        /** The reason is one line: a daemon's message may run over several. */
+        val errorText: String get() = "Not read: ${error.orEmpty().lineSequence().firstOrNull().orEmpty()}"
         val errorAction: String get() = "Try again"
         /** `products[3].tags`: the list as a path. */
         val label: String get() = property + segments.joinToString("") { if (it.toIntOrNull() != null) "[$it]" else ".$it" }
