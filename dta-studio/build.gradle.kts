@@ -68,6 +68,7 @@ dependencies {
     implementation(project(":dta-client"))
     implementation(project(":dta-present"))
     implementation(project(":dta-mcp"))
+    implementation(project(":dta-run"))
     implementation(project(":dta-inject"))
 
     testImplementation(testFixtures(project(":dta-mcp")))
