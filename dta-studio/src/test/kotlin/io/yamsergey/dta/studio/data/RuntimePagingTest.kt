@@ -202,4 +202,18 @@ class RuntimePagingTest : BasePlatformTestCase() {
         assertTrue(p.valueView.asideLine, p.valueView.asideLine.startsWith("Not read: the app did not answer in "))
         assertEquals(0, p.valueView.asideClippedPx())
     }
+
+    // D-293 (077l): the header is whole: beside the switch when it fits, else on a line of its own above it (wrapped), never cut mid-phrase.
+    fun `test the header is whole at the width of the 420 px tab`() {
+        val p = panel()
+        p.setSize(445, 700); layout(p)
+        assertEquals(0, p.valueView.headerClippedPx())
+        assertTrue(p.valueView.header, p.valueView.header.startsWith("products · 500 items, 200 read"))
+    }
+
+    fun `test the header is whole at 900 px too`() {
+        val p = panel()
+        p.setSize(900, 700); layout(p)
+        assertEquals(0, p.valueView.headerClippedPx())
+    }
 }

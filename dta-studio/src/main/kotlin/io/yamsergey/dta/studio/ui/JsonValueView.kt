@@ -112,6 +112,8 @@ class JsonValueView(project: Project) : JPanel(BorderLayout()) {
     internal val treeScrollY: Int get() = tree?.scrollY() ?: 0
     internal fun scrollTreeTo(y: Int) { tree?.scrollTo(y) }
 
+    /** How many px of the header's text do not show (0: whole). */
+    internal fun headerClippedPx(): Int = maxOf(0, title.preferredSize.width - title.width)
     internal val headerMinWidth: Int get() = title.minimumSize.width
     internal val headerTooltip: String? get() = title.toolTipText
     internal fun asideRects(): List<java.awt.Rectangle> = aside.components.filter { it.isVisible }.map { javax.swing.SwingUtilities.convertRectangle(aside, it.bounds, this) }
