@@ -169,7 +169,7 @@ class JsonValueView(project: Project) : JPanel(BorderLayout()) {
             val label = FitLabel().apply {
                 horizontalAlignment = javax.swing.SwingConstants.RIGHT
                 foreground = if (paged?.cuts?.firstOrNull()?.error != null) JBColor.RED else JBColor.GRAY
-                show(text + if (action != null) " ·" else "")
+                show(text)
             }
             aside.add(label, BorderLayout.CENTER)
             action?.let { aside.add(ActionLink(it) { onRead(0) }, BorderLayout.EAST) }
