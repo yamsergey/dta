@@ -14,6 +14,7 @@ import com.intellij.ui.table.JBTable
 import com.intellij.ui.treeStructure.Tree
 import com.intellij.util.ui.JBUI
 import io.yamsergey.dta.present.data.PropertyRows
+import io.yamsergey.dta.present.data.ReadReasons
 import io.yamsergey.dta.present.data.RuntimeText
 import io.yamsergey.dta.protocol.data.FunctionList
 import io.yamsergey.dta.present.Units
@@ -287,6 +288,8 @@ class RuntimePanel(
         // D-103: nothing of the previous app stays; DI, when it was open, is read again for this one.
         val reopenDi = diOpen
         diOpen = false
+        // D-296: the ViewModel and property chosen stay chosen across this read when the ViewModel is still there.
+        if (cards.let { currentVm != null && rowsShown }) keep = Kept(currentVm!!, rows, propsTable.selectedRow.takeIf { it >= 0 }?.let { rows?.rows?.getOrNull(it)?.label })
         diView.clear()
         cards.show(right, EMPTY)
         reading?.cancel()
@@ -326,9 +329,20 @@ class RuntimePanel(
             status.text = listOfNotNull(nav.exceptionOrNull(), vms.exceptionOrNull()).firstOrNull()?.message
                 ?: (nav.getOrNull()?.completeness.orEmpty() + vms.getOrNull()?.completeness.orEmpty()).firstOrNull()?.reason
                 ?: "${Units.count(nav.getOrNull()?.hosts?.size ?: 0, "navigation host")}, ${Units.count(vms.getOrNull()?.viewModels?.size ?: 0, "ViewModel")}."
+            val kept = keep
+            keep = null
+            val again = kept?.let { k -> vms.getOrNull()?.viewModels?.firstOrNull { it.id == k.vm.id } }
+            if (kept != null && again == null && vms.isSuccess) {
+                status.text = "The ViewModel ${kept.vm.className.substringAfterLast('.')} (${kept.vm.id}) is no longer there."
+            }
             if (viewModelsWanted) {
                 viewModelsWanted = false
                 selectViewModels()
+            } else if (kept != null && again != null) {
+                val node = root.depthFirstEnumeration().toList().map { it as DefaultMutableTreeNode }.first { (it.userObject as? Item)?.vm?.id == again.id }
+                tree.selectionPath = javax.swing.tree.TreePath(node.path)
+                kept.rows?.let { old -> showViewModel(again, kept.row, adopt = old) }
+                status.text = "${again.className} · ${again.id}" + (again.owner?.let { " · $it" } ?: "")
             } else if (reopenDi) {
                 root.children().asSequence().map { it as DefaultMutableTreeNode }.firstOrNull { it.userObject == Section.DI }?.let { tree.selectionPath = javax.swing.tree.TreePath(arrayOf<Any>(root, it)) }
             }
@@ -368,9 +382,14 @@ class RuntimePanel(
         "Back" to { write("runtime.back", JsonObject(currentHost?.let { mapOf("host" to JsonPrimitive(it.id)) } ?: emptyMap())) { load() } },
     )
 
-    private fun showViewModel(vm: ViewModelInfo, select: String? = null) {
+    /** The ViewModel (and its rows, with the pages read) chosen when a read of the app began. */
+    private class Kept(val vm: ViewModelInfo, val rows: PropertyRows?, val row: String?)
+    private var keep: Kept? = null
+    private val rowsShown: Boolean get() = rows != null
+
+    private fun showViewModel(vm: ViewModelInfo, select: String? = null, adopt: PropertyRows? = null) {
         currentVm = vm
-        rows = PropertyRows(vm)
+        rows = PropertyRows(vm).also { fresh -> adopt?.let(fresh::adopt) }
         propsModel.fireTableDataChanged()
         val row = rows!!.rows.indexOfFirst { it.label == select }
         if (row >= 0) propsTable.setRowSelectionInterval(row, row) else showValue()
@@ -398,8 +417,9 @@ class RuntimePanel(
         val paged = r.paged(i) ?: return
         val segments = paged.cuts.getOrNull(cutIndex)?.segments ?: return
         val request = paged.begin(cutIndex)
-        showing(r, i)?.let { valueView.refresh(r.header(i), r.pretty(i)) }
+        showing(paged)?.let { valueView.refresh(r.header(i), r.pretty(i)) }
         scope.launch {
+            val started = System.currentTimeMillis()
             val params = JsonObject(mapOf(
                 "part" to JsonPrimitive(request.part), "offset" to JsonPrimitive(request.offset), "limit" to JsonPrimitive(request.limit), "depth" to JsonPrimitive(PAGE_DEPTH),
             ))
@@ -408,15 +428,19 @@ class RuntimePanel(
                 val at = paged.cuts.indexOfFirst { it.segments == segments }
                 if (at >= 0) result.fold(
                     { answer -> paged.applied(at, answer) },
-                    { e -> paged.failed(at, if (e is kotlinx.coroutines.TimeoutCancellationException) "the app did not answer in ${READ_TIMEOUT_MS / 1000} s" else e.message ?: e.javaClass.simpleName) },
+                    { e ->
+                        val seconds = ((System.currentTimeMillis() - started) / 1000).coerceAtLeast(1)
+                        paged.failed(at, if (e is kotlinx.coroutines.TimeoutCancellationException) ReadReasons.timeout(READ_TIMEOUT_MS / 1000) else ReadReasons.of(e.message ?: e.javaClass.simpleName, seconds))
+                    },
                 )
-                showing(r, i)?.let { valueView.refresh(r.header(i), r.pretty(i)) }
+                // The panel may have read its ViewModels again meanwhile: the view follows the rows it shows now.
+                rows?.let { now -> val row = propsTable.selectedRow; if (row >= 0 && now.paged(row) === paged) valueView.refresh(now.header(row), now.pretty(row)) }
             })
         }
     }
 
-    /** [r]'s row [i] when it is the value the viewer shows now (the person may have chosen another meanwhile). */
-    private fun showing(r: PropertyRows, i: Int): Unit? = if (rows === r && propsTable.selectedRow == i) Unit else null
+    /** Unit when [paged] is the value the viewer shows now (the person may have chosen another meanwhile, or the panel read again). */
+    private fun showing(paged: io.yamsergey.dta.present.data.PagedValue): Unit? = rows?.let { r -> propsTable.selectedRow.takeIf { it >= 0 && r.paged(it) === paged } }?.let { Unit }
 
     private fun reloadViewModels(selectId: String?, selectRow: String? = null) {
         scope.launch {

@@ -29,7 +29,9 @@ class JsonValueView(project: Project) : JPanel(BorderLayout()) {
     private val editor = BodyEditor(project)
     private val error = JBLabel().apply { foreground = JBColor.RED }
     /** D-270: at the right of the Copy / Expand all / Collapse all row, how much of a cut list is shown and how to read on. */
-    private val aside = JPanel(BorderLayout(JBUI.scale(4), 0)).apply { border = JBUI.Borders.empty(2, 0, 2, 12) }
+    private val aside = JPanel(BorderLayout(JBUI.scale(4), 0)).apply { border = JBUI.Borders.empty(2, 0, 2, 4) }
+    /** The actions row with the aside at its right; the aside goes to a line of its own when both do not fit (D-292). */
+    private val asideRow = JPanel()
     private var paged: io.yamsergey.dta.present.data.PagedValue? = null
     private var onRead: (Int) -> Unit = {}
 
@@ -50,10 +52,10 @@ class JsonValueView(project: Project) : JPanel(BorderLayout()) {
             add(modes, BorderLayout.EAST)
         }, BorderLayout.NORTH)
         add(JPanel(BorderLayout()).apply {
-            add(JPanel(BorderLayout()).apply {
-                add(actions.apply { border = JBUI.Borders.empty(2, 0) }, BorderLayout.WEST)
-                // D-292: the aside takes what the actions leave; its reason shrinks (ellipsis, whole text as tooltip), its action stays.
-                add(aside, BorderLayout.CENTER)
+            add(asideRow.apply {
+                layout = AsideRowLayout(actions.apply { border = JBUI.Borders.empty(2, 0) }, aside)
+                add(actions)
+                add(aside)
             }, BorderLayout.NORTH)
             add(content, BorderLayout.CENTER)
         }, BorderLayout.CENTER)
@@ -115,7 +117,7 @@ class JsonValueView(project: Project) : JPanel(BorderLayout()) {
     internal fun asideRects(): List<java.awt.Rectangle> = aside.components.filter { it.isVisible }.map { javax.swing.SwingUtilities.convertRectangle(aside, it.bounds, this) }
     internal fun moreRowRight(): Int = tree?.moreRowRight() ?: 0
     /** How many px of the aside's label are cut (0: it reads whole). */
-    internal fun asideClippedPx(): Int = -1
+    internal fun asideClippedPx(): Int = (aside.components.firstOrNull { it is FitLabel }?.let { maxOf(0, it.preferredSize.width - it.width) } ?: 0)
     internal fun remeasureTree() { tree?.remeasure() }
     internal val treeViewWidth: Int get() = tree?.viewWidth() ?: 0
 
@@ -153,6 +155,7 @@ class JsonValueView(project: Project) : JPanel(BorderLayout()) {
             action?.let { aside.add(ActionLink(it) { onRead(0) }, BorderLayout.EAST) }
         }
         aside.isVisible = aside.componentCount > 0
+        asideRow.revalidate()
         aside.revalidate()
         aside.repaint()
     }
@@ -248,5 +251,45 @@ class JsonValueView(project: Project) : JPanel(BorderLayout()) {
         }
         content.revalidate()
         content.repaint()
+    }
+}
+
+/**
+ * D-292: [actions] at the left and [aside] at the right of one row; when the aside's whole text and the actions do not fit
+ * side by side, the aside takes its own row below (right aligned), so a reason is not cut at a narrow width.
+ */
+private class AsideRowLayout(private val actions: java.awt.Component, private val aside: java.awt.Component) : java.awt.LayoutManager {
+    override fun addLayoutComponent(name: String?, comp: java.awt.Component?) {}
+    override fun removeLayoutComponent(comp: java.awt.Component?) {}
+
+    private fun room(parent: java.awt.Container) = parent.width - parent.insets.left - parent.insets.right
+
+    private fun stacked(parent: java.awt.Container): Boolean {
+        val w = room(parent)
+        return aside.isVisible && w > 0 && actions.preferredSize.width + aside.preferredSize.width > w
+    }
+
+    override fun preferredLayoutSize(parent: java.awt.Container): java.awt.Dimension {
+        val a = actions.preferredSize
+        val n = if (aside.isVisible) aside.preferredSize else java.awt.Dimension()
+        return if (stacked(parent)) java.awt.Dimension(maxOf(a.width, 0), a.height + n.height) else java.awt.Dimension(a.width + n.width, maxOf(a.height, n.height))
+    }
+
+    override fun minimumLayoutSize(parent: java.awt.Container) = java.awt.Dimension(0, preferredLayoutSize(parent).height)
+
+    override fun layoutContainer(parent: java.awt.Container) {
+        val w = room(parent)
+        val x = parent.insets.left
+        val a = actions.preferredSize
+        val n = aside.preferredSize
+        if (!aside.isVisible) { actions.setBounds(x, 0, minOf(a.width, w), a.height); return }
+        if (a.width + n.width <= w) {
+            val h = maxOf(a.height, n.height)
+            actions.setBounds(x, 0, a.width, h)
+            aside.setBounds(x + w - n.width, 0, n.width, h)
+        } else {
+            actions.setBounds(x, 0, minOf(a.width, w), a.height)
+            aside.setBounds(x, a.height, w, n.height)
+        }
     }
 }
