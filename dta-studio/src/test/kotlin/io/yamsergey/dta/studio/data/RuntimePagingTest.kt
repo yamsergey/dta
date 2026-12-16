@@ -300,4 +300,29 @@ class RuntimePagingTest : BasePlatformTestCase() {
         assertFalse(all, "runtime.viewmodel" in all || "part=" in all || "offset" in all)
         assertTrue(all, "CatalogViewModel" in all)
     }
+
+    private fun selectSection(p: RuntimePanel, label: String) {
+        val root = p.tree.model.root as DefaultMutableTreeNode
+        val section = root.children().asSequence().map { it as DefaultMutableTreeNode }.first { it.userObject.toString().contains(label, ignoreCase = true) }
+        p.tree.selectionPath = TreePath(section.path)
+    }
+
+    // D-303: read to the end, the summary says "500 items" and no "read".
+    fun `test the ViewModels summary follows the pages read`() {
+        val p = panel()
+        p.valueView.select(JsonValueView.Mode.TREE)
+        p.valueView.pressMore(0); p.valueView.pressMore(0)
+        selectSection(p, "ViewModels")
+        val text = p.textShown()
+        assertTrue(text, "products: 500 items" in text)
+        assertFalse(text, "200 read" in text || "400 read" in text)
+    }
+
+    // D-302: the status line belongs to what is shown: a section, not the ViewModel chosen before it.
+    fun `test the status line follows a section change after a chosen ViewModel`() {
+        val p = panel()
+        assertTrue(p.statusLine, p.statusLine.contains("CatalogViewModel"))
+        selectSection(p, "ViewModels")
+        assertFalse(p.statusLine, p.statusLine.contains("CatalogViewModel"))
+    }
 }

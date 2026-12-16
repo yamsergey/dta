@@ -96,6 +96,11 @@ class PagedValue private constructor(private val property: PropertyInfo, initial
         cuts.filter { it.segments.isNotEmpty() }.forEach { add(it.segments to it.total) }
     }
 
+    /** The plugin's summary of what is cut and read: `products: 500 items, 200 read` for each cut list, `products: 500 items` once all is read. */
+    fun summaryLines(property: String): List<String> =
+        if (cuts.isEmpty()) listOfNotNull(rootTotal?.let { "$property: $it items" })
+        else cuts.map { "${it.label}: ${it.total} items, ${it.read} read" }
+
     fun asideText(): String? = aside?.let { "${it.read} of ${it.total}" }
     fun asideAction(): String? = aside?.actionText
 

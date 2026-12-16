@@ -358,6 +358,8 @@ class RuntimePanel(
     private var diOpen = false
 
     private fun open(o: Any) {
+        // D-302: the status line belongs to what is shown; a section starts blank and says its own once it has something to say.
+        if (o is Section) status.text = " "
         currentHost = null
         diOpen = o == Section.DI
         when (o) {
@@ -367,7 +369,7 @@ class RuntimePanel(
             Section.DI -> showDi()
             Section.FUNCTIONS -> showFunctions()
             Section.NAVIGATION -> showText("runtime.navigation", NavigationState.serializer(), RuntimeText::navigation, navActions())
-            Section.VIEWMODELS -> showText("runtime.viewmodels", ViewModelList.serializer(), { RuntimeText.viewModels(it, forPlugin = true) })
+            Section.VIEWMODELS -> showText("runtime.viewmodels", ViewModelList.serializer(), { RuntimeText.viewModels(it, forPlugin = true) { vmId, i -> pagedByVm[vmId]?.paged(i) } })
             is Item -> when {
                 o.vm != null -> showViewModel(o.vm)
                 o.host != null -> { currentHost = o.host; text(RuntimeText.navigation(NavigationState(listOf(o.host))), navActions()) }
@@ -390,9 +392,12 @@ class RuntimePanel(
     /** The ViewModel (and its rows, with the pages read) chosen when a read of the app began. */
     private class Kept(val vm: ViewModelInfo, val rows: PropertyRows?, val row: String?)
 
+    /** What was read of each ViewModel's cut lists, for the section's summary (D-303). */
+    private val pagedByVm = HashMap<String, PropertyRows>()
+
     private fun showViewModel(vm: ViewModelInfo, select: String? = null, adopt: PropertyRows? = null) {
         currentVm = vm
-        rows = PropertyRows(vm).also { fresh -> adopt?.let(fresh::adopt) }
+        rows = PropertyRows(vm).also { fresh -> adopt?.let(fresh::adopt); pagedByVm[vm.id] = fresh }
         propsModel.fireTableDataChanged()
         val row = rows!!.rows.indexOfFirst { it.label == select }
         if (row >= 0) propsTable.setRowSelectionInterval(row, row) else showValue()
