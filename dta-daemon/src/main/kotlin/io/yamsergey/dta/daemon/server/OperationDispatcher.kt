@@ -404,18 +404,43 @@ class OperationDispatcher(
         // D-290: advice to filter is not given to a call that has the filter.
         val spec = (FITS[method] ?: return answer).let { if (method == "runtime.viewmodels" && c.params["filter"] != null) it.narrowedBy(null) else it }
         val nested = NESTED[method].orEmpty()
-        val obj = (answer as? JsonObject ?: return answer).let { if (method == "runtime.viewmodel") itemsStatedHere(toldFor(it, c)) else it }.let { windowed(method, c, it) }.let { a -> nested.fold(a) { acc, n -> io.yamsergey.dta.daemon.answers.NestedList.lift(acc, n.first, n.second, n.third) } }
-        return shapeLifted(method, c, obj, spec).let { r -> if (r is JsonObject) nested.fold(r) { acc, n -> io.yamsergey.dta.daemon.answers.NestedList.lower(acc, n.first, n.second, n.third) } else r }
+        val obj = (answer as? JsonObject ?: return answer).let { if (method == "runtime.viewmodel") itemsStatedHere(toldFor(it, c)) else it }.let { windowed(method, c, it) }.let { a -> if (method == "runtime.viewmodel") insideProperties(method, c, a) else a }.let { a -> nested.fold(a) { acc, n -> io.yamsergey.dta.daemon.answers.NestedList.lift(acc, n.first, n.second, n.third) } }
+        return shapeLifted(method, c, obj, spec).let { r -> if (r is JsonObject && method == "runtime.viewmodels") insideProperties(method, c, r) else r }.let { r -> if (r is JsonObject) nested.fold(r) { acc, n -> io.yamsergey.dta.daemon.answers.NestedList.lower(acc, n.first, n.second, n.third) } else r }
+    }
+
+    /**
+     * D-290: a property's own list over the budget (one property alone is larger than the answer may be) is cut inside the property, with its
+     * statement and one cursor: the fit leaves the first item whole, this cuts what is in it.
+     */
+    private fun insideProperties(method: String, c: Call, r: JsonObject): JsonObject {
+        if (method != "runtime.viewmodel" && method != "runtime.viewmodels") return r
+        val budget = when {
+            c.params["output"] != null -> return r
+            c.form == io.yamsergey.dta.protocol.answers.AnswerForm.CONCISE -> io.yamsergey.dta.protocol.answers.AnswerFit.BUDGET
+            c.bounded -> io.yamsergey.dta.protocol.answers.AnswerFit.BOUND_BUDGET
+            else -> return r
+        }
+        val cut = io.yamsergey.dta.daemon.answers.PropertyCut.fitInside(r, budget)
+        return if (cut === r) r else toldFor(cut, c)
     }
 
     /** D-270: how to read on a cut list in a property of an opened ViewModel, in the syntax of the connection that asked. */
     private fun toldFor(a: JsonObject, c: Call): JsonObject {
-        val children = a["children"] as? JsonArray ?: return a
-        return JsonObject(a + ("children" to JsonArray(children.map { ch ->
-            val o = ch as? JsonObject ?: return@map ch
+        fun told(ch: JsonElement): JsonElement {
+            val o = ch as? JsonObject ?: return ch
             val omitted = (o["omitted"] as? JsonArray)?.map { DtaJson.decodeFromJsonElement(io.yamsergey.dta.protocol.answers.OmittedItem.serializer(), it) }
-            if (omitted.isNullOrEmpty() || omitted.any { it.part == null }) o else JsonObject(o + ("how" to JsonPrimitive(io.yamsergey.dta.protocol.data.ViewModelHow.text(c.kind, omitted))))
-        })))
+            return if (omitted.isNullOrEmpty() || omitted.any { it.part == null }) o else JsonObject(o + ("how" to JsonPrimitive(io.yamsergey.dta.protocol.data.ViewModelHow.text(c.kind, omitted))))
+        }
+        var out = a
+        (a["children"] as? JsonArray)?.let { cs -> out = JsonObject(out + ("children" to JsonArray(cs.map(::told)))) }
+        (a["viewModels"] as? JsonArray)?.let { vms ->
+            out = JsonObject(out + ("viewModels" to JsonArray(vms.map { vm ->
+                val o = vm as? JsonObject ?: return@map vm
+                val props = o["properties"] as? JsonArray ?: return@map vm
+                JsonObject(o + ("properties" to JsonArray(props.map(::told))))
+            })))
+        }
+        return out
     }
 
     /**

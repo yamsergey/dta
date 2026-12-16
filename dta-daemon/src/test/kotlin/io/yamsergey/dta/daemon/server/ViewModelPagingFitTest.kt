@@ -33,7 +33,11 @@ class ViewModelPagingFitTest {
                             "omitted":[{"kind":"items","count":300,"next":"200","part":"vm$v/products","list":"products"}],"how":"x"}]}"""
                     }}]}""",
                 )
-                "runtime_viewmodel" -> if ((p["part"] as? kotlinx.serialization.json.JsonPrimitive)?.content == "vm2") Json.parseToJsonElement(
+                "runtime_viewmodel" -> if ((p["part"] as? kotlinx.serialization.json.JsonPrimitive)?.content == "vm3") Json.parseToJsonElement(
+                    """{"part":"vm3","name":"CatalogViewModel","type":"CatalogViewModel","kind":"viewmodel","short":"CatalogViewModel (1 properties)","children":[{"path":"products","kind":"stateflow","type":"ArrayList","editable":false,"name":"products","part":"vm3/products",
+                        "value":[${(1..200).joinToString(",") { i -> """{"id":$i,"name":"$wide"}""" }}],
+                        "omitted":[{"kind":"items","count":300,"next":"200","part":"vm3/products","list":"products"}],"how":"app text"}]}""",
+                ) else if ((p["part"] as? kotlinx.serialization.json.JsonPrimitive)?.content == "vm2") Json.parseToJsonElement(
                     """{"part":"vm2","name":"CatalogViewModel","type":"CatalogViewModel","kind":"viewmodel","short":"CatalogViewModel (1 properties)","children":[{"path":"products","kind":"field","type":"List","value":[1],"editable":false,
                         "omitted":[{"kind":"items","count":300,"next":"200","part":"vm2/products","list":"products"}],"how":"app text"}]}""",
                 ) else {
@@ -108,5 +112,20 @@ class ViewModelPagingFitTest {
         assertEquals("detailed", sidekick.requests.last().second["form"]!!.jsonPrimitive.content)
         call("runtime.viewmodel", ClientKind.MCP, "part" to "vm2")
         assertEquals(null, sidekick.requests.last().second["form"], "no form named: the sidekick's own (concise) listing")
+    }
+
+    /** D-290: one property whose page of 200 items is over the budget is cut inside, with a statement and one cursor; never dropped whole. */
+    @Test
+    fun `a property whose page is over the budget is cut inside its list with one statement and one cursor, not dropped`() {
+        val a = call("runtime.viewmodel", ClientKind.MCP, "part" to "vm3", "form" to "detailed")
+        val child = a["children"]!!.jsonArray.singleOrNull()?.jsonObject ?: error("the property is not dropped: $a")
+        val shown = child["value"]!!.jsonArray.size
+        assertTrue(shown in 1..199, "some of the 200 items stay, not all, not none: $shown")
+        assertTrue(a.toString().toByteArray().size <= io.yamsergey.dta.protocol.answers.AnswerFit.BOUND_BUDGET, "the answer is within the bound's budget: ${a.toString().length}")
+        val omitted = child["omitted"]!!.jsonArray.map { it.jsonObject }.single { it["kind"]!!.jsonPrimitive.content == "items" }
+        assertEquals(300 + 200 - shown, omitted["count"]!!.jsonPrimitive.content.toInt(), "the 300 the page's limit left and the ones cut here, once: $omitted")
+        assertEquals(shown.toString(), omitted["next"]!!.jsonPrimitive.content, "one cursor: the next item not shown")
+        val how = child["how"]!!.jsonPrimitive.content
+        assertTrue("part=vm3/products offset=$shown" in how, how)
     }
 }
