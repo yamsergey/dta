@@ -38,7 +38,8 @@ object NothingMatched {
         val structured = tokens.filter { t -> t.removePrefix("-").substringBefore(':', "").let { key -> ':' in t && key in STRUCTURED_KEYS } }
         val n = tokens.size - structured.size
         val hidden = if (n == 0) null else "$n word${if (n == 1) "" else "s"}"
-        val named = structured.joinToString(" ")
+        // name=value, as the other filters of the note are named; a query line's `status:404` is never repeated as typed.
+        val named = structured.joinToString(" ") { it.replaceFirst(':', '=') }
         return "q: " + listOfNotNull(named.takeIf { it.isNotEmpty() }, hidden).joinToString(" and ") + (if (hidden != null) ", not shown" else "")
     }
 
