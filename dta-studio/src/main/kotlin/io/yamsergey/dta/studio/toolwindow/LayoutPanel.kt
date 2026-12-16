@@ -99,6 +99,8 @@ class LayoutPanel(
     private val position = JBLabel().apply { foreground = JBColor.GRAY }
     private val hide = JBCheckBox("Only matches")
     private val status = JBLabel("", javax.swing.SwingConstants.CENTER).apply { foreground = JBColor.GRAY }
+    /** The status line (what tests look at). */
+    internal val statusLabel: JBLabel get() = status
     private val navigator = SourceNavigator(project)
     private val detail = NodeDetailPane(
         onAncestor = { depth -> last.selected?.let { controller.select(it.take(depth)) } },
