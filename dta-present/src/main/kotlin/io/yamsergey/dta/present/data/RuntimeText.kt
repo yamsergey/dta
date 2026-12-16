@@ -56,14 +56,14 @@ object RuntimeText {
             if (i > 0) append("\n\n")
             append("${vm.className.substringAfterLast('.')}  ${vm.id}")
             vm.owner?.let { append("  ($it)") }
-            vm.properties.forEach { p ->
+            vm.properties.forEachIndexed { index, p ->
                 append("\n  ${if (p.editable) "✎" else " "} ${p.path}  ${p.kind}  ${shown(p)}")
                 // D-270: a list shown with its first page only says how many it has left and how to read on.
                 // The plugin says counts in its words; how to read on is for agents (D-300).
-                p.omitted?.forEach { o ->
-                    if (forPlugin) append("\n    ${o.list}: ${(o.next?.toIntOrNull() ?: 0) + (o.count ?: 0)} items, ${o.next} read")
-                    else append("\n    ${o.count} more items of ${o.list}: ${p.how}")
-                }
+                if (forPlugin) {
+                    // What the tab has read of it, not the first answer's page (D-303).
+                    (pagedOf(vm.id, index) ?: PagedValue.of(p))?.summaryLines(p.path)?.forEach { append("\n    $it") }
+                } else p.omitted?.forEach { o -> append("\n    ${o.count} more items of ${o.list}: ${p.how}") }
             }
             vm.savedState?.let { saved ->
                 append("\n  saved state")
