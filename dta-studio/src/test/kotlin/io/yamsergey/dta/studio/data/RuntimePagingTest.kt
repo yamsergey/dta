@@ -291,4 +291,13 @@ class RuntimePagingTest : BasePlatformTestCase() {
         assertTrue(text, "products: 500 items, 200 read" in text)
         assertFalse(text, "runtime.viewmodel" in text || "offset" in text)
     }
+
+    // D-300 V7 (robot): what the tree's rows say as text (speed search, accessibility, a dump) is the row's label, never the agents' how text.
+    fun `test the list rows carry no how text`() {
+        val p = panel()
+        val root = p.tree.model.root as DefaultMutableTreeNode
+        val all = root.depthFirstEnumeration().toList().joinToString("\n") { (it as DefaultMutableTreeNode).userObject.toString() }
+        assertFalse(all, "runtime.viewmodel" in all || "part=" in all || "offset" in all)
+        assertTrue(all, "CatalogViewModel" in all)
+    }
 }
