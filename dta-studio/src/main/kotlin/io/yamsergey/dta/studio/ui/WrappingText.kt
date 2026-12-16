@@ -21,6 +21,12 @@ class WrappingText(text: String, color: Color) : JBTextArea(text) {
         alignmentX = Component.LEFT_ALIGNMENT
     }
 
+    // A theme change applies the look and feel again, and a text area takes the editor's monospaced font back: it is a label's text.
+    override fun updateUI() {
+        super.updateUI()
+        font = UIUtil.getLabelFont()
+    }
+
     // As wide as the container gives — never wider than it (a long sentence must not widen a pane or
     // move a splitter); as tall as the lines at that width.
     override fun getPreferredSize(): Dimension = Dimension(JBUI.scale(40), super.getPreferredSize().height)
