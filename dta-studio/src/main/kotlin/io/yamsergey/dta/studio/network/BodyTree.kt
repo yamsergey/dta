@@ -39,6 +39,8 @@ class BodyTree(
     /** D-270: the lists the app cut; each ends with a row that reads the next page ([onMore] hears its index in [PagedValue.cuts]). */
     private val paged: io.yamsergey.dta.present.data.PagedValue? = null,
     private val onMore: (Int) -> Unit = {},
+    /** D-300: the app's true size of lists and maps the app cut (a place in the value, a count): the node's count says it. */
+    private val totals: List<Pair<List<String>, Int>> = emptyList(),
     private val onSelect: (String) -> Unit,
 ) : JPanel(BorderLayout()) {
     /** The row after the last item read of a cut list: "300 more · Show next 200", "Reading items 200–399…", or the reason and "Try again". */
@@ -46,10 +48,13 @@ class BodyTree(
 
     private val nodes = HashMap<String, DefaultMutableTreeNode>()
     private val moreNodes = ArrayList<DefaultMutableTreeNode>()
+
+    /** D-300: the true size of each cut list, by the path of its node. */
+    private val totalOf = HashMap<String, Int>()
     private val tree = Tree(DefaultTreeModel(build(root).also { addMoreRows(it) })).apply {
         isRootVisible = true
         showsRootHandles = true
-        cellRenderer = Renderer({ row -> paged?.cuts?.firstOrNull { it.segments == row.segments } }) { node -> this.visibleRect.width - indentOf(this, node) }
+        cellRenderer = Renderer({ row -> paged?.cuts?.firstOrNull { it.segments == row.segments } }, { node -> totalOf[node.path] }) { node -> this.visibleRect.width - indentOf(this, node) }
     }
     private val scroll = JBScrollPane(tree)
     private var quiet = false
@@ -119,7 +124,11 @@ class BodyTree(
     /** Drops the cached row sizes and measures the last row again (what a repaint after a change does). */
     fun remeasure() { tree.treeDidChange(); tree.getRowBounds(tree.rowCount - 1) }
 
-    fun rowTexts(): List<String> = emptyList()
+    fun rowTexts(): List<String> = (0 until minOf(tree.rowCount, 40)).mapNotNull { r ->
+        val node = tree.getPathForRow(r)?.lastPathComponent as? DefaultMutableTreeNode
+        val data = node?.userObject as? DataNode ?: return@mapNotNull (node?.userObject as? MoreRow)?.let { m -> paged?.cuts?.firstOrNull { it.segments == m.segments }?.let(::rowText) }
+        if (data.container) "${data.title} ${summaryOf(data, totalOf[data.path])}" else "${data.title}: ${data.value}"
+    }
 
     fun viewWidth(): Int = scroll.viewport.width
 
@@ -140,17 +149,23 @@ class BodyTree(
         paths.forEach { p -> nodes[p]?.let { tree.expandPath(TreePath(it.path)) } }
     }
 
-    private fun addMoreRows(rootNode: DefaultMutableTreeNode) {
-        paged?.cuts?.forEach { cut ->
-            var at: DefaultMutableTreeNode? = rootNode
-            for (segment in cut.segments) {
-                val data = at?.userObject as? DataNode ?: break
-                at = when (data.kind) {
-                    NodeKind.ARRAY -> segment.toIntOrNull()?.let { i -> (0 until at.childCount).map { at.getChildAt(it) as DefaultMutableTreeNode }.filter { it.userObject is DataNode }.getOrNull(i) }
-                    else -> (0 until at.childCount).map { at.getChildAt(it) as DefaultMutableTreeNode }.firstOrNull { (it.userObject as? DataNode)?.key == segment }
-                }
+    /** The node at [segments] below [rootNode] (an array's by index, an object's by key), or null. */
+    private fun nodeAt(rootNode: DefaultMutableTreeNode, segments: List<String>): DefaultMutableTreeNode? {
+        var at: DefaultMutableTreeNode? = rootNode
+        for (segment in segments) {
+            val data = at?.userObject as? DataNode ?: return null
+            at = when (data.kind) {
+                NodeKind.ARRAY -> segment.toIntOrNull()?.let { i -> (0 until at.childCount).map { at.getChildAt(it) as DefaultMutableTreeNode }.filter { it.userObject is DataNode }.getOrNull(i) }
+                else -> (0 until at.childCount).map { at.getChildAt(it) as DefaultMutableTreeNode }.firstOrNull { (it.userObject as? DataNode)?.key == segment }
             }
-            val list = at?.takeIf { it.userObject is DataNode } ?: return@forEach
+        }
+        return at?.takeIf { it.userObject is DataNode }
+    }
+
+    private fun addMoreRows(rootNode: DefaultMutableTreeNode) {
+        totals.forEach { (segments, total) -> nodeAt(rootNode, segments)?.let { totalOf[(it.userObject as DataNode).path] = total } }
+        paged?.cuts?.forEach { cut ->
+            val list = nodeAt(rootNode, cut.segments) ?: return@forEach
             val row = DefaultMutableTreeNode(MoreRow(cut.segments))
             list.add(row)
             moreNodes += row
@@ -174,7 +189,7 @@ class BodyTree(
         node.children.forEach { t.add(build(it)) }
     }
 
-    private class Renderer(private val cutOf: (MoreRow) -> io.yamsergey.dta.present.data.PagedValue.Cut?, private val roomOf: (DefaultMutableTreeNode) -> Int = { Int.MAX_VALUE }) : ColoredTreeCellRenderer() {
+    private class Renderer(private val cutOf: (MoreRow) -> io.yamsergey.dta.present.data.PagedValue.Cut?, private val totalOf: (DataNode) -> Int?, private val roomOf: (DefaultMutableTreeNode) -> Int = { Int.MAX_VALUE }) : ColoredTreeCellRenderer() {
         override fun customizeCellRenderer(tree: JTree, value: Any?, selected: Boolean, expanded: Boolean, leaf: Boolean, row: Int, hasFocus: Boolean) {
             ((value as? DefaultMutableTreeNode)?.userObject as? MoreRow)?.let { m ->
                 val cut = cutOf(m) ?: return
@@ -196,7 +211,7 @@ class BodyTree(
             val node = (value as? DefaultMutableTreeNode)?.userObject as? DataNode ?: return
             append(node.title, attributes(if (node.kind == NodeKind.ELEMENT) DefaultLanguageHighlighterColors.MARKUP_TAG else DefaultLanguageHighlighterColors.INSTANCE_FIELD))
             if (node.container) {
-                append("  ${node.summary}", SimpleTextAttributes.GRAYED_ATTRIBUTES)
+                append("  ${summaryOf(node, totalOf(node))}", SimpleTextAttributes.GRAYED_ATTRIBUTES)
                 node.value?.let { append("  $it", valueAttributes(NodeKind.STRING)) }
             } else {
                 append(": ", SimpleTextAttributes.REGULAR_ATTRIBUTES)
@@ -214,6 +229,13 @@ class BodyTree(
             val ui = tree.ui as? javax.swing.plaf.basic.BasicTreeUI
             val step = (ui?.leftChildIndent ?: JBUI.scale(7)) + (ui?.rightChildIndent ?: JBUI.scale(11))
             return node.level * step
+        }
+
+        /** A container's count: the app's true size when it cut the list ([total]), else what the node holds. */
+        fun summaryOf(node: DataNode, total: Int?): String = when {
+            total == null -> node.summary
+            node.kind == NodeKind.OBJECT -> "{$total}"
+            else -> "[$total]"
         }
 
         /** A "more" row as text: what it says and its action. */

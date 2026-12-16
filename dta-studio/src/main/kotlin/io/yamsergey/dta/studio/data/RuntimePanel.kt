@@ -290,8 +290,6 @@ class RuntimePanel(
         // D-103: nothing of the previous app stays; DI, when it was open, is read again for this one.
         val reopenDi = diOpen
         diOpen = false
-        // D-296: the ViewModel and property chosen stay chosen across this read when the ViewModel is still there.
-        if (cards.let { currentVm != null && rowsShown }) keep = Kept(currentVm!!, rows, propsTable.selectedRow.takeIf { it >= 0 }?.let { rows?.rows?.getOrNull(it)?.label })
         diView.clear()
         cards.show(right, EMPTY)
         reading?.cancel()
@@ -311,6 +309,10 @@ class RuntimePanel(
     private fun show(s: Snapshot, reopenDi: Boolean) {
         val nav = s.nav; val vms = s.vms; val fns = s.fns
         ui.invoke(Runnable {
+            // D-296: the ViewModel and property chosen stay chosen when the ViewModel is still there. Taken from what is chosen now, at every
+            // read (a settling reload shows several times: each keeps what the one before selected again).
+            val chosen = ((tree.lastSelectedPathComponent as? DefaultMutableTreeNode)?.userObject as? Item)?.vm
+            val kept = chosen?.takeIf { currentVm != null && rows != null }?.let { Kept(it, rows, propsTable.selectedRow.takeIf { r -> r >= 0 }?.let { r -> rows?.rows?.getOrNull(r)?.label }) }
             root.removeAllChildren()
             for (section in Section.entries) {
                 val node = DefaultMutableTreeNode(section)
@@ -331,8 +333,6 @@ class RuntimePanel(
             status.text = listOfNotNull(nav.exceptionOrNull(), vms.exceptionOrNull()).firstOrNull()?.message
                 ?: (nav.getOrNull()?.completeness.orEmpty() + vms.getOrNull()?.completeness.orEmpty()).firstOrNull()?.reason
                 ?: "${Units.count(nav.getOrNull()?.hosts?.size ?: 0, "navigation host")}, ${Units.count(vms.getOrNull()?.viewModels?.size ?: 0, "ViewModel")}."
-            val kept = keep
-            keep = null
             val again = kept?.let { k -> vms.getOrNull()?.viewModels?.firstOrNull { it.id == k.vm.id } }
             if (kept != null && again == null && vms.isSuccess) {
                 status.text = "The ViewModel ${kept.vm.className.substringAfterLast('.')} (${kept.vm.id}) is no longer there."
@@ -364,7 +364,7 @@ class RuntimePanel(
             Section.DI -> showDi()
             Section.FUNCTIONS -> showFunctions()
             Section.NAVIGATION -> showText("runtime.navigation", NavigationState.serializer(), RuntimeText::navigation, navActions())
-            Section.VIEWMODELS -> showText("runtime.viewmodels", ViewModelList.serializer(), RuntimeText::viewModels)
+            Section.VIEWMODELS -> showText("runtime.viewmodels", ViewModelList.serializer(), { RuntimeText.viewModels(it, forPlugin = true) })
             is Item -> when {
                 o.vm != null -> showViewModel(o.vm)
                 o.host != null -> { currentHost = o.host; text(RuntimeText.navigation(NavigationState(listOf(o.host))), navActions()) }
@@ -386,8 +386,6 @@ class RuntimePanel(
 
     /** The ViewModel (and its rows, with the pages read) chosen when a read of the app began. */
     private class Kept(val vm: ViewModelInfo, val rows: PropertyRows?, val row: String?)
-    private var keep: Kept? = null
-    private val rowsShown: Boolean get() = rows != null
 
     private fun showViewModel(vm: ViewModelInfo, select: String? = null, adopt: PropertyRows? = null) {
         currentVm = vm
@@ -404,7 +402,7 @@ class RuntimePanel(
         val r = rows ?: return
         val vm = currentVm ?: return
         val i = propsTable.selectedRow
-        if (i < 0 || i >= r.rows.size) return valueView.show("All properties of ${vm.className.substringAfterLast('.')}", r.whole(), structured = true)
+        if (i < 0 || i >= r.rows.size) return valueView.show("All properties of ${vm.className.substringAfterLast('.')}", r.whole(), structured = true, totals = r.wholeTotals())
         val label = r.rows[i].label
         valueView.show(r.header(i), r.pretty(i), r.structured(i), paged = r.paged(i), onRead = { cut -> readMore(r, i, cut) }, onApply = if (!r.rows[i].editable) null else { text ->
             runCatching { r.edit(i, text) }.fold(

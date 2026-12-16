@@ -47,6 +47,7 @@ class JsonValueView(project: Project) : JPanel(BorderLayout()) {
     /** The actions row with the aside at its right; the aside goes to a line of its own when both do not fit (D-292). */
     private val asideRow = JPanel()
     private var paged: io.yamsergey.dta.present.data.PagedValue? = null
+    private var totals: List<Pair<List<String>, Int>>? = null
     private var onRead: (Int) -> Unit = {}
 
     private var text = ""
@@ -85,7 +86,10 @@ class JsonValueView(project: Project) : JPanel(BorderLayout()) {
         header: String, pretty: String, structured: Boolean, onApply: ((String) -> Unit)? = null,
         /** D-270: a list or map the app cut at 200 items; [onRead] hears the index (in its cuts) of the one to read on. */
         paged: io.yamsergey.dta.present.data.PagedValue? = null, onRead: (Int) -> Unit = {},
+        /** D-300: the app's true size of each cut list (by its place in the value), shown as its count; default: the paged value's. */
+        totals: List<Pair<List<String>, Int>>? = null,
     ) {
+        this.totals = totals
         this.paged = paged
         this.onRead = onRead
         title.text = header
@@ -248,7 +252,7 @@ class JsonValueView(project: Project) : JPanel(BorderLayout()) {
                 setContent(editor)
             }
             Mode.TREE -> {
-                val t = tree ?: DataTrees.json(text)?.let { root -> BodyTree(root, paged, onRead) { selectedPath = it } }?.also { tree = it }
+                val t = tree ?: DataTrees.json(text)?.let { root -> BodyTree(root, paged, onRead, totals ?: paged?.totals().orEmpty()) { selectedPath = it } }?.also { tree = it }
                 if (t == null) { mode = Mode.FORMATTED; return render() }
                 selectedPath?.let(t::select)
                 actions.add(ActionLink("Expand all") { t.expandAll(true) })
