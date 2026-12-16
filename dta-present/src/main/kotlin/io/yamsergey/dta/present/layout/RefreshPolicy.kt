@@ -73,7 +73,7 @@ class RefreshPolicy {
 
     fun captureStarted(at: Long) { inFlight = true; startedAt = at }
 
-    fun captureDone(at: Long, mainThreadMs: Long?) {
+    fun captureDone(at: Long, mainThreadMs: Long?, lookedAt: Long? = null) {
         inFlight = false
         capturedAt = at
         firstChange = null

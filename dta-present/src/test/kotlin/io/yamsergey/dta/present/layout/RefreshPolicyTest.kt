@@ -180,38 +180,77 @@ class RefreshPolicyTest {
         assertTrue(due >= end + 2_000, "next capture at $due, ${due - end} ms after the failed capture ended (expected >= 2000)")
     }
 
-    // D-307 (057 SC-002): a change signal the sidekick made while a capture ran can reach the plugin just after the capture's answer (they
-    // travel different paths). It is about a change the capture already took in (or the image comparison reports), not a new change: it must
-    // not start a second capture 1 s later. The signal's own (device) time says so: the device-to-host offset is the smallest lag seen.
-    @Test
-    fun `a signal made before the capture ended is not a new change when it arrives after it`() {
-        val p = auto()
-        // the offset: signals reach the plugin 128 ms after the device stamped them
-        p.changed(10_000, listOf("layout"), deviceAt = 9_872)
-        p.captureStarted(10_500); p.captureDone(11_100, 5)
-        // stamped at 10 900 (device) = 11 028 here: inside the capture, but its notice arrives at 11 150, after the answer
-        p.changed(11_150, listOf("windows"), deviceAt = 10_900)
-        assertNull(p.due(11_200), "a change the capture already took in starts no second capture")
-        // a change stamped after the capture's end is a new one
-        p.changed(12_300, listOf("layout"), deviceAt = 12_100)
-        assertTrue(p.due(12_400) != null)
-    }
+    // D-307 (057 SC-002, lead decision 2026-12-17): the app's signals and its capture answer carry the device's own time (one clock, elapsedRealtime):
+    // the answer says when the device last looked at the screen ([lookedAt]); a signal stamped at or before it is covered by that capture, one
+    // stamped after it is a new change - whichever of the two reaches the plugin first.
+    private val look = 5_000_000L
+
+    private fun captured(p: RefreshPolicy, lookedAt: Long? = look, arrival: Long = 11_100) { p.captureStarted(10_500); p.captureDone(arrival, 5, lookedAt) }
 
     @Test
-    fun `signals without a device time count as before`() {
-        val p = auto()
-        p.captureStarted(10_500); p.captureDone(11_100, 5)
-        p.changed(11_150, listOf("windows"))
+    fun `a change after the last look is a new change, arriving after the answer`() {
+        val p = auto(); captured(p)
+        p.changed(11_150, listOf("layout"), deviceAt = look + 50)
         assertTrue(p.due(11_200) != null)
     }
 
-    // D-149 still holds: a device clock that is set (minutes off, then off the other way) never makes a signal look old.
     @Test
-    fun `a clock that jumps starts the offset over`() {
+    fun `a change after the last look is a new change, arriving before the answer`() {
         val p = auto()
-        p.changed(10_000, listOf("layout"), deviceAt = 10_000 + 360_000)
-        p.captureStarted(10_500); p.captureDone(11_100, 5)
-        p.changed(12_300, listOf("layout"), deviceAt = 12_300 - 360_000)
-        assertTrue(p.due(12_400) != null)
+        p.captureStarted(10_500)
+        p.changed(10_900, listOf("layout"), deviceAt = look + 50)
+        p.captureDone(11_100, 5, look)
+        assertTrue(p.due(11_200) != null, "the answer must not clear a change it did not look at")
+    }
+
+    @Test
+    fun `a change before the last look is covered, arriving before or after the answer`() {
+        val after = auto(); captured(after)
+        after.changed(11_150, listOf("windows"), deviceAt = look - 100)
+        assertNull(after.due(11_200))
+        val before = auto()
+        before.captureStarted(10_500)
+        before.changed(10_900, listOf("windows"), deviceAt = look - 100)
+        before.captureDone(11_100, 5, look)
+        assertNull(before.due(11_200))
+        // at the look itself too
+        val at = auto(); captured(at)
+        at.changed(11_150, listOf("windows"), deviceAt = look)
+        assertNull(at.due(11_200))
+    }
+
+    @Test
+    fun `a device clock minutes off the plugin's changes nothing, both stamps are the device's`() {
+        val p = auto(); captured(p, lookedAt = look + 7 * 60_000)
+        p.changed(11_150, listOf("layout"), deviceAt = look + 7 * 60_000 + 30)
+        assertTrue(p.due(11_200) != null)
+        val q = auto(); captured(q, lookedAt = look - 7 * 60_000)
+        q.changed(11_150, listOf("layout"), deviceAt = look - 7 * 60_000 - 30)
+        assertNull(q.due(11_200))
+    }
+
+    @Test
+    fun `without the device's look the arrival rule holds as before (a capture by uiautomator)`() {
+        val p = auto(); captured(p, lookedAt = null)
+        p.changed(11_150, listOf("windows"), deviceAt = look - 100)
+        assertTrue(p.due(11_200) != null, "after the answer it counts")
+        val q = auto()
+        q.captureStarted(10_500)
+        q.changed(10_900, listOf("windows"), deviceAt = look - 100)
+        q.captureDone(11_100, 5, null)
+        assertNull(q.due(11_200), "before the answer it is dropped")
+        val r = auto(); captured(r)
+        r.changed(11_150, listOf("windows"))
+        assertTrue(r.due(11_200) != null, "a signal without a device time counts by its arrival")
+    }
+
+    @Test
+    fun `manual says the screen changed only for a change after the last look`() {
+        val p = RefreshPolicy().apply { mode = RefreshPolicy.Mode.MANUAL; shown = true; signal = RefreshPolicy.Signal.WATCHING }
+        p.captureStarted(10_500); p.captureDone(11_100, 5, look)
+        p.changed(12_000, listOf("windows"), deviceAt = look - 100)
+        assertTrue(!p.line(12_100).first.contains("The screen changed"), p.line(12_100).first)
+        p.changed(14_000, listOf("layout"), deviceAt = look + 2_000)
+        assertTrue(p.line(14_100).first.contains("The screen changed"), p.line(14_100).first)
     }
 }
