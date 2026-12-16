@@ -52,4 +52,23 @@ class AnswerFitParallelTest {
         // Without the flag, none stays (as before).
         assertEquals(0, AnswerFit.fit("runtime.viewmodels", big, AnswerFit.Spec(listOf("viewModels")))["viewModels"]!!.jsonArray.size)
     }
+
+    /** D-296: a page that stopped at its limit and is then cut for the budget reads on from the cut's cursor (it reaches the same rest), in both statements. */
+    @Test
+    fun `a stop at the limit and a cut for the budget give one cursor, the cut's`() {
+        val entries = JsonArray((1..400).map { i -> buildJsonObject { put("id", "r1:$i"); put("pad", "x".repeat(200)) } })
+        val answer = buildJsonObject {
+            put("entries", entries); put("next", "r1:400")
+            put("omitted", JsonArray(listOf(buildJsonObject { put("kind", "more"); put("next", "r1:400"); put("list", "entries") })))
+            put("how", "the search stopped at its limit; call again with before=r1:400 to read on")
+        }
+        val fitted = AnswerFit.fit("network.search", answer, AnswerFit.networkPage())
+        val kept = (fitted["entries"] as JsonArray).size
+        assertTrue(kept < 400, "the page was cut for the budget")
+        val cursor = (fitted["next"] as JsonPrimitive).content
+        assertEquals("r1:$kept", cursor)
+        val omitted = (fitted["omitted"] as JsonArray).map { it as JsonObject }
+        assertTrue(omitted.all { (it["next"] as? JsonPrimitive)?.content == cursor || it["next"] == null }, "every entry reads on from the cut's cursor: $omitted")
+        assertTrue("before=r1:400" !in (fitted["how"] as JsonPrimitive).content, "no stale cursor in the how: ${fitted["how"]}")
+    }
 }

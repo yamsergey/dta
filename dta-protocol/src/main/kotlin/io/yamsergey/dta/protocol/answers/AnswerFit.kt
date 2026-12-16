@@ -140,9 +140,17 @@ object AnswerFit {
         val cursor = left.firstNotNullOfOrNull { it.cursor }
         val cursorText = if (spec.cursorParam != null && cursor != null) "call again with ${spec.cursorParam}=$cursor to read on, " else ""
         val how = "$op left out ${parts.joinToString(", ")}: ${cursorText}${spec.narrowing?.let { "narrow it ($it), or " } ?: ""}${spec.opening?.let { "$it, or " } ?: ""}give output=<file> to write the whole answer to a file"
-        val said = (answer["how"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+        var said = (answer["how"] as? JsonPrimitive)?.takeIf { it.isString }?.content
+        // D-296: a stop at the call's limit (`more`, with the cursor after the page) read on from this cut's own cursor: it starts earlier and reaches the same rest.
+        val before = existing(answer).map { e ->
+            val own = left.firstOrNull { it.key == e.list && it.cursor != null }
+            if (e.kind == OmittedItem.MORE && own != null && e.next != null) {
+                said = said?.replace(e.next, own.cursor!!)
+                e.copy(next = own.cursor)
+            } else e
+        }
         return JsonObject(
-            answer + ("omitted" to DtaJson.encodeToJsonElement(kotlinx.serialization.builtins.ListSerializer(OmittedItem.serializer()), omitted + existing(answer))) + ("how" to JsonPrimitive(if (said != null) "$said; $how" else how)),
+            answer + ("omitted" to DtaJson.encodeToJsonElement(kotlinx.serialization.builtins.ListSerializer(OmittedItem.serializer()), omitted + before)) + ("how" to JsonPrimitive(if (said != null) "$said; $how" else how)),
         )
     }
 

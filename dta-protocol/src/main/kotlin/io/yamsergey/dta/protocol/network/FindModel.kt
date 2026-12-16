@@ -112,7 +112,7 @@ class FindCollector {
         val whole = io.yamsergey.dta.protocol.rpc.DtaJson.encodeToJsonElement(SearchPage.serializer(), page()) as kotlinx.serialization.json.JsonObject
         val page = narrowed(whole, fields)
         val end = final
-        return kotlinx.serialization.json.JsonObject(page + listOfNotNull(
+        return kotlinx.serialization.json.JsonObject(page + limitStop(page, end) + listOfNotNull(
             "state" to io.yamsergey.dta.protocol.rpc.DtaJson.encodeToJsonElement(FindState.serializer(), end?.state ?: FindState.STOPPED),
             end?.reason?.let { "reason" to io.yamsergey.dta.protocol.rpc.DtaJson.encodeToJsonElement(StopReason.serializer(), it) },
             end?.error?.let { "error" to kotlinx.serialization.json.JsonPrimitive(it) },
@@ -121,6 +121,20 @@ class FindCollector {
     }
 
     private companion object {
+        /**
+         * D-296 (constitution X): a search that stopped at the call's limit says so: what follows is not counted (the search stopped reading), and
+         * the cursor that reads on. `state` says `limit` too; an agent reads `omitted` and `how`.
+         */
+        fun limitStop(page: kotlinx.serialization.json.JsonObject, end: FoundEvent?): Map<String, kotlinx.serialization.json.JsonElement> {
+            val next = end?.next?.takeIf { end.state == FindState.LIMIT } ?: return emptyMap()
+            val more = io.yamsergey.dta.protocol.answers.OmittedItem(io.yamsergey.dta.protocol.answers.OmittedItem.MORE, next = next, list = "entries")
+            val said = (page["omitted"] as? kotlinx.serialization.json.JsonArray).orEmpty()
+            return mapOf(
+                "omitted" to kotlinx.serialization.json.JsonArray(said + io.yamsergey.dta.protocol.rpc.DtaJson.encodeToJsonElement(io.yamsergey.dta.protocol.answers.OmittedItem.serializer(), more)),
+                "how" to kotlinx.serialization.json.JsonPrimitive("the search stopped at its limit of ${(page["entries"] as? kotlinx.serialization.json.JsonArray)?.size ?: 0} entries; more may match, they are not counted: call again with before=$next to read on"),
+            )
+        }
+
         /** 077 FR-003 (D-234): only [fields] of each found entry, and its `id`; an unknown field is refused naming the ones there are. */
         fun narrowed(page: kotlinx.serialization.json.JsonObject, fields: List<String>?): kotlinx.serialization.json.JsonObject {
             if (fields == null) return page

@@ -70,4 +70,20 @@ class FindCollectorTest {
         assertEquals("q: 2 words, not shown, status=404 -method=GET", said)
         assertEquals(listOf("q=status:404 -method:GET token url:/x?k=SEED"), io.yamsergey.dta.protocol.answers.NothingMatched.asked(params, redacted = false))
     }
+
+    /** D-296 (constitution X): a search that stopped at the call's limit says what is left and how to read on, not only `state` and `next`. */
+    @Test
+    fun `a search stopped at its limit states the rest with the cursor, in omitted and how`() {
+        val hit = { n: Int -> FoundItem(HttpEntry("r1:$n", "r1", n.toLong(), "okhttp3", method = "GET", url = "https://x/$n", state = HttpState.COMPLETE, status = 200)) }
+        val page = collected(FoundEvent("f1", FindState.SEARCHING, items = listOf(hit(1), hit(2))), FoundEvent("f1", FindState.LIMIT, next = "r1:2"))
+        val more = page["omitted"]!!.jsonArray.single().jsonObject
+        assertEquals("more", more["kind"]!!.jsonPrimitive.content)
+        assertEquals("r1:2", more["next"]!!.jsonPrimitive.content)
+        assertEquals("entries", more["list"]!!.jsonPrimitive.content)
+        assertTrue("before=r1:2" in page["how"]!!.jsonPrimitive.content && "limit" in page["how"]!!.jsonPrimitive.content, page["how"].toString())
+        // A search that ended done says nothing is left.
+        val done = collected(FoundEvent("f1", FindState.DONE, items = listOf(hit(1))))
+        assertNull(done["omitted"])
+        assertNull(done["how"])
+    }
 }
