@@ -384,12 +384,14 @@ class HostIndex(
         // One hold of the mutex when there are no bodies to copy: beside a catch-up, each hold waits for a page.
         var snapshot: Pair<Triple<String?, HistoryContext, Long>, Extra>? = null
         var stopped: Pair<String, HistoryContext>? = null
+        var noRun = false
         val toCopy = mutex.withLock {
-            val app = try { connection() } catch (e: Exception) { stopped = stoppedAt(e) ?: throw e; null }
+            val app = try { connection() } catch (e: Exception) { stopped = stoppedAt(e); noRun = stopped == null && noRunToShow(query, e); if (stopped == null && !noRun) throw e; null }
             if (app == null) return@withLock emptyList()
             if (!sync(app)) return appAnswers(app, query)
             (if (needsBodies(query)) pending() else emptyList()).also { if (it.isEmpty()) snapshot = liveSnapshot() }
         }
+        if (noRun) return archived(query, ALL_ARCHIVE)
         // D-060: the app is not running: the copy answers, its last run said ended.
         stopped?.let { (epochId, ctx) ->
             val page = livePass(query, epochId, ctx, pass)
@@ -593,14 +595,19 @@ class HostIndex(
         }
         var at: Pair<String?, HistoryContext>? = null
         var stopped: Pair<String, HistoryContext>? = null
+        var noRun = false
         val toCopy = mutex.withLock {
-            val app = try { connection() } catch (e: Exception) { stopped = stoppedAt(e) ?: throw e; null }
+            val app = try { connection() } catch (e: Exception) { stopped = stoppedAt(e); noRun = stopped == null && noRunToShow(query, e); if (stopped == null && !noRun) throw e; null }
             if (app == null) return@withLock emptyList()
             if (!sync(app)) {
                 return SearchPage(emptyList(), degraded = listOf(DegradationMarker(NetworkHistoryView.CAPABILITY, DegradationCodes.NETWORK_SEARCH_UNAVAILABLE)))
             }
             // One hold when nothing is to copy (see [list]).
             pending().also { if (it.isEmpty()) at = epoch?.id to context!! }
+        }
+        if (noRun) {
+            val epochs = store.epochs(device.key, packageName, ALL_ARCHIVE)
+            return archivePass(query, epochs) { v -> v.search(query) }.copy(scope = explicitScope(ALL_ARCHIVE, epochs))
         }
         // D-060: the app is not running: the copy answers, its last run said ended.
         stopped?.let { (epochId, ctx) -> return livePass(query, epochId, ctx, pass).copy(scope = scopeOf(query, epochId, ctx, stopped = true)) }
@@ -698,6 +705,15 @@ class HostIndex(
         val ctx = known ?: store.runs(live.id).firstOrNull()?.let { emptyContext().copy(runId = it.runId) } ?: return null
         return live.id to ctx
     }
+
+    /**
+     * D-296 (071 edge "No run received yet": the list is empty and says why; with the switch on, the archive shows): the app is not running
+     * and this computer holds no run of it, so there is no current session to read; with the archive switch on the answer is the archive.
+     */
+    private fun noRunToShow(query: NetworkQuery, e: Throwable) =
+        query.archive && e is io.yamsergey.dta.daemon.adb.AppNotRunningException && e !is io.yamsergey.dta.daemon.adb.AppWithoutDtaException
+
+    private val ALL_ARCHIVE = io.yamsergey.dta.protocol.network.ArchiveScope(all = true)
 
     /** Catches up with the journal without answering anything (the copy worker's loop). */
     suspend fun refresh() = mutex.withLock { sync(connection()) }

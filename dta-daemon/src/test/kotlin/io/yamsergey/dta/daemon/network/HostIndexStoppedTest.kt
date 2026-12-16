@@ -121,4 +121,22 @@ class HostIndexStoppedTest {
         running = false
         assertFailsWith<AppNotRunningException> { host(store).list(NetworkQuery()) }
     }
+
+    /**
+     * D-296 (071 edge "No run received yet": "The list is empty and says why; with the switch on, the archive shows"): the app is not running
+     * and this computer holds nothing of it. The archive switch answers from the store: an empty list that says what it read, not an error.
+     */
+    @Test
+    fun `with the archive switch on, an app that is not running and has no history answers an empty archive, not not running`() = runBlocking<Unit> {
+        running = false
+        val host = host(HostStore(dir).also { stores += it })
+        val page = host.list(NetworkQuery(archive = true))
+        assertEquals(emptyList(), page.entries.map { it.id })
+        assertEquals("all", page.scope!!.explicit, "the scope read is the whole archive")
+        val found = host.search(NetworkQuery(archive = true, q = "token"))
+        assertEquals(emptyList(), found.entries.map { it.id })
+        assertEquals("all", found.scope!!.explicit)
+        // Without the switch the app's current run is asked for, and the app is not running: that stays said.
+        assertFailsWith<AppNotRunningException> { host.list(NetworkQuery()) }
+    }
 }
