@@ -343,7 +343,7 @@ class RuntimePanel(
         diOpen = o == Section.DI
         when (o) {
             Section.ACTIVITIES -> showText("runtime.activities", RuntimeActivities.serializer(), RuntimeText::activities)
-            Section.MEMORY -> { cards.show(right, MEMORY); memoryPanel.load() }
+            Section.MEMORY -> { status.text = " "; cards.show(right, MEMORY); memoryPanel.load() }
             Section.THREADS -> showThreads()
             Section.DI -> showDi()
             Section.FUNCTIONS -> showFunctions()

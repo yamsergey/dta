@@ -93,4 +93,73 @@ class RuntimePagingTest : BasePlatformTestCase() {
         p.valueView.pressMore(0)
         assertEquals("", p.valueView.asideLine)
     }
+
+    private fun layout(c: java.awt.Component) { c.doLayout(); (c as? java.awt.Container)?.components?.forEach(::layout) }
+
+    // The tree after "Show next 200" keeps its open nodes and where the person had scrolled to.
+    fun `test the tree keeps its scroll position when a page is read on`() {
+        val p = panel()
+        p.valueView.select(JsonValueView.Mode.TREE)
+        p.setSize(900, 700); layout(p)
+        p.valueView.scrollTreeTo(300)
+        assertEquals(300, p.valueView.treeScrollY)
+        p.valueView.pressMore(0)
+        com.intellij.util.ui.UIUtil.dispatchAllInvocationEvents()
+        layout(p)
+        assertEquals(300, p.valueView.treeScrollY)
+    }
+
+    private val longReason = "io.yamsergey.dta.fixture.channel is not running on emulator-5554 — launch it first; DTA works only in apps built with DTA inside.\nsecond line"
+
+    // D-292 (mockup: the error row sits at the list's depth, the reason and Try again visible): at 420 px the Formatted aside's
+    // reason shrinks and Try again stays inside the view.
+    fun `test the formatted error aside fits the view and keeps Try again`() {
+        val p = panel()
+        p.valueView.select(JsonValueView.Mode.FORMATTED)
+        p.setSize(420, 700); layout(p)
+        failNext = longReason
+        p.valueView.pressMore(0)
+        layout(p)
+        assertTrue(p.valueView.asideLine, p.valueView.asideLine.endsWith("Try again"))
+        val parts = p.valueView.asideRects()
+        assertTrue(parts.isNotEmpty())
+        parts.forEach { assertTrue("$it in ${p.valueView.width} px", it.x >= 0 && it.x + it.width <= p.valueView.width) }
+        assertEquals(1, p.valueView.asideLine.count { it == '\n' } + 1)
+    }
+
+    fun `test the tree error row fits the view with Try again visible`() {
+        val p = panel()
+        p.valueView.select(JsonValueView.Mode.TREE)
+        p.setSize(420, 700); layout(p)
+        p.valueView.scrollTreeTo(100000)
+        failNext = longReason
+        p.valueView.pressMore(0)
+        layout(p)
+        assertEquals(1, p.valueView.moreRows.size)
+        assertTrue(p.valueView.moreRows.single(), p.valueView.moreRows.single().endsWith("Try again"))
+        assertTrue("${p.valueView.moreRowRight()} of ${p.valueView.treeViewWidth}", p.valueView.moreRowRight() <= p.valueView.treeViewWidth)
+        assertFalse(p.valueView.moreRows.single().contains('\n'))
+    }
+
+    // D-293: the header of a cut value asks no width of its own, so it cannot push the splitter; the whole text is its tooltip.
+    fun `test the header asks no width and keeps its whole text as the tooltip`() {
+        val p = panel()
+        assertEquals(0, p.valueView.headerMinWidth)
+        assertEquals(p.valueView.header, p.valueView.headerTooltip)
+    }
+
+    // D-292 (robot): painting the tree with the error row showing must work (the renderer asked the tree for row bounds, which asks the renderer).
+    fun `test the tree paints with the error row showing`() {
+        val p = panel()
+        p.valueView.select(JsonValueView.Mode.TREE)
+        p.setSize(420, 700); layout(p)
+        p.valueView.scrollTreeTo(100000)
+        failNext = longReason
+        p.valueView.pressMore(0)
+        layout(p)
+        val image = java.awt.image.BufferedImage(420, 700, java.awt.image.BufferedImage.TYPE_INT_RGB)
+        val g = image.createGraphics()
+        try { p.valueView.paint(g) } finally { g.dispose() }
+        p.valueView.remeasureTree()
+    }
 }

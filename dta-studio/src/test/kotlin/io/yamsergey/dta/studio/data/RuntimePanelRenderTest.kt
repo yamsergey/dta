@@ -106,6 +106,16 @@ class RuntimePanelRenderTest : BasePlatformTestCase() {
         render(p, "runtime-memory")
     }
 
+    // D-295: the status line next to Refresh describes the section shown; Memory has its own line, so this one is empty there.
+    fun `test the status line says nothing of another section while Memory is shown`() {
+        val p = panel()
+        p.load()
+        select(p, "THREADS")
+        assertTrue(p.statusLine, p.statusLine.contains("thread"))
+        select(p, "MEMORY")
+        assertTrue("'${p.statusLine}'", p.statusLine.isBlank())
+    }
+
     fun `test an instance links to its exact ViewModel and navigation host`() {
         val p = panel()
         p.load()

@@ -22,14 +22,14 @@ import javax.swing.JPanel
 class JsonValueView(project: Project) : JPanel(BorderLayout()) {
     enum class Mode(val label: String) { FORMATTED("Formatted"), TREE("Tree"), GRAPH("Graph") }
 
-    private val title = JBLabel(" ").apply { setCopyable(true) }
+    private val title = FitLabel().apply { setCopyable(true); show(" ") }
     private val modes = JPanel(FlowLayout(FlowLayout.RIGHT, 0, 0))
     private val actions = JPanel(FlowLayout(FlowLayout.LEFT, JBUI.scale(8), 0))
     private val content = JPanel(BorderLayout())
     private val editor = BodyEditor(project)
     private val error = JBLabel().apply { foreground = JBColor.RED }
     /** D-270: at the right of the Copy / Expand all / Collapse all row, how much of a cut list is shown and how to read on. */
-    private val aside = JPanel(FlowLayout(FlowLayout.RIGHT, JBUI.scale(4), 0)).apply { border = JBUI.Borders.empty(2, 0, 2, 12) }
+    private val aside = JPanel(BorderLayout(JBUI.scale(4), 0)).apply { border = JBUI.Borders.empty(2, 0, 2, 12) }
     private var paged: io.yamsergey.dta.present.data.PagedValue? = null
     private var onRead: (Int) -> Unit = {}
 
@@ -51,8 +51,9 @@ class JsonValueView(project: Project) : JPanel(BorderLayout()) {
         }, BorderLayout.NORTH)
         add(JPanel(BorderLayout()).apply {
             add(JPanel(BorderLayout()).apply {
-                add(actions.apply { border = JBUI.Borders.empty(2, 0) }, BorderLayout.CENTER)
-                add(aside, BorderLayout.EAST)
+                add(actions.apply { border = JBUI.Borders.empty(2, 0) }, BorderLayout.WEST)
+                // D-292: the aside takes what the actions leave; its reason shrinks (ellipsis, whole text as tooltip), its action stays.
+                add(aside, BorderLayout.CENTER)
             }, BorderLayout.NORTH)
             add(content, BorderLayout.CENTER)
         }, BorderLayout.CENTER)
@@ -69,7 +70,7 @@ class JsonValueView(project: Project) : JPanel(BorderLayout()) {
     ) {
         this.paged = paged
         this.onRead = onRead
-        title.text = header
+        title.show(header)
         text = pretty
         this.structured = structured
         apply = onApply
@@ -86,7 +87,7 @@ class JsonValueView(project: Project) : JPanel(BorderLayout()) {
      * its open nodes and selection.
      */
     fun refresh(header: String, pretty: String) {
-        title.text = header
+        title.show(header)
         if (pretty == text) {
             tree?.refreshMore()
             renderAside()
@@ -94,14 +95,27 @@ class JsonValueView(project: Project) : JPanel(BorderLayout()) {
         }
         text = pretty
         val open = tree?.expandedPaths()
+        val scrolled = tree?.scrollY()
         tree = null
         graph = null
         render()
         open?.let { tree?.expandPaths(it) }
+        // The rebuilt tree is laid out later: the position is set now and again once it has its size.
+        scrolled?.let { y -> tree?.scrollTo(y); javax.swing.SwingUtilities.invokeLater { tree?.scrollTo(y) } }
     }
 
     /** What the Formatted aside says ("200 of 500 · Show next 200"); empty when nothing is cut. */
     internal val asideLine: String get() = asideTexts().let { (a, b) -> if (a == null) "" else listOfNotNull(a, b).joinToString(" · ") }
+
+    internal val treeScrollY: Int get() = tree?.scrollY() ?: 0
+    internal fun scrollTreeTo(y: Int) { tree?.scrollTo(y) }
+
+    internal val headerMinWidth: Int get() = title.minimumSize.width
+    internal val headerTooltip: String? get() = title.toolTipText
+    internal fun asideRects(): List<java.awt.Rectangle> = aside.components.filter { it.isVisible }.map { javax.swing.SwingUtilities.convertRectangle(aside, it.bounds, this) }
+    internal fun moreRowRight(): Int = tree?.moreRowRight() ?: 0
+    internal fun remeasureTree() { tree?.remeasure() }
+    internal val treeViewWidth: Int get() = tree?.viewWidth() ?: 0
 
     /** The text the viewer shows (Formatted). */
     internal val shownText: String get() = text
@@ -128,8 +142,13 @@ class JsonValueView(project: Project) : JPanel(BorderLayout()) {
         aside.removeAll()
         val (text, action) = asideTexts()
         if (text != null) {
-            aside.add(JBLabel(text + if (action != null) " ·" else "").apply { foreground = if (paged?.cuts?.firstOrNull()?.error != null) JBColor.RED else JBColor.GRAY })
-            action?.let { aside.add(ActionLink(it) { onRead(0) }) }
+            val label = FitLabel().apply {
+                horizontalAlignment = javax.swing.SwingConstants.RIGHT
+                foreground = if (paged?.cuts?.firstOrNull()?.error != null) JBColor.RED else JBColor.GRAY
+                show(text + if (action != null) " ·" else "")
+            }
+            aside.add(label, BorderLayout.CENTER)
+            action?.let { aside.add(ActionLink(it) { onRead(0) }, BorderLayout.EAST) }
         }
         aside.isVisible = aside.componentCount > 0
         aside.revalidate()
