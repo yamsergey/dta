@@ -83,6 +83,8 @@ class RuntimePanel(
     }.also { javax.swing.ToolTipManager.sharedInstance().registerComponent(it) }
     private val cards = CardLayout()
     private val right = JPanel(cards)
+    /** The text view's text (what tests read). */
+    internal fun textShown(): String = text.text
     private val text = JBTextArea().apply { isEditable = false; font = Font(Font.MONOSPACED, Font.PLAIN, JBUI.scaleFontSize(12f)) }
     private val textActions = JPanel(FlowLayout(FlowLayout.LEFT, JBUI.scale(8), 0))
 

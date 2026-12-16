@@ -136,6 +136,8 @@ class JsonValueView(project: Project) : JPanel(BorderLayout()) {
     /** How many px of the aside's height do not show (0: its line is as tall as its text). */
     internal fun asideVerticalClippedPx(): Int = maxOf(0, asideRow.layout.preferredLayoutSize(asideRow).height - asideRow.height)
     internal val headerFontFamily: String get() = title.font.family
+    /** The first rows of the tree as they read (name, then its count). */
+    internal fun treeRowTexts(): List<String> = tree?.rowTexts().orEmpty()
     internal val headerMinWidth: Int get() = title.minimumSize.width
     internal fun asideRects(): List<java.awt.Rectangle> = aside.components.filter { it.isVisible }.map { javax.swing.SwingUtilities.convertRectangle(aside, it.bounds, this) }
     internal fun moreRowRight(): Int = tree?.moreRowRight() ?: 0

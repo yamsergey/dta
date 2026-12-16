@@ -247,4 +247,48 @@ class RuntimePagingTest : BasePlatformTestCase() {
         javax.swing.SwingUtilities.updateComponentTreeUI(p)
         assertEquals(com.intellij.util.ui.UIUtil.getLabelFont().family, p.valueView.headerFontFamily)
     }
+
+    // D-300 V2: the tree's root says the app's true size, whatever is read.
+    fun `test the tree root says the true size while pages are read`() {
+        val p = panel()
+        p.valueView.select(JsonValueView.Mode.TREE)
+        assertEquals("$ [500]", p.valueView.treeRowTexts().first())
+        p.valueView.pressMore(0)
+        assertEquals("$ [500]", p.valueView.treeRowTexts().first())
+        p.valueView.pressMore(0)
+        assertEquals("$ [500]", p.valueView.treeRowTexts().first())
+    }
+
+    // D-300 V4: "All properties" shows the pages read, and the true size of the cut list.
+    fun `test all properties shows the pages read and the true size`() {
+        val p = panel()
+        p.valueView.select(JsonValueView.Mode.TREE)
+        p.valueView.pressMore(0); p.valueView.pressMore(0)
+        p.propsTable.clearSelection()
+        assertTrue(p.valueView.header, p.valueView.header.startsWith("All properties of CatalogViewModel"))
+        p.valueView.select(JsonValueView.Mode.TREE)
+        assertTrue(p.valueView.treeRowTexts().toString(), p.valueView.treeRowTexts().any { it == "products [500]" })
+    }
+
+    // D-296 V1: the left list keeps the chosen ViewModel and the status its line, through every read of a settling reload.
+    fun `test the list selection and the status survive two reads in a row`() {
+        val p = panel()
+        val before = (p.tree.lastSelectedPathComponent as DefaultMutableTreeNode).userObject.toString()
+        p.load()
+        p.load()
+        assertEquals(before, (p.tree.lastSelectedPathComponent as? DefaultMutableTreeNode)?.userObject?.toString())
+        assertTrue(p.statusLine, p.statusLine.startsWith("com.example.shop.CatalogViewModel · 67c4cd9"))
+        assertEquals(0, p.propsTable.selectedRow)
+    }
+
+    // D-300 V7: the ViewModels section summary is the plugin's, with no agent how text.
+    fun `test the ViewModels summary has no how text`() {
+        val p = panel()
+        val root = p.tree.model.root as DefaultMutableTreeNode
+        val section = root.children().asSequence().map { it as DefaultMutableTreeNode }.first { it.userObject.toString().contains("ViewModels", ignoreCase = true) }
+        p.tree.selectionPath = TreePath(section.path)
+        val text = p.textShown()
+        assertTrue(text, "products: 500 items, 200 read" in text)
+        assertFalse(text, "runtime.viewmodel" in text || "offset" in text)
+    }
 }
