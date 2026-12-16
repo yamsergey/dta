@@ -20,13 +20,15 @@ class RunEnvironment(
     connect: suspend () -> DaemonLauncher.Connected = { DaemonLauncher(home = home, version = version).ensure(kind) },
     /** D-304: the JDK this host builds a project with (the IDE: its Gradle JDK for it); null: the environment's, then DTA's own. */
     jdkHost: JdkHost? = null,
+    /** D-304: the Android SDK this host builds with (the IDE's); null: the project's and the environment's only. */
+    sdkHost: SdkHost? = null,
 ) {
     val sidekickVersion: String = version.version
     private val daemon = ClientDaemonView(connect = connect)
     private val device = AdbDeviceActions(adb = {
         daemon.adbPath() ?: throw DaemonUnavailableException("The DTA daemon has no adb: set ANDROID_HOME or DTA_ADB and restart it with `dta daemon stop`.")
     })
-    val session = RunSession(ProcessGradleRunner(), device, daemon, RunFiles(home.root), sidekickVersion, jdk = JdkPolicy(jdkHost)::choose)
+    val session = RunSession(ProcessGradleRunner(), device, daemon, RunFiles(home.root), sidekickVersion, jdk = JdkPolicy(jdkHost)::choose, sdk = SdkPolicy(sdkHost)::choose)
 
     suspend fun disconnect() = daemon.disconnect()
 }

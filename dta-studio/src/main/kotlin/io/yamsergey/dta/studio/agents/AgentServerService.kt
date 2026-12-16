@@ -66,6 +66,7 @@ class AgentServerService : Disposable {
                     log = log::info,
                     projects = { RunnableProjects.of(ProjectManager.getInstance().openProjects.map { it.basePath }) },
                     jdkHost = StudioGradleJdk,
+                    sdkHost = StudioAndroidSdk,
                 ),
             )
         },

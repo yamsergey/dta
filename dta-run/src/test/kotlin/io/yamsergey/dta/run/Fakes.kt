@@ -130,11 +130,12 @@ class Harness(
     val device: FakeDevice = FakeDevice(),
     val daemon: FakeDaemon = FakeDaemon(),
     jdk: (File) -> JdkChoice = { JdkChoice.Wrapper("not checked") },
+    sdk: (File) -> SdkChoice = { SdkChoice.Unknown },
 ) {
     val home: File = Files.createTempDirectory("dta-run-home").toFile()
     val progress = mutableListOf<RunProgress>()
     val files = RunFiles(home)
-    val session = RunSession(gradle, device, daemon, files, sidekickVersion = "0.11.0", jdk = jdk)
+    val session = RunSession(gradle, device, daemon, files, sidekickVersion = "0.11.0", jdk = jdk, sdk = sdk)
 
     /** A project this home has run before: its last report names the app. */
     fun ranBefore(project: File = fakeProject()): File = project.also { files.report(it).writeText(selectedReport().toJson()) }

@@ -32,6 +32,8 @@ class RunSession(
     private val sidekickVersion: String,
     /** D-304: the JDK `gradlew` builds with, as a function of the project; the default leaves it to the wrapper (no check). */
     private val jdk: (File) -> JdkChoice = { JdkChoice.Wrapper("not checked") },
+    /** D-304: the Android SDK of the build, as a function of the project; the default passes nothing. */
+    private val sdk: (File) -> SdkChoice = { SdkChoice.Unknown },
 ) {
     suspend fun run(request: RunRequest, progress: (RunProgress) -> Unit = {}): RunResult =
         Run(request, progress).execute()
@@ -45,6 +47,7 @@ class RunSession(
         private var injection: ProjectInjection? = null
         private var activity: String? = null
         private var jdkEnv: Map<String, String> = emptyMap()
+        private var sdkEnv: Map<String, String> = emptyMap()
 
         private fun started(step: StepName, message: String) = progress(RunProgress.StepStarted(step, message))
 
@@ -97,6 +100,10 @@ class RunSession(
                 is JdkChoice.Missing -> return fail(StepName.RESOLVE, resolving, ExitCode.NOT_AVAILABLE, choice.reason, choice.next)
                 is JdkChoice.Use -> jdkEnv = mapOf("JAVA_HOME" to choice.home.path)
                 is JdkChoice.Wrapper -> jdkEnv = if (choice.dropJavaHome) mapOf("JAVA_HOME" to "") else emptyMap()
+            }
+            sdkEnv = when (val choice = sdk(request.project)) {
+                is SdkChoice.Use -> mapOf("ANDROID_HOME" to choice.home.path) + if (choice.dropSdkRoot) mapOf("ANDROID_SDK_ROOT" to "") else emptyMap()
+                else -> emptyMap()
             }
             if (request.mode != RunMode.BUILD_ONLY) {
                 val choice = try {
@@ -155,7 +162,7 @@ class RunSession(
                 add("dtaRun")
                 addAll(request.gradleArgs)
             }
-            val env = jdkEnv + chosen?.let { mapOf("ANDROID_SERIAL" to it.serial) }.orEmpty()
+            val env = jdkEnv + sdkEnv + chosen?.let { mapOf("ANDROID_SERIAL" to it.serial) }.orEmpty()
             val lines = ArrayList<String>()
             val tracker = BuildOutput.PhaseTracker()
             val exit = gradle.run(request.project, args, env, logFile) { line ->
@@ -281,6 +288,14 @@ class RunSession(
                 return fail(
                     StepName.BUILD, building, ExitCode.INSTALL, "The install failed: ${install.cause}", install.next,
                     buildJsonObject { put("code", install.code) }, phases,
+                )
+            }
+            if (BuildOutput.noSdk(lines)) {
+                return fail(
+                    StepName.BUILD, building, ExitCode.NOT_AVAILABLE,
+                    "Gradle found no Android SDK: the project has no sdk.dir in local.properties, no ANDROID_HOME or ANDROID_SDK_ROOT points to a folder, and the host gave none.",
+                    "Set ANDROID_HOME to your Android SDK in the environment that starts DTA, or sdk.dir in the project's local.properties (Android Studio writes it when it opens the project); the full output is in ${logFile.path}.",
+                    phases = phases,
                 )
             }
             val failure = BuildOutput.failure(lines)

@@ -90,6 +90,9 @@ object BuildOutput {
         return InstallFailure(code, cause, next)
     }
 
+    /** The Android Gradle Plugin found no SDK location (D-304). */
+    fun noSdk(lines: List<String>): Boolean = lines.any { "SDK location not found" in it }
+
     /** The Android Gradle Plugin found no device to install on. */
     fun noDevice(lines: List<String>): Boolean = lines.any { "No connected devices" in it }
 }
