@@ -31,7 +31,10 @@ class ViewModelPagingFitTest {
                             "omitted":[{"kind":"items","count":300,"next":"200","part":"vm$v/products","list":"products"}],"how":"x"}]}"""
                     }}]}""",
                 )
-                "runtime_viewmodel" -> {
+                "runtime_viewmodel" -> if ((p["part"] as? kotlinx.serialization.json.JsonPrimitive)?.content == "vm2") Json.parseToJsonElement(
+                    """{"part":"vm2","name":"CatalogViewModel","type":"CatalogViewModel","kind":"viewmodel","short":"CatalogViewModel (1 properties)","children":[{"path":"products","kind":"field","type":"List","value":[1],"editable":false,
+                        "omitted":[{"kind":"items","count":300,"next":"200","part":"vm2/products","list":"products"}],"how":"app text"}]}""",
+                ) else {
                     val offset = (p["offset"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toInt() ?: 0
                     Json.parseToJsonElement(
                         """{"part":"vm1/products","name":"products","type":"ArrayList","kind":"field","short":"List (500)","offset":$offset,"total":500,
@@ -58,7 +61,7 @@ class ViewModelPagingFitTest {
         assertEquals(4, a["omitted"]!!.jsonArray.single().jsonObject["count"]!!.jsonPrimitive.content.toInt())
         val how = a["how"]!!.jsonPrimitive.content
         assertTrue("filter by a class name" !in how, "the filter is already given: $how")
-        assertTrue("runtime.viewmodel" in how, how)
+        assertTrue("runtime_viewmodel part=<id>" in how && "narrow it" !in how, how)
         // Without a filter the advice to filter stays.
         assertTrue("filter by a class name" in call("runtime.viewmodels", ClientKind.MCP, "form" to "detailed")["how"]!!.jsonPrimitive.content)
     }
@@ -86,5 +89,12 @@ class ViewModelPagingFitTest {
 
         }
         assertEquals(300, seen, "the pages from 200 on join to the end, once")
+    }
+
+    @Test
+    fun `an opened ViewModel tells how to read on its cut list in the syntax of the connection that asked`() {
+        fun how(kind: ClientKind) = call("runtime.viewmodel", kind, "part" to "vm2", "form" to "detailed")["children"]!!.jsonArray[0].jsonObject["how"]!!.jsonPrimitive.content
+        assertEquals("dta runtime viewmodel vm2/products --offset 200 --limit 200 reads the next page of products (300 left)", how(ClientKind.CLI))
+        assertEquals("runtime_viewmodel part=vm2/products offset=200 limit=200 reads the next page of products (300 left)", how(ClientKind.MCP))
     }
 }

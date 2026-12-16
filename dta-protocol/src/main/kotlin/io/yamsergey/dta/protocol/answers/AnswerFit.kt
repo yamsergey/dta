@@ -50,9 +50,11 @@ object AnswerFit {
         val parallel: Boolean = false,
         /** D-290: the first item stays even when it alone is over the budget (an answer makes progress); the rest is stated. */
         val keepFirst: Boolean = false,
+        /** How one item is opened on its own (offered next to the narrowing, not as a narrowing: it stays when the call already narrowed). */
+        val opening: String? = null,
     ) {
         /** This spec with other words for what narrows the answer (null: none to offer). */
-        fun narrowedBy(words: String?) = Spec(keys, words, keepTail, cursorParam, cursor, cursorField, byRow, beyond, beyondKind, ownFile, parallel, keepFirst)
+        fun narrowedBy(words: String?) = Spec(keys, words, keepTail, cursorParam, cursor, cursorField, byRow, beyond, beyondKind, ownFile, parallel, keepFirst, opening)
     }
 
     /** A network page's rows: cut with their per-row maps, and read on with `before` = the last row kept (D-049, 071 FR-003). */
@@ -137,7 +139,7 @@ object AnswerFit {
         val parts = left.map { if (it.kind == OmittedItem.MORE) "${it.n} more ${it.key} after this page" else "${it.n} of ${it.total} ${it.key}" + if (spec.keepTail) " (the oldest)" else " (the last ones)" }
         val cursor = left.firstNotNullOfOrNull { it.cursor }
         val cursorText = if (spec.cursorParam != null && cursor != null) "call again with ${spec.cursorParam}=$cursor to read on, " else ""
-        val how = "$op left out ${parts.joinToString(", ")}: ${cursorText}${spec.narrowing?.let { "narrow it ($it), or " } ?: ""}give output=<file> to write the whole answer to a file"
+        val how = "$op left out ${parts.joinToString(", ")}: ${cursorText}${spec.narrowing?.let { "narrow it ($it), or " } ?: ""}${spec.opening?.let { "$it, or " } ?: ""}give output=<file> to write the whole answer to a file"
         val said = (answer["how"] as? JsonPrimitive)?.takeIf { it.isString }?.content
         return JsonObject(
             answer + ("omitted" to DtaJson.encodeToJsonElement(kotlinx.serialization.builtins.ListSerializer(OmittedItem.serializer()), omitted + existing(answer))) + ("how" to JsonPrimitive(if (said != null) "$said; $how" else how)),
