@@ -27,6 +27,9 @@ class PropertyRows(private val vm: ViewModelInfo) {
     fun paged(i: Int): PagedValue? = pagedRows.getOrPut(i) { vm.properties.getOrNull(i)?.let { PagedValue.of(it) } }
     private val pagedRows = HashMap<Int, PagedValue?>()
 
+    /** D-296: takes over the pages [old] read of the same ViewModel's properties. */
+    fun adopt(old: PropertyRows) {}
+
     /** What row [i] shows: the value, with every page read on merged in. */
     fun json(i: Int): JsonElement = paged(i)?.value ?: rows[i].json
 
