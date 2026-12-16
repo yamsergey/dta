@@ -160,5 +160,6 @@ class RuntimePagingTest : BasePlatformTestCase() {
         val image = java.awt.image.BufferedImage(420, 700, java.awt.image.BufferedImage.TYPE_INT_RGB)
         val g = image.createGraphics()
         try { p.valueView.paint(g) } finally { g.dispose() }
+        p.valueView.remeasureTree()
     }
 }

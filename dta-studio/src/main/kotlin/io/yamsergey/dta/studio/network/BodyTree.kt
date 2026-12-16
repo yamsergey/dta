@@ -116,6 +116,9 @@ class BodyTree(
         return (open + rootPath).mapNotNull { ((it.lastPathComponent as? DefaultMutableTreeNode)?.userObject as? DataNode)?.path }.toSet()
     }
 
+    /** Drops the cached row sizes and measures the last row again (what a repaint after a change does). */
+    fun remeasure() { tree.treeDidChange(); tree.getRowBounds(tree.rowCount - 1) }
+
     fun viewWidth(): Int = scroll.viewport.width
 
     /** Where the last "more" row ends, in the viewport's coordinates (what a person sees of it). */

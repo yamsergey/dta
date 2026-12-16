@@ -114,6 +114,7 @@ class JsonValueView(project: Project) : JPanel(BorderLayout()) {
     internal val headerTooltip: String? get() = title.toolTipText
     internal fun asideRects(): List<java.awt.Rectangle> = aside.components.filter { it.isVisible }.map { javax.swing.SwingUtilities.convertRectangle(aside, it.bounds, this) }
     internal fun moreRowRight(): Int = tree?.moreRowRight() ?: 0
+    internal fun remeasureTree() { tree?.remeasure() }
     internal val treeViewWidth: Int get() = tree?.viewWidth() ?: 0
 
     /** The text the viewer shows (Formatted). */
