@@ -131,7 +131,7 @@ class FindCollector {
             val said = (page["omitted"] as? kotlinx.serialization.json.JsonArray).orEmpty()
             return mapOf(
                 "omitted" to kotlinx.serialization.json.JsonArray(said + io.yamsergey.dta.protocol.rpc.DtaJson.encodeToJsonElement(io.yamsergey.dta.protocol.answers.OmittedItem.serializer(), more)),
-                "how" to kotlinx.serialization.json.JsonPrimitive("the search stopped at its limit of ${(page["entries"] as? kotlinx.serialization.json.JsonArray)?.size ?: 0} entries; more may match, they are not counted: call again with before=$next to read on"),
+                "how" to kotlinx.serialization.json.JsonPrimitive("the search stopped at its limit of ${(page["entries"] as? kotlinx.serialization.json.JsonArray)?.size ?: 0} entries; more may match, they are not counted: read on with the cursor before=$next"),
             )
         }
 

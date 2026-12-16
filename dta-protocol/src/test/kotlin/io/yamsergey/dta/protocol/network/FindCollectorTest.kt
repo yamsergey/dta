@@ -80,7 +80,7 @@ class FindCollectorTest {
         assertEquals("more", more["kind"]!!.jsonPrimitive.content)
         assertEquals("r1:2", more["next"]!!.jsonPrimitive.content)
         assertEquals("entries", more["list"]!!.jsonPrimitive.content)
-        assertTrue("before=r1:2" in page["how"]!!.jsonPrimitive.content && "limit" in page["how"]!!.jsonPrimitive.content, page["how"].toString())
+        assertTrue("cursor before=r1:2" in page["how"]!!.jsonPrimitive.content && "limit" in page["how"]!!.jsonPrimitive.content, page["how"].toString())
         // A search that ended done says nothing is left.
         val done = collected(FoundEvent("f1", FindState.DONE, items = listOf(hit(1))))
         assertNull(done["omitted"])
