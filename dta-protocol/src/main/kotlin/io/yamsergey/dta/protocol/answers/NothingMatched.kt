@@ -40,7 +40,7 @@ object NothingMatched {
         val hidden = if (n == 0) null else "$n word${if (n == 1) "" else "s"}"
         // name=value, as the other filters of the note are named; a query line's `status:404` is never repeated as typed.
         val named = structured.joinToString(" ") { it.replaceFirst(':', '=') }
-        return "q: " + listOfNotNull(named.takeIf { it.isNotEmpty() }, hidden).joinToString(" and ") + (if (hidden != null) ", not shown" else "")
+        return listOfNotNull(hidden?.let { "q: $it, not shown" }, named.takeIf { it.isNotEmpty() }).joinToString(", ")
     }
 
     /** Keys of the query line whose values are what the caller chose from a fixed set or a number, not text to find. */
