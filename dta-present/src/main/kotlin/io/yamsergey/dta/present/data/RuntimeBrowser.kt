@@ -36,7 +36,10 @@ class PropertyRows(private val vm: ViewModelInfo) {
         }
     }
 
-    fun wholeTotals(): List<Pair<List<String>, Int>> = emptyList()
+    /** D-300: the true sizes of the cut lists in [whole], by their place in it (the property's name first). */
+    fun wholeTotals(): List<Pair<List<String>, Int>> = vm.properties.indices.flatMap { i ->
+        paged(i)?.totals()?.map { (segments, total) -> (listOf(vm.properties[i].path) + segments) to total }.orEmpty()
+    }
 
     /** What row [i] shows: the value, with every page read on merged in. */
     fun json(i: Int): JsonElement = paged(i)?.value ?: rows[i].json
@@ -44,8 +47,8 @@ class PropertyRows(private val vm: ViewModelInfo) {
     /** Row [i]'s value in one line for the table; the size of a cut list is the app's real one. */
     fun preview(i: Int): String {
         val real = paged(i)?.rootSize ?: return rows[i].preview
-        val r = rows[i]
-        return "[$real] " + preview(r.json).substringAfter("] ").let { if (it.length > PREVIEW_LIMIT) it.take(PREVIEW_LIMIT - 1) + "…" else it }
+        // One count, the app's true size; then what is read (a map's own "{n}" is not a second count).
+        return "[$real] " + json(i).toString().let { if (it.length > PREVIEW_LIMIT) it.take(PREVIEW_LIMIT - 1) + "…" else it }
     }
 
     /** Row [i]'s value indented, as the viewer shows it. */
@@ -61,7 +64,7 @@ class PropertyRows(private val vm: ViewModelInfo) {
 
     /** Every property by its path, saved state under `savedState`, indented: shown when no row is chosen. */
     fun whole(): String {
-        val props = vm.properties.associate { it.path to (it.value ?: JsonNull) }
+        val props = vm.properties.withIndex().associate { (i, p) -> p.path to json(i) }
         val saved = vm.savedState?.takeIf { it.isNotEmpty() }?.let { s -> mapOf("savedState" to JsonObject(s.associate { it.path to (it.value ?: JsonNull) })) }.orEmpty()
         return PRETTY.encodeToString(JsonElement.serializer(), JsonObject(props + saved))
     }
