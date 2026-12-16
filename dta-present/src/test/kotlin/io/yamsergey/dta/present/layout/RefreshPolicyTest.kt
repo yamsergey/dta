@@ -204,4 +204,14 @@ class RefreshPolicyTest {
         p.changed(11_150, listOf("windows"))
         assertTrue(p.due(11_200) != null)
     }
+
+    // D-149 still holds: a device clock that is set (minutes off, then off the other way) never makes a signal look old.
+    @Test
+    fun `a clock that jumps starts the offset over`() {
+        val p = auto()
+        p.changed(10_000, listOf("layout"), deviceAt = 10_000 + 360_000)
+        p.captureStarted(10_500); p.captureDone(11_100, 5)
+        p.changed(12_300, listOf("layout"), deviceAt = 12_300 - 360_000)
+        assertTrue(p.due(12_400) != null)
+    }
 }

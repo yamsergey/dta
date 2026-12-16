@@ -47,7 +47,22 @@ class RefreshPolicy {
         gapMs = MIN_GAP_MS; signal = Signal.WAITING; failedAt = Long.MIN_VALUE / 2
     }
 
+    /** D-307: the least time a signal took from the device's stamp to here: the offset between the two clocks (their latency is small). */
+    private var minLagMs: Long? = null
+
+    /**
+     * A change signal reached this computer at [at]; [deviceAt] is the device's own stamp of it. A signal stamped before the shown capture
+     * ended is about a change that capture took in (or its image comparison reports): it may arrive just after the capture's answer
+     * (they travel different paths), and it must not start a second capture (057 SC-002).
+     */
     fun changed(at: Long, why: List<String>, deviceAt: Long? = null) {
+        if (deviceAt != null) {
+            val lag = at - deviceAt
+            // A lag far from the known offset is a clock that was set, not latency: the offset starts over (and this signal counts by its arrival).
+            val known = minLagMs
+            val least = (if (known == null || kotlin.math.abs(lag - known) > CLOCK_JUMP_MS) lag else minOf(known, lag)).also { minLagMs = it }
+            if (capturedAt != null && deviceAt + least <= capturedAt!!) return
+        }
         if (capturedAt != null && at < capturedAt!!) return
         if (firstChange == null) firstChange = at
         lastChange = at
@@ -123,6 +138,8 @@ class RefreshPolicy {
 
     companion object {
         const val DEBOUNCE_MS = 500L
+        /** A device-to-host lag that differs from the known offset by more than this is a clock change, not latency. */
+        const val CLOCK_JUMP_MS = 5_000L
         /** The app sends at most two signals a second: a longer pause ends a run of changes. */
         const val QUIET_MS = 1_000L
         const val MIN_GAP_MS = 1_000L

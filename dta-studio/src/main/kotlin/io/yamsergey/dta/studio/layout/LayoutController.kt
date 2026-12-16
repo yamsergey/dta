@@ -191,7 +191,7 @@ class LayoutController(
                             // which added that much to the debounce, and a clock behind made the change look older than the last capture).
                             val at = clock()
                             val why = (data["reasons"] as? kotlinx.serialization.json.JsonArray)?.map { (it as JsonPrimitive).content }.orEmpty()
-                            policy.changed(at, why)
+                            policy.changed(at, why, deviceAt = (data["at"] as? JsonPrimitive)?.content?.toLongOrNull())
                         }
                     }
                     reason()
