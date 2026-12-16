@@ -547,8 +547,25 @@ class NetworkController(private val context: ContextController, private val scop
         scope.launch {
             kotlinx.coroutines.delay(RESTART_ASK_MS)
             restartAsking.set(false)
-            if (restartFrom != null && !mutable.value.archiveOn) reload()
+            if (restartFrom != null && !mutable.value.archiveOn) askScope()
         }
+    }
+
+    /**
+     * D-298: the scope asked for again while the tab watches is one more list on the subscription it has, not a new subscription: a reload
+     * says "not watching" until its list answers, once for each of the asks (a link that came back to the same run, after the app was
+     * stopped and continued, left the tab not watching on five asks over ~9 s). A tab that does not watch yet, or that streams a search,
+     * subscribes again as before.
+     */
+    private suspend fun askScope() {
+        val s = mutable.value
+        val client = context.client
+        if (client == null || !s.watching || s.archive != null || streamed(s)) { reload(); return }
+        runCatching { client.call("network.list", params(s)).result.jsonObject }.onSuccess { page ->
+            val e = loaded(page)
+            mutable.update { it.copy(list = it.list.reduce(e), statements = Statements.forNetworkList(page).also { noteHistory(page) }, savedApplied = applied(page), loading = false).withPageScope(page) }
+            search()
+        }.onFailure { e -> if (e is kotlinx.coroutines.CancellationException) throw e }
     }
 
     /**
