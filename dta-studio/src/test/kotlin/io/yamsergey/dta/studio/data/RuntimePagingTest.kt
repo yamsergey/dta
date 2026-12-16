@@ -15,6 +15,7 @@ import javax.swing.tree.TreePath
 class RuntimePagingTest : BasePlatformTestCase() {
     private val calls = mutableListOf<Pair<String, JsonObject>>()
     private var failNext: String? = null
+    private var vmId = "67c4cd9"
 
     private fun items(from: Int, to: Int) = (from until to).joinToString(",") { """{"id":$it}""" }
 
@@ -22,9 +23,9 @@ class RuntimePagingTest : BasePlatformTestCase() {
         calls += op to params
         return Json.parseToJsonElement(
             when (op) {
-                "runtime.viewmodels" -> """{"viewModels":[{"id":"67c4cd9","className":"com.example.shop.CatalogViewModel","properties":[
+                "runtime.viewmodels" -> """{"viewModels":[{"id":"$vmId","className":"com.example.shop.CatalogViewModel","properties":[
                     {"path":"products","kind":"stateflow","type":"ArrayList","value":[${items(0, 200)}],"editable":false,"name":"products",
-                     "omitted":[{"kind":"items","count":300,"next":"200","part":"67c4cd9/products","list":"products"}],
+                     "omitted":[{"kind":"items","count":300,"next":"200","part":"$vmId/products","list":"products"}],
                      "how":"runtime.viewmodel part=67c4cd9/products offset=200 limit=200 reads the next page of products (300 left)"},
                     {"path":"selected","kind":"stateflow","type":"String","value":null,"editable":true}]}]}"""
                 "runtime.viewmodel" -> {
@@ -109,7 +110,7 @@ class RuntimePagingTest : BasePlatformTestCase() {
         assertEquals(300, p.valueView.treeScrollY)
     }
 
-    private val longReason = "io.yamsergey.dta.fixture.channel is not running on emulator-5554 — launch it first; DTA works only in apps built with DTA inside.\nsecond line"
+    private val longReason = "Cannot reach DTA inside io.yamsergey.dta.fixture.channel: cannot reach sidekick at ws://127.0.0.1:49513/ (request timed out) — restart the app and retry. Is the app running and built with DTA?"
 
     // D-292 (mockup: the error row sits at the list's depth, the reason and Try again visible): at 420 px the Formatted aside's
     // reason shrinks and Try again stays inside the view.
@@ -161,5 +162,42 @@ class RuntimePagingTest : BasePlatformTestCase() {
         val g = image.createGraphics()
         try { p.valueView.paint(g) } finally { g.dispose() }
         p.valueView.remeasureTree()
+    }
+
+    // D-296: the app answers again, the panel reads its ViewModels again; the same ViewModel and property stay chosen, with what was read.
+    fun `test a reload keeps the chosen property and its error row, and Try again reads the same item`() {
+        val p = panel()
+        p.valueView.select(JsonValueView.Mode.TREE)
+        failNext = longReason
+        p.valueView.pressMore(0)
+        assertEquals(1, p.valueView.moreRows.size)
+        p.load()
+        assertEquals("com.example.shop.CatalogViewModel", p.currentViewModelClass)
+        assertEquals(0, p.propsTable.selectedRow)
+        assertTrue(p.valueView.header, p.valueView.header.startsWith("products · 500 items, 200 read"))
+        p.valueView.select(JsonValueView.Mode.TREE)
+        assertEquals(listOf("Not read: the app did not answer in 10 s · Try again"), p.valueView.moreRows)
+        p.valueView.pressMore(0)
+        assertEquals(listOf("100 more · Show next 100"), p.valueView.moreRows)
+        assertTrue(p.valueView.header, p.valueView.header.startsWith("products · 500 items, 400 read"))
+    }
+
+    fun `test a ViewModel that is gone after a reload is said so`() {
+        val p = panel()
+        vmId = "other"
+        p.load()
+        assertTrue(p.statusLine, p.statusLine.contains("CatalogViewModel") && p.statusLine.contains("no longer"))
+    }
+
+    // D-292: at 420 px the Formatted error reads whole (it goes to its own line when it does not fit beside the actions).
+    fun `test the formatted error reads whole at 420 px`() {
+        val p = panel()
+        p.valueView.select(JsonValueView.Mode.FORMATTED)
+        p.setSize(420, 700); layout(p)
+        failNext = longReason
+        p.valueView.pressMore(0)
+        layout(p)
+        assertTrue(p.valueView.asideLine, p.valueView.asideLine.startsWith("Not read: the app did not answer in 10 s"))
+        assertEquals(0, p.valueView.asideClippedPx())
     }
 }
