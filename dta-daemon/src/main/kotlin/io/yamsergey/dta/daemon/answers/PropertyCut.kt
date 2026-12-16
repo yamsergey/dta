@@ -16,17 +16,24 @@ import kotlinx.serialization.json.JsonPrimitive
 object PropertyCut {
     private fun size(e: JsonElement) = DtaJson.encodeToString(JsonElement.serializer(), e).toByteArray(Charsets.UTF_8).size
 
-    private fun carries(o: JsonObject) = (o["value"] as? JsonArray) != null && (o["part"] as? JsonPrimitive)?.isString == true
+    private fun text(e: JsonElement?) = (e as? JsonPrimitive)?.takeIf { it.isString }?.content
+
+    /** The part that opens the property: its own, the one its own statement names, or the owner's part and its name. */
+    private fun partOf(o: JsonObject, owner: String?): String? = text(o["part"])
+        ?: (o["omitted"] as? JsonArray)?.firstNotNullOfOrNull { text((it as? JsonObject)?.get("part")) }
+        ?: owner?.let { ow -> (text(o["name"]) ?: text(o["path"]))?.let { "$ow/$it" } }
+
+    private fun carries(o: JsonObject, owner: String?) = (o["value"] as? JsonArray) != null && partOf(o, owner) != null
 
     /** Every property object of the answer: an opened ViewModel's `children`, a listing's `viewModels[].properties`. */
-    private fun mapProps(answer: JsonObject, f: (JsonObject) -> JsonObject): JsonObject {
+    private fun mapProps(answer: JsonObject, f: (JsonObject, String?) -> JsonObject): JsonObject {
         var out = answer
-        (answer["children"] as? JsonArray)?.let { cs -> out = JsonObject(out + ("children" to JsonArray(cs.map { (it as? JsonObject)?.let(f) ?: it }))) }
+        (answer["children"] as? JsonArray)?.let { cs -> out = JsonObject(out + ("children" to JsonArray(cs.map { (it as? JsonObject)?.let { o -> f(o, text(answer["part"])) } ?: it }))) }
         (answer["viewModels"] as? JsonArray)?.let { vms ->
             out = JsonObject(out + ("viewModels" to JsonArray(vms.map { vm ->
                 val o = vm as? JsonObject ?: return@map vm
                 val props = o["properties"] as? JsonArray ?: return@map vm
-                JsonObject(o + ("properties" to JsonArray(props.map { (it as? JsonObject)?.let(f) ?: it })))
+                JsonObject(o + ("properties" to JsonArray(props.map { (it as? JsonObject)?.let { p -> f(p, text(o["id"])) } ?: it })))
             })))
         }
         return out
@@ -34,16 +41,16 @@ object PropertyCut {
 
     private fun longest(answer: JsonObject): Int {
         var most = 0
-        mapProps(answer) { o -> if (carries(o)) most = maxOf(most, (o["value"] as JsonArray).size); o }
+        mapProps(answer) { o, ow -> if (carries(o, ow)) most = maxOf(most, (o["value"] as JsonArray).size); o }
         return most
     }
 
-    private fun cut(o: JsonObject, n: Int): JsonObject {
-        if (!carries(o)) return o
+    private fun cut(o: JsonObject, n: Int, owner: String?): JsonObject {
+        if (!carries(o, owner)) return o
         val value = o["value"] as JsonArray
         if (value.size <= n) return o
         val gone = value.size - n
-        val part = (o["part"] as JsonPrimitive).content
+        val part = partOf(o, owner)!!
         val said = (o["omitted"] as? JsonArray).orEmpty().map { DtaJson.decodeFromJsonElement(OmittedItem.serializer(), it) }
         val own = said.firstOrNull { it.kind == OmittedItem.ITEMS && it.part == part }
         val merged = if (own != null) said.map { if (it === own) it.copy(count = (it.count ?: 0) + gone, next = ((it.next?.toIntOrNull() ?: value.size) - gone).toString()) else it }
@@ -61,8 +68,8 @@ object PropertyCut {
         var hi = most - 1
         while (lo < hi) {
             val mid = (lo + hi + 1) / 2
-            if (size(mapProps(answer) { cut(it, mid) }) <= limit) lo = mid else hi = mid - 1
+            if (size(mapProps(answer) { o, ow -> cut(o, mid, ow) }) <= limit) lo = mid else hi = mid - 1
         }
-        return mapProps(answer) { cut(it, lo) }
+        return mapProps(answer) { o, ow -> cut(o, lo, ow) }
     }
 }

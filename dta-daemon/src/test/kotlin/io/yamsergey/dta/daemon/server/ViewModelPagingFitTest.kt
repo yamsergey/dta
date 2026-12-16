@@ -34,7 +34,7 @@ class ViewModelPagingFitTest {
                     }}]}""",
                 )
                 "runtime_viewmodel" -> if ((p["part"] as? kotlinx.serialization.json.JsonPrimitive)?.content == "vm3") Json.parseToJsonElement(
-                    """{"part":"vm3","name":"CatalogViewModel","type":"CatalogViewModel","kind":"viewmodel","short":"CatalogViewModel (1 properties)","children":[{"path":"products","kind":"stateflow","type":"ArrayList","editable":false,"name":"products","part":"vm3/products",
+                    """{"part":"vm3","name":"CatalogViewModel","type":"CatalogViewModel","kind":"viewmodel","short":"CatalogViewModel (1 properties)","children":[{"path":"products","kind":"stateflow","type":"ArrayList","editable":false,"name":"products",
                         "value":[${(1..200).joinToString(",") { i -> """{"id":$i,"name":"$wide"}""" }}],
                         "omitted":[{"kind":"items","count":300,"next":"200","part":"vm3/products","list":"products"}],"how":"app text"}]}""",
                 ) else if ((p["part"] as? kotlinx.serialization.json.JsonPrimitive)?.content == "vm2") Json.parseToJsonElement(
