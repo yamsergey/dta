@@ -20,11 +20,8 @@ object AnswerFit {
     /** Half of the agent server's default bound, as the layout overview (R4). */
     const val BUDGET = 32 * 1024
 
-    /**
-     * A detailed answer to an agent is held to the bound's room, not to half of it: the bound (64 KiB) less what the call adds after the answer was
-     * measured. D-290: one ViewModel property of 200 masked products is 61.9 KB, which is a whole answer the bound takes; it was dropped at 60 KiB.
-     */
-    const val BOUND_BUDGET = 63 * 1024
+    /** A detailed answer to an agent is held to the bound's room (the layout's opening budget), not to half of it. */
+    const val BOUND_BUDGET = 60 * 1024
 
     /** What the call adds around the handler's answer (the selection, the masking statement): kept free in every budget (D-244). */
     const val ENVELOPE = 1024
