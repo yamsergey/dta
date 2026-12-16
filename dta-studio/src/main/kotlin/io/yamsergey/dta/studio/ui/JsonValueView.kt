@@ -146,6 +146,13 @@ class JsonValueView(project: Project) : JPanel(BorderLayout()) {
     internal fun asideRects(): List<java.awt.Rectangle> = aside.components.filter { it.isVisible }.map { javax.swing.SwingUtilities.convertRectangle(aside, it.bounds, this) }
     internal fun moreRowRight(): Int = tree?.moreRowRight() ?: 0
     /** How many px of the aside's label are cut (0: it reads whole). */
+    /** The width the aside needs to read whole (its label and its action, with the gap and the margins). */
+    internal fun asideNeededPx(): Int = aside.preferredSize.width
+    internal fun actionsPreferredPx(): Int = actions.preferredSize.width
+    internal fun asideLinkClippedPx(): Int = aside.components.firstOrNull { it is com.intellij.ui.components.ActionLink }?.let { maxOf(0, it.preferredSize.width - it.width) } ?: 0
+    internal fun asideLabelTooltip(): String? = (aside.components.firstOrNull { it is FitLabel } as? FitLabel)?.toolTipText
+    /** Stands in for a wider font (the CI's Linux fonts): the aside's texts at [factor] times their size. */
+    internal fun scaleAsideFont(factor: Float) { aside.components.forEach { it.font = it.font.deriveFont(it.font.size2D * factor) }; asideRow.revalidate() }
     internal fun asideClippedPx(): Int = (aside.components.firstOrNull { it is FitLabel }?.let { maxOf(0, it.preferredSize.width - it.width) } ?: 0)
     internal fun remeasureTree() { tree?.remeasure() }
     internal val treeViewWidth: Int get() = tree?.viewWidth() ?: 0

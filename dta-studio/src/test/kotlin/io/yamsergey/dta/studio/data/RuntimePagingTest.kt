@@ -190,16 +190,40 @@ class RuntimePagingTest : BasePlatformTestCase() {
         assertTrue(p.statusLine, p.statusLine.contains("CatalogViewModel") && p.statusLine.contains("no longer"))
     }
 
-    // D-292: at 420 px the Formatted error reads whole (it goes to its own line when it does not fit beside the actions).
-    fun `test the formatted error reads whole at 420 px`() {
+    // D-292: the Formatted error reads whole on a line of its own when it does not fit beside the actions. The width is derived from the
+    // label's own preferred width, so the test holds for any font (the CI's Linux fonts are wider than macOS's).
+    fun `test the formatted error reads whole on its own line whatever the font`() {
         val p = panel()
         p.valueView.select(JsonValueView.Mode.FORMATTED)
-        p.setSize(445, 700) // the viewer is ~395 px wide in the robot IDE's 420 px tab (its margins); layout(p)
+        p.setSize(900, 700); layout(p)
         failNext = longReason
         p.valueView.pressMore(0)
         layout(p)
         assertTrue(p.valueView.asideLine, p.valueView.asideLine.startsWith("Not read: the app did not answer in "))
+        // wide enough for the aside alone, too narrow for the aside beside the actions: the stacked case
+        val viewer = p.valueView.asideNeededPx() + 8
+        assertTrue(viewer < p.valueView.asideNeededPx() + p.valueView.actionsPreferredPx())
+        p.setSize(p.width - p.valueView.width + viewer, 700); layout(p); layout(p)
+        com.intellij.util.ui.UIUtil.dispatchAllInvocationEvents(); layout(p)
         assertEquals(0, p.valueView.asideClippedPx())
+        assertEquals(0, p.valueView.asideVerticalClippedPx())
+    }
+
+    // D-292 (CI, Linux): with a font wider than the viewer has room for, the reason is elided (the whole text is its tooltip) and Try again stays whole.
+    fun `test with a wider font the reason is elided and Try again stays whole`() {
+        val p = panel()
+        p.valueView.select(JsonValueView.Mode.FORMATTED)
+        p.setSize(445, 700); layout(p)
+        failNext = longReason
+        p.valueView.pressMore(0)
+        p.valueView.scaleAsideFont(1.8f)
+        layout(p); layout(p)
+        com.intellij.util.ui.UIUtil.dispatchAllInvocationEvents(); layout(p)
+        p.valueView.asideRects().forEach { assertTrue("$it in ${p.valueView.width}", it.x >= 0 && it.x + it.width <= p.valueView.width) }
+        assertEquals(0, p.valueView.asideLinkClippedPx())
+        assertTrue(p.valueView.asideLine, p.valueView.asideLine.endsWith("Try again"))
+        assertTrue(p.valueView.asideLabelTooltip().orEmpty(), p.valueView.asideLabelTooltip().orEmpty().startsWith("Not read: the app did not answer in "))
+        assertEquals(0, p.valueView.asideVerticalClippedPx())
     }
 
     // D-293 (077l): the header is whole: beside the switch when it fits, else on a line of its own above it (wrapped), never cut mid-phrase.
