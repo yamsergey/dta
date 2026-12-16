@@ -157,7 +157,7 @@ class Formatters(private val style: Style) {
             ?: (io.yamsergey.dta.present.data.HeapText.instances(decode(io.yamsergey.dta.protocol.data.HeapInstancesAnswer.serializer(), result)) + (result.obj.str("matched")?.let { "\n$it" } ?: ""))
         "runtime.heap.fields" -> io.yamsergey.dta.present.data.HeapText.fields(decode(io.yamsergey.dta.protocol.data.HeapFieldsAnswer.serializer(), result))
         "runtime.threads" -> io.yamsergey.dta.present.data.RuntimeText.threads(decode(io.yamsergey.dta.protocol.data.ThreadList.serializer(), result))
-        "runtime.di" -> io.yamsergey.dta.present.data.RuntimeText.di(decode(io.yamsergey.dta.protocol.data.DiReport.serializer(), result))
+        "runtime.di" -> diText(result)
         "runtime.functions" -> io.yamsergey.dta.present.data.RuntimeText.functions(decode(io.yamsergey.dta.protocol.data.FunctionList.serializer(), result))
         "runtime.navigate", "runtime.back", "runtime.vm.set", "runtime.saved.set" -> result.obj.let { w -> "${w.str("change")}." }
         "runtime.invoke" -> result.obj.let { r -> r.str("error")?.let { "${r.str("id")} threw $it" } ?: "${r.str("id")}: ${r["result"]?.let { PRETTY.encodeToString(JsonElement.serializer(), it) } ?: "done"}" }
@@ -426,6 +426,14 @@ class Formatters(private val style: Style) {
     }
 
     // --- Network
+
+    /** The report whole, or (an overview: `--form concise`, or a cut one) the graphs with their binding counts and a line a binding. */
+    private fun diText(result: JsonElement): String = runCatching { io.yamsergey.dta.present.data.RuntimeText.di(decode(io.yamsergey.dta.protocol.data.DiReport.serializer(), result)) }.getOrElse {
+        val o = result.obj
+        val graphs = o.arr("graphs").map { g -> g.obj.let { "${it.str("framework")} ${it.str("name")}: ${it["bindings"]?.jsonPrimitive?.content ?: 0} bindings" + (it.str("note")?.let { n -> " — $n" } ?: "") } }
+        val bindings = (o["bindings"] as? kotlinx.serialization.json.JsonArray)?.map { b -> b.obj.let { listOfNotNull(it.str("id"), it.str("type"), it.str("kind"), it.str("graph")).joinToString("  ") } }.orEmpty()
+        (graphs + bindings + listOfNotNull(o.str("note"))).joinToString("\n").ifEmpty { "No dependency-injection graph." }
+    }
 
     private fun networkList(o: JsonObject): String = buildString {
         val entries = o.arr("entries")

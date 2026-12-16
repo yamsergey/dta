@@ -142,8 +142,9 @@ class PartsParityTest {
      * What identifies a moment or a place on this machine is not part of the parts, ids and statements compared; nor is the redaction's
      * `statement` text, which the MCP server renders into the answer (072 D-113) from the same `redaction` data the command line renders as text.
      */
+    // D-305: a `how` says how to read on in the words of the surface that asked (`dta layout --node <id>` or `layout_tree node=<id>`); the omitted items it follows are compared.
     private fun stable(e: JsonElement): JsonElement = when (e) {
-        is JsonObject -> JsonObject(e.filterKeys { it !in setOf("capture", "taken", "time", "path", "statement", "sha256", "sizeBytes") }.mapValues { stable(it.value) })
+        is JsonObject -> JsonObject(e.filterKeys { it !in setOf("capture", "taken", "time", "path", "statement", "sha256", "sizeBytes", "how") }.mapValues { stable(it.value) })
         is JsonArray -> JsonArray(e.map(::stable))
         else -> e
     }

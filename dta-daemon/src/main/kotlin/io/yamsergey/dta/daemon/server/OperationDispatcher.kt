@@ -393,7 +393,8 @@ class OperationDispatcher(
         } catch (e: Exception) {
             throw translate(e, resolution.pkg)
         }
-        return Selected(resolution.statement, if (agent && method in REDACTING) statedForAgents(result, redact) else result)
+        // D-305: the statements of an answer to the command line say `dta …` and `--flags`, not an agent's tool and `name=value`.
+        return Selected(resolution.statement, io.yamsergey.dta.protocol.answers.Syntax.of(client).statements(if (agent && method in REDACTING) statedForAgents(result, redact) else result))
     }
 
     /**
