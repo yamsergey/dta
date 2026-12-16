@@ -151,6 +151,6 @@ class RuntimeTextTest {
             "vm1", "app.ShopViewModel", properties = listOf(io.yamsergey.dta.protocol.data.PropertyInfo("products", "field", "List", kotlinx.serialization.json.JsonArray(emptyList()), false, omitted = omitted, how = "runtime.viewmodel part=vm1/products offset=200 limit=200 reads the next page")))))
         val text = RuntimeText.viewModels(list, forPlugin = true)
         assertTrue("products: 500 items, 200 read" in text, text)
-        assertFalse("runtime.viewmodel" in text || "offset" in text || "how" in text, text)
+        kotlin.test.assertFalse("runtime.viewmodel" in text || "offset" in text || "how" in text, text)
     }
 }
