@@ -47,7 +47,7 @@ class RefreshPolicy {
         gapMs = MIN_GAP_MS; signal = Signal.WAITING; failedAt = Long.MIN_VALUE / 2
     }
 
-    fun changed(at: Long, why: List<String>) {
+    fun changed(at: Long, why: List<String>, deviceAt: Long? = null) {
         if (capturedAt != null && at < capturedAt!!) return
         if (firstChange == null) firstChange = at
         lastChange = at

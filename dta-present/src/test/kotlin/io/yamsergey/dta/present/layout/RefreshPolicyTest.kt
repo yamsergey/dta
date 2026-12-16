@@ -179,4 +179,29 @@ class RefreshPolicyTest {
         val due = assertNotNull(p.due(end + 200))
         assertTrue(due >= end + 2_000, "next capture at $due, ${due - end} ms after the failed capture ended (expected >= 2000)")
     }
+
+    // D-307 (057 SC-002): a change signal the sidekick made while a capture ran can reach the plugin just after the capture's answer (they
+    // travel different paths). It is about a change the capture already took in (or the image comparison reports), not a new change: it must
+    // not start a second capture 1 s later. The signal's own (device) time says so: the device-to-host offset is the smallest lag seen.
+    @Test
+    fun `a signal made before the capture ended is not a new change when it arrives after it`() {
+        val p = auto()
+        // the offset: signals reach the plugin 128 ms after the device stamped them
+        p.changed(10_000, listOf("layout"), deviceAt = 9_872)
+        p.captureStarted(10_500); p.captureDone(11_100, 5)
+        // stamped at 10 900 (device) = 11 028 here: inside the capture, but its notice arrives at 11 150, after the answer
+        p.changed(11_150, listOf("windows"), deviceAt = 10_900)
+        assertNull(p.due(11_200), "a change the capture already took in starts no second capture")
+        // a change stamped after the capture's end is a new one
+        p.changed(12_300, listOf("layout"), deviceAt = 12_100)
+        assertTrue(p.due(12_400) != null)
+    }
+
+    @Test
+    fun `signals without a device time count as before`() {
+        val p = auto()
+        p.captureStarted(10_500); p.captureDone(11_100, 5)
+        p.changed(11_150, listOf("windows"))
+        assertTrue(p.due(11_200) != null)
+    }
 }
