@@ -19,7 +19,7 @@ object NothingMatched {
             val text = (v as? JsonPrimitive)?.content ?: v.toString()
             when {
                 !redacted || k !in FREE_TEXT -> "$k=$text"
-                k == QUERY_LINE -> "q: ${words(text)} word${if (words(text) == 1) "" else "s"}, not shown"
+                k == QUERY_LINE -> queryLine(text)
                 else -> "$k: given, not shown"
             }
         }
@@ -31,6 +31,19 @@ object NothingMatched {
         QUERY_LINE, "url", "uri", "host", "bodyContains", "requestContains", "responseContains", "bodyPattern", "requestPattern", "responsePattern",
         "headerValue", "topic", "envelopeType", "connection",
     )
+
+    /** The query line's structured filters (`status:404`, `-method:GET`) stay named; its words and free-text filters are counted and not shown. */
+    private fun queryLine(line: String): String {
+        val tokens = line.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+        val structured = tokens.filter { t -> t.removePrefix("-").substringBefore(':', "").let { key -> ':' in t && key in STRUCTURED_KEYS } }
+        val n = tokens.size - structured.size
+        val hidden = if (n == 0) null else "$n word${if (n == 1) "" else "s"}"
+        val named = structured.joinToString(" ")
+        return "q: " + listOfNotNull(named.takeIf { it.isNotEmpty() }, hidden).joinToString(" and ") + (if (hidden != null) ", not shown" else "")
+    }
+
+    /** Keys of the query line whose values are what the caller chose from a fixed set or a number, not text to find. */
+    private val STRUCTURED_KEYS = setOf("status", "method", "dir", "frame", "kind", "source", "has", "run", "since", "until", "duration", "size", "typos")
 
     private fun words(line: String) = line.trim().split(Regex("\\s+")).count { it.isNotEmpty() }
 

@@ -610,7 +610,12 @@ class OperationDispatcher(
         val obj = page as? JsonObject ?: return page
         if ((obj["entries"] as? JsonArray)?.isEmpty() != true) return page
         val searched = ((obj["coverage"] as? JsonObject)?.get("searched") as? JsonPrimitive)?.content
-        val note = io.yamsergey.dta.protocol.answers.NothingMatched.note(c.params, c.redact, searched?.let { "among the $it entries searched" }, "the same call without those filters lists every entry") ?: return page
+        // D-291: the scope (the app's current run, or everything the archive keeps) and the way out are said the same to every connection.
+        val scope = if (c.bool("archive") || c.params["archiveScope"] != null) "in the whole archive" else "in the app's current run"
+        val note = io.yamsergey.dta.protocol.answers.NothingMatched.note(
+            c.params, c.redact, scope + (searched?.let { " ($it entries searched)" } ?: ""),
+            if (c.params["q"] != null) "network.list without the query lists every entry" else "the same call without those filters lists every entry",
+        ) ?: return page
         return JsonObject(obj + ("note" to JsonPrimitive(note)))
     }
 

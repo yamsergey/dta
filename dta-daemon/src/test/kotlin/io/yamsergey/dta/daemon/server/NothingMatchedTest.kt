@@ -68,4 +68,20 @@ class NothingMatchedTest {
         }
         assertTrue("SEED-TOKEN-abc" in note(io.yamsergey.dta.protocol.ops.ClientKind.IDE, "network.list", "q" to "SEED-TOKEN-abc"))
     }
+
+    /** D-291 (D-285): the command line's note names the scope and the way out like the agent's, and keeps a structured filter of the query line named: only free text is hidden. */
+    @Test
+    fun `the note to the command line names the scope and the way out, and keeps status named inside the query line`() {
+        val masked = OperationDispatcher(fake, Selector(fake::devices, fake::apps), agents = AgentSettings.inMemory(true))
+        fun note(vararg p: Pair<String, String>) = runBlocking {
+            masked.dispatch("network.search", buildJsonObject { p.forEach { (k, v) -> put(k, v) } }, io.yamsergey.dta.protocol.ops.ClientKind.CLI).result.jsonObject["note"]!!.jsonPrimitive.content
+        }
+        val mixed = note("q" to "status:404 token", "archiveScope" to "all")
+        assertTrue("status:404" in mixed && "1 word" in mixed && "token" !in mixed, mixed)
+        assertTrue("in the whole archive" in mixed && "network.list without the query lists every entry" in mixed, mixed)
+        val words = note("q" to "qa-no-such-word-162")
+        assertTrue("q: 1 word, not shown" in words && "qa-no-such-word-162" !in words && "in the app's current run" in words, words)
+        val pattern = note("q" to "body:/qa-none-[0-9]{9}/")
+        assertTrue("qa-none" !in pattern && "1 word" in pattern, pattern)
+    }
 }

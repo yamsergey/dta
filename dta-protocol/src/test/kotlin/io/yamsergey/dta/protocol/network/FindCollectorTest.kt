@@ -62,4 +62,12 @@ class FindCollectorTest {
         val plain = note(null)
         assertTrue("q=SEED-TOKEN-abc other" in plain && "_agentSession" !in plain, "the plugin's own connection may read its words: $plain")
     }
+
+    @Test
+    fun `a structured filter inside the query line stays named for a redacted connection, the words and free-text filters do not`() {
+        val params = kotlinx.serialization.json.buildJsonObject { put("q", "status:404 -method:GET token url:/x?k=SEED") }
+        val said = io.yamsergey.dta.protocol.answers.NothingMatched.asked(params, redacted = true).single()
+        assertEquals("q: status:404 -method:GET and 2 words, not shown", said)
+        assertEquals(listOf("q=status:404 -method:GET token url:/x?k=SEED"), io.yamsergey.dta.protocol.answers.NothingMatched.asked(params, redacted = false))
+    }
 }
