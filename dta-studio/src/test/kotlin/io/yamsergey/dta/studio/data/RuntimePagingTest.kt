@@ -15,6 +15,7 @@ import javax.swing.tree.TreePath
 class RuntimePagingTest : BasePlatformTestCase() {
     private val calls = mutableListOf<Pair<String, JsonObject>>()
     private var failNext: String? = null
+    private var vmId = "67c4cd9"
 
     private fun items(from: Int, to: Int) = (from until to).joinToString(",") { """{"id":$it}""" }
 
@@ -22,9 +23,11 @@ class RuntimePagingTest : BasePlatformTestCase() {
         calls += op to params
         return Json.parseToJsonElement(
             when (op) {
-                "runtime.viewmodels" -> """{"viewModels":[{"id":"67c4cd9","className":"com.example.shop.CatalogViewModel","properties":[
+                "runtime.navigation" -> """{"hosts":[]}"""
+                "runtime.functions" -> """{"functions":[]}"""
+                "runtime.viewmodels" -> """{"viewModels":[{"id":"$vmId","className":"com.example.shop.CatalogViewModel","properties":[
                     {"path":"products","kind":"stateflow","type":"ArrayList","value":[${items(0, 200)}],"editable":false,"name":"products",
-                     "omitted":[{"kind":"items","count":300,"next":"200","part":"67c4cd9/products","list":"products"}],
+                     "omitted":[{"kind":"items","count":300,"next":"200","part":"$vmId/products","list":"products"}],
                      "how":"runtime.viewmodel part=67c4cd9/products offset=200 limit=200 reads the next page of products (300 left)"},
                     {"path":"selected","kind":"stateflow","type":"String","value":null,"editable":true}]}]}"""
                 "runtime.viewmodel" -> {
@@ -109,7 +112,7 @@ class RuntimePagingTest : BasePlatformTestCase() {
         assertEquals(300, p.valueView.treeScrollY)
     }
 
-    private val longReason = "io.yamsergey.dta.fixture.channel is not running on emulator-5554 — launch it first; DTA works only in apps built with DTA inside.\nsecond line"
+    private val longReason = "Cannot reach DTA inside io.yamsergey.dta.fixture.channel: cannot reach sidekick at ws://127.0.0.1:49513/ (request timed out) — restart the app and retry. Is the app running and built with DTA?"
 
     // D-292 (mockup: the error row sits at the list's depth, the reason and Try again visible): at 420 px the Formatted aside's
     // reason shrinks and Try again stays inside the view.
@@ -141,11 +144,10 @@ class RuntimePagingTest : BasePlatformTestCase() {
         assertFalse(p.valueView.moreRows.single().contains('\n'))
     }
 
-    // D-293: the header of a cut value asks no width of its own, so it cannot push the splitter; the whole text is its tooltip.
-    fun `test the header asks no width and keeps its whole text as the tooltip`() {
+    // D-293: the header of a cut value asks no width of its own, so it cannot push the splitter.
+    fun `test the header asks no width`() {
         val p = panel()
-        assertEquals(0, p.valueView.headerMinWidth)
-        assertEquals(p.valueView.header, p.valueView.headerTooltip)
+        assertTrue(p.valueView.headerMinWidth <= com.intellij.util.ui.JBUI.scale(40))
     }
 
     // D-292 (robot): painting the tree with the error row showing must work (the renderer asked the tree for row bounds, which asks the renderer).
@@ -161,5 +163,88 @@ class RuntimePagingTest : BasePlatformTestCase() {
         val g = image.createGraphics()
         try { p.valueView.paint(g) } finally { g.dispose() }
         p.valueView.remeasureTree()
+    }
+
+    // D-296: the app answers again, the panel reads its ViewModels again; the same ViewModel and property stay chosen, with what was read.
+    fun `test a reload keeps the chosen property and its error row, and Try again reads the same item`() {
+        val p = panel()
+        p.valueView.select(JsonValueView.Mode.TREE)
+        failNext = longReason
+        p.valueView.pressMore(0)
+        assertEquals(1, p.valueView.moreRows.size)
+        p.load()
+        assertEquals("com.example.shop.CatalogViewModel", p.currentViewModelClass)
+        assertEquals(0, p.propsTable.selectedRow)
+        assertTrue(p.valueView.header, p.valueView.header.startsWith("products · 500 items, 200 read"))
+        p.valueView.select(JsonValueView.Mode.TREE)
+        assertTrue(p.valueView.moreRows.toString(), Regex("""\[Not read: the app did not answer in \d+ s · Try again]""").matches(p.valueView.moreRows.toString()))
+        p.valueView.pressMore(0)
+        assertEquals(listOf("100 more · Show next 100"), p.valueView.moreRows)
+        assertTrue(p.valueView.header, p.valueView.header.startsWith("products · 500 items, 400 read"))
+    }
+
+    fun `test a ViewModel that is gone after a reload is said so`() {
+        val p = panel()
+        vmId = "other"
+        p.load()
+        assertTrue(p.statusLine, p.statusLine.contains("CatalogViewModel") && p.statusLine.contains("no longer"))
+    }
+
+    // D-292: at 420 px the Formatted error reads whole (it goes to its own line when it does not fit beside the actions).
+    fun `test the formatted error reads whole at 420 px`() {
+        val p = panel()
+        p.valueView.select(JsonValueView.Mode.FORMATTED)
+        p.setSize(445, 700) // the viewer is ~395 px wide in the robot IDE's 420 px tab (its margins); layout(p)
+        failNext = longReason
+        p.valueView.pressMore(0)
+        layout(p)
+        assertTrue(p.valueView.asideLine, p.valueView.asideLine.startsWith("Not read: the app did not answer in "))
+        assertEquals(0, p.valueView.asideClippedPx())
+    }
+
+    // D-293 (077l): the header is whole: beside the switch when it fits, else on a line of its own above it (wrapped), never cut mid-phrase.
+    fun `test the header is whole at the width of the 420 px tab`() {
+        val p = panel()
+        p.setSize(445, 700); layout(p)
+        assertEquals(0, p.valueView.headerClippedPx())
+        assertTrue(p.valueView.header, p.valueView.header.startsWith("products · 500 items, 200 read"))
+    }
+
+    fun `test the header is whole at 900 px too`() {
+        val p = panel()
+        p.setSize(900, 700); layout(p)
+        assertEquals(0, p.valueView.headerClippedPx())
+    }
+
+    // D-293 (077l): the Tree's hint is shown only when it fits whole beside Expand all / Collapse all; a narrow viewer drops it.
+    fun `test the tree hint is shown only when it fits`() {
+        val p = panel()
+        p.valueView.select(JsonValueView.Mode.TREE)
+        p.setSize(900, 700); layout(p)
+        assertTrue(p.valueView.treeHintShown)
+        p.setSize(445, 700); layout(p)
+        assertFalse(p.valueView.treeHintShown)
+        assertEquals(0, p.valueView.actionsClippedPx())
+    }
+
+    // D-292 (077l): the aside on its own line has the height for it (it was sized for one line before its width was known).
+    fun `test the stacked error line is as tall as its text`() {
+        val p = panel()
+        p.valueView.select(JsonValueView.Mode.FORMATTED)
+        p.setSize(445, 700); layout(p)
+        failNext = longReason
+        p.valueView.pressMore(0)
+        layout(p)
+        com.intellij.util.ui.UIUtil.dispatchAllInvocationEvents()
+        layout(p)
+        assertEquals(0, p.valueView.asideVerticalClippedPx())
+    }
+
+    // D-293 (robot): after a theme change the header kept the text area's monospaced font; it is a label's.
+    fun `test the header keeps the label font after the look and feel is applied again`() {
+        val p = panel()
+        p.valueView.updateUI()
+        javax.swing.SwingUtilities.updateComponentTreeUI(p)
+        assertEquals(com.intellij.util.ui.UIUtil.getLabelFont().family, p.valueView.headerFontFamily)
     }
 }

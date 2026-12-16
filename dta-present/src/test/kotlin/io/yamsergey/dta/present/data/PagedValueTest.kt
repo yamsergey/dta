@@ -165,10 +165,43 @@ class PagedValueTest {
     fun `the shown cut note goes with the last page`() {
         val vm = ViewModelInfo("67c4cd9", "com.example.shop.CatalogViewModel", properties = listOf(products()))
         val rows = PropertyRows(vm)
-        assertTrue(rows.header(0).contains("shown cut"), rows.header(0))
+        assertFalse(rows.header(0).contains("shown cut"), rows.header(0))
         val paged = rows.paged(0)!!
         paged.begin(0); paged.applied(0, page(200, 400)); paged.begin(0); paged.applied(0, page(400, 500))
         assertFalse(rows.header(0).contains("shown cut"), rows.header(0))
         assertTrue(rows.header(0).startsWith("products · 500 items · stateflow"), rows.header(0))
+    }
+
+    // D-292 (077l): a slow app is worded as a timeout (the mockup's "the app did not answer in 10 s"); only a lost connection says it cannot be reached.
+    @Test
+    fun `a timeout is worded as a timeout and a lost connection as one`() {
+        val daemon = "Cannot reach DTA inside io.x: cannot reach sidekick at ws://127.0.0.1:49513/ (request timed out) — restart the app and retry. Is the app running and built with DTA?"
+        assertEquals("the app did not answer in 10 s", ReadReasons.of(daemon, seconds = 10))
+        assertEquals("the app did not answer in 10 s", ReadReasons.of("No response to 'runtime_viewmodel' within PT10S — the app may be suspended; bring it to the foreground and retry", seconds = 10))
+        assertEquals("the app did not answer in 10 s", ReadReasons.timeout(10))
+        assertTrue(ReadReasons.of("io.x is not running on emulator-5554 — launch it first; DTA works only in apps built with DTA inside.", seconds = 3).startsWith("io.x is not running"))
+        assertEquals("boom", ReadReasons.of("boom", seconds = 3))
+        assertEquals("the read failed", ReadReasons.of(null, seconds = 3))
+    }
+
+    // D-293 (077l): the header holds the counts and no sidekick note; "200 read" comes first so it survives a narrow view.
+    @Test
+    fun `the header of a cut list holds no note of the sidekick`() {
+        val vm = ViewModelInfo("67c4cd9", "com.example.shop.CatalogViewModel", properties = listOf(products()))
+        val rows = PropertyRows(vm)
+        assertEquals("products · 500 items, 200 read · stateflow · ArrayList · read-only", rows.header(0))
+    }
+
+    // D-296: what was read of a property goes with it across a reload of the ViewModels.
+    @Test
+    fun `a reload adopts the pages already read of the same property`() {
+        val old = PropertyRows(ViewModelInfo("67c4cd9", "x.C", properties = listOf(products())))
+        old.paged(0)!!.begin(0); old.paged(0)!!.failed(0, "the app did not answer in 10 s")
+        val fresh = PropertyRows(ViewModelInfo("67c4cd9", "x.C", properties = listOf(products())))
+        fresh.adopt(old)
+        assertEquals("the app did not answer in 10 s", fresh.paged(0)!!.cuts.single().error)
+        val other = PropertyRows(ViewModelInfo("zzz", "x.C", properties = listOf(products())))
+        other.adopt(old)
+        assertNull(other.paged(0)!!.cuts.single().error)
     }
 }

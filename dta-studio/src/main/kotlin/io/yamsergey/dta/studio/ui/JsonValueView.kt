@@ -22,14 +22,30 @@ import javax.swing.JPanel
 class JsonValueView(project: Project) : JPanel(BorderLayout()) {
     enum class Mode(val label: String) { FORMATTED("Formatted"), TREE("Tree"), GRAPH("Graph") }
 
-    private val title = FitLabel().apply { setCopyable(true); show(" ") }
+    private val title = WrappingText(" ", JBColor.foreground())
     private val modes = JPanel(FlowLayout(FlowLayout.RIGHT, 0, 0))
     private val actions = JPanel(FlowLayout(FlowLayout.LEFT, JBUI.scale(8), 0))
     private val content = JPanel(BorderLayout())
     private val editor = BodyEditor(project)
     private val error = JBLabel().apply { foreground = JBColor.RED }
+    /** The Tree's hint: only when it fits whole beside the actions (a narrow viewer drops it, D-293). */
+    private val treeHint = JBLabel("Right-click to copy a value or its path").apply { foreground = JBColor.GRAY }
+
+    override fun doLayout() {
+        if (treeHint.parent === actions) {
+            val gap = (actions.layout as? FlowLayout)?.hgap ?: 0
+            val others = actions.components.filter { it !== treeHint && it.isVisible }
+            val need = others.sumOf { it.preferredSize.width + gap } + treeHint.preferredSize.width + gap + JBUI.scale(16)
+            val fits = need <= width
+            if (treeHint.isVisible != fits) { treeHint.isVisible = fits; actions.revalidate() }
+        }
+        super.doLayout()
+    }
+
     /** D-270: at the right of the Copy / Expand all / Collapse all row, how much of a cut list is shown and how to read on. */
-    private val aside = JPanel(BorderLayout(JBUI.scale(4), 0)).apply { border = JBUI.Borders.empty(2, 0, 2, 12) }
+    private val aside = JPanel(BorderLayout(JBUI.scale(4), 0)).apply { border = JBUI.Borders.empty(2, 0, 2, 4) }
+    /** The actions row with the aside at its right; the aside goes to a line of its own when both do not fit (D-292). */
+    private val asideRow = JPanel()
     private var paged: io.yamsergey.dta.present.data.PagedValue? = null
     private var onRead: (Int) -> Unit = {}
 
@@ -44,16 +60,18 @@ class JsonValueView(project: Project) : JPanel(BorderLayout()) {
     private var selectedPath: String? = null
 
     init {
-        add(JPanel(BorderLayout()).apply {
+        add(JPanel().apply {
             border = JBUI.Borders.compound(JBUI.Borders.customLineBottom(JBColor.border()), JBUI.Borders.empty(4, 8, 4, 12))
-            add(title, BorderLayout.CENTER)
-            add(modes, BorderLayout.EAST)
+            // D-293: the header beside the switch when it fits in one line, else wrapped on a line of its own above it: never cut.
+            layout = HeaderLayout(title, modes)
+            add(title)
+            add(modes)
         }, BorderLayout.NORTH)
         add(JPanel(BorderLayout()).apply {
-            add(JPanel(BorderLayout()).apply {
-                add(actions.apply { border = JBUI.Borders.empty(2, 0) }, BorderLayout.WEST)
-                // D-292: the aside takes what the actions leave; its reason shrinks (ellipsis, whole text as tooltip), its action stays.
-                add(aside, BorderLayout.CENTER)
+            add(asideRow.apply {
+                layout = AsideRowLayout(actions.apply { border = JBUI.Borders.empty(2, 0) }, aside)
+                add(actions)
+                add(aside)
             }, BorderLayout.NORTH)
             add(content, BorderLayout.CENTER)
         }, BorderLayout.CENTER)
@@ -70,7 +88,7 @@ class JsonValueView(project: Project) : JPanel(BorderLayout()) {
     ) {
         this.paged = paged
         this.onRead = onRead
-        title.show(header)
+        title.text = header
         text = pretty
         this.structured = structured
         apply = onApply
@@ -87,7 +105,7 @@ class JsonValueView(project: Project) : JPanel(BorderLayout()) {
      * its open nodes and selection.
      */
     fun refresh(header: String, pretty: String) {
-        title.show(header)
+        title.text = header
         if (pretty == text) {
             tree?.refreshMore()
             renderAside()
@@ -110,10 +128,19 @@ class JsonValueView(project: Project) : JPanel(BorderLayout()) {
     internal val treeScrollY: Int get() = tree?.scrollY() ?: 0
     internal fun scrollTreeTo(y: Int) { tree?.scrollTo(y) }
 
+    /** How many px of the header's text do not show (0: whole). */
+    internal fun headerClippedPx(): Int = maxOf(0, title.preferredSize.height - title.height)
+    internal val treeHintShown: Boolean get() = treeHint.parent === actions && treeHint.isVisible
+    /** How many px of the actions row do not show (0: every action and the hint, when shown, whole). */
+    internal fun actionsClippedPx(): Int = actions.components.filter { it.isVisible }.sumOf { maxOf(0, it.preferredSize.width - it.width) }
+    /** How many px of the aside's height do not show (0: its line is as tall as its text). */
+    internal fun asideVerticalClippedPx(): Int = maxOf(0, asideRow.layout.preferredLayoutSize(asideRow).height - asideRow.height)
+    internal val headerFontFamily: String get() = title.font.family
     internal val headerMinWidth: Int get() = title.minimumSize.width
-    internal val headerTooltip: String? get() = title.toolTipText
     internal fun asideRects(): List<java.awt.Rectangle> = aside.components.filter { it.isVisible }.map { javax.swing.SwingUtilities.convertRectangle(aside, it.bounds, this) }
     internal fun moreRowRight(): Int = tree?.moreRowRight() ?: 0
+    /** How many px of the aside's label are cut (0: it reads whole). */
+    internal fun asideClippedPx(): Int = (aside.components.firstOrNull { it is FitLabel }?.let { maxOf(0, it.preferredSize.width - it.width) } ?: 0)
     internal fun remeasureTree() { tree?.remeasure() }
     internal val treeViewWidth: Int get() = tree?.viewWidth() ?: 0
 
@@ -145,12 +172,13 @@ class JsonValueView(project: Project) : JPanel(BorderLayout()) {
             val label = FitLabel().apply {
                 horizontalAlignment = javax.swing.SwingConstants.RIGHT
                 foreground = if (paged?.cuts?.firstOrNull()?.error != null) JBColor.RED else JBColor.GRAY
-                show(text + if (action != null) " ·" else "")
+                show(text)
             }
             aside.add(label, BorderLayout.CENTER)
             action?.let { aside.add(ActionLink(it) { onRead(0) }, BorderLayout.EAST) }
         }
         aside.isVisible = aside.componentCount > 0
+        asideRow.revalidate()
         aside.revalidate()
         aside.repaint()
     }
@@ -223,7 +251,7 @@ class JsonValueView(project: Project) : JPanel(BorderLayout()) {
                 selectedPath?.let(t::select)
                 actions.add(ActionLink("Expand all") { t.expandAll(true) })
                 actions.add(ActionLink("Collapse all") { t.expandAll(false) })
-                actions.add(JBLabel("Right-click to copy a value or its path").apply { foreground = JBColor.GRAY })
+                actions.add(treeHint)
                 setContent(t)
             }
             Mode.GRAPH -> {
@@ -246,5 +274,95 @@ class JsonValueView(project: Project) : JPanel(BorderLayout()) {
         }
         content.revalidate()
         content.repaint()
+    }
+}
+
+/**
+ * D-292: [actions] at the left and [aside] at the right of one row; when the aside's whole text and the actions do not fit
+ * side by side, the aside takes its own row below (right aligned), so a reason is not cut at a narrow width.
+ */
+private class AsideRowLayout(private val actions: java.awt.Component, private val aside: java.awt.Component) : java.awt.LayoutManager {
+    override fun addLayoutComponent(name: String?, comp: java.awt.Component?) {}
+    override fun removeLayoutComponent(comp: java.awt.Component?) {}
+
+    private fun room(parent: java.awt.Container) = parent.width - parent.insets.left - parent.insets.right
+
+    private fun stacked(parent: java.awt.Container): Boolean {
+        val w = room(parent)
+        return aside.isVisible && w > 0 && actions.preferredSize.width + aside.preferredSize.width > w
+    }
+
+    override fun preferredLayoutSize(parent: java.awt.Container): java.awt.Dimension {
+        val a = actions.preferredSize
+        val n = if (aside.isVisible) aside.preferredSize else java.awt.Dimension()
+        return if (stacked(parent)) java.awt.Dimension(maxOf(a.width, 0), a.height + n.height) else java.awt.Dimension(a.width + n.width, maxOf(a.height, n.height))
+    }
+
+    override fun minimumLayoutSize(parent: java.awt.Container) = java.awt.Dimension(0, preferredLayoutSize(parent).height)
+
+    override fun layoutContainer(parent: java.awt.Container) {
+        val w = room(parent)
+        val x = parent.insets.left
+        val a = actions.preferredSize
+        val n = aside.preferredSize
+        if (!aside.isVisible) { actions.setBounds(x, 0, minOf(a.width, w), a.height); return }
+        if (a.width + n.width <= w) {
+            val h = maxOf(a.height, n.height)
+            actions.setBounds(x, 0, a.width, h)
+            aside.setBounds(x + w - n.width, 0, n.width, h)
+        } else {
+            actions.setBounds(x, 0, minOf(a.width, w), a.height)
+            aside.setBounds(x, a.height, w, n.height)
+            // The row was sized before its width was known (one line): size it again for two.
+            if (parent.height < a.height + n.height + parent.insets.top + parent.insets.bottom) javax.swing.SwingUtilities.invokeLater { parent.revalidate() }
+        }
+    }
+}
+
+/**
+ * D-293: [title] at the left of [modes] when its text fits one line beside them; else [title] wrapped over the full width and
+ * [modes] on a line below it, right aligned. The header is never cut mid-phrase, and it asks no width of its own.
+ */
+private class HeaderLayout(private val title: javax.swing.JComponent, private val modes: java.awt.Component) : java.awt.LayoutManager {
+    override fun addLayoutComponent(name: String?, comp: java.awt.Component?) {}
+    override fun removeLayoutComponent(comp: java.awt.Component?) {}
+
+    private fun room(parent: java.awt.Container) = parent.width - parent.insets.left - parent.insets.right
+
+    private fun oneLine(parent: java.awt.Container): Boolean {
+        val w = room(parent)
+        if (w <= 0) return true
+        val text = (title as? javax.swing.text.JTextComponent)?.text.orEmpty()
+        val needed = title.getFontMetrics(title.font).stringWidth(text) + JBUI.scale(8)
+        return needed + modes.preferredSize.width <= w
+    }
+
+    private fun titleHeight(width: Int): Int {
+        title.setSize(maxOf(width, 1), Short.MAX_VALUE.toInt())
+        return title.preferredSize.height
+    }
+
+    override fun preferredLayoutSize(parent: java.awt.Container): java.awt.Dimension {
+        val w = room(parent)
+        val m = modes.preferredSize
+        return if (oneLine(parent)) java.awt.Dimension(JBUI.scale(40) + m.width, maxOf(m.height, titleHeight(w - m.width)))
+        else java.awt.Dimension(JBUI.scale(40), titleHeight(w) + m.height)
+    }
+
+    override fun minimumLayoutSize(parent: java.awt.Container) = java.awt.Dimension(JBUI.scale(40), preferredLayoutSize(parent).height)
+
+    override fun layoutContainer(parent: java.awt.Container) {
+        val x = parent.insets.left
+        val w = room(parent)
+        val m = modes.preferredSize
+        if (oneLine(parent)) {
+            val h = maxOf(m.height, titleHeight(w - m.width))
+            title.setBounds(x, (h - title.preferredSize.height) / 2, w - m.width, title.preferredSize.height)
+            modes.setBounds(x + w - m.width, (h - m.height) / 2, m.width, m.height)
+        } else {
+            val th = titleHeight(w)
+            title.setBounds(x, 0, w, th)
+            modes.setBounds(x + maxOf(0, w - m.width), th, minOf(m.width, w), m.height)
+        }
     }
 }
