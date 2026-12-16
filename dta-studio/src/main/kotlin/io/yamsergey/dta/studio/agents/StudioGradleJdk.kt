@@ -1,6 +1,7 @@
 package io.yamsergey.dta.studio.agents
 
-import com.intellij.openapi.application.ReadAction
+import com.intellij.openapi.application.ApplicationManager
+import com.intellij.openapi.util.Computable
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.project.ProjectManager
 import io.yamsergey.dta.run.JdkHost
@@ -17,7 +18,7 @@ import java.io.File
 object StudioGradleJdk : JdkHost {
     override fun gradleJdk(project: File): File? {
         val open = openProject(project, ProjectManager.getInstance().openProjects.toList()) ?: return null
-        return ReadAction.compute<File?, RuntimeException> { jdkOf(open, project) }
+        return ApplicationManager.getApplication().runReadAction(Computable { jdkOf(open, project) })
     }
 
     private fun openProject(folder: File, open: List<Project>): Project? =
