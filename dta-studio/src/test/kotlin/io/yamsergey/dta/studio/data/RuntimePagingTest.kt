@@ -239,4 +239,12 @@ class RuntimePagingTest : BasePlatformTestCase() {
         layout(p)
         assertEquals(0, p.valueView.asideVerticalClippedPx())
     }
+
+    // D-293 (robot): after a theme change the header kept the text area's monospaced font; it is a label's.
+    fun `test the header keeps the label font after the look and feel is applied again`() {
+        val p = panel()
+        p.valueView.updateUI()
+        javax.swing.SwingUtilities.updateComponentTreeUI(p)
+        assertEquals(com.intellij.util.ui.UIUtil.getLabelFont().family, p.valueView.headerFontFamily)
+    }
 }
