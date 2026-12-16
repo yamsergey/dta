@@ -327,7 +327,10 @@ class OperationDispatcher(
         },
         "runtime.back" to { c -> rt(c, "runtime_back", io.yamsergey.dta.protocol.data.DataWriteResult.serializer()) },
         "runtime.viewmodels" to { c -> viewModels(c) },
-        "runtime.viewmodel" to { c -> rtMasked(c, "runtime_viewmodel", io.yamsergey.dta.protocol.data.ViewModelPart.serializer(), io.yamsergey.dta.protocol.data.ValueRedaction::viewModelPart) },
+        "runtime.viewmodel" to { c ->
+            // D-290: the form the call named (not the connection's default) says whether an opened ViewModel's properties come with their values.
+            rtMasked(c, "runtime_viewmodel", io.yamsergey.dta.protocol.data.ViewModelPart.serializer(), io.yamsergey.dta.protocol.data.ValueRedaction::viewModelPart, JsonObject(c.forward() + (c.params["form"]?.let { mapOf("form" to it) } ?: emptyMap())))
+        },
         "runtime.vm.set" to { c -> rt(c, "runtime_vm_set", io.yamsergey.dta.protocol.data.DataWriteResult.serializer()) },
         "runtime.saved.set" to { c -> rt(c, "runtime_saved_set", io.yamsergey.dta.protocol.data.DataWriteResult.serializer()) },
         "runtime.memory" to { c -> rt(c, "runtime_memory", io.yamsergey.dta.protocol.data.MemoryState.serializer()) },
@@ -1144,8 +1147,8 @@ class OperationDispatcher(
         JsonObject((answer as JsonObject) + ("redaction" to DtaJson.encodeToJsonElement(io.yamsergey.dta.protocol.network.RedactionInfo.serializer(), info)))
 
     /** 077 F1: a runtime read whose values are masked for agents (the plugin's connection reads them as they are). */
-    private suspend fun <T> rtMasked(c: Call, method: String, s: KSerializer<T>, mask: (T) -> Pair<T, io.yamsergey.dta.protocol.network.RedactionInfo>): JsonElement {
-        val value = ops.data(c.device, c.app).runtime(method, s, c.forward())
+    private suspend fun <T> rtMasked(c: Call, method: String, s: KSerializer<T>, mask: (T) -> Pair<T, io.yamsergey.dta.protocol.network.RedactionInfo>, params: JsonObject = c.forward()): JsonElement {
+        val value = ops.data(c.device, c.app).runtime(method, s, params)
         if (!c.redact) return encode(s, value)
         val (masked, info) = mask(value)
         return withRedaction(encode(s, masked), info)

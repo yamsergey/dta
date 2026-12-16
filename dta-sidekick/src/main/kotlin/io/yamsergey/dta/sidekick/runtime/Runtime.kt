@@ -221,12 +221,13 @@ internal class Runtime(private val context: Context) {
      * Feature 077 (R8): a ViewModel, or one of its properties or what is inside, opened by [part] (`<vmId>/<name>/…`), detailed.
      * The saved state is the part `<vmId>/savedState` unless a property is named so.
      */
-    fun viewModel(part: String, depth: Int, offset: Int, limit: Int?): ViewModelPart {
+    fun viewModel(part: String, depth: Int, offset: Int, limit: Int?, detailed: Boolean = false): ViewModelPart {
         val names = ValueParts.split(part)
         val vmId = names.first()
         val vm = viewModel(vmId)
         if (names.size == 1) {
-            val (props, saved) = properties(vm, vmId, vmId)
+            // D-290: a ViewModel opened as detailed gives each property's value, with what is cut named (omitted, how); concise gives a line and a part.
+            val (props, saved) = properties(vm, if (detailed) null else vmId, vmId)
             val (keys, owners) = owners()
             val children = props + listOfNotNull(saved?.let {
                 PropertyInfo("savedState", "savedstate", "SavedStateHandle", null, false, name = "savedState", short = "SavedStateHandle (${it.size})", part = "$vmId/savedState")

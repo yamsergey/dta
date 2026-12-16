@@ -21,8 +21,10 @@ class ViewModelPagingFitTest {
     /** One such ViewModel alone is over the detailed budget (200 products of 400 characters). */
     private val wide = "q".repeat(400)
 
+    private lateinit var sidekick: FakeSidekick
+
     private val fake = FakeOperations().also { f ->
-        f.sidekick = FakeSidekick { method, p ->
+        sidekick = FakeSidekick { method, p ->
             when (method) {
                 "runtime_viewmodels" -> Json.parseToJsonElement(
                     """{"viewModels":[${(1..5).joinToString(",") { v ->
@@ -47,6 +49,7 @@ class ViewModelPagingFitTest {
                 else -> error(method)
             }
         }
+        f.sidekick = sidekick
     }
     private val dispatcher = OperationDispatcher(fake, Selector(fake::devices, fake::apps), agents = AgentSettings.inMemory(false))
 
@@ -96,5 +99,14 @@ class ViewModelPagingFitTest {
         fun how(kind: ClientKind) = call("runtime.viewmodel", kind, "part" to "vm2", "form" to "detailed")["children"]!!.jsonArray[0].jsonObject["how"]!!.jsonPrimitive.content
         assertEquals("dta runtime viewmodel vm2/products --offset 200 --limit 200 reads the next page of products (300 left)", how(ClientKind.CLI))
         assertEquals("runtime_viewmodel part=vm2/products offset=200 limit=200 reads the next page of products (300 left)", how(ClientKind.MCP))
+    }
+
+    /** D-290: an opened ViewModel is asked detailed only when the call said so; its properties then come with their values and what is cut. */
+    @Test
+    fun `an opened ViewModel is read detailed when the call names the form, concise otherwise`() {
+        call("runtime.viewmodel", ClientKind.MCP, "part" to "vm2", "form" to "detailed")
+        assertEquals("detailed", sidekick.requests.last().second["form"]!!.jsonPrimitive.content)
+        call("runtime.viewmodel", ClientKind.MCP, "part" to "vm2")
+        assertEquals(null, sidekick.requests.last().second["form"], "no form named: the sidekick's own (concise) listing")
     }
 }
