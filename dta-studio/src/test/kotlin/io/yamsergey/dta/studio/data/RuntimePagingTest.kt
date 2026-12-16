@@ -147,4 +147,18 @@ class RuntimePagingTest : BasePlatformTestCase() {
         assertEquals(0, p.valueView.headerMinWidth)
         assertEquals(p.valueView.header, p.valueView.headerTooltip)
     }
+
+    // D-292 (robot): painting the tree with the error row showing must work (the renderer asked the tree for row bounds, which asks the renderer).
+    fun `test the tree paints with the error row showing`() {
+        val p = panel()
+        p.valueView.select(JsonValueView.Mode.TREE)
+        p.setSize(420, 700); layout(p)
+        p.valueView.scrollTreeTo(100000)
+        failNext = longReason
+        p.valueView.pressMore(0)
+        layout(p)
+        val image = java.awt.image.BufferedImage(420, 700, java.awt.image.BufferedImage.TYPE_INT_RGB)
+        val g = image.createGraphics()
+        try { p.valueView.paint(g) } finally { g.dispose() }
+    }
 }
