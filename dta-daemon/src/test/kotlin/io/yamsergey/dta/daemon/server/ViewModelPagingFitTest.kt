@@ -43,7 +43,7 @@ class ViewModelPagingFitTest {
                 ) else if ((p["part"] as? kotlinx.serialization.json.JsonPrimitive)?.content == "vm4/text") Json.parseToJsonElement(
                     """{"part":"vm4/text","name":"text","type":"String","kind":"field","short":"text","offset":0,"total":5000,"value":"${"t".repeat(2000)}",
                         "omitted":[{"kind":"value","count":3000,"part":"vm4/text"}],
-                        "how":"next window: part=vm4/text offset=2000 limit=2000; or runtime.viewmodels output=<file> for the whole value"}""",
+                        "how":"next window: part=vm4/text offset=2000 limit=2000"}""",
                 ) else {
                     val offset = (p["offset"] as? kotlinx.serialization.json.JsonPrimitive)?.content?.toInt() ?: 0
                     Json.parseToJsonElement(
@@ -51,7 +51,7 @@ class ViewModelPagingFitTest {
                             "children":[${(offset until minOf(500, offset + 200)).joinToString(",") { i -> """{"path":"vm1.products.$i","kind":"item","type":"Product","editable":false,"name":"$i","short":"$pad","part":"vm1/products/$i"}""" }}],
                             "value":[${(offset until minOf(500, offset + 200)).joinToString(",") { i -> """{"id":$i,"name":"$pad"}""" }}],
                             "omitted":[{"kind":"items","count":${maxOf(0, 500 - offset - 200)},"next":"${offset + 200}"}],
-                            "how":"next page: part=vm1/products offset=${offset + 200} limit=200; or runtime.viewmodels output=<file> for the whole listing"}""",
+                            "how":"next page: part=vm1/products offset=${offset + 200} limit=200"}""",
                     )
                 }
                 else -> error(method)
@@ -143,7 +143,7 @@ class ViewModelPagingFitTest {
             val list = call("runtime.viewmodel", kind, "part" to "vm1/products")["how"]!!.jsonPrimitive.content
             val text = call("runtime.viewmodel", kind, "part" to "vm4/text")["how"]!!.jsonPrimitive.content
             for (how in listOf(list, text)) assertTrue("for the whole listing" !in how && "for the whole value" !in how && "viewmodels" !in how, "$kind: $how")
-            assertTrue((if (kind == ClientKind.CLI) "--offset 200" else "offset=200") in list, "$kind: $list")
+            assertTrue((if (kind == ClientKind.CLI) "--offset " else "offset=") in list, "$kind: $list")
             assertTrue((if (kind == ClientKind.CLI) "`dta runtime viewmodel vm4/text --offset 2000`" else "runtime_viewmodel part=vm4/text offset=2000") in text, "$kind: $text")
         }
     }

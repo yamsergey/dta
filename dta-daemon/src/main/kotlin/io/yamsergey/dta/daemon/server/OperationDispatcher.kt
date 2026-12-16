@@ -426,7 +426,6 @@ class OperationDispatcher(
         return if (cut === r) r else toldFor(cut, c)
     }
 
-    /** D-270: how to read on a cut list in a property of an opened ViewModel, in the syntax of the connection that asked. */
     /**
      * D-305: the app words how to read an opened part on in the agent's syntax (it does not know who asked). The daemon words it from
      * the structured statement, `omitted` and the part, in the syntax of the caller.
@@ -440,10 +439,10 @@ class OperationDispatcher(
         fun read(next: Int) = s.command("runtime.viewmodel", *listOfNotNull("part" to part, "offset" to next.toString(), limit?.let { "limit" to it }).toTypedArray())
         val text = omitted.firstNotNullOfOrNull { o ->
             when (o.kind) {
-                io.yamsergey.dta.protocol.answers.OmittedItem.ITEMS -> o.next?.toIntOrNull()?.let { "next page: ${read(it)}; or ${s.command("runtime.viewmodels", "output" to "<file>")} for the whole listing" }
+                io.yamsergey.dta.protocol.answers.OmittedItem.ITEMS -> o.next?.toIntOrNull()?.let { "next page: ${read(it)}" }
                 io.yamsergey.dta.protocol.answers.OmittedItem.VALUE -> {
                     val shown = (a["value"] as? JsonPrimitive)?.takeIf { it.isString }?.content?.length ?: return@firstNotNullOfOrNull null
-                    "next window: ${read(((a["offset"] as? JsonPrimitive)?.content?.toIntOrNull() ?: 0) + shown)}; or ${s.command("runtime.viewmodels", "output" to "<file>")} for the whole value"
+                    "next window: ${read(((a["offset"] as? JsonPrimitive)?.content?.toIntOrNull() ?: 0) + shown)}"
                 }
                 else -> null
             }
@@ -451,6 +450,7 @@ class OperationDispatcher(
         return JsonObject(a + ("how" to JsonPrimitive(text)))
     }
 
+    /** D-270: how to read on a cut list in a property of an opened ViewModel, in the syntax of the connection that asked. */
     private fun toldFor(a0: JsonObject, c: Call): JsonObject {
         val a = partHow(a0, c)
         fun told(ch: JsonElement): JsonElement {
