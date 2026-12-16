@@ -7,14 +7,14 @@ import kotlin.test.assertEquals
 class SequenceEmptyTextTest {
     @Test
     fun `an error says its line alone`() {
-        assertEquals("", SequenceEmptyText.of(app = "x.y", pageTotal = null, startMs = null, sequenceError = "the DTA daemon stopped: stopped by a client (cli)"))
+        assertEquals("", SequenceEmptyText.of(app = "x.y", pageTotal = null, startMs = null, errorSaid = true))
     }
 
     @Test
     fun `without an error the empty states read as before`() {
-        assertEquals("Choose an app with DTA inside.", SequenceEmptyText.of(null, null, null, null))
-        assertEquals("Nothing matches this filter.", SequenceEmptyText.of("x.y", 5, null, null))
-        assertEquals("Nothing since the view started.", SequenceEmptyText.of("x.y", 0, 1L, null))
-        assertEquals("Nothing recorded yet: use the app.", SequenceEmptyText.of("x.y", 0, null, null))
+        assertEquals("Choose an app with DTA inside.", SequenceEmptyText.of(null, null, null, false))
+        assertEquals("Nothing matches this filter.", SequenceEmptyText.of("x.y", 5, null, false))
+        assertEquals("Nothing since the view started.", SequenceEmptyText.of("x.y", 0, 1L, false))
+        assertEquals("Nothing recorded yet: use the app.", SequenceEmptyText.of("x.y", 0, null, false))
     }
 }
