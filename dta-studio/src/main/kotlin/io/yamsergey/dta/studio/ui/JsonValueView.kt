@@ -116,6 +116,8 @@ class JsonValueView(project: Project) : JPanel(BorderLayout()) {
 
     /** How many px of the header's text do not show (0: whole). */
     internal fun headerClippedPx(): Int = maxOf(0, title.preferredSize.height - title.height)
+    internal val treeHintShown: Boolean get() = true
+    internal fun actionsClippedPx(): Int = -1
     internal val headerMinWidth: Int get() = title.minimumSize.width
     internal fun asideRects(): List<java.awt.Rectangle> = aside.components.filter { it.isVisible }.map { javax.swing.SwingUtilities.convertRectangle(aside, it.bounds, this) }
     internal fun moreRowRight(): Int = tree?.moreRowRight() ?: 0

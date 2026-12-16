@@ -215,4 +215,15 @@ class RuntimePagingTest : BasePlatformTestCase() {
         p.setSize(900, 700); layout(p)
         assertEquals(0, p.valueView.headerClippedPx())
     }
+
+    // D-293 (077l): the Tree's hint is shown only when it fits whole beside Expand all / Collapse all; a narrow viewer drops it.
+    fun `test the tree hint is shown only when it fits`() {
+        val p = panel()
+        p.valueView.select(JsonValueView.Mode.TREE)
+        p.setSize(900, 700); layout(p)
+        assertTrue(p.valueView.treeHintShown)
+        p.setSize(445, 700); layout(p)
+        assertFalse(p.valueView.treeHintShown)
+        assertEquals(0, p.valueView.actionsClippedPx())
+    }
 }
