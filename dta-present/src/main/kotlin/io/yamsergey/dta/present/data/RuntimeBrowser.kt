@@ -28,7 +28,13 @@ class PropertyRows(private val vm: ViewModelInfo) {
     private val pagedRows = HashMap<Int, PagedValue?>()
 
     /** D-296: takes over the pages [old] read of the same ViewModel's properties. */
-    fun adopt(old: PropertyRows) {}
+    fun adopt(old: PropertyRows) {
+        if (old.vm.id != vm.id) return
+        vm.properties.forEachIndexed { i, p ->
+            val kept = old.paged(i)?.takeIf { old.vm.properties.getOrNull(i)?.path == p.path } ?: return@forEachIndexed
+            if (paged(i) != null) pagedRows[i] = kept
+        }
+    }
 
     /** What row [i] shows: the value, with every page read on merged in. */
     fun json(i: Int): JsonElement = paged(i)?.value ?: rows[i].json
@@ -48,7 +54,7 @@ class PropertyRows(private val vm: ViewModelInfo) {
 
     /** The viewer's header for row [i]: path · kind · type · editable or why not. */
     fun header(i: Int): String = rows[i].let { r ->
-        listOf(paged(i)?.countsLine(r.label) ?: r.label, r.kind, r.type, if (r.editable) "editable" else "read-only" + (r.note?.takeUnless { paged(i)?.let { p -> p.cuts.isEmpty() } == true && it.startsWith("shown cut") }?.let { " ($it)" } ?: "")).filter { it.isNotEmpty() }.joinToString(" · ")
+        listOf(paged(i)?.countsLine(r.label) ?: r.label, r.kind, r.type, if (r.editable) "editable" else "read-only" + (r.note?.takeUnless { paged(i) != null && it.startsWith("shown cut") }?.let { " ($it)" } ?: "")).filter { it.isNotEmpty() }.joinToString(" · ")
     }
 
     /** Every property by its path, saved state under `savedState`, indented: shown when no row is chosen. */

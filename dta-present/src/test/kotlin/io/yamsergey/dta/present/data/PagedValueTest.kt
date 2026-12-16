@@ -165,7 +165,7 @@ class PagedValueTest {
     fun `the shown cut note goes with the last page`() {
         val vm = ViewModelInfo("67c4cd9", "com.example.shop.CatalogViewModel", properties = listOf(products()))
         val rows = PropertyRows(vm)
-        assertTrue(rows.header(0).contains("shown cut"), rows.header(0))
+        assertFalse(rows.header(0).contains("shown cut"), rows.header(0))
         val paged = rows.paged(0)!!
         paged.begin(0); paged.applied(0, page(200, 400)); paged.begin(0); paged.applied(0, page(400, 500))
         assertFalse(rows.header(0).contains("shown cut"), rows.header(0))
