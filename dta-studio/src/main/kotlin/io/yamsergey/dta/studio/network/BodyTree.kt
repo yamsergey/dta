@@ -49,7 +49,7 @@ class BodyTree(
     private val tree = Tree(DefaultTreeModel(build(root).also { addMoreRows(it) })).apply {
         isRootVisible = true
         showsRootHandles = true
-        cellRenderer = Renderer({ row -> paged?.cuts?.firstOrNull { it.segments == row.segments } }) { r -> this.visibleRect.width - (this.getRowBounds(r)?.x ?: 0) }
+        cellRenderer = Renderer({ row -> paged?.cuts?.firstOrNull { it.segments == row.segments } }) { node -> this.visibleRect.width - indentOf(this, node) }
     }
     private val scroll = JBScrollPane(tree)
     private var quiet = false
@@ -172,7 +172,7 @@ class BodyTree(
         node.children.forEach { t.add(build(it)) }
     }
 
-    private class Renderer(private val cutOf: (MoreRow) -> io.yamsergey.dta.present.data.PagedValue.Cut?, private val roomOf: (Int) -> Int = { Int.MAX_VALUE }) : ColoredTreeCellRenderer() {
+    private class Renderer(private val cutOf: (MoreRow) -> io.yamsergey.dta.present.data.PagedValue.Cut?, private val roomOf: (DefaultMutableTreeNode) -> Int = { Int.MAX_VALUE }) : ColoredTreeCellRenderer() {
         override fun customizeCellRenderer(tree: JTree, value: Any?, selected: Boolean, expanded: Boolean, leaf: Boolean, row: Int, hasFocus: Boolean) {
             ((value as? DefaultMutableTreeNode)?.userObject as? MoreRow)?.let { m ->
                 val cut = cutOf(m) ?: return
@@ -182,7 +182,7 @@ class BodyTree(
                         // D-292: the reason shrinks to what the view leaves, so "Try again" stays visible.
                         val metrics = tree.getFontMetrics(tree.font)
                         val tail = " · ${cut.errorAction}"
-                        val room = (roomOf(row) - metrics.stringWidth(tail) - JBUI.scale(40)).coerceAtLeast(JBUI.scale(60))
+                        val room = (roomOf(value as DefaultMutableTreeNode) - metrics.stringWidth(tail) - JBUI.scale(40)).coerceAtLeast(JBUI.scale(60))
                         var text = cut.errorText
                         if (metrics.stringWidth(text) > room) { while (text.length > 1 && metrics.stringWidth("$text…") > room) text = text.dropLast(1); text += "…" }
                         append(text, SimpleTextAttributes.ERROR_ATTRIBUTES); append(" · ", SimpleTextAttributes.GRAYED_ATTRIBUTES); append(cut.errorAction, SimpleTextAttributes.LINK_ATTRIBUTES)
@@ -204,6 +204,16 @@ class BodyTree(
     }
 
     companion object {
+        /**
+         * How far in a node's row starts: its depth times the tree's indent. Never asks the tree for row bounds: those ask the renderer, which
+         * is what asks here (a StackOverflowError that blanked the panel, seen in the robot IDE).
+         */
+        private fun indentOf(tree: JTree, node: DefaultMutableTreeNode): Int {
+            val ui = tree.ui as? javax.swing.plaf.basic.BasicTreeUI
+            val step = (ui?.leftChildIndent ?: JBUI.scale(7)) + (ui?.rightChildIndent ?: JBUI.scale(11))
+            return node.level * step
+        }
+
         /** A "more" row as text: what it says and its action. */
         fun rowText(cut: io.yamsergey.dta.present.data.PagedValue.Cut): String = when {
             cut.loading -> cut.loadingText
