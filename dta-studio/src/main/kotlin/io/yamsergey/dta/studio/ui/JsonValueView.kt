@@ -28,6 +28,20 @@ class JsonValueView(project: Project) : JPanel(BorderLayout()) {
     private val content = JPanel(BorderLayout())
     private val editor = BodyEditor(project)
     private val error = JBLabel().apply { foreground = JBColor.RED }
+    /** The Tree's hint: only when it fits whole beside the actions (a narrow viewer drops it, D-293). */
+    private val treeHint = JBLabel("Right-click to copy a value or its path").apply { foreground = JBColor.GRAY }
+
+    override fun doLayout() {
+        if (treeHint.parent === actions) {
+            val gap = (actions.layout as? FlowLayout)?.hgap ?: 0
+            val others = actions.components.filter { it !== treeHint && it.isVisible }
+            val need = others.sumOf { it.preferredSize.width + gap } + treeHint.preferredSize.width + gap + JBUI.scale(16)
+            val fits = need <= width
+            if (treeHint.isVisible != fits) { treeHint.isVisible = fits; actions.revalidate() }
+        }
+        super.doLayout()
+    }
+
     /** D-270: at the right of the Copy / Expand all / Collapse all row, how much of a cut list is shown and how to read on. */
     private val aside = JPanel(BorderLayout(JBUI.scale(4), 0)).apply { border = JBUI.Borders.empty(2, 0, 2, 4) }
     /** The actions row with the aside at its right; the aside goes to a line of its own when both do not fit (D-292). */
@@ -116,8 +130,9 @@ class JsonValueView(project: Project) : JPanel(BorderLayout()) {
 
     /** How many px of the header's text do not show (0: whole). */
     internal fun headerClippedPx(): Int = maxOf(0, title.preferredSize.height - title.height)
-    internal val treeHintShown: Boolean get() = true
-    internal fun actionsClippedPx(): Int = -1
+    internal val treeHintShown: Boolean get() = treeHint.parent === actions && treeHint.isVisible
+    /** How many px of the actions row do not show (0: every action and the hint, when shown, whole). */
+    internal fun actionsClippedPx(): Int = actions.components.filter { it.isVisible }.sumOf { maxOf(0, it.preferredSize.width - it.width) }
     internal val headerMinWidth: Int get() = title.minimumSize.width
     internal fun asideRects(): List<java.awt.Rectangle> = aside.components.filter { it.isVisible }.map { javax.swing.SwingUtilities.convertRectangle(aside, it.bounds, this) }
     internal fun moreRowRight(): Int = tree?.moreRowRight() ?: 0
@@ -233,7 +248,7 @@ class JsonValueView(project: Project) : JPanel(BorderLayout()) {
                 selectedPath?.let(t::select)
                 actions.add(ActionLink("Expand all") { t.expandAll(true) })
                 actions.add(ActionLink("Collapse all") { t.expandAll(false) })
-                actions.add(JBLabel("Right-click to copy a value or its path").apply { foreground = JBColor.GRAY })
+                actions.add(treeHint)
                 setContent(t)
             }
             Mode.GRAPH -> {
