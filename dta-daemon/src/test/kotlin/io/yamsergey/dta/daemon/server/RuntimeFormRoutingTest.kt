@@ -68,7 +68,7 @@ class RuntimeFormRoutingTest {
         }
         val d = OperationDispatcher(cutFake, Selector(cutFake::devices, cutFake::apps), agents = AgentSettings.inMemory(false))
         fun how(kind: ClientKind) = runBlocking { d.dispatch("runtime.viewmodels", JsonObject(emptyMap()), kind).result.jsonObject }["viewModels"]!!.let { (it as kotlinx.serialization.json.JsonArray)[0].jsonObject["properties"]!!.let { p -> (p as kotlinx.serialization.json.JsonArray)[0].jsonObject["how"]!!.jsonPrimitive.content } }
-        assertEquals("dta runtime viewmodel vm1/products --offset 200 --limit 200 reads the next page of products (300 left)", how(ClientKind.CLI))
+        assertEquals("`dta runtime viewmodel vm1/products --offset 200 --limit 200` reads the next page of products (300 left)", how(ClientKind.CLI))
         assertEquals("runtime_viewmodel part=vm1/products offset=200 limit=200 reads the next page of products (300 left)", how(ClientKind.MCP))
     }
 }

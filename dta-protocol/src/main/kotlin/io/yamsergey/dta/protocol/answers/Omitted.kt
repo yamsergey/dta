@@ -51,15 +51,15 @@ data class OmittedItem(
 data class Omitted(val omitted: List<OmittedItem>, val how: String) {
     companion object {
         /** The statement for [items]; null when nothing was left out. */
-        fun of(items: List<OmittedItem>): Omitted? {
+        fun of(items: List<OmittedItem>, syntax: Syntax = Syntax.MCP): Omitted? {
             if (items.isEmpty()) return null
             val kinds = items.map { it.kind }.toSet()
             val hows = buildList {
-                if (OmittedItem.CHILDREN in kinds) add("open a node with layout.tree node=<id>")
-                if (OmittedItem.ITEMS in kinds) add("read on with cursor=<next>")
+                if (OmittedItem.CHILDREN in kinds) add("open a node with ${syntax.command("layout.tree", "node" to "<id>")}")
+                if (OmittedItem.ITEMS in kinds) add("read on from the cursor (next) of the omitted item")
                 if (OmittedItem.GAPS in kinds) add("pause gaps are excluded by kinds without timeline/gap; add timeline/gap to kinds to read them")
-                if (OmittedItem.VALUE in kinds) add("open a value with part=<part>")
-                add("or output=<file> for the whole answer")
+                if (OmittedItem.VALUE in kinds) add("open a value by its part (the omitted item names it)")
+                add("or ${syntax.file} for the whole answer")
             }
             return Omitted(items, hows.joinToString("; "))
         }

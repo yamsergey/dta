@@ -207,7 +207,7 @@ class Timeline(
             kinds.takeIf { it.isNotEmpty() }?.let { "kinds ${it.joinToString(", ")}" },
             sources.takeIf { it.isNotEmpty() }?.let { "sources ${it.joinToString(", ")}" },
         ).joinToString(" and ")
-        return "nothing matched $what among the $scanned events read${if (since != null) " after cursor $since" else " from the start of the kept timeline"}; timeline.events without those filters lists every event"
+        return "nothing matched $what among the $scanned events read${if (since != null) " after cursor $since" else " from the start of the kept timeline"}; the same read without those filters lists every event"
     }
 
     /** The pause gaps in [scanned] up to [covered] that [kinds] leaves out, counted per cause and gap source. */

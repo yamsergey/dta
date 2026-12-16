@@ -26,6 +26,9 @@ object AnswerFit {
     /** What the call adds around the handler's answer (the selection, the masking statement): kept free in every budget (D-244). */
     const val ENVELOPE = 1024
 
+    /** How one item is opened: the operation and the parameter that takes the item's id. */
+    class Opening(val op: String, val param: String, val value: String)
+
     class Spec(
         /** Top-level keys of the lists, each an array or (a map) an object. */
         val keys: List<String>,
@@ -51,7 +54,7 @@ object AnswerFit {
         /** D-290: the first item stays even when it alone is over the budget (an answer makes progress); the rest is stated. */
         val keepFirst: Boolean = false,
         /** How one item is opened on its own (offered next to the narrowing, not as a narrowing: it stays when the call already narrowed). */
-        val opening: String? = null,
+        val opening: Opening? = null,
     ) {
         /** This spec with other words for what narrows the answer (null: none to offer). */
         fun narrowedBy(words: String?) = Spec(keys, words, keepTail, cursorParam, cursor, cursorField, byRow, beyond, beyondKind, ownFile, parallel, keepFirst, opening)
@@ -78,7 +81,7 @@ object AnswerFit {
     }
 
     /** [answer] within [budget] bytes: the longest lists cut until it fits, with `omitted` and `how` saying what is left out. */
-    fun fit(op: String, answer: JsonObject, spec: Spec, whole: Int = BUDGET): JsonObject {
+    fun fit(op: String, answer: JsonObject, spec: Spec, whole: Int = BUDGET, syntax: Syntax = Syntax.MCP): JsonObject {
         val budget = whole - ENVELOPE
         val extra = spec.beyond?.invoke(answer).orEmpty().filterValues { it > 0 }
         if (extra.isEmpty() && size(answer) <= budget) return answer
@@ -107,7 +110,7 @@ object AnswerFit {
         fun withStatement(base: JsonObject, left: Map<String, Int>, cursorBy: Map<String, String>): JsonObject {
             val rest = if (separate) extra.map { (key, n) -> Left(key, n, itemsOf(answer[key]).size + n, cursorBy[key], spec.beyondKind!!) } else emptyList()
             if (left.isEmpty() && rest.isEmpty()) return base
-            return statement(op, base, left.map { (key, n) -> Left(key, n, totals.getValue(key), cursorBy[key]) } + rest, spec)
+            return statement(op, base, left.map { (key, n) -> Left(key, n, totals.getValue(key), cursorBy[key]) } + rest, spec, syntax)
         }
 
         while (size(withStatement(cur, removed, cursors)) > budget) {
@@ -134,12 +137,12 @@ object AnswerFit {
     class Left(val key: String, val n: Int, val total: Int, val cursor: String?, val kind: String = OmittedItem.ITEMS)
 
     /** [answer] with `omitted` and `how` for what [left] names (the one place the words are). */
-    fun statement(op: String, answer: JsonObject, left: List<Left>, spec: Spec): JsonObject {
+    fun statement(op: String, answer: JsonObject, left: List<Left>, spec: Spec, syntax: Syntax = Syntax.MCP): JsonObject {
         val omitted = left.map { OmittedItem(it.kind, count = it.n, next = it.cursor, list = it.key) }
         val parts = left.map { if (it.kind == OmittedItem.MORE) "${it.n} more ${it.key} after this page" else "${it.n} of ${it.total} ${it.key}" + if (spec.keepTail) " (the oldest)" else " (the last ones)" }
         val cursor = left.firstNotNullOfOrNull { it.cursor }
-        val cursorText = if (spec.cursorParam != null && cursor != null) "call again with ${spec.cursorParam}=$cursor to read on, " else ""
-        val how = "$op left out ${parts.joinToString(", ")}: ${cursorText}${spec.narrowing?.let { "narrow it ($it), or " } ?: ""}${spec.opening?.let { "$it, or " } ?: ""}give output=<file> to write the whole answer to a file"
+        val cursorText = if (spec.cursorParam != null && cursor != null) "call again with ${syntax.flag(op, spec.cursorParam, cursor)} to read on, " else ""
+        val how = "${syntax.op(op)} left out ${parts.joinToString(", ")}: ${cursorText}${spec.narrowing?.let { "narrow it ($it), or " } ?: ""}${spec.opening?.let { "open one with ${syntax.command(it.op, it.param to it.value)}, or " } ?: ""}give ${syntax.file} to write the whole answer to a file"
         var said = (answer["how"] as? JsonPrimitive)?.takeIf { it.isString }?.content
         // D-296: a stop at the call's limit (`more`, with the cursor after the page) read on from this cut's own cursor: it starts earlier and reaches the same rest.
         val before = existing(answer).map { e ->

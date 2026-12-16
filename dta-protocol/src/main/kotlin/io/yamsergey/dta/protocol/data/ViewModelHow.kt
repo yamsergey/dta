@@ -13,7 +13,7 @@ object ViewModelHow {
     const val PAGE = 200
 
     fun text(kind: ClientKind?, omitted: List<OmittedItem>): String = omitted.joinToString("; ") { o ->
-        val read = if (kind == ClientKind.CLI) "dta runtime viewmodel ${o.part} --offset ${o.next} --limit $PAGE" else "runtime_viewmodel part=${o.part} offset=${o.next} limit=$PAGE"
+        val read = io.yamsergey.dta.protocol.answers.Syntax.of(kind).command("runtime.viewmodel", "part" to o.part!!, "offset" to o.next!!, "limit" to "$PAGE")
         "$read reads the next page of ${o.list} (${o.count} left)"
     }
 }

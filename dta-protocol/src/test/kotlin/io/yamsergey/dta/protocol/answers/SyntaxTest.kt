@@ -3,19 +3,25 @@ package io.yamsergey.dta.protocol.answers
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
-/** D-305: statements are authored in the agent's form and said in the caller's words. */
+/** D-305: a statement is worded for the surface that asked, from the catalog. */
 class SyntaxTest {
     @Test
-    fun `the agent's form is kept, the command line's is commands and flags`() {
-        val text = "open a node with layout.tree node=<id>; call again with offset=50 to read on, or output=<file> for the whole answer"
-        assertEquals(text, Syntax.MCP.words(text))
-        assertEquals("open a node with dta layout --node <id>; call again with --offset 50 to read on, or --output <file> for the whole answer", Syntax.CLI.words(text))
+    fun `an agent reads tools and name=value, the command line commands, positional arguments and flags`() {
+        assertEquals("layout_tree node=<id>", Syntax.MCP.command("layout.tree", "node" to "<id>"))
+        assertEquals("`dta layout --node <id>`", Syntax.CLI.command("layout.tree", "node" to "<id>"))
+        // the part is positional on the command line: `dta runtime viewmodel vm1/products --offset 200`
+        assertEquals("runtime_viewmodel part=vm1/products offset=200", Syntax.MCP.command("runtime.viewmodel", "part" to "vm1/products", "offset" to "200"))
+        assertEquals("`dta runtime viewmodel vm1/products --offset 200`", Syntax.CLI.command("runtime.viewmodel", "part" to "vm1/products", "offset" to "200"))
+        assertEquals("output=<file>", Syntax.MCP.file)
+        assertEquals("--output <file>", Syntax.CLI.file)
+        assertEquals("offset=2", Syntax.MCP.flag("runtime.heap.instances", "offset", "2"))
+        assertEquals("--offset 2", Syntax.CLI.flag("runtime.heap.instances", "offset", "2"))
+        assertEquals("`dta network list`", Syntax.CLI.op("network.list"))
+        assertEquals("network.list", Syntax.MCP.op("network.list"))
     }
 
     @Test
-    fun `a longer operation name is not cut by a shorter one, and words that are not parameters stay`() {
-        assertEquals("dta timeline causes left out 2 nodes; use --since 5", Syntax.CLI.words("timeline.causes left out 2 nodes; use since=5"))
-        assertEquals("a=b and x.y stay", Syntax.CLI.words("a=b and x.y stay"))
-        assertEquals("dta runtime heap fields instance <ref>".replace("instance <ref>", "--instance <ref>"), Syntax.CLI.words("runtime.heap.fields instance=<ref>"))
+    fun `the commands of a text are the backticked ones`() {
+        assertEquals(listOf("dta runtime viewmodel v1 --offset 5"), Syntax.commands("read on with `dta runtime viewmodel v1 --offset 5` or --output <file>"))
     }
 }

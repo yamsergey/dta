@@ -101,7 +101,7 @@ class ViewModelPagingFitTest {
     @Test
     fun `an opened ViewModel tells how to read on its cut list in the syntax of the connection that asked`() {
         fun how(kind: ClientKind) = call("runtime.viewmodel", kind, "part" to "vm2", "form" to "detailed")["children"]!!.jsonArray[0].jsonObject["how"]!!.jsonPrimitive.content
-        assertEquals("dta runtime viewmodel vm2/products --offset 200 --limit 200 reads the next page of products (300 left)", how(ClientKind.CLI))
+        assertEquals("`dta runtime viewmodel vm2/products --offset 200 --limit 200` reads the next page of products (300 left)", how(ClientKind.CLI))
         assertEquals("runtime_viewmodel part=vm2/products offset=200 limit=200 reads the next page of products (300 left)", how(ClientKind.MCP))
     }
 
