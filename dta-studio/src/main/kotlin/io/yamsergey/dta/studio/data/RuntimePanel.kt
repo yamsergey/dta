@@ -419,7 +419,6 @@ class RuntimePanel(
         val request = paged.begin(cutIndex)
         showing(paged)?.let { valueView.refresh(r.header(i), r.pretty(i)) }
         scope.launch {
-            val started = System.currentTimeMillis()
             val params = JsonObject(mapOf(
                 "part" to JsonPrimitive(request.part), "offset" to JsonPrimitive(request.offset), "limit" to JsonPrimitive(request.limit), "depth" to JsonPrimitive(PAGE_DEPTH),
             ))
@@ -429,8 +428,8 @@ class RuntimePanel(
                 if (at >= 0) result.fold(
                     { answer -> paged.applied(at, answer) },
                     { e ->
-                        val seconds = ((System.currentTimeMillis() - started) / 1000).coerceAtLeast(1)
-                        paged.failed(at, if (e is kotlinx.coroutines.TimeoutCancellationException) ReadReasons.timeout(READ_TIMEOUT_MS / 1000) else ReadReasons.of(e.message ?: e.javaClass.simpleName, seconds))
+                        // The row says the read's bound (10 s, the mockup's wording), whichever side gave up first.
+                        paged.failed(at, if (e is kotlinx.coroutines.TimeoutCancellationException) ReadReasons.timeout(READ_TIMEOUT_MS / 1000) else ReadReasons.of(e.message ?: e.javaClass.simpleName, READ_TIMEOUT_MS / 1000))
                     },
                 )
                 // The panel may have read its ViewModels again meanwhile: the view follows the rows it shows now.
