@@ -296,7 +296,7 @@ class RuntimePagingTest : BasePlatformTestCase() {
     fun `test the list rows carry no how text`() {
         val p = panel()
         val root = p.tree.model.root as DefaultMutableTreeNode
-        val all = root.depthFirstEnumeration().toList().joinToString("\n") { (it as DefaultMutableTreeNode).userObject.toString() }
+        val all = root.depthFirstEnumeration().toList().joinToString("\n") { (it as DefaultMutableTreeNode).userObject?.toString().orEmpty() }
         assertFalse(all, "runtime.viewmodel" in all || "part=" in all || "offset" in all)
         assertTrue(all, "CatalogViewModel" in all)
     }

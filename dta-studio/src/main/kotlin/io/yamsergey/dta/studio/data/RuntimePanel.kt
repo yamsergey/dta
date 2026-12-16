@@ -62,7 +62,10 @@ class RuntimePanel(
     private val call: suspend (String, JsonObject) -> JsonObject,
 ) : JPanel(BorderLayout()) {
     private enum class Section(val label: String) { ACTIVITIES("Activities"), NAVIGATION("Navigation"), VIEWMODELS("ViewModels"), FUNCTIONS("Functions"), MEMORY("Memory"), THREADS("Threads"), DI("Dependency injection") }
-    private data class Item(val section: Section, val label: String, val detail: String = "", val host: NavHostInfo? = null, val vm: ViewModelInfo? = null)
+    private data class Item(val section: Section, val label: String, val detail: String = "", val host: NavHostInfo? = null, val vm: ViewModelInfo? = null) {
+        /** A row reads as its label (a data class would print the whole ViewModel with the agents' how text, D-300). */
+        override fun toString() = if (detail.isEmpty()) label else "$label  $detail"
+    }
 
     /** The status line's text (what the tests read). */
     internal val statusLine: String get() = status.text
