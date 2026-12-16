@@ -226,4 +226,17 @@ class RuntimePagingTest : BasePlatformTestCase() {
         assertFalse(p.valueView.treeHintShown)
         assertEquals(0, p.valueView.actionsClippedPx())
     }
+
+    // D-292 (077l): the aside on its own line has the height for it (it was sized for one line before its width was known).
+    fun `test the stacked error line is as tall as its text`() {
+        val p = panel()
+        p.valueView.select(JsonValueView.Mode.FORMATTED)
+        p.setSize(445, 700); layout(p)
+        failNext = longReason
+        p.valueView.pressMore(0)
+        layout(p)
+        com.intellij.util.ui.UIUtil.dispatchAllInvocationEvents()
+        layout(p)
+        assertEquals(0, p.valueView.asideVerticalClippedPx())
+    }
 }

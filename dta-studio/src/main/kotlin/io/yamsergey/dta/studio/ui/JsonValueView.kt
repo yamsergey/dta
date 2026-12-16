@@ -133,6 +133,8 @@ class JsonValueView(project: Project) : JPanel(BorderLayout()) {
     internal val treeHintShown: Boolean get() = treeHint.parent === actions && treeHint.isVisible
     /** How many px of the actions row do not show (0: every action and the hint, when shown, whole). */
     internal fun actionsClippedPx(): Int = actions.components.filter { it.isVisible }.sumOf { maxOf(0, it.preferredSize.width - it.width) }
+    /** How many px of the aside's height do not show (0: its line is as tall as its text). */
+    internal fun asideVerticalClippedPx(): Int = maxOf(0, asideRow.layout.preferredLayoutSize(asideRow).height - asideRow.height)
     internal val headerMinWidth: Int get() = title.minimumSize.width
     internal fun asideRects(): List<java.awt.Rectangle> = aside.components.filter { it.isVisible }.map { javax.swing.SwingUtilities.convertRectangle(aside, it.bounds, this) }
     internal fun moreRowRight(): Int = tree?.moreRowRight() ?: 0
@@ -310,6 +312,8 @@ private class AsideRowLayout(private val actions: java.awt.Component, private va
         } else {
             actions.setBounds(x, 0, minOf(a.width, w), a.height)
             aside.setBounds(x, a.height, w, n.height)
+            // The row was sized before its width was known (one line): size it again for two.
+            if (parent.height < a.height + n.height + parent.insets.top + parent.insets.bottom) javax.swing.SwingUtilities.invokeLater { parent.revalidate() }
         }
     }
 }
