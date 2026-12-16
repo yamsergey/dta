@@ -153,4 +153,21 @@ class RuntimeTextTest {
         assertTrue("products: 500 items, 200 read" in text, text)
         kotlin.test.assertFalse("runtime.viewmodel" in text || "offset" in text || "how" in text, text)
     }
+
+    // D-303: the plugin's summary follows the pages read.
+    @Test
+    fun `the plugin's ViewModel summary follows the pages read`() {
+        val omitted = listOf(io.yamsergey.dta.protocol.answers.OmittedItem(io.yamsergey.dta.protocol.answers.OmittedItem.ITEMS, count = 300, next = "200", part = "vm1/products", list = "products"))
+        val info = io.yamsergey.dta.protocol.data.PropertyInfo("products", "field", "List", kotlinx.serialization.json.JsonArray((0 until 200).map { kotlinx.serialization.json.JsonPrimitive(it) }), false, omitted = omitted)
+        val list = io.yamsergey.dta.protocol.data.ViewModelList(listOf(io.yamsergey.dta.protocol.data.ViewModelInfo("vm1", "app.ShopViewModel", properties = listOf(info))))
+        val paged = PagedValue.of(info)!!
+        fun page(from: Int, to: Int) = ViewModelPart("vm1/products", "products", "List", "field", "[500]", value = kotlinx.serialization.json.JsonArray((from until to).map { kotlinx.serialization.json.JsonPrimitive(it) }), offset = from, total = 500)
+        paged.begin(0); paged.applied(0, page(200, 400))
+        val partly = RuntimeText.viewModels(list, forPlugin = true) { _, _ -> paged }
+        assertTrue("products: 500 items, 400 read" in partly, partly)
+        paged.begin(0); paged.applied(0, page(400, 500))
+        val whole = RuntimeText.viewModels(list, forPlugin = true) { _, _ -> paged }
+        assertTrue("products: 500 items" in whole, whole)
+        kotlin.test.assertFalse("read" in whole, whole)
+    }
 }

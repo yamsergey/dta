@@ -50,7 +50,7 @@ object RuntimeText {
         d.children.forEach { destination(it, depth + 1) }
     }
 
-    fun viewModels(l: ViewModelList, forPlugin: Boolean = false): String = buildString {
+    fun viewModels(l: ViewModelList, forPlugin: Boolean = false, pagedOf: (vmId: String, property: Int) -> PagedValue? = { _, _ -> null }): String = buildString {
         if (l.viewModels.isEmpty()) append(l.note ?: "No ViewModels alive.")
         l.viewModels.forEachIndexed { i, vm ->
             if (i > 0) append("\n\n")
