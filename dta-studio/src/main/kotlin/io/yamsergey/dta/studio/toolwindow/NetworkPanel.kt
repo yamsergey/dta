@@ -152,6 +152,8 @@ class NetworkPanel(
             "Enter saves the filters for this app as chips; with only search words Enter / Shift+Enter (F3 / Shift+F3): next / previous hit.<br>" +
             "${completionShortcut()} or Down lists every filter at the caret.</html>"
     }
+    /** The query line (what tests look at). */
+    internal val queryField: TextFieldWithCompletion get() = query
     private val hitLabel = JBLabel("").apply { foreground = com.intellij.ui.JBColor.GRAY }
     /** D-021: what is wrong with the line, under it, and which query the list keeps meanwhile. */
     private val problemText = io.yamsergey.dta.studio.ui.WrappingText("", DtaColors.of("status-server"))
