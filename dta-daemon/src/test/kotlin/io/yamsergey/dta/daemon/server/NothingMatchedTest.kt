@@ -79,6 +79,8 @@ class NothingMatchedTest {
         val mixed = note("q" to "status:404 token", "archiveScope" to "all")
         assertTrue("status=404" in mixed && "status:404" !in mixed && "1 word" in mixed && "token" !in mixed, mixed)
         assertTrue("in the whole archive" in mixed && "network.list without the query lists every entry" in mixed, mixed)
+        val part = note("q" to "qa-no-such-word-162", "archiveScope" to "version:1.2")
+        assertTrue("in the archive part version:1.2" in part && "current run" !in part, part)
         val words = note("q" to "qa-no-such-word-162")
         assertTrue("q: 1 word, not shown" in words && "qa-no-such-word-162" !in words && "in the app's current run" in words, words)
         val pattern = note("q" to "body:/qa-none-[0-9]{9}/")

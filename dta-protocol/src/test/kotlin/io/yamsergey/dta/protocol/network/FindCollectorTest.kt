@@ -86,4 +86,20 @@ class FindCollectorTest {
         assertNull(done["omitted"])
         assertNull(done["how"])
     }
+
+    /** D-301: the note names the scope the search read: an explicit archived scope is the archive (or the part), never "the app's current run". */
+    @Test
+    fun `the nothing-matched note of a search over an explicit archive scope names the archive, not the current run`() {
+        fun note(scope: HistoryScope, vararg p: Pair<String, String>): String {
+            val c = FindCollector()
+            c.take(FoundEvent("s1", FindState.DONE, scope = scope))
+            return c.nothingMatched(kotlinx.serialization.json.buildJsonObject { put("q", "zzz"); p.forEach { (k, v) -> put(k, v) } })!!
+        }
+        val all = note(HistoryScope(archive = false, entries = 0, explicit = "all"), "archiveScope" to "all")
+        assertTrue("in the whole archive" in all && "current run" !in all, all)
+        val part = note(HistoryScope(archive = false, entries = 0, explicit = "version:1.2"), "archiveScope" to "version:1.2")
+        assertTrue("archive part version:1.2" in part && "current run" !in part, part)
+        assertTrue("in the whole archive" in note(HistoryScope(archive = true, entries = 0)), "the switch on")
+        assertTrue("the app's current run" in note(HistoryScope(archive = false, entries = 0)), "the default scope")
+    }
 }

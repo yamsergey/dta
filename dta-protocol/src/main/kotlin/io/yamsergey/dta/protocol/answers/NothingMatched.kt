@@ -48,6 +48,17 @@ object NothingMatched {
 
     private fun words(line: String) = line.trim().split(Regex("\\s+")).count { it.isNotEmpty() }
 
+    /**
+     * D-301: the scope a network answer read, in words (one place, for every connection and for a streamed or a plain answer): the app's current
+     * run by default; with the archive switch, or `archiveScope` all, the whole archive; another explicit scope, that part of it.
+     */
+    fun scopeText(archive: Boolean, explicit: String?): String = when {
+        explicit == "all" -> "in the whole archive"
+        explicit != null -> "in the archive part $explicit"
+        archive -> "in the whole archive"
+        else -> "in the app's current run"
+    }
+
     /** The statement itself; null when the call named nothing. [where] says the scope searched (`in the app's current run`), [way] the way out. */
     fun note(params: JsonObject, redacted: Boolean, where: String?, way: String): String? {
         val given = asked(params, redacted)
