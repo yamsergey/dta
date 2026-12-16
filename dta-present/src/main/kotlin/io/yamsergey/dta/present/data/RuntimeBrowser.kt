@@ -36,6 +36,8 @@ class PropertyRows(private val vm: ViewModelInfo) {
         }
     }
 
+    fun wholeTotals(): List<Pair<List<String>, Int>> = emptyList()
+
     /** What row [i] shows: the value, with every page read on merged in. */
     fun json(i: Int): JsonElement = paged(i)?.value ?: rows[i].json
 

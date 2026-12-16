@@ -142,4 +142,15 @@ class RuntimeTextTest {
         )
         assertTrue("300 more items of products: $how" in text, text)
     }
+
+    // D-300 V7: the plugin says it in its words, never the agents' how text.
+    @Test
+    fun `the plugin's ViewModel summary says counts, not how to read on`() {
+        val omitted = listOf(io.yamsergey.dta.protocol.answers.OmittedItem(io.yamsergey.dta.protocol.answers.OmittedItem.ITEMS, count = 300, next = "200", part = "vm1/products", list = "products"))
+        val list = io.yamsergey.dta.protocol.data.ViewModelList(listOf(io.yamsergey.dta.protocol.data.ViewModelInfo(
+            "vm1", "app.ShopViewModel", properties = listOf(io.yamsergey.dta.protocol.data.PropertyInfo("products", "field", "List", kotlinx.serialization.json.JsonArray(emptyList()), false, omitted = omitted, how = "runtime.viewmodel part=vm1/products offset=200 limit=200 reads the next page")))))
+        val text = RuntimeText.viewModels(list, forPlugin = true)
+        assertTrue("products: 500 items, 200 read" in text, text)
+        assertFalse("runtime.viewmodel" in text || "offset" in text || "how" in text, text)
+    }
 }
