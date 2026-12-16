@@ -39,4 +39,28 @@ class ProcessGradleRunnerTest {
         delay(200)
         assertEquals(listOf("started"), lines)
     }
+
+    /** D-304: a build started from an environment with no JAVA_HOME and a PATH without java: what `gradlew` gets is what the run says. */
+    private fun printsJavaHome(inherited: Map<String, String>, env: Map<String, String>): List<String> = runBlocking {
+        val dir = project("""echo "JAVA_HOME=[${'$'}{JAVA_HOME-unset}]"; echo "PATH=${'$'}PATH"""")
+        val lines = mutableListOf<String>()
+        ProcessGradleRunner(inherited).run(dir, emptyList(), env, File(dir, "log")) { lines += it }
+        lines
+    }
+
+    @Test
+    fun `the build starts from the inherited environment only - no JAVA_HOME of the test's own, the PATH as given`() {
+        val lines = printsJavaHome(mapOf("PATH" to "/usr/bin:/bin"), emptyMap())
+        assertEquals(listOf("JAVA_HOME=[unset]", "PATH=/usr/bin:/bin"), lines)
+    }
+
+    @Test
+    fun `a JAVA_HOME of the run is the build's, over an inherited one`() {
+        assertEquals("JAVA_HOME=[/the/jdk]", printsJavaHome(mapOf("PATH" to "/bin", "JAVA_HOME" to "/inherited"), mapOf("JAVA_HOME" to "/the/jdk")).first())
+    }
+
+    @Test
+    fun `an empty value of the run takes an inherited variable off`() {
+        assertEquals("JAVA_HOME=[unset]", printsJavaHome(mapOf("PATH" to "/bin", "JAVA_HOME" to "/inherited-bad"), mapOf("JAVA_HOME" to "")).first())
+    }
 }

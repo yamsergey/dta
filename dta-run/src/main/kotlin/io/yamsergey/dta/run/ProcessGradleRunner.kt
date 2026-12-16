@@ -12,14 +12,21 @@ import kotlin.concurrent.thread
  * the log and, line by line, to the run. Cancelling the run stops Gradle (and, through the
  * wrapper, the build in the Gradle daemon); so does this process exiting.
  */
-class ProcessGradleRunner : GradleRunner {
+class ProcessGradleRunner(
+    /** The environment `gradlew` starts from; the IDE's own by default. [run]'s `env` is put over it, an empty value taking the variable off. */
+    private val inherited: Map<String, String> = System.getenv(),
+) : GradleRunner {
     override suspend fun run(project: File, args: List<String>, env: Map<String, String>, log: File, onLine: (String) -> Unit): Int {
         log.parentFile?.mkdirs()
         val process = withContext(Dispatchers.IO) {
             ProcessBuilder(listOf(File(project, "gradlew").absolutePath) + args)
                 .directory(project)
                 .redirectErrorStream(true)
-                .apply { environment().putAll(env) }
+                .apply {
+                    environment().clear()
+                    environment().putAll(inherited)
+                    env.forEach { (name, value) -> if (value.isEmpty()) environment().remove(name) else environment()[name] = value }
+                }
                 .start()
         }
         val stop = thread(start = false) { stopTree(process) }

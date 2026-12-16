@@ -47,7 +47,11 @@ class McpHttpServer(
     private val log: (String) -> Unit = {},
     /** The projects `app_run` may run without a `project` argument: the IDE's open Android projects. */
     private val projects: () -> List<java.io.File> = { emptyList() },
-    private val runApp: AppRunner = AppRunTool.real(io.yamsergey.dta.protocol.ops.ClientKind.MCP_HTTP, connect),
+    /** D-304: the JDK the IDE builds a project with (its Gradle JDK), for `app_run`'s Gradle; null: the environment's. */
+    jdkHost: io.yamsergey.dta.run.JdkHost? = null,
+    /** D-304: the Android SDK the IDE uses, for `app_run`'s Gradle when the project and the environment name none. */
+    sdkHost: io.yamsergey.dta.run.SdkHost? = null,
+    private val runApp: AppRunner = AppRunTool.real(io.yamsergey.dta.protocol.ops.ClientKind.MCP_HTTP, connect, jdkHost, sdkHost),
 ) {
     val url: String = "http://$HOST:$port$ENDPOINT"
 

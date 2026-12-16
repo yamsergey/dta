@@ -65,6 +65,8 @@ class AgentServerService : Disposable {
                     connect = { DtaApplicationService.get().connect(ClientKind.MCP_HTTP) },
                     log = log::info,
                     projects = { RunnableProjects.of(ProjectManager.getInstance().openProjects.map { it.basePath }) },
+                    jdkHost = StudioGradleJdk,
+                    sdkHost = StudioAndroidSdk,
                 ),
             )
         },
