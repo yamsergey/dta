@@ -12,6 +12,7 @@ data class RecomposerReading(val recomposers: Int, val changeSum: Long)
  */
 class ComposeChangeCounter(private val read: () -> RecomposerReading?) {
     /** True when the recomposers applied changes (or came/went) since the previous poll. */
+    @Synchronized
     fun poll(): Boolean {
         val now = read() ?: return false
         val before = last

@@ -94,26 +94,33 @@ class ScreenSignalTest {
 
     @Test
     fun `a notice never carries a time older than a change whose bit it takes`() {
-        core.lease(10_000)
         val stamp = java.util.concurrent.atomic.AtomicLong(1_000)
+        var time = 0L
+        val raced = ScreenSignalCore(clock = { time })
+        time = 1; raced.lease(1_000_000)
+        val reasons = ScreenSignalCore.Reason.entries
+        val marked = java.util.concurrent.ConcurrentHashMap<ScreenSignalCore.Reason, Long>()
         val stop = java.util.concurrent.atomic.AtomicBoolean(false)
         val marker = Thread {
-            val reasons = ScreenSignalCore.Reason.entries
             var i = 0
-            while (!stop.get()) { core.mark(reasons[i++ % reasons.size], at = stamp.incrementAndGet()) }
+            while (!stop.get()) {
+                val r = reasons[i++ % reasons.size]
+                val at = stamp.incrementAndGet()
+                raced.mark(r, at)
+                marked.merge(r, at, ::maxOf)
+            }
         }
         marker.start()
-        var worst = 0L
-        repeat(20_000) {
-            now += 600
-            val before = stamp.get()
-            val notice = core.tick() ?: return@repeat
-            // every mark made before the tick began is in this notice or an earlier one: its time is at least the stamp read before it
-            // (marks race with the tick, so the notice may carry later ones; never earlier ones than the ones it took)
-            if (notice.at < before - 2_000_000) worst = maxOf(worst, before - notice.at)
-        }
+        val notices = ArrayList<io.yamsergey.dta.protocol.layout.LayoutChanged>()
+        repeat(30_000) { time += 600; raced.tick()?.let(notices::add) }
         stop.set(true); marker.join()
-        // the invariant that matters: bits and time were taken together, so a notice's time is that of a mark of one of its bits
-        assertTrue(worst == 0L)
+        time += 600; raced.tick()?.let(notices::add)
+        // bits and time are taken together: for each reason, the latest mark is at or before the time of the last notice that carries it
+        reasons.forEach { r ->
+            val last = notices.lastOrNull { r.label in it.reasons }?.at
+            assertTrue(last != null && last >= (marked[r] ?: 0L), "${r.label}: marked ${marked[r]}, last notice with it at $last")
+        }
+        // and a notice's time is the stamp of a mark: never newer than the newest mark when it was taken
+        assertTrue(notices.all { it.at <= stamp.get() })
     }
 }

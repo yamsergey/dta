@@ -17,7 +17,6 @@ import io.yamsergey.dta.shim.ShimReflect
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
-import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Feature 057: the lease and the coalescing of "the screen changed", pure (no Android). Marks
@@ -32,7 +31,9 @@ class ScreenSignalCore(
 
     @Volatile var until = 0L
         private set
-    private val dirty = AtomicInteger(0)
+    /** D-307: the reasons marked since the last notice and the time of the latest mark, one value, so a notice takes both together. */
+    private class Marks(val bits: Int, val at: Long)
+    private val pending = java.util.concurrent.atomic.AtomicReference(Marks(0, 0L))
     @Volatile private var lastSent = Long.MIN_VALUE / 2
 
     val leased: Boolean get() = clock() < until
@@ -42,23 +43,24 @@ class ScreenSignalCore(
     fun lease(ms: Long): Boolean {
         val was = leased
         until = if (ms <= 0) 0 else clock() + ms.coerceAtMost(maxLeaseMs)
-        if (!was) dirty.set(0)
+        if (!was) pending.set(Marks(0, 0L))
         return !was && leased
     }
 
+    /** [at] is when the change happened, or, for one found by a scan, when it was seen to be there (at or before a capture's look). Cheap: one compare-and-set. */
     fun mark(reason: Reason, at: Long = clock()) {
-        if (until != 0L) dirty.getAndUpdate { it or reason.bit }
+        if (until != 0L) pending.updateAndGet { Marks(it.bits or reason.bit, maxOf(it.at, at)) }
     }
 
-    /** The notice to send now, if anything changed and the last one is old enough. */
+    /** The notice to send now, if anything changed and the last one is old enough. Its time is the latest change's, not now. */
     fun tick(): LayoutChanged? {
-        if (!leased) { dirty.set(0); return null }
+        if (!leased) { pending.set(Marks(0, 0L)); return null }
         val now = clock()
         if (now - lastSent < minGapMs) return null
-        val bits = dirty.getAndSet(0)
-        if (bits == 0) return null
+        val taken = pending.getAndSet(Marks(0, 0L))
+        if (taken.bits == 0) return null
         lastSent = now
-        return LayoutChanged(now, Reason.entries.filter { bits and it.bit != 0 }.map { it.label })
+        return LayoutChanged(taken.at, Reason.entries.filter { taken.bits and it.bit != 0 }.map { it.label })
     }
 }
 
@@ -77,6 +79,19 @@ class ScreenSignalWatch(
     private val main = Handler(Looper.getMainLooper())
     private val roots = HashMap<View, ViewTreeObserver.OnGlobalLayoutListener>()
     @Volatile private var ticker: Thread? = null
+    // D-184: Compose is "a Recomposer applied changes". One counter for the ticker and for a capture's settle (poll is synchronized).
+    private val composeChanges: ComposeChangeCounter? by lazy { if (presence.composePresent) ComposeChangeCounter(RecomposerReader::read) else null }
+
+    /**
+     * D-307: called on the main thread at the end of a capture's read, just before the device's clock is read for `lookedAtMs`: the roots and the
+     * Compose count are looked at once, so a change they only show at the next poll is already marked, stamped at or before the look. The
+     * marks stay pending (another client that has not seen the change still gets its notice).
+     */
+    fun settleBeforeLook() {
+        if (!core.leased) return
+        guard { scanRoots() }
+        if (composeChanges?.poll() == true) core.mark(ScreenSignalCore.Reason.COMPOSE)
+    }
 
     fun install(registry: MethodRegistry) {
         registry.register(ScreenSignal.METHOD) { ctx ->
@@ -94,8 +109,6 @@ class ScreenSignalWatch(
 
     private fun run() {
         main.post { guard { scanRoots() } }
-        // D-184: Compose is "a Recomposer applied changes", read here, off the main thread.
-        val composeChanges = if (presence.composePresent) ComposeChangeCounter(RecomposerReader::read) else null
         var n = 0
         while (core.leased) {
             try { Thread.sleep(TICK_MS) } catch (_: InterruptedException) { break }

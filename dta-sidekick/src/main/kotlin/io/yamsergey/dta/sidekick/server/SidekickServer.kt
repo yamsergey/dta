@@ -66,6 +66,8 @@ object SidekickServer {
         if (context != null) capabilities.register(io.yamsergey.dta.sidekick.data.DataMethods.NAME) { io.yamsergey.dta.sidekick.data.DataMethods.capability() }
         if (context != null) capabilities.register(io.yamsergey.dta.sidekick.runtime.Runtime.NAME) { io.yamsergey.dta.sidekick.runtime.RuntimeMethods.capability() }
 
+        // Feature 057: "the screen changed", only while a watcher holds the lease. D-307: a capture settles its polls before it stamps its look.
+        val screenSignal = io.yamsergey.dta.sidekick.layout.ScreenSignalWatch({ name, data -> sessions.publish(name, data) }, composePresence)
         val layoutMethod = LayoutCaptureMethod(
             presence = composePresence,
             // Feature 054: built on first use, on its own thread; a capture waits for it at most 1 s.
@@ -75,6 +77,7 @@ object SidekickServer {
             },
             appPackage = packageName,
             screenProvider = { screenMetadata(packageName) },
+            beforeLook = screenSignal::settleBeforeLook,
         )
 
         val registry = MethodRegistry().apply {
@@ -90,8 +93,7 @@ object SidekickServer {
                 val params = LayoutTreeParams.parse(ctx.params)
                 DtaJson.encodeToJsonElement(LayoutCapture.serializer(), layoutMethod.capture(params))
             }
-            // Feature 057: "the screen changed", only while a watcher holds the lease.
-            io.yamsergey.dta.sidekick.layout.ScreenSignalWatch({ name, data -> sessions.publish(name, data) }, composePresence).install(this)
+            screenSignal.install(this)
             DiagnosticMethods.install(this)
             io.yamsergey.dta.sidekick.timeline.TimelineMethods.install(this)
             // Feature 056: the app's timeline switch.

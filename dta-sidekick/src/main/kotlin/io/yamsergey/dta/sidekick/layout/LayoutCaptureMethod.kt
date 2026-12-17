@@ -41,13 +41,15 @@ class LayoutCaptureMethod(
     private val packageIndex: (waitMs: Long) -> PackageIndexHolder.State = { PackageIndexHolder.State.Failed("no app context") },
     private val appPackage: String? = null,
     private val screenProvider: () -> Screen,
+    /** D-307: runs on the main thread at the end of the read, just before the look is stamped (the screen signal settles its polls there). */
+    private val beforeLook: () -> Unit = {},
 ) {
     fun capture(params: LayoutTreeParams = LayoutTreeParams()): LayoutCapture {
         val filter = params.filter
         // Never wait on the main thread: there the index is used only if it is already built.
         val wait = if (Looper.myLooper() == Looper.getMainLooper()) 0L else INDEX_WAIT_MS
         val packages = if (presence.composePresent && presence.tier2Available) packageIndex(wait) else null
-        val (result, mainMs, lookedAt) = runOnMainThread { MainThreadTime.timedLooked(android.os.SystemClock::elapsedRealtime) { captureOnMain(params.detail, params.frameworkFrames, packages) } }
+        val (result, mainMs, lookedAt) = runOnMainThread { MainThreadTime.timedLooked(android.os.SystemClock::elapsedRealtime) { captureOnMain(params.detail, params.frameworkFrames, packages).also { runCatching(beforeLook) } } }
         val degraded = mutableListOf<DegradationMarker>()
         degraded += result.degraded
 
