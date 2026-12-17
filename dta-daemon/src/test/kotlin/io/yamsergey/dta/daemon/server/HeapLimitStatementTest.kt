@@ -94,4 +94,21 @@ class HeapLimitStatementTest {
         assertEquals(shown.toString(), omitted[0]["next"]!!.jsonPrimitive.content)
         assertEquals(shown.toString(), omitted[1]["next"]!!.jsonPrimitive.content, "both read on where the shown ones end")
     }
+
+    /** 078 FR-001, FR-004: `internals` is a parameter of the operation, passed on to the app; without it the app is not asked for it. */
+    @Test
+    fun `internals goes to the app`() {
+        val asked = mutableListOf<String?>()
+        val f = FakeOperations().also { it.sidekick = FakeSidekick { _, p ->
+            asked += (p["internals"] as? JsonPrimitive)?.content
+            Json.parseToJsonElement("""{"fields":{"instance":1,"className":"java.util.ArrayList","fields":[]}}""")
+        } }
+        val d = OperationDispatcher(f, Selector(f::devices, f::apps), agents = AgentSettings.inMemory(false))
+        runBlocking {
+            d.dispatch("runtime.heap.fields", buildJsonObject { put("instance", 1); put("internals", true) }, ClientKind.MCP)
+            d.dispatch("runtime.heap.fields", buildJsonObject { put("instance", 1) }, ClientKind.MCP)
+        }
+        assertEquals(listOf("true", null), asked)
+        assertTrue(io.yamsergey.dta.protocol.ops.OperationCatalog.all.single { it.name == "runtime.heap.fields" }.param("internals") != null)
+    }
 }

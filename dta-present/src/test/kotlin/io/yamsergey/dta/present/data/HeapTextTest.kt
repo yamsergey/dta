@@ -104,4 +104,20 @@ class HeapTextTest {
         val text = HeapText.fields(a)
         assertTrue("next: x.B  -> 4294967300 x.B" in text, text)
     }
+
+    /** 078: elements are called elements, with their number and the page, and a map's key stands before its value. */
+    @Test fun aCollectionsTextSaysElementsAndKeys() {
+        fun f(name: String, type: String, value: String? = null, ref: Long? = null, key: io.yamsergey.dta.protocol.data.HeapField? = null) =
+            io.yamsergey.dta.protocol.data.HeapField(name, "java.util.HashMap", type, value = value?.let { kotlinx.serialization.json.JsonPrimitive(it) }, ref = ref, refClass = type.takeIf { ref != null }, key = key)
+        val fields = io.yamsergey.dta.protocol.data.HeapFields(7, "java.util.HashMap", listOf(
+            f("[5]", "java.lang.String", "Alpha", key = f("key", "java.lang.String", "k5")),
+            f("[6]", "com.x.Item", ref = 42, key = f("key", "com.x.Id", ref = 41)),
+        ), elements = 3000, offset = 5)
+        val t = HeapText.fields(io.yamsergey.dta.protocol.data.HeapFieldsAnswer(fields, true, "note"))
+        assertTrue("Instance 7 of java.util.HashMap: 3000 elements, [5] to [6] shown." in t, t)
+        assertTrue("""  [5] "k5": java.lang.String  = "Alpha"""" in t, t)
+        assertTrue("  [6] -> 41 com.x.Id: com.x.Item  -> 42 com.x.Item" in t, t)
+        val none = HeapText.fields(io.yamsergey.dta.protocol.data.HeapFieldsAnswer(fields.copy(fields = emptyList(), elements = 0, offset = 0), true, "note"))
+        assertTrue("java.util.HashMap: 0 elements." in none, none)
+    }
 }

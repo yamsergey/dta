@@ -135,4 +135,102 @@ class HeapFieldsTest {
         assertEquals(listOf(30L, 40L), HeapInstancePaging.page(tags, offset = 2, limit = 5))
         assertEquals(emptyList(), HeapInstancePaging.page(tags, offset = 9, limit = 5))
     }
+
+    // ---- 078: a collection opens as its elements ----
+
+    private fun open(c: Any, offset: Int = 0, limit: Int = 1000, values: Boolean = true, internals: Boolean = false) = HeapFieldReader.read(c, 5, values, offset, limit, internals, ids)
+
+    @Test fun aListOpensAsItsElementsInPages() {
+        val list = ArrayList((0 until 2500).map { "item $it" })
+        val first = open(list)
+        assertEquals(2500, first.elements)
+        assertEquals(0, first.offset)
+        assertEquals((0 until 1000).map { "[$it]" }, first.fields.map { it.name })
+        assertEquals(JsonPrimitive("item 999"), first.fields.last().value)
+        assertEquals("java.lang.String", first.fields.first().type)
+        assertTrue(first.notes.any { "2500" in it && "internals" in it }, first.notes.toString())
+        val all = (0 until 3).flatMap { open(list, it * 1000).fields }
+        assertEquals(list, all.map { (it.value as JsonPrimitive).content }, "page by page: every element once, in order")
+        assertEquals(listOf("[2000]", "[2001]"), open(java.util.LinkedList(list), 2000, 2).fields.map { it.name })
+    }
+
+    @Test fun objectsInAListAreReferences() {
+        val f = open(listOf(Sample(), null, "a")).fields
+        assertEquals(Sample::class.java.name, f[0].refClass)
+        assertTrue(f[0].ref != null && f[0].value == null)
+        assertEquals(kotlinx.serialization.json.JsonNull, f[1].value)
+        assertEquals("null", f[1].type)
+        assertEquals(JsonPrimitive("a"), f[2].value)
+    }
+
+    @Test fun aMapOpensAsItsEntriesWithTheirKeys() {
+        val key = Sample()
+        val map = linkedMapOf<Any?, Any?>("token" to "value-1", 7 to Sample(), key to null, null to 1)
+        val f = open(map)
+        assertEquals(4, f.elements)
+        assertEquals(listOf("[0]", "[1]", "[2]", "[3]"), f.fields.map { it.name })
+        assertEquals(JsonPrimitive("token"), f.fields[0].key!!.value)
+        assertEquals(5, f.fields[0].key!!.length)
+        assertEquals(JsonPrimitive("value-1"), f.fields[0].value)
+        assertEquals(JsonPrimitive(7), f.fields[1].key!!.value)
+        assertEquals(Sample::class.java.name, f.fields[1].refClass)
+        val k = f.fields[2].key!!
+        assertEquals(Sample::class.java.name, k.refClass)
+        assertTrue(key === given[(k.ref!! - 100).toInt()], "the key's id is the key object's")
+        assertEquals(kotlinx.serialization.json.JsonNull, f.fields[3].key!!.value)
+        assertEquals(listOf("[2]"), open(map, 2, 1).fields.map { it.name })
+        val set = open(linkedSetOf("a", "b"))
+        assertEquals(listOf(JsonPrimitive("a"), JsonPrimitive("b")), set.fields.map { it.value })
+        assertNull(set.fields[0].key)
+    }
+
+    @Test fun anEmptyCollectionAndAnOffsetPastTheEndSayTheTotal() {
+        val none = open(ArrayList<String>())
+        assertEquals(0, none.elements); assertTrue(none.fields.isEmpty())
+        val past = open(arrayListOf(1, 2), offset = 9)
+        assertEquals(2, past.elements); assertEquals(2, past.offset); assertTrue(past.fields.isEmpty())
+    }
+
+    @Test fun withoutValuesACollectionShowsClassesAndLengthsOnly() {
+        val f = open(linkedMapOf("secret" to "abc", "k" to Sample()), values = false)
+        assertEquals(listOf("java.lang.String", Sample::class.java.name), f.fields.map { it.type })
+        assertEquals(3, f.fields[0].length)
+        assertTrue(f.fields.all { it.value == null && it.ref == null && it.key!!.value == null && it.key!!.ref == null })
+        assertEquals(6, f.fields[0].key!!.length)
+        assertTrue(given.isEmpty())
+    }
+
+    @Test fun internalsShowTheObjectsOwnFields() {
+        val f = open(arrayListOf("a"), internals = true)
+        assertNull(f.elements)
+        assertTrue(f.fields.none { it.name.startsWith("[") })
+    }
+
+    /** FR-005: the size and the iterator of a class DTA does not know are the app's code. */
+    class LazyList : AbstractList<String>() {
+        var ran = 0
+        override val size: Int get() { ran++; return 3 }
+        override fun get(index: Int): String { ran++; return "x" }
+    }
+
+    @Test fun theAppsOwnCollectionCodeIsNotRun() {
+        val lazy = LazyList()
+        val f = open(lazy)
+        assertNull(f.elements)
+        assertTrue(f.fields.any { it.name == "ran" })
+        assertEquals(JsonPrimitive(0), f.fields.single { it.name == "ran" }.value)
+        assertTrue(f.notes.any { "own code" in it }, f.notes.toString())
+    }
+
+    /** FR-006: the app changes the list between two elements of a page. */
+    @Test fun aListChangedWhileReadIsReadAgainAndThenShowsItsFields() {
+        fun changing(times: Int) = object : HeapFieldReader.Source {
+            var opened = 0
+            override fun size() = 3
+            override fun iterator(): Iterator<Any?> = iterator { opened++; yield("old"); if (opened <= times) throw ConcurrentModificationException(); yield("b"); yield("c") }
+        }
+        val twice = HeapFieldReader.elements(changing(2), 0, 1000)!!
+        assertEquals(listOf<Any?>("old", "b", "c"), twice.items)
+        assertNull(HeapFieldReader.elements(changing(3), 0, 1000), "three attempts in all")
+    }
 }

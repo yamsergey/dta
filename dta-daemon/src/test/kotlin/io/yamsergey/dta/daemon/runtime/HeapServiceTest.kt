@@ -43,7 +43,8 @@ class HeapServiceTest {
         var instanceCalls = 0
         var lastSubclasses: Boolean? = null
         override suspend fun instances(className: String, offset: Int, limit: Int, subclasses: Boolean) = page.also { instanceCalls++; lastSubclasses = subclasses }
-        override suspend fun fields(instance: Long, values: Boolean, offset: Int, limit: Int?) = read.also { lastValues = values }
+        var lastInternals: Boolean? = null
+        override suspend fun fields(instance: Long, values: Boolean, offset: Int, limit: Int?, internals: Boolean) = read.also { lastValues = values; lastInternals = internals }
         override suspend fun run() = HeapRunInfo(run, listOf("com.example")).also { runCalls++ }
         override suspend fun walk(maxPauseMs: Long, gc: Boolean, timeout: kotlin.time.Duration): HeapWalk { walks++; lastMax = maxPauseMs; lastGc = gc; lastTimeout = timeout; return walk.copy(run = run) }
     }
@@ -251,5 +252,20 @@ class HeapServiceTest {
     @Test fun fieldsOfAGoneInstanceAreRefused() = runBlocking<Unit> {
         val f = Fake(ok()); f.read = HeapFieldsRead(refusal = "instance 5 is gone: the object was collected")
         assertTrue(assertFailsWith<HeapRefusal> { service.fields(app, f, 5, values = false, redact = false) }.message!!.contains("gone"))
+    }
+
+    /** 078 FR-003, FR-004: without values no key goes out either, whatever the app sent; internals reaches the app. */
+    @Test fun aMapsKeyIsAValueAndInternalsReachTheApp() = runBlocking<Unit> {
+        val f = Fake(ok())
+        f.read = HeapFieldsRead(fields = HeapFields(1, "java.util.HashMap", listOf(
+            HeapField("[0]", "java.util.HashMap", "java.lang.String", false, JsonPrimitive("v"), 1, key = HeapField("key", "java.util.HashMap", "java.lang.String", false, JsonPrimitive("SEED-KEY"), 8)),
+        ), elements = 1, offset = 0))
+        val bare = service.fields(app, f, 1, values = false, redact = false).fields.fields.single()
+        assertNull(bare.key!!.value); assertNull(bare.value); assertEquals(8, bare.key!!.length)
+        assertEquals(false, f.lastInternals)
+        service.fields(app, f, 1, values = true, redact = false, internals = true)
+        assertEquals(true, f.lastInternals)
+        val agent = service.fields(app, f, 1, values = true, redact = true)
+        assertTrue("SEED-KEY" !in agent.toString(), agent.toString())
     }
 }

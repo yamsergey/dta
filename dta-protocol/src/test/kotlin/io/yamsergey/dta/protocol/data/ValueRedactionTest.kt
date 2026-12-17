@@ -92,4 +92,15 @@ class ValueRedactionTest {
         assertEquals(ValueRedaction.MAX_LISTED, info.masked.size)
         assertTrue(r.notes.any { it.contains("${500 - ValueRedaction.MAX_LISTED} more") }, r.notes.toString())
     }
+
+    /** 078 FR-003: a map's key is an app value too. */
+    @Test fun aMapsKeyIsMaskedAsItsValue() {
+        val e = field("[0]", JsonPrimitive("same")).copy(key = field("key", JsonPrimitive("same"), length = 4))
+        val (r, info) = ValueRedaction.heapFields(fields(e))
+        val f = r.fields.single()
+        assertEquals(f.value, f.key!!.value, "one value, one fingerprint")
+        assertTrue("same" !in f.key!!.value.toString(), f.key.toString())
+        assertEquals(4, f.key!!.length)
+        assertEquals(2, info.masked.size)
+    }
 }
