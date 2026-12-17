@@ -5,6 +5,7 @@ import io.yamsergey.dta.daemon.connection.ConnectionLostException
 import io.yamsergey.dta.daemon.connection.RequestTimeoutException
 import io.yamsergey.dta.daemon.connection.SidekickRpcException
 import io.yamsergey.dta.daemon.store.ArchivingStoppedException
+import io.yamsergey.dta.daemon.store.PartialMovedException
 import io.yamsergey.dta.daemon.store.DeviceIdentity
 import io.yamsergey.dta.daemon.store.Epoch
 import io.yamsergey.dta.daemon.store.HostStore
@@ -1248,18 +1249,20 @@ class HostIndex(
         val key = entryId to part
         if (!store.isPending(e.id, entryId, part) || !copying.add(key)) return
         try {
-            copyOne(e, entryId, part, paced)
+            // D-315: "Keep on disk" turned during the copy: again from the start, in the store the history goes to now.
+            while (!copyOne(e, entryId, part, paced)) Unit
         } finally {
             copying.remove(key)
         }
     }
 
-    private suspend fun copyOne(e: Epoch, entryId: String, part: BodyPart, paced: suspend (bytes: Long, ms: Long) -> Unit) {
+    /** False when the store was switched meanwhile and the body is to be copied again. */
+    private suspend fun copyOne(e: Epoch, entryId: String, part: BodyPart, paced: suspend (bytes: Long, ms: Long) -> Unit): Boolean {
         // A body all in its preview (a small text message): its record is its copy (070 E13); nothing to fetch.
         if (store.entry(e.id, entryId)?.let { NetworkHistoryView.bodyOf(it, part)?.wholeText() } != null) {
             store.dropPending(e.id, entryId, part)
             copied.tryEmit(entryId)
-            return
+            return true
         }
         val app = connection()
         val partial = store.partial(e.id, entryId, part)
@@ -1289,6 +1292,9 @@ class HostIndex(
             throw lost
         } catch (timeout: RequestTimeoutException) {
             throw timeout
+        } catch (_: PartialMovedException) {
+            partial.delete()
+            return false
         } catch (_: ArchivingStoppedException) {
             // Stated in coverage (archivingStopped).
         } catch (gone: SidekickRpcException) {
@@ -1302,6 +1308,7 @@ class HostIndex(
             // A failure on this computer (its files): the body stays pending, copied again later.
             partial.delete()
         }
+        return true
     }
 
     /** The body is all in its preview (a small message, a short answer): searched as is, no copy needed for it. */

@@ -86,7 +86,28 @@ class CompositeStore(active: HostStore, readable: List<HostStore> = listOf(activ
     override fun markNotArchived(epochId: String, entryId: String, part: BodyPart, reason: String) = write { resolve(epochId).let { id -> ownerOf(id).markNotArchived(id, entryId, part, reason) } }
     override fun bodyRef(epochId: String, entryId: String, part: BodyPart): BodyRef? = ownerOf(epochId).bodyRef(epochId, entryId, part)
     override fun openBody(sha256: String): InputStream? = state.readable.firstNotNullOfOrNull { it.openBody(sha256) }
-    override fun partial(epochId: String, entryId: String, part: BodyPart): PartialBody = resolve(epochId).let { id -> ownerOf(id).partial(id, entryId, part) }
+
+    /**
+     * D-315: a partial body belongs to the store its epoch is in when the copy starts. Once a switch moved the epoch to another store, nothing more is
+     * written to the one left behind (its folder is deleted, or it is history on disk the user turned off): [PartialMovedException], and the copy
+     * starts again in the new store.
+     */
+    override fun partial(epochId: String, entryId: String, part: BodyPart): PartialBody = write {
+        val id = resolve(epochId)
+        val store = ownerOf(id)
+        val held = store.partial(id, entryId, part)
+        object : PartialBody {
+            private fun <T> here(block: () -> T): T = write {
+                if (ownerOf(resolve(epochId)) !== store) throw PartialMovedException()
+                block()
+            }
+            override val size: Long get() = here { held.size }
+            override fun append(bytes: ByteArray) = here { held.append(bytes) }
+            override fun input(): InputStream = here { held.input() }
+            override fun delete() = held.delete()
+        }
+    }
+
     override fun entry(epochId: String, entryId: String): NetworkEntry? = ownerOf(epochId).entry(epochId, entryId)
 
     override fun epochOf(epochIds: List<String>, entryId: String): String? =

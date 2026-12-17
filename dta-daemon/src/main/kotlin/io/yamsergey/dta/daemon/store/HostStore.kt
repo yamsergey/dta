@@ -62,6 +62,16 @@ class LiveEpochException(message: String) : Exception(message)
 /** The host could not store more; the live history keeps working from the device. */
 class ArchivingStoppedException(message: String) : Exception(message)
 
+/** Tells a failure to read [input] from a failure to write what was read. */
+private class ReadFailures(input: InputStream) : java.io.FilterInputStream(input) {
+    var failed = false
+        private set
+
+    private inline fun <T> noting(read: () -> T): T = try { read() } catch (e: IOException) { failed = true; throw e }
+    override fun read(): Int = noting { super.read() }
+    override fun read(b: ByteArray, off: Int, len: Int): Int = noting { super.read(b, off, len) }
+}
+
 /**
  * Feature 069: entries of an epoch still waiting — a body to copy, or not finished (a call in
  * flight, a socket open). 070: one look per kind, by `entry_kind`; with OR over kinds the planner
@@ -225,9 +235,12 @@ class HostStore(
     /** Stores a body's bytes by content and refers [entryId]'s [part] to it. */
     override fun putBody(epochId: String, entryId: String, part: BodyPart, input: InputStream): BodyRef {
         archivingStopped?.let { throw ArchivingStoppedException(it) }
+        val source = ReadFailures(input)
         val stored = try {
-            bodies.put(input)
+            bodies.put(source)
         } catch (e: IOException) {
+            // D-315: the bytes could not be read: this body's failure, not a computer that cannot store.
+            if (source.failed) throw e
             val reason = "archiving stopped: the host could not store a body (${e.message})"
             archivingStopped = reason
             throw ArchivingStoppedException(reason)

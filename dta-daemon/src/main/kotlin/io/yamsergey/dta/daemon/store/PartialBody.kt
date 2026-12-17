@@ -19,6 +19,9 @@ interface PartialBody {
     fun delete()
 }
 
+/** D-315: the store a partial body was kept in is no longer the one its epoch is written to ("Keep on disk" was turned): copy it again there. */
+class PartialMovedException : Exception("the body's store was switched while it was copied")
+
 /** A partial body as one plain file (history on disk). */
 class FilePartialBody(private val file: File) : PartialBody {
     override val size: Long get() = file.length()
