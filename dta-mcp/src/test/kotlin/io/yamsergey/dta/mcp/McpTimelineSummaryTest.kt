@@ -61,6 +61,37 @@ class McpTimelineSummaryTest {
 
     private fun call(session: String? = null) = runBlocking { tools.invoke("network_list", JsonObject(emptyMap()), session) }
 
+    /** The cursor the hint names, and the events a read from it gives (the call the hint suggests). */
+    private fun followed(text: String): List<String> {
+        val cursor = Regex("""timeline_events since=(\S+) for details""").find(text)!!.groupValues[1]
+        return journal.page(cursor, 50).events.map { it.id }
+    }
+
+    /** D-311 (015 US3): the hint names the cursor from before the announced events, so the call it suggests returns exactly them. */
+    @Test
+    fun `the hint's cursor returns the events it announces, one page`() {
+        call()
+        toast("Saved"); toast("Again")
+        val text = call().text
+        assertTrue("Since your last call: 2 events" in text, text)
+        assertEquals(listOf("1:1", "1:2"), followed(text), text)
+        // The next call announces only what came after, and its hint returns those.
+        toast("Third")
+        assertEquals(listOf("1:3"), followed(call().text))
+    }
+
+    @Test
+    fun `the hint's cursor returns the events it announces, more than one page`() {
+        call()
+        repeat(60) { toast("t$it") }
+        val text = call().text
+        assertTrue("Since your last call: 50 events" in text, text)
+        assertEquals((1..50).map { "1:$it" }, followed(text), "the announced 50, not the rest")
+        // The 10 that did not fit are announced by the next call, and its hint returns them.
+        val next = call().text
+        assertEquals((51..60).map { "1:$it" }, followed(next), next)
+    }
+
     @Test
     fun `the first call starts after what is kept and adds nothing`() {
         toast("old")
