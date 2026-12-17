@@ -98,7 +98,10 @@ class LayoutPanel(
     private val search = SearchTextField(false).apply { textEditor.emptyText.text = "Search nodes"; toolTipText = "Search name, text, id, test tag" }
     private val position = JBLabel().apply { foreground = JBColor.GRAY }
     private val hide = JBCheckBox("Only matches")
-    private val status = JBLabel("", javax.swing.SwingConstants.CENTER).apply { foreground = JBColor.GRAY }
+    // D-309: a long "Capture failed: ..." ends in an ellipsis (the whole text is the tooltip) and asks no width of the panes.
+    private val status = io.yamsergey.dta.studio.ui.FitLabel().apply { horizontalAlignment = javax.swing.SwingConstants.CENTER; foreground = JBColor.GRAY }
+    /** The status line (what tests look at). */
+    internal val statusLabel: JBLabel get() = status
     private val navigator = SourceNavigator(project)
     private val detail = NodeDetailPane(
         onAncestor = { depth -> last.selected?.let { controller.select(it.take(depth)) } },
@@ -240,13 +243,13 @@ class LayoutPanel(
             screen.show(s)
             screenPanel.setCaption(screen.caption(s))
             position.text = s.search?.position(s.selected) ?: ""
-            status.text = when {
+            status.show(when {
                 s.device == null -> "Choose a device to see its screen."
                 s.loading && s.tree == null -> "Capturing the screen…"
                 s.error != null -> "Capture failed: ${s.error}"
                 s.loading -> "Refreshing…"
                 else -> ""
-            }
+            })
             status.foreground = if (s.error != null) DtaColors.of("status-server") else JBColor.GRAY
             val tree = s.tree
             // The whole capture: a hidden container still names its place in the breadcrumb.

@@ -195,12 +195,18 @@ class RuntimePanel(
         splitter.setHonorComponentsMinimumSize(true)
         splitter.secondComponent = right
         sectionCombo.name = "runtime.sections"
-        sectionCombo.renderer = javax.swing.ListCellRenderer { list, value, _, selected, _ ->
+        // D-309: colours are read when the row paints, from the theme now (the list a combo hands over keeps the colours of the theme it was made in).
+        sectionCombo.renderer = javax.swing.ListCellRenderer { _, value, index, selected, _ ->
             JBLabel((value as? Section)?.label ?: "").apply {
-                isOpaque = true
                 border = JBUI.Borders.empty(2, 6)
-                background = if (selected) list.selectionBackground else list.background
-                foreground = if (selected) list.selectionForeground else list.foreground
+                if (index < 0) {
+                    isOpaque = false
+                    foreground = javax.swing.UIManager.getColor("ComboBox.foreground") ?: com.intellij.util.ui.UIUtil.getLabelForeground()
+                } else {
+                    isOpaque = true
+                    background = com.intellij.util.ui.UIUtil.getListBackground(selected, true)
+                    foreground = com.intellij.util.ui.UIUtil.getListForeground(selected, true)
+                }
             }
         }
         sectionCombo.addActionListener { if (!syncingCombo) (sectionCombo.selectedItem as? Section)?.let { selectSection(it) } }

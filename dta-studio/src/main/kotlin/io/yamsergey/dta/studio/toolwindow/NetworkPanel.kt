@@ -676,6 +676,8 @@ class NetworkPanel(
                 if (query.text != last.line.text) typing.restart()
             }
         })
+        // D-309: a theme switched while the tab is open: the line's text takes the new theme's colour.
+        io.yamsergey.dta.studio.ui.ThemeFollow.install(this) { query.editor }
         query.addSettingsProvider { editor ->
             // A press in the line is the developer putting the caret there; the editor asks for focus
             // itself on a press, so the focus event does not carry the mouse as its cause.
