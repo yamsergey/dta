@@ -50,6 +50,7 @@ class LayoutCaptureMethod(
         val wait = if (Looper.myLooper() == Looper.getMainLooper()) 0L else INDEX_WAIT_MS
         val packages = if (presence.composePresent && presence.tier2Available) packageIndex(wait) else null
         val (result, mainMs, lookedAt) = runOnMainThread { MainThreadTime.timedLooked(android.os.SystemClock::elapsedRealtime) { captureOnMain(params.detail, params.frameworkFrames, packages).also { runCatching(beforeLook) } } }
+        android.util.Log.d("DtaScreenSignal", "capture look=$lookedAt main=${mainMs}ms")
         val degraded = mutableListOf<DegradationMarker>()
         degraded += result.degraded
 

@@ -89,8 +89,10 @@ class ScreenSignalWatch(
      */
     fun settleBeforeLook() {
         if (!core.leased) return
+        val t0 = System.nanoTime()
         guard { scanRoots() }
         if (composeChanges?.poll() == true) core.mark(ScreenSignalCore.Reason.COMPOSE)
+        Log.d(TAG, "settle before look took ${(System.nanoTime() - t0) / 1000} us")
     }
 
     fun install(registry: MethodRegistry) {
@@ -114,7 +116,11 @@ class ScreenSignalWatch(
             try { Thread.sleep(TICK_MS) } catch (_: InterruptedException) { break }
             if (++n % 2 == 0) main.post { guard { scanRoots() } }
             if (composeChanges?.poll() == true) core.mark(ScreenSignalCore.Reason.COMPOSE)
-            core.tick()?.let { publish(ScreenSignal.APP_EVENT, DtaJson.encodeToJsonElement(LayoutChanged.serializer(), it)) }
+            core.tick()?.let {
+                // D-307: the notice's change time and when it went out (adb logcat -s DtaScreenSignal): the lag a late stamp would have had.
+                Log.d(TAG, "notice at=${it.at} reasons=${it.reasons} sent=${android.os.SystemClock.elapsedRealtime()}")
+                publish(ScreenSignal.APP_EVENT, DtaJson.encodeToJsonElement(LayoutChanged.serializer(), it))
+            }
         }
         main.post { guard { detach() } }
     }
