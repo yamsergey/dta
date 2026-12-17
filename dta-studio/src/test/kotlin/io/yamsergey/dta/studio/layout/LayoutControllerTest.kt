@@ -369,4 +369,25 @@ class LayoutControllerTest {
         val gone = await { it.note != null && it.selected == null }
         assertNull(gone.outline)
     }
+
+    // D-307 (lead, 2026-12-17): every capture says why it started (debug log and `lastCaptureWhy`), so a second capture without a notice names its trigger.
+    @Test
+    fun `a capture by hand says it was by hand`() = runBlocking<Unit> {
+        shown()
+        layout.refresh()
+        await { !it.loading }
+        assertEquals("by hand", layout.lastCaptureWhy)
+    }
+
+    @Test
+    fun `an auto capture after a signal names the signal`() = runBlocking<Unit> {
+        shown()
+        withTimeout(5_000) { while (daemon.ops.signalWatchers.get() == 0) kotlinx.coroutines.delay(20) }
+        layout.setRefreshMode(io.yamsergey.dta.present.layout.RefreshPolicy.Mode.AUTO)
+        kotlinx.coroutines.delay(1_100)
+        val before = daemon.ops.layoutRequests.size
+        change()
+        withTimeout(4_000) { while (daemon.ops.layoutRequests.size == before) kotlinx.coroutines.delay(20) }
+        assertTrue("screen change signal" in layout.lastCaptureWhy && "windows" in layout.lastCaptureWhy, layout.lastCaptureWhy)
+    }
 }

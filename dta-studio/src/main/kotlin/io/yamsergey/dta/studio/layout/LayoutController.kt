@@ -214,6 +214,9 @@ class LayoutController(
         }
     }
 
+    /** Why the last capture started (what the debug log says too). */
+    @Volatile internal var lastCaptureWhy: String = ""
+
     private fun reason() {
         val line = synchronized(policy) { policy.line(clock()) }
         mutable.update { it.copy(reason = line) }
