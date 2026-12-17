@@ -38,6 +38,13 @@ class NetworkFilterEval(
     var binaryUndecoded = 0
         private set
 
+    /**
+     * D-314 (041 FR-004: no body is skipped without a count): bodies this computer holds none of (not copied from the app yet, or only a part of
+     * them is here), which no body filter could look at. Binary or not.
+     */
+    var notCopied = 0
+        private set
+
     /** Decoded fields where the needle was found, by entry id. */
     val fieldPaths = LinkedHashMap<String, MutableList<String>>()
 
@@ -178,8 +185,10 @@ class NetworkFilterEval(
 
     private fun bodyHits(entry: NetworkEntry, needle: String, parts: (BodyPart) -> Boolean): List<MatchLocation> =
         bodies(entry).filter { parts(it.second) }.mapNotNull { (info, part) ->
+            // D-314: bytes that are not here were not searched, by a schema or as bytes: they are counted as not copied.
+            val body = bodyBytes(entry, part) ?: run { notCopied++; return@mapNotNull null }
             decodedHit(entry, info, part, needle)?.let { return@mapNotNull it }
-            val at = firstIn(entry, info, part, needle) ?: return@mapNotNull null
+            val at = firstIn(entry, info, part, needle, body) ?: return@mapNotNull null
             pending?.add(SearchHit(entry.id, place(part), needle, at.start, at.end, at.excerpt, part, binary = at.binary))
             location(part, info.binary)
         }.distinct()
@@ -195,7 +204,7 @@ class NetworkFilterEval(
     private fun patternMatches(entry: NetworkEntry, text: String, parts: (BodyPart) -> Boolean): List<MatchLocation> {
         val p = pattern(text)
         return bodies(entry).filter { parts(it.second) }.mapNotNull { (info, part) ->
-            val body = bodyBytes(entry, part) ?: return@mapNotNull null
+            val body = bodyBytes(entry, part) ?: run { notCopied++; return@mapNotNull null }
             val decodedJson = if (info.binary) {
                 decoded?.invoke(entry, part) ?: run { patternBinary++; return@mapNotNull null }
             } else null
@@ -244,6 +253,9 @@ class NetworkFilterEval(
     /** Feature 053: binary bodies patterns did not look at, here and in the exclusions. */
     val patternBinaryAll: Int get() = patternBinary + exclusions.values.sumOf { it.patternBinary }
 
+    /** Bodies no filter could look at because this computer holds none of them, here and in the exclusions. */
+    val notCopiedAll: Int get() = notCopied + exclusions.values.sumOf { it.notCopied }
+
     /** Bodies not matched because they cannot be redacted, here and in the exclusions (patterns and text alike). */
     val notRedactableAll: Int get() = notRedactable + exclusions.values.sumOf { it.notRedactable }
 
@@ -275,8 +287,7 @@ class NetworkFilterEval(
     /** Where `body:` text first is: [start]..[end] in the body's text (in its bytes when [binary]). */
     private class Found(val start: Int, val end: Int, val excerpt: Fuzzy.Excerpt, val binary: Boolean)
 
-    private fun firstIn(entry: NetworkEntry, info: BodyInfo, part: BodyPart, needle: String): Found? {
-        val body = bodyBytes(entry, part) ?: return null
+    private fun firstIn(entry: NetworkEntry, info: BodyInfo, part: BodyPart, needle: String, body: BodyBytes): Found? {
         if (!info.binary) {
             val text = shown(String(body.bytes, Charsets.UTF_8), info.contentType) ?: return null
             val at = text.indexOf(needle, ignoreCase = true).takeIf { it >= 0 } ?: return null
