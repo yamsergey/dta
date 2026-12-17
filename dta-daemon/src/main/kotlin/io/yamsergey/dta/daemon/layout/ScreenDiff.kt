@@ -16,6 +16,11 @@ object ScreenDiff {
         data class Resized(val widthA: Int, val heightA: Int, val widthB: Int, val heightB: Int) : Result
     }
 
+    /**
+     * [ignore]: regions whose pixels never count, per pixel (the system bars on screen: an edge-to-edge window's status bar shows a clock that
+     * ticks). A change that straddles an edge reports only its part outside. An app that draws edge to edge and changes only behind a bar is
+     * no longer seen here; its own signal (layout, windows, Compose) reports it, on the device's clock (spec 057 FR-004b).
+     */
     fun compare(a: ByteArray, b: ByteArray, appWindows: List<Rect>, ignore: List<Rect> = emptyList()): Result {
         val imageA = ImageIO.read(ByteArrayInputStream(a)) ?: error("image A is not a PNG")
         val imageB = ImageIO.read(ByteArrayInputStream(b)) ?: error("image B is not a PNG")
@@ -37,9 +42,11 @@ object ScreenDiff {
             for (y in t until btm) {
                 imageA.getRGB(l, y, r - l, 1, rowA, 0, r - l)
                 imageB.getRGB(l, y, r - l, 1, rowB, 0, r - l)
+                val bars = ignore.filter { y >= it.top && y < it.bottom }
                 for (i in rowA.indices) {
                     if (rowA[i] != rowB[i]) {
                         val x = l + i
+                        if (bars.any { x >= it.left && x < it.right }) continue
                         if (x < left) left = x
                         if (x + 1 > right) right = x + 1
                         if (y < top) top = y

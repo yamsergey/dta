@@ -13,6 +13,7 @@ import io.yamsergey.dta.protocol.layout.Rect
 import io.yamsergey.dta.protocol.layout.ScreenImage
 import io.yamsergey.dta.protocol.layout.ScreenImageState
 import io.yamsergey.dta.protocol.layout.ScreenWindow
+import io.yamsergey.dta.protocol.layout.ScreenWindowKind
 import io.yamsergey.dta.protocol.rpc.DegradationMarker
 import java.io.File
 import java.util.Base64
@@ -124,7 +125,7 @@ class ScreenCapture(
         after.filter { it.name in beforeNames && (it.name to it.bounds) !in beforeKeys }.forEach { parts += "${it.name} moved to ${it.bounds.show()}" }
         if (parts.isEmpty() && beforeKeys.sortedBy { it.toString() } != afterKeys.sortedBy { it.toString() }) parts += "the windows on screen changed"
         // The comparison only says whether the screen moved; an image it cannot read never fails the capture.
-        when (val diff = runCatching { ScreenDiff.compare(a, b, after.filter { it.app }.map { it.bounds }) }.getOrElse { e -> e }) {
+        when (val diff = runCatching { ScreenDiff.compare(a, b, after.filter { it.app }.map { it.bounds }, ignore = after.filter { isBar(it) }.map { it.bounds }) }.getOrElse { e -> e }) {
             is ScreenDiff.Result.Changed -> parts += "the app's pixels changed in ${diff.box.show()}${windowHolding(diff.box, after, before)?.let { " (in $it)" }.orEmpty()}"
             is ScreenDiff.Result.Resized -> parts += "the screen changed size from ${diff.widthA}×${diff.heightA} to ${diff.widthB}×${diff.heightB}"
             ScreenDiff.Result.Same -> {}
@@ -146,6 +147,12 @@ class ScreenCapture(
         return pick.minWithOrNull(compareBy<ScreenWindow> { it.bounds.area.toLong() }.thenBy { it.zOrder })?.name
     }
 
+    /**
+     * D-307: the status bar, the navigation bar and the taskbar, as the windows list names them on screen now (a hidden bar is not in it, and
+     * its strip is the app's): a clock tick there is not the app changing.
+     */
+    private fun isBar(w: ScreenWindow) = !w.app && w.kind == ScreenWindowKind.SYSTEM && BARS.any { w.name.startsWith(it) }
+
     private fun write(path: String, bytes: ByteArray): FileTarget = files.write(path, "layout.screen", "png", bytes)
 
     private fun marker(code: String, detail: String) = DegradationMarker("layout", "$code: $detail")
@@ -153,6 +160,7 @@ class ScreenCapture(
     private fun Rect.show() = "[$left,$top][$right,$bottom]"
 
     private companion object {
+        val BARS = listOf("StatusBar", "NavigationBar", "Taskbar")
         val WINDOWS = listOf("window", "windows")
         val POLICY = listOf("window", "policy")
     }
