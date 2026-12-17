@@ -32,4 +32,13 @@ class CountedTreeRendererTest : BasePlatformTestCase() {
     fun `test a row without a count has none`() {
         assertEquals("customers", row("customers").text)
     }
+
+    // A row without a count asked for the count's gaps too, so the tree made it wider than its pane: a cut at the right edge (robot IDE, vmtrunc 2026-12-17).
+    fun `test a row without a count asks no more width than its text`() {
+        val tree = Tree(DefaultMutableTreeNode("root"))
+        val row = renderer.getTreeCellRendererComponent(tree, DefaultMutableTreeNode("customers"), false, false, true, 0, false) as java.awt.Container
+        assertEquals("the row is its text", row.components.first().preferredSize.width, row.preferredSize.width)
+        val counted = renderer.getTreeCellRendererComponent(tree, DefaultMutableTreeNode("orders"), false, false, true, 0, false) as java.awt.Container
+        assertTrue("a row with a count keeps its gaps", counted.preferredSize.width > counted.components.first().preferredSize.width + 20)
+    }
 }
