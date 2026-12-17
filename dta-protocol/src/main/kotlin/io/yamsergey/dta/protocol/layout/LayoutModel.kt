@@ -337,6 +337,8 @@ data class LayoutCapture(
     val screenWindows: List<ScreenWindow>? = null,
     /** Feature 057: how long the capture ran on the app's main thread; null when not measured (fallback, older DTA). */
     val mainThreadMs: Long? = null,
+    /** D-307: the device's own time (elapsedRealtime, the clock of [LayoutChanged.at]) at the end of the read of the screen; null when the capture has none (uiautomator). A change signalled at or before it is covered by this capture. */
+    val lookedAtMs: Long? = null,
     /** 077 FR-004: what this answer left out and how to get it; present only when something was left out. */
     val omitted: List<io.yamsergey.dta.protocol.answers.OmittedItem>? = null,
     val how: String? = null,

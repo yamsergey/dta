@@ -18,4 +18,14 @@ class MainThreadTimeTest {
         val failure = runCatching { MainThreadTime.timed { error("boom") } }.exceptionOrNull()
         assertEquals("boom", failure?.message)
     }
+
+    // D-307: the answer says when the device last looked at the screen: the device's clock, read where the block ends (on the main thread).
+    @Test
+    fun `the look is stamped when the block ends`() {
+        var now = 1_000L
+        val (value, ms, looked) = MainThreadTime.timedLooked({ now }) { now = 1_250L; "tree" }
+        assertEquals("tree", value)
+        assertEquals(1_250L, looked)
+        assertTrue(ms >= 0)
+    }
 }

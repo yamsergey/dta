@@ -28,7 +28,11 @@ data class LeaseAnswer(val watching: Boolean, val until: Long, val sources: List
 
 /** [reasons]: `layout` (a View layout pass), `windows` (a window added or removed), `compose` (Compose state changed). */
 @Serializable
-data class LayoutChanged(val at: Long, val reasons: List<String>)
+data class LayoutChanged(
+    /** The device's elapsedRealtime when the change was signalled (D-307: the clock of [LayoutCapture.lookedAtMs]; it cannot be set by the user). */
+    val at: Long,
+    val reasons: List<String>,
+)
 
 @Serializable
 data class LayoutSignalState(val state: String, val reason: String? = null)

@@ -47,7 +47,7 @@ class LayoutCaptureMethod(
         // Never wait on the main thread: there the index is used only if it is already built.
         val wait = if (Looper.myLooper() == Looper.getMainLooper()) 0L else INDEX_WAIT_MS
         val packages = if (presence.composePresent && presence.tier2Available) packageIndex(wait) else null
-        val (result, mainMs) = runOnMainThread { MainThreadTime.timed { captureOnMain(params.detail, params.frameworkFrames, packages) } }
+        val (result, mainMs, lookedAt) = runOnMainThread { MainThreadTime.timedLooked(android.os.SystemClock::elapsedRealtime) { captureOnMain(params.detail, params.frameworkFrames, packages) } }
         val degraded = mutableListOf<DegradationMarker>()
         degraded += result.degraded
 
@@ -68,6 +68,7 @@ class LayoutCaptureMethod(
                 degraded = degraded.ifEmpty { null },
                 detail = detail,
                 mainThreadMs = mainMs,
+                lookedAtMs = lookedAt,
             )
         }
         return LayoutCapture(
@@ -78,6 +79,7 @@ class LayoutCaptureMethod(
             degraded = degraded.ifEmpty { null },
             detail = detail,
             mainThreadMs = mainMs,
+            lookedAtMs = lookedAt,
         )
     }
 
@@ -192,6 +194,14 @@ private const val INDEX_WAIT_MS = 1_000L
 
 /** Feature 057: a block timed where it runs (on the main thread, the wait to be scheduled excluded). */
 object MainThreadTime {
+    /** [timed], and the device's [clock] read as the block ends: when the screen was last looked at (D-307). */
+    fun <T> timedLooked(clock: () -> Long, block: () -> T): Triple<T, Long, Long> {
+        val t0 = System.nanoTime()
+        val value = block()
+        val looked = clock()
+        return Triple(value, (System.nanoTime() - t0) / 1_000_000, looked)
+    }
+
     fun <T> timed(block: () -> T): Pair<T, Long> {
         val t0 = System.nanoTime()
         val value = block()

@@ -71,7 +71,8 @@ class ScreenSignalCore(
 class ScreenSignalWatch(
     private val publish: (String, JsonElement?) -> Unit,
     private val presence: ComposePresence = ComposePresence(),
-    private val core: ScreenSignalCore = ScreenSignalCore(),
+    // D-307: one clock for the signal and the capture answer's look: elapsedRealtime (the user cannot set it).
+    private val core: ScreenSignalCore = ScreenSignalCore(clock = android.os.SystemClock::elapsedRealtime),
 ) {
     private val main = Handler(Looper.getMainLooper())
     private val roots = HashMap<View, ViewTreeObserver.OnGlobalLayoutListener>()
