@@ -110,7 +110,7 @@ class LayoutController(
                         policy.signal = if (t.noDta) RefreshPolicy.Signal.NO_DTA else if (policy.signal == RefreshPolicy.Signal.NO_DTA) RefreshPolicy.Signal.WAITING else policy.signal
                     }
                     watch(t)
-                    if (active) refresh()
+                    if (active) refresh("the app, device or connection changed (context generation ${t.generation})")
                     reason()
                 }
         }
@@ -124,6 +124,8 @@ class LayoutController(
         }
     }
 
+    private companion object { val LOG = com.intellij.openapi.diagnostic.Logger.getInstance(LayoutController::class.java) }
+
     private data class Target(val device: String?, val app: String?, val generation: Int, val client: DaemonClient?, val noDta: Boolean)
 
     /** The view became visible ([on]) or hidden; showing it captures a stale screen. */
@@ -131,7 +133,7 @@ class LayoutController(
         active = on
         synchronized(policy) { policy.shown = on }
         watch(null)
-        if (on && stale) refresh()
+        if (on && stale) refresh("the tab was shown")
         if (!on) scheduled?.cancel()
     }
 
@@ -182,7 +184,7 @@ class LayoutController(
                             // D-155: the app is reachable again after it was not (a new process: `am start -S`). Its screen was drawn before the
                             // watch was armed, so no change will be signalled: the shown capture is the old process's. Reaching it again is a change.
                             if (was == RefreshPolicy.Signal.RECONNECTING && policy.signal == RefreshPolicy.Signal.WATCHING) {
-                                policy.changed(clock(), listOf("the app is reachable again"))
+                                policy.changed(clock(), listOf("the app is reachable again")); LOG.info("layout: the app is reachable again (RECONNECTING to WATCHING)")
                                 // D-194b (057, decision 2026-12-12): an app restart is the one change Manual captures for, once.
                                 if (policy.mode == RefreshPolicy.Mode.MANUAL) restartCapture = true
                             }
@@ -195,7 +197,7 @@ class LayoutController(
                         }
                     }
                     reason()
-                    if (restartCapture) { restartCapture = false; refresh() } else schedule()
+                    if (restartCapture) { restartCapture = false; refresh("the app restarted (Manual captures once)") } else schedule()
                 }
             }
         }
@@ -210,7 +212,7 @@ class LayoutController(
         scheduled = scope.launch {
             kotlinx.coroutines.delay((due - clock()).coerceAtLeast(0))
             val now = synchronized(policy) { policy.due(clock()) }
-            if (now != null && now <= clock()) refresh() else schedule()
+            if (now != null && now <= clock()) refresh("screen change signal (${synchronized(policy) { policy.pendingReasons }.joinToString(", ")})") else schedule()
         }
     }
 
@@ -222,7 +224,7 @@ class LayoutController(
         mutable.update { it.copy(reason = line) }
     }
 
-    fun refresh() {
+    fun refresh(why: String = "by hand") {
         val client = context.client ?: return
         val s = mutable.value
         val device = s.device ?: return
@@ -230,6 +232,8 @@ class LayoutController(
         capture?.cancel()
         scheduled?.cancel()
         synchronized(policy) { policy.captureStarted(clock()) }
+        lastCaptureWhy = why
+        LOG.info("layout capture start: $why")
         mutable.update { it.copy(loading = true, error = null) }
         capture = scope.launch {
             val params = JsonObject(
@@ -244,6 +248,7 @@ class LayoutController(
                     val mainMs = (result["mainThreadMs"] as? JsonPrimitive)?.content?.toLongOrNull()
                     val at = clock()
                     // A capture that says the screen changed while it ran is followed by another (Auto only).
+                    LOG.info("layout capture done: mainMs=${(result["mainThreadMs"] as? JsonPrimitive)?.content} lookedAtMs=${(result["lookedAtMs"] as? JsonPrimitive)?.content} degraded=${(result["degraded"] as? kotlinx.serialization.json.JsonArray)?.joinToString(" | ") { ((it as? JsonObject)?.get("reason") as? JsonPrimitive)?.content.orEmpty() }}")
                     val moving = (result["degraded"] as? kotlinx.serialization.json.JsonArray)?.any {
                         ((it as? JsonObject)?.get("reason") as? JsonPrimitive)?.content?.startsWith(io.yamsergey.dta.protocol.layout.DegradationCodes.SCREEN_CHANGED_DURING_CAPTURE) == true
                     } == true
@@ -295,7 +300,7 @@ class LayoutController(
     /** Shows or hides the screen pane; showing it recaptures when the capture has no picture. */
     fun setScreenShown(on: Boolean) {
         mutable.update { it.copy(screenShown = on) }
-        if (on && mutable.value.tree?.screen == null && active) refresh()
+        if (on && mutable.value.tree?.screen == null && active) refresh("the screen pane was switched on")
     }
 
     /** The pointer is over image pixel ([x], [y]), or left the picture (null). */

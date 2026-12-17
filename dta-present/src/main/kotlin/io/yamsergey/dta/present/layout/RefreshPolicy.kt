@@ -36,6 +36,9 @@ class RefreshPolicy {
     private var lastMainMs: Long? = null
     private var failedAt: Long = Long.MIN_VALUE / 2
 
+    /** What the pending change signals say (windows, layout, compose, "during the capture"…): why the next Auto capture is due. */
+    val pendingReasons: List<String> get() = reasons.toList()
+
     /** The current minimum time between captures. */
     var gapMs = MIN_GAP_MS
         private set
