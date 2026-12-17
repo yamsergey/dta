@@ -180,4 +180,32 @@ class HostIndexStoppedTest {
         assertEquals(RunEnd.PROCESS_ENDED, run.ended)
         assertEquals(null, run.endedMs, "no record, no last record's time (the process was seen to go at 9000, which is not a record)")
     }
+
+    /** D-310 review: the end is read again when this computer's copy of the run changed (a record copied after the first answer), also for a run that had none. */
+    @Test
+    fun `a record copied after the first answer moves the end, also of a run that had none`() = runBlocking<Unit> {
+        val (store, host) = stopped()
+        host.appEnded(9_000)
+        assertEquals(1_002L, host.list(NetworkQuery()).scope!!.run!!.endedMs)
+        val epoch = store.liveEpoch(DeviceIdentity("dev1").key, "io.example")!!.id
+        store.putEntries(epoch, listOf(HttpEntry("r2:3", "r2", 1_500, "okhttp3", method = "GET", url = "https://api.example.test/late/3", state = HttpState.COMPLETE, status = 200)))
+        assertEquals(1_500L, host.list(NetworkQuery()).scope!!.run!!.endedMs, "a late record moves the end")
+    }
+
+    @Test
+    fun `a run with no record has no end until a record is copied, and then has it`() = runBlocking<Unit> {
+        val store = HostStore(dir).also { stores += it }
+        val host = host(store)
+        app.runId = "r1"; record(1, "old")
+        app.runId = "r2"
+        app.processRuns = listOf(ProcessRun("r2", 2, startedAtMs = 1_100), ProcessRun("r1", 1, startedAtMs = 1_000, endedAtMs = 1_000, ended = RunEnd.PROCESS_ENDED))
+        host.list(NetworkQuery())
+        running = false
+        host.appEnded(9_000)
+        assertEquals(null, host.list(NetworkQuery()).scope!!.run!!.endedMs)
+        assertEquals(null, host.list(NetworkQuery()).scope!!.run!!.endedMs, "asked again: still none")
+        val epoch = store.liveEpoch(DeviceIdentity("dev1").key, "io.example")!!.id
+        store.putEntries(epoch, listOf(HttpEntry("r2:1", "r2", 2_000, "okhttp3", method = "GET", url = "https://api.example.test/late/1", state = HttpState.COMPLETE, status = 200)))
+        assertEquals(2_000L, host.list(NetworkQuery()).scope!!.run!!.endedMs, "a record copied later gives the run its end")
+    }
 }
