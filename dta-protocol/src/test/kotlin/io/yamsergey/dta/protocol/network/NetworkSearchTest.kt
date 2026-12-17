@@ -119,7 +119,8 @@ class NetworkSearchTest {
         // Nothing known at all: still counted, not skipped silently.
         val s2 = search("wayne")
         assertNull(s2.hits(tick.copy(id = "r1:10")))
-        assertEquals(1, s2.notSearched)
+        assertEquals(1, s2.noCopy, "D-314 review: counted as a body with no copy and no preview, not as unreadable")
+        assertEquals(0, s2.notSearched)
     }
 
     /** D-112: a live view decides an uncopied body by its preview and again once the copy is here; it can only if the search says it read a preview. */

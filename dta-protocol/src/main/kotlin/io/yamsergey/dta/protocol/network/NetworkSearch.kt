@@ -49,6 +49,8 @@ class NetworkSearch(
     private val bodyBytes: (NetworkEntry, BodyPart) -> NetworkFilterEval.BodyBytes?,
     /** Search URLs, headers and bodies as redacted (masked values are not found). */
     private val redact: Boolean = false,
+    /** D-314 review: this computer holds none of the body and will not get it (the app no longer had it). */
+    private val bodyGone: (NetworkEntry, BodyPart) -> Boolean = { _, _ -> false },
 ) {
     /** Bodies not searched: encoding not undone, or not inspectable while redacting. */
     val notSearched: Int get() = ownNotSearched + (maskedSearch?.ownNotSearched ?: 0)
@@ -60,7 +62,7 @@ class NetworkSearch(
     /** Without redaction (the plugin's own views), `redacted:#fp` still reads the redacted rendering: this search, redacting. */
     private var maskedSearch: NetworkSearch? = null
     private fun maskedPlaces(entry: NetworkEntry): List<Place> =
-        (if (redact) places(entry) else (maskedSearch ?: NetworkSearch(emptyList(), connectionUrl, decoded, bodyBytes, redact = true).also { maskedSearch = it }).places(entry)) + freeTextPlaces(entry)
+        (if (redact) places(entry) else (maskedSearch ?: NetworkSearch(emptyList(), connectionUrl, decoded, bodyBytes, redact = true, bodyGone = bodyGone).also { maskedSearch = it }).places(entry)) + freeTextPlaces(entry)
 
     /** The free text of an entry that redaction masks (a failure, a close reason, what a script said): places a fingerprint is found in, though no word search reads them. */
     private fun freeTextPlaces(entry: NetworkEntry): List<Place> = buildList {
@@ -80,6 +82,16 @@ class NetworkSearch(
     /** Feature 041: bodies the host has no copy of yet, searched by their preview. */
     val byPreview: Int get() = ownByPreview + (maskedSearch?.byPreview ?: 0)
     private var ownByPreview = 0
+
+    /** Bodies this computer holds no copy of and will not get, searched by their preview. */
+    val byPreviewGone: Int get() = ownByPreviewGone + (maskedSearch?.byPreviewGone ?: 0)
+    private var ownByPreviewGone = 0
+
+    /** Bodies with no copy and no preview: not here yet / never going to be. */
+    val noCopy: Int get() = ownNoCopy + (maskedSearch?.noCopy ?: 0)
+    private var ownNoCopy = 0
+    val noCopyGone: Int get() = ownNoCopyGone + (maskedSearch?.noCopyGone ?: 0)
+    private var ownNoCopyGone = 0
 
     /** Bodies stored cut (searched as far as stored). */
     val truncated: Int get() = ownTruncated + (maskedSearch?.truncated ?: 0)
@@ -164,12 +176,12 @@ class NetworkSearch(
                 // Decoded protobuf is redacted as JSON (006 FR-016), and searched as it is shown.
                 return Redactor.body(json, "application/json", "").text?.let { Place(place, Redactor.plain(it), part, shown = it) } ?: run { ownNotSearched++; null }
             }
-            val body = bodyBytes(entry, part) ?: run { if (info.storedBytes > 0) ownNotSearched++; return null }
+            val body = bodyBytes(entry, part) ?: run { if (info.storedBytes > 0) { if (bodyGone(entry, part)) ownNoCopyGone++ else ownNoCopy++ }; return null }
             if (!body.decoded) { ownNotSearched++; return null }
             if (redact) { ownNotSearched++; return null }
             return Place(place, String(body.bytes, Charsets.ISO_8859_1), part, binary = true)
         }
-        val body = bodyBytes(entry, part) ?: return previewPlace(info, part, place)
+        val body = bodyBytes(entry, part) ?: return previewPlace(entry, info, part, place)
         if (!body.decoded) { ownNotSearched++; return null }
         val text = String(body.bytes, Charsets.UTF_8)
         if (!redact) return Place(place, text, part)
@@ -178,10 +190,11 @@ class NetworkSearch(
     }
 
     /** Feature 041: no host copy — the preview is what is known; nothing is skipped without a count. */
-    private fun previewPlace(info: BodyInfo, part: BodyPart, place: SearchPlace): Place? {
+    private fun previewPlace(entry: NetworkEntry, info: BodyInfo, part: BodyPart, place: SearchPlace): Place? {
         if (info.storedBytes <= 0 && info.preview == null) return null
-        val preview = info.preview ?: run { ownNotSearched++; return null }
-        ownByPreview++
+        val gone = bodyGone(entry, part)
+        val preview = info.preview ?: run { if (gone) ownNoCopyGone++ else ownNoCopy++; return null }
+        if (gone) ownByPreviewGone++ else ownByPreview++
         val shown = if (redact) Redactor.body(preview, info.contentType, "").text ?: run { ownNotSearched++; return null } else preview
         return Place(place, if (redact) Redactor.plain(shown) else shown, part, shown = shown)
     }

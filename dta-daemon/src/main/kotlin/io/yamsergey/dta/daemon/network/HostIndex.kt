@@ -167,6 +167,7 @@ class HostIndex(
     private fun liveView(epochId: String?, ctx: HistoryContext, run: io.yamsergey.dta.daemon.store.RunBound? = null, stop: io.yamsergey.dta.protocol.network.PatternStop = io.yamsergey.dta.protocol.network.PatternStop.NONE) = NetworkHistoryView.over(
         store.sources({ listOfNotNull(epochId) }, { run }), { ctx },
         { e, p -> hostBodyBytes(epochId, e, p) }, { entry, part -> decodedJson(entry, part, epochId) { socketOf(epochId, it) } }, readEnvelope, { stop },
+        bodyGone = { e, p -> bodyGone(epochId, e, p) },
     )
 
     /** Feature 071: the app's current run of [epochId] as the default scope reads it (nothing while none was recorded). */
@@ -188,7 +189,7 @@ class HostIndex(
             store.sources({ ids }), { ctx },
             { e, p -> if (NetworkHistoryView.bodyOf(e, p)?.wholeText() != null) hostBodyBytes(null, e, p) else hostBodyBytes(epochOf(e), e, p) },
             { entry, part -> decodedJson(entry, part, epochOf(entry), ::byId) },
-            readEnvelope, { stop },
+            readEnvelope, { stop }, bodyGone = { e, p -> bodyGone(epochOf(e), e, p) },
         )
     }
 
@@ -860,7 +861,7 @@ class HostIndex(
                 raw?.let { BodyCodec.decode(it, info.encoding).let { d -> NetworkFilterEval.BodyBytes(d.bytes, d.decoded) } }
             },
             { entry, part -> decodedJson(entry, part, store.epochOf(ids, entry.id), ::byId) },
-            readEnvelope, { stop },
+            readEnvelope, { stop }, bodyGone = { e, p -> bodyGone(store.epochOf(ids, e.id), e, p) },
         )
     }
 
@@ -1306,6 +1307,10 @@ class HostIndex(
     /** The body is all in its preview (a small message, a short answer): searched as is, no copy needed for it. */
     private fun whole(entry: NetworkEntry?, part: BodyPart): Boolean =
         entry != null && NetworkHistoryView.bodyOf(entry, part)?.wholeText() != null
+
+    /** D-314 review: the host holds no copy of the body and will get none: the copy found the app no longer had it. */
+    private fun bodyGone(epochId: String?, entry: NetworkEntry, part: BodyPart): Boolean =
+        epochId != null && store.bodyRef(epochId, entry.id, part)?.notArchived != null
 
     private fun hostBodyBytes(epochId: String?, entry: NetworkEntry, part: BodyPart): NetworkFilterEval.BodyBytes? {
         val info = NetworkHistoryView.bodyOf(entry, part) ?: return null

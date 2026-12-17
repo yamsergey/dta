@@ -75,7 +75,7 @@ class HistoryPatternTest {
             { listOf(withPreview) }, { withPreview },
             { HistoryContext("r1", Coverage(searched = 0, stored = 1, persisted = true), CapabilityStatus("network", CapabilityStatus.Status.AVAILABLE)) },
             bodyBytes = { _, _ -> null }, bodyGone = { _, _ -> gone },
-        ).search(NetworkQuery(q = "first")).coverage.notSearched.orEmpty()
+        ).search(NetworkQuery(q = "first")).notSearched.orEmpty()
         assertTrue(said(false).any { "first 256 characters" in it && "not copied from the app yet" in it }, "${said(false)}")
         assertTrue(said(true).none { "yet" in it }, "${said(true)}")
         assertTrue(said(true).any { "first 256 characters" in it && "holds no copy" in it }, "${said(true)}")
@@ -89,7 +89,7 @@ class HistoryPatternTest {
             { listOf(text) }, { text },
             { HistoryContext("r1", Coverage(searched = 0, stored = 1, persisted = true), CapabilityStatus("network", CapabilityStatus.Status.AVAILABLE)) },
             bodyBytes = { _, _ -> null },
-        ).search(NetworkQuery(q = "first")).coverage.notSearched.orEmpty()
+        ).search(NetworkQuery(q = "first")).notSearched.orEmpty()
         assertTrue(said.none { "could not read" in it }, "$said")
         assertTrue(said.any { "not copied from the app yet" in it && "no preview" in it }, "$said")
     }

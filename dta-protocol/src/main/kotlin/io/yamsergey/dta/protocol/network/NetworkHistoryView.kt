@@ -42,6 +42,8 @@ class NetworkHistoryView private constructor(
     private val readEnvelope: (WsMessageEntry, String) -> Envelope? = { _, text -> WsFormats.detect(text) },
     /** Feature 071: whether the answer under way was stopped; no time limit cuts it (FR-005). */
     private val patternStop: () -> PatternStop = { PatternStop.NONE },
+    /** D-314 review: whether a body this computer holds none of will also never come (the app no longer had it). */
+    private val bodyGone: (NetworkEntry, BodyPart) -> Boolean = { _, _ -> false },
 ) {
     /** The history as a list (the app's, the tests'): every count is exact. */
     constructor(
@@ -52,7 +54,8 @@ class NetworkHistoryView private constructor(
         decoded: ((NetworkEntry, BodyPart) -> String?)? = null,
         readEnvelope: (WsMessageEntry, String) -> Envelope? = { _, text -> WsFormats.detect(text) },
         patternStop: () -> PatternStop = { PatternStop.NONE },
-    ) : this(EntrySourceProvider { ListEntrySource(entries, byId) }, context, bodyBytes, decoded, readEnvelope, patternStop)
+        bodyGone: (NetworkEntry, BodyPart) -> Boolean = { _, _ -> false },
+    ) : this(EntrySourceProvider { ListEntrySource(entries, byId) }, context, bodyBytes, decoded, readEnvelope, patternStop, bodyGone)
 
     /** The envelope of a text message for `type:`/`topic:`: the whole stored text when here, else the preview. */
     private fun envelopeOf(src: EntrySource, m: WsMessageEntry): Envelope? {
@@ -63,7 +66,7 @@ class NetworkHistoryView private constructor(
     }
 
     private fun evaluator(src: EntrySource, filter: NetworkFilter?, ctx: HistoryContext, redact: Boolean, check: () -> Unit): NetworkFilterEval? = filter?.let {
-        NetworkFilterEval(it, ctx.runId, { id -> (src.byId(id) as? WsConnectionEntry)?.url }, decoded, { m -> envelopeOf(src, m) }, check, redact, bodyBytes)
+        NetworkFilterEval(it, ctx.runId, { id -> (src.byId(id) as? WsConnectionEntry)?.url }, decoded, { m -> envelopeOf(src, m) }, check, redact, bodyGone, bodyBytes)
     }
 
     /** Feature 071: the answer's stop — the view's ([patternStop]) and the caller's ([stop], which throws). */
@@ -241,7 +244,7 @@ class NetworkHistoryView private constructor(
     }
 
     private fun search(src: EntrySource, terms: List<Term>, redact: Boolean): NetworkSearch? = terms.takeIf { it.isNotEmpty() }?.let {
-        NetworkSearch(it, { id -> (src.byId(id) as? WsConnectionEntry)?.url }, decoded, bodyBytes, redact)
+        NetworkSearch(it, { id -> (src.byId(id) as? WsConnectionEntry)?.url }, decoded, bodyBytes, redact, bodyGone)
     }
 
     /** Feature 053, D-034: the words' hits plus the body filters' spans, for the entries in [ids]. */
@@ -258,10 +261,15 @@ class NetworkHistoryView private constructor(
         eval?.notRedactableAll?.takeIf { it > 0 }?.let { "bodies that cannot be redacted, not matched while redacting ($it)" },
         ((eval?.binaryNotSearched ?: 0) + (eval?.excludedNotSearched ?: 0)).takeIf { it > 0 }?.let { "binary bodies whose encoding cannot be undone ($it)" },
         eval?.notCopiedAll?.takeIf { it > 0 }?.let { "bodies not copied from the app yet, so not searched ($it)" },
+        // Said without a "yet": the app no longer had these bodies, so this computer holds no copy of them (the statement promises nothing).
+        eval?.neverCopiedAll?.takeIf { it > 0 }?.let { "bodies this computer holds no copy of (the app no longer had them), so not searched ($it)" },
+        search?.noCopy?.takeIf { it > 0 }?.let { "bodies not copied from the app yet and with no preview, so not searched ($it)" },
+        search?.noCopyGone?.takeIf { it > 0 }?.let { "bodies this computer holds no copy of (the app no longer had them) and with no preview, so not searched ($it)" },
         eval?.binaryUndecoded?.takeIf { it > 0 }?.let { "binary bodies without a schema, searched as bytes only ($it)" },
         "redacted:#… searched masked places only (a fingerprint is in no other text)".takeIf { search?.searchesMaskedOnly == true },
         search?.notSearched?.takeIf { it > 0 }?.let { "bodies the search could not read: encoding not undone, or not inspectable while redacting ($it)" },
         search?.byPreview?.takeIf { it > 0 }?.let { "bodies searched by their first ${BodyInfo.PREVIEW_CHARS} characters: not copied from the app yet ($it)" },
+        search?.byPreviewGone?.takeIf { it > 0 }?.let { "bodies searched by their first ${BodyInfo.PREVIEW_CHARS} characters: this computer holds no copy of them (the app no longer had them) ($it)" },
         search?.truncated?.takeIf { it > 0 }?.let { "bodies stored cut, searched as far as stored ($it)" },
     ).ifEmpty { null }
 
@@ -330,7 +338,8 @@ class NetworkHistoryView private constructor(
             decoded: ((NetworkEntry, BodyPart) -> String?)? = null,
             readEnvelope: (WsMessageEntry, String) -> Envelope? = { _, text -> WsFormats.detect(text) },
             patternStop: () -> PatternStop = { PatternStop.NONE },
-        ) = NetworkHistoryView(sources, context, bodyBytes, decoded, readEnvelope, patternStop)
+            bodyGone: (NetworkEntry, BodyPart) -> Boolean = { _, _ -> false },
+        ) = NetworkHistoryView(sources, context, bodyBytes, decoded, readEnvelope, patternStop, bodyGone)
 
         /** The body info of one part of an entry, wire or app side; null when absent. */
         fun bodyOf(entry: NetworkEntry, part: BodyPart): BodyInfo? = when (part) {
