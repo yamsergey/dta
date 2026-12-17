@@ -86,6 +86,16 @@ class RuntimePanel(
     }.also { javax.swing.ToolTipManager.sharedInstance().registerComponent(it) }
     private val cards = CardLayout()
     private val right = JPanel(cards)
+    /**
+     * D-309: a theme switch reaches only what is in the hierarchy. The wide layout keeps the section combo out of it (the narrow one adds it), so
+     * it kept the old theme's colours: the panel applies the look and feel to it too. Called from the constructor of the super class, before the fields exist.
+     */
+    override fun updateUI() {
+        super.updateUI()
+        @Suppress("SENSELESS_COMPARISON")
+        if (sectionCombo != null) javax.swing.SwingUtilities.updateComponentTreeUI(sectionCombo)
+    }
+
     /** The text view's text (what tests read). */
     internal fun textShown(): String = text.text
     private val text = JBTextArea().apply { isEditable = false; font = Font(Font.MONOSPACED, Font.PLAIN, JBUI.scaleFontSize(12f)) }
