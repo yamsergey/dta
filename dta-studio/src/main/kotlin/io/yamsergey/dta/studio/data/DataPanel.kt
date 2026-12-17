@@ -59,7 +59,6 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import java.awt.BorderLayout
 import java.awt.CardLayout
-import java.awt.FlowLayout
 import java.io.File
 import javax.swing.JButton
 import javax.swing.JPanel
@@ -301,9 +300,10 @@ class DataPanel(
     }
 
     private fun protoCard() = JPanel(BorderLayout()).apply {
-        add(JPanel(FlowLayout(FlowLayout.LEFT, JBUI.scale(6), 0)).apply {
+        // The box takes the line's width whatever its longest type is (D-243 V3).
+        add(JPanel(BorderLayout(JBUI.scale(6), 0)).apply {
             border = JBUI.Borders.empty(2, 10)
-            add(JBLabel("Message type")); add(protoType)
+            add(JBLabel("Message type"), BorderLayout.WEST); add(protoType, BorderLayout.CENTER)
         }, BorderLayout.NORTH)
         add(protoContent, BorderLayout.CENTER)
     }
@@ -569,7 +569,7 @@ class DataPanel(
             protoContent.revalidate()
             showCard(DataCard.PROTO, PROTO, storeName(store), "${Units.bytes(content.sizeBytes.toLong())} · read ${now()}")
             pageLabel.text = ""
-            status.text = "${content.decodeNote ?: "Not decoded."} ${content.accessNote.replaceFirstChar(Char::uppercase)}."
+            status.text = listOf(content.decodeNote ?: "not decoded", content.accessNote).joinToString(" ") { it.replaceFirstChar(Char::uppercase).removeSuffix(".") + "." }
         }
     }
 

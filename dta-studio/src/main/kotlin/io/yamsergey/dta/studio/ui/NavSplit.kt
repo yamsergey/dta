@@ -33,6 +33,8 @@ class NavSplit(
     private val navScroll = JBScrollPane(nav)
     // The divider takes the panel's colour as a light/dark pair: left to the platform it came out as a white bar in a dark theme (robot IDE, 2026-11-27).
     private val split = JBSplitter(false, splitKey, proportion).apply {
+        // The content's widest part (a combo of long names, a wide table) does not push the list out of the window (D-243 V3).
+        setHonorComponentsMinimumSize(false)
         divider.isOpaque = true
         divider.background = JBColor(java.awt.Color(0xF7, 0xF8, 0xFA), java.awt.Color(0x2B, 0x2D, 0x30))
     }
