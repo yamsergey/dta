@@ -65,4 +65,15 @@ class StatementsInTextTest {
         val done = text("network.history", """{"device":{"entries":316,"bytes":1000,"keepBytes":1000,"warnBytes":2000,"reading":false},"archive":{"entries":0,"bytes":0}}""")
         assertFalse("still reading" in done, done)
     }
+
+    /** D-305 (CLIENT-086 on the device: `dta network search qa-no-such-term` printed "Not found." and the scope line, not the note). */
+    @Test
+    fun `a streamed search that found nothing says what was searched, as its structured answer does`() {
+        val note = "nothing matched q: 1 word, not shown in the app's current run; `dta network list` without the query lists every entry"
+        val end = f.findEnd(Json.parseToJsonElement("""{"entries":[],"state":"done","note":"$note"}""") as kotlinx.serialization.json.JsonObject, 0)
+        assertTrue(note in end, end)
+        assertEquals(1, Regex(Regex.escape(note)).findAll(end).count(), end)
+        val none = f.findEnd(Json.parseToJsonElement("""{"entries":[],"state":"done"}""") as kotlinx.serialization.json.JsonObject, 0)
+        assertFalse("nothing matched" in none, none)
+    }
 }
