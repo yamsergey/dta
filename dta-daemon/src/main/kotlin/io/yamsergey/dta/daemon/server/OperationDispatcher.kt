@@ -352,7 +352,7 @@ class OperationDispatcher(
         "runtime.heap.instances" to { c -> heapInstances(c) },
         "runtime.heap.fields" to { c ->
             // Feature 072: who is redacted is the connection's kind and the agents' setting (c.redact), never the call.
-            encode(io.yamsergey.dta.protocol.data.HeapFieldsAnswer.serializer(), heapArgs { heap.fields(c.app, heapSidekick(c), c.long("instance") ?: invalid("give instance"), c.bool("values"), c.redact, c.long("offset")?.toInt() ?: 0, c.long("limit")?.toInt()) })
+            encode(io.yamsergey.dta.protocol.data.HeapFieldsAnswer.serializer(), heapArgs { heap.fields(c.app, heapSidekick(c), c.long("instance") ?: invalid("give instance"), c.bool("values"), c.redact, c.long("offset")?.toInt() ?: 0, c.long("limit")?.toInt(), c.bool("internals")) })
         },
         "runtime.invoke" to { c -> rt(c, "runtime_invoke", io.yamsergey.dta.protocol.data.InvokeResult.serializer()) },
         "network.mapping.list" to { c -> encode(ListSerializer(BodyMapping.serializer()), ops.networkMappings(c.app)) },
@@ -1032,9 +1032,9 @@ class OperationDispatcher(
             "runtime_heap_instances", io.yamsergey.dta.protocol.data.HeapInstancesPage.serializer(),
             buildJsonObject { put("class", className); put("offset", offset); put("limit", limit); put("subclasses", subclasses) },
         )
-        override suspend fun fields(instance: Long, values: Boolean, offset: Int, limit: Int?) = data.runtime(
+        override suspend fun fields(instance: Long, values: Boolean, offset: Int, limit: Int?, internals: Boolean) = data.runtime(
             "runtime_heap_fields", io.yamsergey.dta.protocol.data.HeapFieldsRead.serializer(),
-            buildJsonObject { put("instance", instance); put("values", values); if (offset > 0) put("offset", offset); limit?.let { put("limit", it) } },
+            buildJsonObject { put("instance", instance); put("values", values); if (offset > 0) put("offset", offset); limit?.let { put("limit", it) }; if (internals) put("internals", true) },
         )
         override suspend fun walk(maxPauseMs: Long, gc: Boolean, timeout: kotlin.time.Duration) = data.runtime(
             "runtime_heap_walk", io.yamsergey.dta.protocol.data.HeapWalk.serializer(),
@@ -1103,7 +1103,7 @@ class OperationDispatcher(
             "runtime.heap.fields" to io.yamsergey.dta.protocol.answers.AnswerFit.Spec(
                 listOf("fieldList"), "open one field's object with its id (runtime.heap.fields instance=<ref>)", cursorParam = "offset",
                 cursor = { a, _, kept -> (((a["fields"] as? JsonObject)?.get("offset") as? JsonPrimitive)?.longOrNull ?: 0L).plus(kept.size).toString() },
-                // D-262: the elements of an array past the page's cap (1000), stated with the ones cut for the budget.
+                // D-262, 078: the elements of an array or a collection past the page's cap (1000), stated with the ones cut for the budget.
                 beyond = { a ->
                     val f = a["fields"] as? JsonObject
                     val elements = (f?.get("elements") as? JsonPrimitive)?.longOrNull

@@ -101,13 +101,13 @@ internal class Heap(private val context: Context, private val runtime: Runtime) 
     }
 
     /** One instance's fields; values only when [values]. */
-    fun fields(instance: Long, values: Boolean, offset: Int = 0, limit: Int = HeapFieldReader.ARRAY_ELEMENTS): io.yamsergey.dta.protocol.data.HeapFieldsRead {
+    fun fields(instance: Long, values: Boolean, offset: Int = 0, limit: Int = HeapFieldReader.ARRAY_ELEMENTS, internals: Boolean = false): io.yamsergey.dta.protocol.data.HeapFieldsRead {
         fun refused(why: String) = io.yamsergey.dta.protocol.data.HeapFieldsRead(refusal = why)
         if (!HookAttach.attached) return refused("the heap cannot be read: ${HookAttach.reason ?: "the DTA agent is not attached"}")
         if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) return refused("the heap is never read on the main thread")
         val obj = NativeAgent.nativeHeapObjects(longArrayOf(instance))?.firstOrNull()
             ?: return refused(HeapIds.whyGone(instance, NativeAgent.nativeHeapEpoch()))
-        return io.yamsergey.dta.protocol.data.HeapFieldsRead(fields = HeapFieldReader.read(obj, instance, values, offset, limit) { objs -> NativeAgent.nativeHeapIdsOf(objs.toTypedArray()) })
+        return io.yamsergey.dta.protocol.data.HeapFieldsRead(fields = HeapFieldReader.read(obj, instance, values, offset, limit, internals) { objs -> NativeAgent.nativeHeapIdsOf(objs.toTypedArray()) })
     }
 
     companion object {

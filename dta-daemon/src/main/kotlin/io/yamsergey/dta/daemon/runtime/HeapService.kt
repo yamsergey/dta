@@ -24,7 +24,7 @@ import kotlin.time.Duration.Companion.milliseconds
 interface HeapSidekick {
     suspend fun run(): HeapRunInfo
     suspend fun instances(className: String, offset: Int, limit: Int, subclasses: Boolean = false): HeapInstancesPage
-    suspend fun fields(instance: Long, values: Boolean, offset: Int = 0, limit: Int? = null): HeapFieldsRead
+    suspend fun fields(instance: Long, values: Boolean, offset: Int = 0, limit: Int? = null, internals: Boolean = false): HeapFieldsRead
     suspend fun walk(maxPauseMs: Long, gc: Boolean, timeout: kotlin.time.Duration): HeapWalk
 }
 
@@ -124,14 +124,14 @@ class HeapService(private val store: HeapSnapshotStore = HeapSnapshotStore()) {
     }
 
     /** One instance's fields; values only when asked, masked by value when [redact] (the agents' setting, decided by the connection). */
-    suspend fun fields(app: String, sidekick: HeapSidekick, instance: Long, values: Boolean, redact: Boolean, offset: Int = 0, limit: Int? = null): HeapFieldsAnswer {
+    suspend fun fields(app: String, sidekick: HeapSidekick, instance: Long, values: Boolean, redact: Boolean, offset: Int = 0, limit: Int? = null, internals: Boolean = false): HeapFieldsAnswer {
         require(offset >= 0) { "offset must not be negative" }
         require(limit == null || limit in 1..1000) { "limit is 1 to 1000" }
-        val read = sidekick.fields(instance, values, offset, limit)
+        val read = sidekick.fields(instance, values, offset, limit, internals)
         read.refusal?.let { throw HeapRefusal(it) }
         var f = read.fields ?: throw HeapRefusal("the app returned no fields for instance $instance")
         // No value goes out unless asked for, whatever the app sent (an older sidekick, a bug): a guard of the daemon's own.
-        if (!values) f = f.copy(fields = f.fields.map { it.copy(value = null) })
+        if (!values) f = f.copy(fields = f.fields.map { it.copy(value = null, key = it.key?.copy(value = null)) })
         var info: RedactionInfo? = null
         if (redact) {
             if (values) ValueRedaction.heapFields(f).let { (masked, i) -> f = masked; info = i } else info = RedactionInfo()

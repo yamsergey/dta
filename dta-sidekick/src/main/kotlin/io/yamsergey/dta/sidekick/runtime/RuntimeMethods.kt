@@ -66,7 +66,7 @@ internal class RuntimeMethods(context: Context) {
         }
         register("runtime_heap_fields") { c ->
             val id = c.str("instance")?.toLongOrNull() ?: throw InvalidParamsException("missing instance")
-            encode(io.yamsergey.dta.protocol.data.HeapFieldsRead.serializer(), heap.fields(id, c.bool("values") ?: false, c.str("offset")?.toIntOrNull() ?: 0, c.str("limit")?.toIntOrNull() ?: HeapFieldReader.ARRAY_ELEMENTS))
+            encode(io.yamsergey.dta.protocol.data.HeapFieldsRead.serializer(), heap.fields(id, c.bool("values") ?: false, c.str("offset")?.toIntOrNull() ?: 0, c.str("limit")?.toIntOrNull() ?: HeapFieldReader.ARRAY_ELEMENTS, c.bool("internals") ?: false))
         }
         register("runtime_threads") { c -> encode(ThreadList.serializer(), runtime.threads(c.bool("stacks") ?: true, c.str("filter"))) }
         register("runtime_di") { c -> encode(DiReport.serializer(), runtime.di(c.str("filter"))) }

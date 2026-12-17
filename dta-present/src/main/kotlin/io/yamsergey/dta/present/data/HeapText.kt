@@ -58,11 +58,25 @@ object HeapText {
         a.notKnown.forEach { append("\nNot known: ").append(it) }
     }
 
+    /** 078: a map's key, before its value: the value, the reference, or (without values) its class and length. */
+    private fun keyText(k: io.yamsergey.dta.protocol.data.HeapField?): String = when {
+        k == null -> ""
+        k.ref != null -> " -> ${k.ref} ${k.refClass ?: ""}".trimEnd()
+        k.value != null -> " ${k.value}"
+        else -> " (key: ${k.type}${k.length?.let { ", length $it" } ?: ""})"
+    }
+
     fun fields(a: io.yamsergey.dta.protocol.data.HeapFieldsAnswer): String = buildString {
         val f = a.fields
-        append("Instance ${f.instance} of ${f.className}: ${f.fields.size} fields. ").append(a.note)
+        val elements = f.elements
+        val what = when {
+            elements == null -> "${f.fields.size} fields"
+            f.fields.isEmpty() || f.fields.size == elements -> "$elements elements"
+            else -> "$elements elements, ${f.fields.first().name} to ${f.fields.last().name} shown"
+        }
+        append("Instance ${f.instance} of ${f.className}: $what. ").append(a.note)
         f.fields.forEach { x ->
-            append("\n  ${if (x.static) "static " else ""}${x.name}: ${x.type}")
+            append("\n  ${if (x.static) "static " else ""}${x.name}${keyText(x.key)}: ${x.type}")
             if (x.declaredIn != f.className) append("  (${x.declaredIn})")
             x.length?.let { append("  length $it") }
             x.value?.let { append("  = ").append(it.toString()) }

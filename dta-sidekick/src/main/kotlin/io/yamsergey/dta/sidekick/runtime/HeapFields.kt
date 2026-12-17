@@ -47,10 +47,10 @@ internal object HeapIds {
 
 /** Feature 074 (B2): one instance's fields by reflection, declared and inherited, statics marked; values only when asked. */
 internal object HeapFieldReader {
-    /** An array opens as its elements, this many at most (the note says how many there are). */
+    /** An array or a collection opens as its elements, this many at most (the note says how many there are). */
     const val ARRAY_ELEMENTS = 1000
 
-    private class Draft(val name: String, val declaredIn: String, val type: String, val static: Boolean, val value: Any?, val readable: Boolean, val length: Int?)
+    private class Draft(val name: String, val declaredIn: String, val type: String, val static: Boolean, val value: Any?, val readable: Boolean, val length: Int?, val key: Draft? = null)
 
     /** Strings and boxed primitives are values; everything else is a reference to an instance (FR-024). */
     private fun isReference(v: Any?) = v != null && !(v is CharSequence || v is Number || v is Boolean || v is Char || v is Enum<*>)
@@ -71,27 +71,91 @@ internal object HeapFieldReader {
         else -> null
     }
 
-    /** [idsOf] gives the persistent id of each object (tagging it when it has none); null when the agent cannot. */
-    fun read(obj: Any, instanceId: Long, values: Boolean, idsOf: (List<Any>) -> LongArray? = { null }): HeapFields = read(obj, instanceId, values, 0, ARRAY_ELEMENTS, idsOf)
+    /** 078: a collection as it is read: a map gives `Pair(key, value)`. */
+    internal interface Source {
+        fun size(): Int
+        fun iterator(): Iterator<Any?>
+    }
 
-    /** The same, an array shown from element [offset], [limit] of them at most. */
-    fun read(obj: Any, instanceId: Long, values: Boolean, offset: Int, limit: Int, idsOf: (List<Any>) -> LongArray?): HeapFields {
+    internal class Elements(val total: Int, val from: Int, val items: List<Any?>)
+
+    private const val ATTEMPTS = 3
+
+    /** FR-005: whose `size()` and iterator DTA runs. Any other class's are the app's code (a lazy list may load from a database). */
+    private val KNOWN = listOf("java.", "javax.", "kotlin.", "kotlinx.", "android.", "androidx.", "com.google.common.")
+
+    private fun isCollection(obj: Any) = obj is Collection<*> || obj is Map<*, *>
+
+    private fun sourceOf(obj: Any): Source = object : Source {
+        override fun size() = if (obj is Map<*, *>) obj.size else (obj as Collection<*>).size
+        override fun iterator(): Iterator<Any?> = if (obj is Map<*, *>) obj.entries.asSequence().map { it.key to it.value }.iterator() else (obj as Collection<*>).iterator()
+    }
+
+    /**
+     * A page of [source], all from one attempt; null when the app's changes broke [ATTEMPTS] of them (FR-006). An attempt counts only
+     * when the size stayed the same and the page is as long as the size says.
+     */
+    internal fun elements(source: Source, offset: Int, limit: Int): Elements? {
+        repeat(ATTEMPTS) {
+            try {
+                val n = source.size()
+                val from = offset.coerceIn(0, n)
+                val want = minOf(n - from, limit.coerceIn(1, ARRAY_ELEMENTS))
+                val items = ArrayList<Any?>(want)
+                if (want > 0) {
+                    val all = source.iterator()
+                    var i = 0
+                    while (items.size < want && all.hasNext()) { val x = all.next(); if (i++ >= from) items += x }
+                }
+                if (items.size == want && source.size() == n) return Elements(n, from, items)
+            } catch (_: Exception) {
+                // Changed while it was read (ConcurrentModificationException, an index past the end): again from the start.
+            }
+        }
+        return null
+    }
+
+    /** [idsOf] gives the persistent id of each object (tagging it when it has none); null when the agent cannot. */
+    fun read(obj: Any, instanceId: Long, values: Boolean, idsOf: (List<Any>) -> LongArray? = { null }): HeapFields = read(obj, instanceId, values, 0, ARRAY_ELEMENTS, false, idsOf)
+
+    fun read(obj: Any, instanceId: Long, values: Boolean, offset: Int, limit: Int, idsOf: (List<Any>) -> LongArray?): HeapFields = read(obj, instanceId, values, offset, limit, false, idsOf)
+
+    /** The same, an array or a collection shown from element [offset], [limit] of them at most; [internals]: a collection's own fields instead (078 FR-004). */
+    fun read(obj: Any, instanceId: Long, values: Boolean, offset: Int, limit: Int, internals: Boolean, idsOf: (List<Any>) -> LongArray?): HeapFields {
         val notes = mutableListOf<String>()
         val drafts = mutableListOf<Draft>()
         var unreadable = 0
         var arrayElements: Int? = null
+        var start = 0
+        val known = KNOWN.any { obj.javaClass.name.startsWith(it) }
+        val page = if (!internals && known && isCollection(obj)) elements(sourceOf(obj), offset, limit) else null
         if (obj.javaClass.isArray) {
             val n = java.lang.reflect.Array.getLength(obj)
             val from = offset.coerceIn(0, n)
             val shown = minOf(n, from + limit.coerceIn(1, ARRAY_ELEMENTS))
             arrayElements = n
+            start = from
             val type = HeapRows.className(obj.javaClass.componentType!!)
             for (i in from until shown) {
                 val v = java.lang.reflect.Array.get(obj, i)
                 drafts += Draft("[$i]", HeapRows.className(obj.javaClass), type, false, v, true, lengthOf(v))
             }
             if (n > shown || from > 0) notes += "the array has $n elements; elements $from to ${shown - 1} are shown"
+        } else if (page != null) {
+            arrayElements = page.total
+            start = page.from
+            val owner = HeapRows.className(obj.javaClass)
+            fun draft(name: String, v: Any?, key: Draft? = null) = Draft(name, owner, v?.let { HeapRows.className(it.javaClass) } ?: "null", false, v, true, lengthOf(v), key)
+            page.items.forEachIndexed { i, x ->
+                val name = "[${page.from + i}]"
+                drafts += if (obj is Map<*, *>) (x as Pair<*, *>).let { (k, v) -> draft(name, v, draft("key", k)) } else draft(name, x)
+            }
+            val shown = if (page.items.isEmpty()) "none" else "${page.from} to ${page.from + page.items.size - 1}"
+            notes += "the collection has ${page.total} elements, $shown shown; internals shows the object's own fields instead"
         } else {
+            if (isCollection(obj) && !internals) notes +=
+                if (known) "the collection kept changing while it was read ($ATTEMPTS attempts): its own fields are shown instead of its elements"
+                else "a collection class of the app or of a library DTA does not know: reading its elements would run its own code, so its fields are shown"
             generateSequence<Class<*>>(obj.javaClass) { it.superclass }.takeWhile { it != Any::class.java }.forEach { cls ->
                 val declared = try { cls.declaredFields } catch (e: Throwable) { notes += "fields of ${cls.name} cannot be listed (${e.javaClass.simpleName})"; emptyArray() }
                 for (f in declared) {
@@ -105,11 +169,11 @@ internal object HeapFieldReader {
             }
         }
         // One batch for every referenced object: ids are given (tagged) only for what is shown.
-        val refs = if (values) drafts.filter { it.readable && isReference(it.value) } else emptyList()
+        val refs = if (values) drafts.flatMap { listOfNotNull(it.key, it) }.filter { it.readable && isReference(it.value) } else emptyList()
         val ids = if (refs.isEmpty()) null else idsOf(refs.map { it.value!! })
         val idOf = refs.indices.associate { refs[it] to ids?.getOrNull(it) }
         var cut = false
-        val out = drafts.map { d ->
+        fun shownAs(d: Draft): HeapField =
             when {
                 !values || !d.readable -> HeapField(d.name, d.declaredIn, d.type, d.static, null, d.length)
                 d in idOf && idOf[d] != null -> HeapField(d.name, d.declaredIn, d.type, d.static, null, d.length, ref = idOf[d], refClass = HeapRows.className(d.value!!.javaClass))
@@ -125,10 +189,10 @@ internal object HeapFieldReader {
                 }
                 else -> HeapField(d.name, d.declaredIn, d.type, d.static, scalar(d.value), d.length)
             }
-        }
+        val out = drafts.map { d -> shownAs(d).let { f -> d.key?.let { f.copy(key = shownAs(it)) } ?: f } }
         if (refs.isNotEmpty() && ids == null) notes += "object ids are not available (the DTA agent cannot tag objects): object fields show a copy, not an id"
         if (unreadable > 0) notes += "$unreadable fields could not be read (runtime access restrictions); they show their name and type only"
         if (cut) notes += "long lists and maps show their first ${Values.ITEMS} items; objects nested deeper than 3 levels show their class"
-        return HeapFields(instanceId, HeapRows.className(obj.javaClass), out, notes = notes, elements = arrayElements, offset = arrayElements?.let { offset.coerceIn(0, it) })
+        return HeapFields(instanceId, HeapRows.className(obj.javaClass), out, notes = notes, elements = arrayElements, offset = arrayElements?.let { start })
     }
 }

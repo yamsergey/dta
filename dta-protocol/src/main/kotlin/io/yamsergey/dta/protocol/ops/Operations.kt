@@ -1050,13 +1050,14 @@ object Catalog {
         ),
         OperationSpec(
             "runtime.heap.fields",
-            "The fields of one live instance: name, declaring class, type, static or not; strings and arrays by length. Field values only with values:true. Agents get every string and primitive value masked as [redacted len=N #fingerprint] (the agents' setting; names, types, lengths and nulls stay) and the answer says so. Takes no snapshot.",
+            "The fields of one live instance: name, declaring class, type, static or not; strings and arrays by length. An array, a list, a set or a map opens as its elements, in pages (a map's with their keys). Field values only with values:true. Agents get every string and primitive value masked as [redacted len=N #fingerprint] (the agents' setting; names, types, lengths and nulls stay) and the answer says so. Takes no snapshot.",
             Scope.APP,
             listOf(
                 ParamSpec("instance", ParamType.LONG, "The instance id from runtime.heap.instances.", required = true, positional = true),
                 ParamSpec("values", ParamType.BOOLEAN, "Show field values (default: names, types and lengths only)."),
-                ParamSpec("offset", ParamType.INT, "Of an array: the first element to show (default 0); the answer's `omitted` says where to read on."),
-                ParamSpec("limit", ParamType.INT, "Of an array: how many elements to show, 1 to 1000 (default 1000)."),
+                ParamSpec("offset", ParamType.INT, "Of an array, a list, a set or a map: the first element to show (default 0); the answer's `omitted` says where to read on."),
+                ParamSpec("limit", ParamType.INT, "Of an array, a list, a set or a map: how many elements to show, 1 to 1000 (default 1000)."),
+                ParamSpec("internals", ParamType.BOOLEAN, "Of a list, a set or a map: show the object's own fields (its backing array, its size) instead of its elements."),
             ),
             cliPathOverride = listOf("runtime", "heap", "fields"),
         ),

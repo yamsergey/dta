@@ -55,7 +55,11 @@ object ValueRedaction {
     /** Heap fields (074 B3): a reference field has no value to mask; its id and class stay. */
     fun heapFields(f: HeapFields): Pair<HeapFields, RedactionInfo> {
         val pass = Pass(MAX_LISTED)
-        val fields = f.fields.map { fld -> fld.value?.let { fld.copy(value = pass.json("instance ${f.instance} field ${fld.name}", it)) } ?: fld }
+        val fields = f.fields.map { fld ->
+            val here = "instance ${f.instance} field ${fld.name}"
+            val value = fld.value?.let { pass.json(here, it) }
+            fld.copy(value = value, key = fld.key?.let { k -> k.copy(value = k.value?.let { pass.json("$here key", it) }) })
+        }
         val notes = if (pass.unlisted > 0) f.notes + "${pass.unlisted} more masked values are not listed individually" else f.notes
         return f.copy(fields = fields, notes = notes) to pass.info()
     }

@@ -109,6 +109,6 @@ class HeapLimitStatementTest {
             d.dispatch("runtime.heap.fields", buildJsonObject { put("instance", 1) }, ClientKind.MCP)
         }
         assertEquals(listOf("true", null), asked)
-        assertTrue(io.yamsergey.dta.protocol.ops.OperationCatalog.all.single { it.name == "runtime.heap.fields" }.param("internals") != null)
+        assertTrue(io.yamsergey.dta.protocol.ops.Catalog.all.single { it.name == "runtime.heap.fields" }.param("internals") != null)
     }
 }

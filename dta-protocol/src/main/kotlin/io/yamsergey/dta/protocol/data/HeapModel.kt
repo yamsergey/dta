@@ -167,6 +167,8 @@ data class HeapField(
     /** D-270: a list or map inside a copied [value] shows its first page only: how many are left (`count`), where (`list`), and [how]. */
     val omitted: List<io.yamsergey.dta.protocol.answers.OmittedItem>? = null,
     val how: String? = null,
+    /** 078: of a map's element, its key: an app value like [value] (value, or reference, and length). */
+    val key: HeapField? = null,
 )
 
 @Serializable
@@ -176,7 +178,7 @@ data class HeapFields(
     val fields: List<HeapField>,
     /** What the read left out (long collections, deep objects). */
     @EncodeDefault val notes: List<String> = emptyList(),
-    /** D-262: of an array, how many elements it has and where the [fields] start; the others are read on with `offset` and `limit`. */
+    /** D-262, 078: of an array or a collection, how many elements it has and where the [fields] (its elements) start; the others are read on with `offset` and `limit`. */
     val elements: Int? = null,
     val offset: Int? = null,
 )
