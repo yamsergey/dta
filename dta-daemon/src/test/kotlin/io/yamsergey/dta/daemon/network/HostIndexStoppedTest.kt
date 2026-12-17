@@ -71,7 +71,7 @@ class HostIndexStoppedTest {
         assertEquals("r2", run.runId)
         assertEquals(2, run.entries)
         assertEquals(RunEnd.PROCESS_ENDED, run.ended)
-        assertEquals(5_000L, run.endedMs)
+        assertEquals(1_002L, run.endedMs, "D-310: the time of the run's last record (r2:2), not the moment the process was seen to go (5000)")
         assertEquals(2, page.scope!!.entries)
     }
 
@@ -84,10 +84,10 @@ class HostIndexStoppedTest {
         val (_, host) = stopped()
         val first = host.list(NetworkQuery()).scope!!.run!!
         assertEquals(RunEnd.PROCESS_ENDED, first.ended)
-        assertEquals(7_000L, first.endedMs, "the time this computer found the app gone")
+        assertEquals(1_002L, first.endedMs, "D-310: the run's last record, not when this computer found the app gone (7000)")
         now = 9_000L
         host.appEnded(8_500)
-        assertEquals(7_000L, host.list(NetworkQuery()).scope!!.run!!.endedMs, "kept: the earliest time the end was seen")
+        assertEquals(1_002L, host.list(NetworkQuery()).scope!!.run!!.endedMs, "the same after the ended event, whenever the process was seen to go")
     }
 
     @Test
@@ -99,7 +99,7 @@ class HostIndexStoppedTest {
         assertEquals(RunEnd.PROCESS_ENDED, found.scope!!.run!!.ended)
         val pass = host.find(NetworkQuery(q = "token"), null)
         assertEquals("r2", pass.scope.run!!.runId)
-        assertEquals(5_000L, pass.scope.run!!.endedMs)
+        assertEquals(1_002L, pass.scope.run!!.endedMs)
         val items = mutableListOf<String>()
         pass.walk(PatternStop.NONE) { items += it.entry.id }
         assertEquals(listOf("r2:1"), items)
@@ -138,5 +138,46 @@ class HostIndexStoppedTest {
         assertEquals("all", found.scope!!.explicit)
         // Without the switch the app's current run is asked for, and the app is not running: that stays said.
         assertFailsWith<AppNotRunningException> { host.list(NetworkQuery()) }
+    }
+
+    /**
+     * D-310 (071 data-model: `ScopeRun.endedMs` is the time of the run's last record, on both sides): the value while the app is stopped is the one
+     * the app gives after it starts again, also when the process died long after its last record; a run with no record has no end time.
+     */
+    @Test
+    fun `the end of a run is its last record's time while the app is stopped and after it starts again`() = runBlocking<Unit> {
+        val (_, host) = stopped()
+        host.appEnded(60_000)        // the process was seen to go a minute after the last record
+        now = 61_000L
+        val whileStopped = host.list(NetworkQuery()).scope!!.run!!
+        assertEquals(1_002L, whileStopped.endedMs)
+        // The app starts again: a new run; the app's own account of r2 ends at its last record (what NetworkStore keeps).
+        running = true
+        app.runId = "r3"; record(1, "again")
+        app.processRuns = listOf(
+            ProcessRun("r3", 3, startedAtMs = 62_000),
+            ProcessRun("r2", 2, startedAtMs = 1_100, endedAtMs = 1_002, ended = RunEnd.PROCESS_ENDED),
+            ProcessRun("r1", 1, startedAtMs = 1_000, endedAtMs = 1_050, ended = RunEnd.PROCESS_ENDED),
+        )
+        val after = host.list(NetworkQuery()).scope!!.previous!!
+        assertEquals("r2", after.runId)
+        assertEquals(whileStopped.endedMs, after.endedMs, "the same end before and after the start")
+        assertEquals(whileStopped.ended, after.ended)
+    }
+
+    @Test
+    fun `a run with no record has no end time while stopped`() = runBlocking<Unit> {
+        val store = HostStore(dir).also { stores += it }
+        val host = host(store)
+        app.runId = "r1"; record(1, "old")
+        app.runId = "r2"
+        app.processRuns = listOf(ProcessRun("r2", 2, startedAtMs = 1_100), ProcessRun("r1", 1, startedAtMs = 1_000, endedAtMs = 1_000, ended = RunEnd.PROCESS_ENDED))
+        host.list(NetworkQuery())
+        running = false
+        host.appEnded(9_000)
+        val run = host.list(NetworkQuery()).scope!!.run!!
+        assertEquals("r2", run.runId)
+        assertEquals(RunEnd.PROCESS_ENDED, run.ended)
+        assertEquals(null, run.endedMs, "no record, no last record's time (the process was seen to go at 9000, which is not a record)")
     }
 }
