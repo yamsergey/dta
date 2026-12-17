@@ -78,6 +78,7 @@ class CompositeStore(active: HostStore, readable: List<HostStore> = listOf(activ
     override fun putEntries(epochId: String, entries: List<NetworkEntry>): Set<String> = write { resolve(epochId).let { id -> ownerOf(id).putEntries(id, entries) } }
     override fun entries(epochId: String, afterSeq: Long, limit: Int): List<NetworkEntry> = ownerOf(epochId).entries(epochId, afterSeq, limit)
     override fun runs(epochId: String): List<RunCount> = ownerOf(epochId).runs(epochId)
+    override fun runLastMs(epochId: String, runId: String): Long? = ownerOf(epochId).runLastMs(epochId, runId)
     // D-269: an epoch whose entries the successor carried is not counted twice (the successor holds them).
     override fun networkCount(epochId: String): Int = if (successors.containsKey(epochId)) 0 else ownerOf(epochId).networkCount(epochId)
     override fun entryCount(epochId: String): Int = ownerOf(epochId).entryCount(epochId)

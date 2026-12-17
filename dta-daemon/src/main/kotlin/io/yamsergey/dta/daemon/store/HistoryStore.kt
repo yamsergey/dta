@@ -33,6 +33,8 @@ interface HistoryStore : AutoCloseable {
     fun putEntries(epochId: String, entries: List<NetworkEntry>): Set<String>
     fun entries(epochId: String, afterSeq: Long = 0, limit: Int = Int.MAX_VALUE): List<NetworkEntry>
     fun runs(epochId: String): List<RunCount>
+    /** D-310: the time of the last record of the run [runId] of [epochId] (what the app keeps as the run's end), null when it has none. */
+    fun runLastMs(epochId: String, runId: String): Long?
     fun networkCount(epochId: String): Int
     fun entryCount(epochId: String): Int
     fun putBody(epochId: String, entryId: String, part: BodyPart, input: InputStream): BodyRef

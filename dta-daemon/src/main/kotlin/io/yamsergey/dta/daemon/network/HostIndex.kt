@@ -209,8 +209,10 @@ class HostIndex(
         val current = (runsShown.firstOrNull { it.runId == ctx.runId } ?: ctx.runId.takeIf { it.isNotEmpty() }?.let { shown(it, 0, null) })?.let { c ->
             when {
                 c.ended != null -> c
-                ended?.first == c.runId -> c.copy(ended = io.yamsergey.dta.protocol.network.RunEnd.PROCESS_ENDED, endedMs = ended.second)
-                stopped -> c.copy(ended = io.yamsergey.dta.protocol.network.RunEnd.PROCESS_ENDED)
+                // D-310 (071 data-model): the end of a run is the time of its last record, as the app itself gives it once it runs again;
+                // not the moment this computer saw the process go. A run with no record has no end time.
+                ended?.first == c.runId -> c.copy(ended = io.yamsergey.dta.protocol.network.RunEnd.PROCESS_ENDED, endedMs = lastRecordOf(epochId, c.runId))
+                stopped -> c.copy(ended = io.yamsergey.dta.protocol.network.RunEnd.PROCESS_ENDED, endedMs = lastRecordOf(epochId, c.runId))
                 else -> c
             }
         }
@@ -225,6 +227,15 @@ class HostIndex(
             val mine = current?.entries ?: 0
             io.yamsergey.dta.protocol.network.HistoryScope(false, mine, current, previous = previous, outside = (all - mine).takeIf { it > 0 }, runAllIgnored = query.runAllIgnored())
         }
+    }
+
+    /** D-310: the last record's time of an ended run; the run no longer grows, so a found time is read once. */
+    @Volatile private var lastOfEnded: Triple<String, String, Long?>? = null
+    private fun lastRecordOf(epochId: String?, runId: String): Long? {
+        if (epochId == null) return null
+        lastOfEnded?.takeIf { it.first == epochId && it.second == runId }?.let { return it.third }
+        // Only a found time is kept: records of the run may still be copied here.
+        return store.runLastMs(epochId, runId).also { if (it != null) lastOfEnded = Triple(epochId, runId, it) }
     }
 
     /** Feature 071: entries of the whole history that are archived, marked with their epoch (011 FR-016). */

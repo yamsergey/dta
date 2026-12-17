@@ -204,6 +204,10 @@ class HostStore(
         "SELECT json FROM entry WHERE epoch_id=? AND seq>? ORDER BY seq LIMIT ?", epochId, afterSeq, limit,
     ) { DtaJson.decodeFromString(NetworkEntry.serializer(), it.getString(1)) }
 
+    @Synchronized
+    override fun runLastMs(epochId: String, runId: String): Long? =
+        query("SELECT max(time_ms) FROM entry WHERE epoch_id=? AND run_id=?", epochId, runId) { r -> r.getLong(1).takeUnless { r.wasNull() } }.firstOrNull()
+
     /** Feature 071: the runs of [epochId] with their kept counts, newest first (by where they start). */
     @Synchronized
     override fun runs(epochId: String): List<RunCount> = query(
