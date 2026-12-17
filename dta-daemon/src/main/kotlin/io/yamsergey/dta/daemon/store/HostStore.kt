@@ -206,7 +206,8 @@ class HostStore(
 
     @Synchronized
     override fun runLastMs(epochId: String, runId: String): Long? =
-        query("SELECT max(time_ms) FROM entry WHERE epoch_id=? AND run_id=?", epochId, runId) { r -> r.getLong(1).takeUnless { r.wasNull() } }.firstOrNull()
+        // Read through entry_time (epoch_id, time_ms), newest first, so a run that is the newest costs nothing; one with no record reads the epoch's index once.
+        query("SELECT time_ms FROM entry WHERE epoch_id=? AND run_id=? ORDER BY time_ms DESC LIMIT 1", epochId, runId) { r -> r.getLong(1) }.firstOrNull()
 
     /** Feature 071: the runs of [epochId] with their kept counts, newest first (by where they start). */
     @Synchronized

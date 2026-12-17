@@ -229,13 +229,15 @@ class HostIndex(
         }
     }
 
-    /** D-310: the last record's time of an ended run; the run no longer grows, so a found time is read once. */
-    @Volatile private var lastOfEnded: Triple<String, String, Long?>? = null
+    /** D-310: the last record's time of an ended run; the run no longer grows unless its records are still being copied here. */
+    private class LastOfEnded(val epochId: String, val runId: String, val entries: Int, val ms: Long?)
+    @Volatile private var lastOfEnded: LastOfEnded? = null
     private fun lastRecordOf(epochId: String?, runId: String): Long? {
         if (epochId == null) return null
-        lastOfEnded?.takeIf { it.first == epochId && it.second == runId }?.let { return it.third }
-        // Only a found time is kept: records of the run may still be copied here.
-        return store.runLastMs(epochId, runId).also { if (it != null) lastOfEnded = Triple(epochId, runId, it) }
+        // Kept for the epoch's kept entry count: a record copied later (or a delete) changes it, and the time (or its absence) is read again.
+        val entries = store.entryCount(epochId)
+        lastOfEnded?.takeIf { it.epochId == epochId && it.runId == runId && it.entries == entries }?.let { return it.ms }
+        return store.runLastMs(epochId, runId).also { lastOfEnded = LastOfEnded(epochId, runId, entries, it) }
     }
 
     /** Feature 071: entries of the whole history that are archived, marked with their epoch (011 FR-016). */
