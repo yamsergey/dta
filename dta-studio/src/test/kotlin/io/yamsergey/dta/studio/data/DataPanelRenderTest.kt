@@ -220,4 +220,30 @@ class DataPanelRenderTest : BasePlatformTestCase() {
         val at = p.tree.getPathBounds(javax.swing.tree.TreePath(node.path))!!
         assertEquals("profile.pb", p.tree.getToolTipText(java.awt.event.MouseEvent(p.tree, 0, 0, 0, at.x + 4, at.y + 4, 0, false)))
     }
+
+    // D-243 V3: the longest of the app's message types set the content's minimum width, and the splitter left the store list a few pixels.
+    fun `test long message types leave the store list its width and the type box whole on one line`() {
+        val long = "io.example.schemas.deep.package.of.the.app." + "VeryLongMessageTypeName".repeat(6)
+        val p = DataPanel(project, CoroutineScope(Dispatchers.Unconfined), ui = { it.run() }, now = { "10:58:12" }) { op, params ->
+            if (op == "network.schema.list") Json.parseToJsonElement("""{"items":[{"types":["$long"]}]}""").jsonObject else answer(op, params)
+        }
+        for (width in listOf(900, 720, 420)) {
+            size(p, width, 640)
+            p.load()
+            select(p, node(p, "profile.pb"))
+            size(p, width, 640); size(p, width, 640)
+            if (width >= 700) assertTrue("the store list at $width px: ${p.tree.parent.width} px", p.tree.parent.width >= 150)
+            val box = all(p).filterIsInstance<javax.swing.JComboBox<*>>().first { c -> (0 until c.itemCount).any { c.getItemAt(it) == long } }
+            val row = box.parent
+            assertTrue("the type box at $width px: ${box.bounds} in ${row.size}", box.height > 0 && box.y + box.height <= row.height && box.x + box.width <= row.width && box.width >= 100)
+        }
+        render(p, "data-proto-long-types", 900, 460)
+    }
+
+    fun `test what the status line says of a proto store are whole sentences`() {
+        val p = panel()
+        p.load()
+        select(p, node(p, "profile.pb"))
+        assertTrue(all(p).filterIsInstance<javax.swing.JLabel>().mapNotNull { it.text }.toString(), all(p).filterIsInstance<javax.swing.JLabel>().any { it.text?.contains("Decoded as fixture.Profile. Flow.") == true })
+    }
 }
