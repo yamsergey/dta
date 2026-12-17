@@ -45,4 +45,52 @@ class HistoryPatternTest {
         assertEquals(listOf("r1:1"), both.entries.map { it.id })
         assertEquals(setOf("/orderid/", "ok"), both.entries.single().hits.map { it.term }.toSet())
     }
+
+    /**
+     * D-314 review (041 FR-004): a body this computer holds no copy of is either not here yet or never going to be (the app no longer had it);
+     * the statements say which, and only the first says "not copied from the app yet". The preview statement follows the same rule.
+     */
+    private fun bigView(gone: Boolean) = NetworkHistoryView(
+        { listOf(big) }, { id -> listOf(big).firstOrNull { it.id == id } },
+        { HistoryContext("r1", Coverage(searched = 0, stored = 1, persisted = true), CapabilityStatus("network", CapabilityStatus.Status.AVAILABLE)) },
+        bodyBytes = { _, _ -> null }, bodyGone = { _, _ -> gone },
+    )
+    private val big = HttpEntry("r1:9", "r1", 900, "okhttp3", method = "GET", url = "https://api.example.test/big", state = HttpState.COMPLETE, status = 200,
+        responseBody = BodyInfo(BodyPart.RESPONSE, 20_971_520, contentType = "application/octet-stream", binary = true, completeness = Completeness.COMPLETE))
+    private val withPreview = HttpEntry("r1:8", "r1", 800, "okhttp3", method = "GET", url = "https://api.example.test/p", state = HttpState.COMPLETE, status = 200,
+        responseBody = BodyInfo(BodyPart.RESPONSE, 5_000, contentType = "text/plain", preview = "the first characters of a longer text", completeness = Completeness.COMPLETE))
+
+    @Test
+    fun `a body filter says not copied yet only of a body that may still come`() {
+        val yet = bigView(gone = false).list(NetworkQuery(q = "body:zzqq")).coverage.notSearched.orEmpty()
+        assertTrue(yet.any { "not copied from the app yet" in it && "(1)" in it }, "$yet")
+        val never = bigView(gone = true).list(NetworkQuery(q = "body:zzqq")).coverage.notSearched.orEmpty()
+        assertTrue(never.none { "not copied from the app yet" in it || "yet" in it }, "a body that will not come is not said to be coming: $never")
+        assertTrue(never.any { "holds no copy" in it && "(1)" in it }, "$never")
+    }
+
+    @Test
+    fun `a search by preview says not copied yet only of a body that may still come`() {
+        fun said(gone: Boolean) = NetworkHistoryView(
+            { listOf(withPreview) }, { withPreview },
+            { HistoryContext("r1", Coverage(searched = 0, stored = 1, persisted = true), CapabilityStatus("network", CapabilityStatus.Status.AVAILABLE)) },
+            bodyBytes = { _, _ -> null }, bodyGone = { _, _ -> gone },
+        ).search(NetworkQuery(q = "first")).coverage.notSearched.orEmpty()
+        assertTrue(said(false).any { "first 256 characters" in it && "not copied from the app yet" in it }, "${said(false)}")
+        assertTrue(said(true).none { "yet" in it }, "${said(true)}")
+        assertTrue(said(true).any { "first 256 characters" in it && "holds no copy" in it }, "${said(true)}")
+    }
+
+    @Test
+    fun `a body with no preview and no copy is counted by what it is, not as unreadable`() {
+        val text = HttpEntry("r1:7", "r1", 700, "okhttp3", method = "GET", url = "https://api.example.test/t", state = HttpState.COMPLETE, status = 200,
+            responseBody = BodyInfo(BodyPart.RESPONSE, 90_000, contentType = "text/plain", completeness = Completeness.COMPLETE))
+        val said = NetworkHistoryView(
+            { listOf(text) }, { text },
+            { HistoryContext("r1", Coverage(searched = 0, stored = 1, persisted = true), CapabilityStatus("network", CapabilityStatus.Status.AVAILABLE)) },
+            bodyBytes = { _, _ -> null },
+        ).search(NetworkQuery(q = "first")).coverage.notSearched.orEmpty()
+        assertTrue(said.none { "could not read" in it }, "$said")
+        assertTrue(said.any { "not copied from the app yet" in it && "no preview" in it }, "$said")
+    }
 }
