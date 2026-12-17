@@ -181,6 +181,25 @@ open class HostStoreTest {
         assertTrue("No space left" in s.archivingStopped!!, s.archivingStopped)
     }
 
+    /** D-315: only a write this computer refuses (a full disk) stops the history; a body that cannot be read is that body's failure. */
+    @Test
+    fun `a body that cannot be read does not stop archiving`() {
+        val root = java.nio.file.Files.createTempDirectory("dta-d315").toFile()
+        val s = HostStore(root)
+        try {
+            val e = s.openEpoch(DeviceIdentity("dev1"), "io.example", v14, "j1", 1L)
+            val broken = object : java.io.InputStream() {
+                override fun read(): Int = throw IOException("an encrypted body failed its check (chunk 0)")
+            }
+            assertFailsWith<IOException> { s.putBody(e.id, "r1-1:1", BodyPart.RESPONSE, broken) }
+            assertNull(s.archivingStopped)
+            s.putBody(e.id, "r1-1:1", BodyPart.RESPONSE, ByteArray(5).inputStream())
+        } finally {
+            s.close()
+            root.deleteRecursively()
+        }
+    }
+
     // ---- found under load (2026-11-20): counting the archive on every answer -------------------
     // network.history took 19 s and network list 11 s on an archive of 4 million entries, each
     // counting an epoch's entries and bodies, and the app's feed waited for them meanwhile.
