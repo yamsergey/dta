@@ -253,4 +253,16 @@ class RefreshPolicyTest {
         p.changed(14_000, listOf("layout"), deviceAt = look + 2_000)
         assertTrue(p.line(14_100).first.contains("The screen changed"), p.line(14_100).first)
     }
+
+    @Test
+    fun `a failed capture is tried again after the gap even with no change pending, only in Auto`() {
+        val p = auto()
+        p.captureStarted(10_000); p.captureFailed(10_400, slow = true)
+        assertEquals(10_400 + 2_000, p.due(10_500), "the gap doubled, counted from the failure's end")
+        p.captureStarted(12_400); p.captureDone(12_900, 5, look)
+        assertNull(p.due(13_000), "a capture that succeeded owes none")
+        val manual = RefreshPolicy().apply { mode = RefreshPolicy.Mode.MANUAL; shown = true }
+        manual.captureStarted(10_000); manual.captureFailed(10_400, slow = true)
+        assertNull(manual.due(10_500))
+    }
 }

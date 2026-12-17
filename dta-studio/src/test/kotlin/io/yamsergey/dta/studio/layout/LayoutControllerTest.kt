@@ -390,4 +390,19 @@ class LayoutControllerTest {
         withTimeout(4_000) { while (daemon.ops.layoutRequests.size == before) kotlinx.coroutines.delay(20) }
         assertTrue("screen change signal" in layout.lastCaptureWhy && "windows" in layout.lastCaptureWhy, layout.lastCaptureWhy)
     }
+
+    // D-309 / LAY-080 (found in the final session of 077o): a capture that fails by an error (a timeout of the request, an unreadable dump) in Auto is tried
+    // again after the gap, with no change to prompt it (the error line must clear once the app answers), as the fallback failure already is.
+    @Test
+    fun `auto tries again after a capture that failed by an error, with no change signalled`() = runBlocking<Unit> {
+        shown()
+        layout.setRefreshMode(io.yamsergey.dta.present.layout.RefreshPolicy.Mode.AUTO)
+        kotlinx.coroutines.delay(1_100)
+        daemon.ops.layoutFailure = IllegalStateException("the app did not answer in time")
+        layout.refresh()
+        await { it.error != null && !it.loading }
+        daemon.ops.layoutFailure = null
+        // gap doubled from 1 s: the retry comes by itself within a few seconds
+        withTimeout(6_000) { layout.state.first { it.error == null && !it.loading && it.tree != null } }
+    }
 }

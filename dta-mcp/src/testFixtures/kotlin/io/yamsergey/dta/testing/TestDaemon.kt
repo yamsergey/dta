@@ -77,10 +77,12 @@ class CannedOperations(var deviceList: List<DeviceInfo> = listOf(DeviceInfo("emu
             children = listOf(ViewNode(2, Rect(0, 0, 100, 50), "android.widget.Button", text = "Pay"))))),
     )
     val layoutRequests = java.util.concurrent.CopyOnWriteArrayList<Pair<String?, DetailLevel>>()
+    /** A layout request that fails (the daemon's error: a timeout, an unreadable dump). */
+    @Volatile var layoutFailure: Throwable? = null
     /** What layout returns when the screen is asked for; [capture] otherwise. */
     var screenCapture: LayoutCapture? = null
     override suspend fun layout(serial: String, pkg: String?, filters: LayoutFilter?, detail: DetailLevel, frameworkFrames: Boolean, screen: io.yamsergey.dta.daemon.layout.ScreenRequest?) =
-        (screen?.let { screenCapture } ?: capture).also { layoutRequests += pkg to detail; screenRequests += screen }
+        (screen?.let { screenCapture } ?: capture).also { layoutRequests += pkg to detail; screenRequests += screen; layoutFailure?.let { throw it } }
     val screenRequests = java.util.concurrent.CopyOnWriteArrayList<io.yamsergey.dta.daemon.layout.ScreenRequest?>()
     val queries = java.util.concurrent.CopyOnWriteArrayList<Pair<String, NetworkQuery>>()
     var cleared = 0
