@@ -46,7 +46,7 @@ class ScreenSignalCore(
         return !was && leased
     }
 
-    fun mark(reason: Reason) {
+    fun mark(reason: Reason, at: Long = clock()) {
         if (until != 0L) dirty.getAndUpdate { it or reason.bit }
     }
 

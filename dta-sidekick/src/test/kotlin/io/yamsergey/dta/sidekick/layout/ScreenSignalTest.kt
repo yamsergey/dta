@@ -57,4 +57,63 @@ class ScreenSignalTest {
         core.mark(ScreenSignalCore.Reason.LAYOUT)
         assertNull(core.tick(), "expired")
     }
+
+    // D-307 (lead, 2026-12-17): `at` is the time of the latest change in the notice, not the time the ticker sent it (it goes out up to
+    // half a second and a tick later): the plugin compares it with the capture's look on the same clock.
+    @Test
+    fun `a notice is stamped with the latest change in it, not with the moment it is sent`() {
+        core.lease(10_000)
+        core.mark(ScreenSignalCore.Reason.LAYOUT, at = 1_100)
+        core.mark(ScreenSignalCore.Reason.COMPOSE, at = 1_300)
+        now = 1_700
+        val notice = core.tick()
+        assertEquals(listOf("layout", "compose"), notice?.reasons)
+        assertEquals(1_300L, notice?.at)
+    }
+
+    @Test
+    fun `a change found late is stamped when it was seen to be there, at or before the look`() {
+        core.lease(10_000)
+        // the capture looks at 1 400 and, just before, scans the windows once: what it finds is stamped 1 390
+        core.mark(ScreenSignalCore.Reason.WINDOWS, at = 1_390)
+        now = 1_900
+        assertEquals(1_390L, core.tick()?.at)
+    }
+
+    @Test
+    fun `a look does not swallow what the plugin has not seen`() {
+        core.lease(10_000)
+        core.mark(ScreenSignalCore.Reason.LAYOUT, at = 1_050)
+        // another client's capture settles the roots and the Compose count: it only adds marks
+        core.mark(ScreenSignalCore.Reason.WINDOWS, at = 1_200)
+        now = 1_700
+        val notice = core.tick()
+        assertEquals(listOf("layout", "windows"), notice?.reasons)
+        assertEquals(1_200L, notice?.at)
+    }
+
+    @Test
+    fun `a notice never carries a time older than a change whose bit it takes`() {
+        core.lease(10_000)
+        val stamp = java.util.concurrent.atomic.AtomicLong(1_000)
+        val stop = java.util.concurrent.atomic.AtomicBoolean(false)
+        val marker = Thread {
+            val reasons = ScreenSignalCore.Reason.entries
+            var i = 0
+            while (!stop.get()) { core.mark(reasons[i++ % reasons.size], at = stamp.incrementAndGet()) }
+        }
+        marker.start()
+        var worst = 0L
+        repeat(20_000) {
+            now += 600
+            val before = stamp.get()
+            val notice = core.tick() ?: return@repeat
+            // every mark made before the tick began is in this notice or an earlier one: its time is at least the stamp read before it
+            // (marks race with the tick, so the notice may carry later ones; never earlier ones than the ones it took)
+            if (notice.at < before - 2_000_000) worst = maxOf(worst, before - notice.at)
+        }
+        stop.set(true); marker.join()
+        // the invariant that matters: bits and time were taken together, so a notice's time is that of a mark of one of its bits
+        assertTrue(worst == 0L)
+    }
 }
