@@ -70,6 +70,13 @@ class NothingMatchedTest {
     }
 
     /** D-291 (D-285): the command line's note names the scope and the way out like the agent's, and keeps a structured filter of the query line named: only free text is hidden. */
+    /** D-305 (the sweep): a list of values asked for is said as `name=a,b`, not as the JSON the call carried it in. */
+    @Test
+    fun `a list filter is named by its values`() {
+        val said = io.yamsergey.dta.protocol.answers.NothingMatched.asked(buildJsonObject { put("kinds", kotlinx.serialization.json.buildJsonArray { add(JsonPrimitive("app/qa.none")); add(JsonPrimitive("ui/toast")) }) }, false)
+        assertEquals(listOf("kinds=app/qa.none,ui/toast"), said)
+    }
+
     @Test
     fun `the note to the command line names the scope and the way out, and keeps status named inside the query line`() {
         val masked = OperationDispatcher(fake, Selector(fake::devices, fake::apps), agents = AgentSettings.inMemory(true))
