@@ -197,6 +197,18 @@ class NetworkFilterEvalTest {
         assertEquals(listOf(ok.id, tab.id), of(NetworkFilter(exclude = listOf(NetworkFilter(source = "webview")))))
     }
 
+    /** D-314 review: a body with nothing stored (empty, or its exchange still running) is missing nothing: it is counted neither as not copied nor as never copied. */
+    @Test
+    fun `a body with nothing stored is not counted as not copied`() {
+        val empty = upload.copy(id = "r2-1:20", requestBody = BodyInfo(BodyPart.REQUEST, storedBytes = 0, binary = true, completeness = Completeness.COMPLETE))
+        val emptyMessage = message.copy(id = "r2-1:21", opcode = MessageOpcode.BINARY, payload = BodyInfo(BodyPart.MESSAGE, storedBytes = 0, binary = true, completeness = Completeness.COMPLETE))
+        for (f in listOf(NetworkFilter(bodyContains = "x"), NetworkFilter(bodyPattern = "x.*"))) {
+            val e = NetworkFilterEval(f, "r2-1", { null }, decoded = { _, _ -> null }, bodyGone = { _, _ -> true }, bodyBytes = { _, _ -> null })
+            assertNull(e.matches(empty)); assertNull(e.matches(emptyMessage))
+            assertEquals(0, e.notCopiedAll, "$f"); assertEquals(0, e.neverCopiedAll, "$f"); assertEquals(0, e.binaryUndecoded, "$f")
+        }
+    }
+
     /** D-314: a body this computer holds none of is counted as not copied, text filter and pattern alike; "searched as bytes only" counts bytes that were read. */
     @Test
     fun `a binary body that is not here is counted as not copied, not as searched as bytes only`() {
