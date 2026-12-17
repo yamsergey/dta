@@ -112,9 +112,9 @@ class ScreenSignalTest {
         }
         marker.start()
         val notices = ArrayList<io.yamsergey.dta.protocol.layout.LayoutChanged>()
-        repeat(30_000) { time += 600; raced.tick()?.let(notices::add) }
+        repeat(30_000) { time += 600; raced.lease(10_000); raced.tick()?.let(notices::add) }
         stop.set(true); marker.join()
-        time += 600; raced.tick()?.let(notices::add)
+        time += 600; raced.lease(10_000); raced.tick()?.let(notices::add)
         // bits and time are taken together: for each reason, the latest mark is at or before the time of the last notice that carries it
         reasons.forEach { r ->
             val last = notices.lastOrNull { r.label in it.reasons }?.at
