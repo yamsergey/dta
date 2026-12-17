@@ -283,6 +283,11 @@ class HostStore(
     /** A body being copied in chunks: it collects until it is whole, and a disconnect resumes from its size. */
     override fun partial(epochId: String, entryId: String, part: BodyPart): PartialBody = medium.partial(partialFile(epochId, entryId, part))
 
+    /** The pieces of copies of [epochIds] that nobody will finish: their epochs are deleted, or closed by a switch (D-315). */
+    internal fun dropPartials(epochIds: List<String>) {
+        File(root, "partial").listFiles()?.filter { f -> epochIds.any { f.name.startsWith(it.replace(Regex("[^A-Za-z0-9_.-]"), "_") + "-") } }?.forEach { it.delete() }
+    }
+
     /** Where [partial] keeps its bytes. */
     internal fun partialFile(epochId: String, entryId: String, part: BodyPart): File =
         File(root, "partial/" + "$epochId-$entryId-${part.name}".replace(Regex("[^A-Za-z0-9_.-]"), "_")).apply { OwnerOnlyFiles.mkdirs(parentFile) }
@@ -472,7 +477,7 @@ class HostStore(
      * log is emptied again; copies of bodies still being collected for the deleted epochs go too.
      */
     private fun wipe(epochIds: List<String>) {
-        File(root, "partial").listFiles()?.filter { f -> epochIds.any { f.name.startsWith(it.replace(Regex("[^A-Za-z0-9_.-]"), "_") + "-") } }?.forEach { it.delete() }
+        dropPartials(epochIds)
         db.createStatement().use { st ->
             st.execute("PRAGMA wal_checkpoint(TRUNCATE)")
             st.execute("VACUUM")

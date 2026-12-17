@@ -102,6 +102,8 @@ class StorageSwitch private constructor(
         }
         session = fresh
         store.switchTo(fresh, listOf(fresh, onDisk), successors)
+        // D-315: the bodies still to copy go on in the session; what was copied of them so far does not stay on disk.
+        runCatching { onDisk.dropPartials(closed.map { it.epoch.id }) }
         return closed.size
     }
 
