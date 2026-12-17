@@ -39,6 +39,8 @@ abstract class CountedTreeRenderer : TreeCellRenderer {
     override fun getTreeCellRendererComponent(tree: JTree, value: Any?, selected: Boolean, expanded: Boolean, leaf: Boolean, rowIndex: Int, hasFocus: Boolean): java.awt.Component {
         left.getTreeCellRendererComponent(tree, value, selected, expanded, leaf, rowIndex, hasFocus)
         label.text = count
+        // No count, no gaps: the row is as wide as its text and the tree does not run it past the pane.
+        label.isVisible = count.isNotEmpty()
         label.font = left.font
         row.isOpaque = left.isOpaque
         row.background = left.background
