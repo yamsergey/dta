@@ -265,4 +265,19 @@ class RefreshPolicyTest {
         manual.captureStarted(10_000); manual.captureFailed(10_400, slow = true)
         assertNull(manual.due(10_500))
     }
+
+    @Test
+    fun `a failed capture is not tried again while the app cannot be reached or followed`() {
+        for (away in listOf(RefreshPolicy.Signal.RECONNECTING, RefreshPolicy.Signal.NO_DTA, RefreshPolicy.Signal.UNSUPPORTED)) {
+            val p = auto()
+            p.captureStarted(10_000); p.captureFailed(10_400, slow = true)
+            p.signal = away
+            assertNull(p.due(60_000), "$away: the line says Auto waits or cannot follow, so it asks for nothing")
+        }
+        val back = auto()
+        back.signal = RefreshPolicy.Signal.RECONNECTING
+        back.captureStarted(10_000); back.captureFailed(10_400, slow = true)
+        back.signal = RefreshPolicy.Signal.WATCHING
+        assertEquals(12_400, back.due(10_500), "reachable again: the owed capture is due")
+    }
 }

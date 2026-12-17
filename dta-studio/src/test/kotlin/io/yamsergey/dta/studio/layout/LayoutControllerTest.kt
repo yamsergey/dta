@@ -404,5 +404,6 @@ class LayoutControllerTest {
         daemon.ops.layoutFailure = null
         // gap doubled from 1 s: the retry comes by itself within a few seconds
         withTimeout(6_000) { layout.state.first { it.error == null && !it.loading && it.tree != null } }
+        assertTrue("failed" in layout.lastCaptureWhy, "the log names the retry, not a change signal: ${layout.lastCaptureWhy}")
     }
 }
