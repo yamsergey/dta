@@ -45,4 +45,21 @@ class ThemeSwitchTest : BasePlatformTestCase() {
             assertEquals(Color(11, 22, 33), face.foreground)
         } finally { UIManager.put(key, before); UIUtil.dispatchAllInvocationEvents() }
     }
+
+    // D-309 (PLUGIN-090, final session of 077o): in the wide layout the section combo is out of the hierarchy; a theme switched then never reached it, and the
+    // narrow layout showed it later with the old theme's background. The panel applies the look and feel to what it keeps out of sight too.
+    fun testTheSectionComboKeptOutOfSightFollowsTheThemeToo() {
+        val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined)
+        val panel = io.yamsergey.dta.studio.data.RuntimePanel(project, scope, ui = { it.run() }) { _, _ -> kotlinx.serialization.json.JsonObject(emptyMap()) }
+        panel.setSize(900, 600); panel.doLayout()
+        val box = panel.sectionBox
+        assertTrue("wide: the combo is out of the hierarchy", !javax.swing.SwingUtilities.isDescendingFrom(box, panel))
+        val key = "ComboBox.background"
+        val before = UIManager.getColor(key)
+        try {
+            UIManager.put(key, javax.swing.plaf.ColorUIResource(Color(11, 22, 33)))
+            javax.swing.SwingUtilities.updateComponentTreeUI(panel)
+            assertEquals(Color(11, 22, 33), box.background)
+        } finally { UIManager.put(key, before); javax.swing.SwingUtilities.updateComponentTreeUI(panel) }
+    }
 }
