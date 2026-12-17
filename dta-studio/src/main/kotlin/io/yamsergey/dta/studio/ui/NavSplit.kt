@@ -105,7 +105,8 @@ class NavSplit(
     /** The combo says the chosen part again (call after the selection or its counts changed). */
     fun refreshCaption() {
         captionLabel.text = caption().ifEmpty { " " }
-        captionLabel.toolTipText = captionLabel.text
+        // On the line, not on the label: a component with a tooltip listens to the mouse and would take the click that opens the list.
+        combo.toolTipText = captionLabel.text
     }
 
     /** Opens the list under the combo. */
