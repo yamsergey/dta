@@ -8,7 +8,7 @@ class RuntimeEmptyTextTest {
     // D-278: at 420 px the chooser is a combo box above, so the empty state must not say "on the left".
     @Test
     fun `the empty state names no side`() {
-        assertFalse("left" in RuntimePanel.CHOOSE_PART)
-        assertEquals("Choose a part of the running app.", RuntimePanel.CHOOSE_PART)
+        assertFalse("left" in RuntimeCaptions.choose)
+        assertEquals("Select a section to see what the app holds.", RuntimeCaptions.choose)
     }
 }

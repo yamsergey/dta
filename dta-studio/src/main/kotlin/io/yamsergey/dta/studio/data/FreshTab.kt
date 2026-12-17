@@ -7,6 +7,9 @@ class FreshTab(
     private val chosen: () -> Pair<String?, String?>,
     private val load: () -> Unit,
 ) {
+    /** 075: [available] false: the tab says there is nothing to read; it is read once there is. */
+    fun refresh(available: Boolean) = if (available) refresh() else fresh.forget()
+
     fun refresh() {
         if (!shown()) return
         val (device, app) = chosen()

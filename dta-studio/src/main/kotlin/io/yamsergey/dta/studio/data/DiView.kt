@@ -5,7 +5,8 @@ import com.intellij.ui.ColoredTreeCellRenderer
 import com.intellij.ui.JBColor
 import com.intellij.ui.SimpleTextAttributes
 import com.intellij.ui.TreeUIHelper
-import com.intellij.ui.components.ActionLink
+import com.intellij.util.ui.UIUtil
+import io.yamsergey.dta.studio.ui.monoFont
 import com.intellij.ui.components.JBLabel
 import com.intellij.ui.components.JBList
 import com.intellij.ui.components.JBScrollPane
@@ -34,7 +35,7 @@ import javax.swing.tree.TreePath
  * right — Details (type, instance, what it depends on, what uses it, each a link), Neighbours (a
  * graph two levels around it) or Whole graph (every binding, layered by dependency depth).
  */
-class DiView(private val refresh: () -> Unit) : JPanel(BorderLayout()) {
+class DiView : JPanel(BorderLayout()) {
     enum class Mode(val label: String) { DETAILS("Details"), NEIGHBOURS("Neighbours"), WHOLE("Whole graph") }
 
     /** One line about the report; the Runtime tab's status line shows it. */
@@ -64,8 +65,9 @@ class DiView(private val refresh: () -> Unit) : JPanel(BorderLayout()) {
         tree.cellRenderer = object : ColoredTreeCellRenderer() {
             override fun customizeCellRenderer(t: JTree, value: Any?, selected: Boolean, expanded: Boolean, leaf: Boolean, row: Int, hasFocus: Boolean) {
                 when (val o = (value as? DefaultMutableTreeNode)?.userObject) {
-                    is GraphRow -> { append(o.framework, SimpleTextAttributes.GRAYED_BOLD_ATTRIBUTES); append("  " + o.name, SimpleTextAttributes.REGULAR_BOLD_ATTRIBUTES); append("  ${o.count}", SimpleTextAttributes.GRAYED_ATTRIBUTES) }
+                    is GraphRow -> { font = UIUtil.getTreeFont(); append(o.framework, SimpleTextAttributes.GRAYED_BOLD_ATTRIBUTES); append("  " + o.name, SimpleTextAttributes.REGULAR_BOLD_ATTRIBUTES); append("  ${o.count}", SimpleTextAttributes.GRAYED_ATTRIBUTES) }
                     is DiBrowser.Node -> {
+                        font = monoFont(UIUtil.getTreeFont().size)
                         val created = o.binding.runtimeType != null
                         append(o.title, if (created) SimpleTextAttributes.REGULAR_ATTRIBUTES else SimpleTextAttributes.GRAYED_ATTRIBUTES)
                         if (o.binding.name != o.title) append("  " + o.binding.name, SimpleTextAttributes.GRAYED_ATTRIBUTES)
@@ -93,7 +95,6 @@ class DiView(private val refresh: () -> Unit) : JPanel(BorderLayout()) {
             add(detail, BorderLayout.CENTER)
         }
         add(adaptiveSplitter("dta.runtime.di.split", 0.42f, JBScrollPane(tree), right), BorderLayout.CENTER)
-        modes.add(ActionLink("Refresh") { refresh() }.apply { border = JBUI.Borders.empty(0, 12) })
         modes.add(com.intellij.ui.dsl.builder.panel {
             row { switch = segmentedButton(Mode.entries) { text = it.label }.whenItemSelected { if (it != mode) { mode = it; render() } } }
         }.apply { isOpaque = false })

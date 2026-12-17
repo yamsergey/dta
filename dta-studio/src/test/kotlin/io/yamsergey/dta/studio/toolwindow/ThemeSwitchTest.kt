@@ -30,36 +30,20 @@ class ThemeSwitchTest : BasePlatformTestCase() {
         } finally { com.intellij.openapi.editor.EditorFactory.getInstance().releaseEditor(editor) }
     }
 
-    fun testTheRuntimeSectionComboReadsItsColoursWhenItPaints() {
-        val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined)
-        val panel = io.yamsergey.dta.studio.data.RuntimePanel(project, scope, ui = { it.run() }) { _, _ -> kotlinx.serialization.json.JsonObject(emptyMap()) }
-        val box = panel.sectionBox
-        @Suppress("UNCHECKED_CAST")
-        val renderer = (box as javax.swing.JComboBox<Any>).renderer
-        val key = "ComboBox.foreground"
-        val before = UIManager.getColor(key)
-        try {
-            // the theme changed after the combo and its list were made
-            UIManager.put(key, Color(11, 22, 33))
-            val face = renderer.getListCellRendererComponent(javax.swing.JList(), box.getItemAt(0), -1, false, false)
-            assertEquals(Color(11, 22, 33), face.foreground)
-        } finally { UIManager.put(key, before); UIUtil.dispatchAllInvocationEvents() }
-    }
-
-    // D-309 (PLUGIN-090, final session of 077o): in the wide layout the section combo is out of the hierarchy; a theme switched then never reached it, and the
-    // narrow layout showed it later with the old theme's background. The panel applies the look and feel to what it keeps out of sight too.
+    // D-309 (PLUGIN-090, final session of 077o), for the combo of 075: the wide layout keeps it out of the hierarchy, so a theme switched then
+    // never reached it and the narrow layout showed it later in the old theme's colours. What the width hides is updated too.
     fun testTheSectionComboKeptOutOfSightFollowsTheThemeToo() {
         val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Unconfined)
         val panel = io.yamsergey.dta.studio.data.RuntimePanel(project, scope, ui = { it.run() }) { _, _ -> kotlinx.serialization.json.JsonObject(emptyMap()) }
         panel.setSize(900, 600); panel.doLayout()
-        val box = panel.sectionBox
-        assertTrue("wide: the combo is out of the hierarchy", !javax.swing.SwingUtilities.isDescendingFrom(box, panel))
-        val key = "ComboBox.background"
+        val combo = panel.navCombo
+        assertTrue("wide: the combo is out of the hierarchy", !javax.swing.SwingUtilities.isDescendingFrom(combo, panel))
+        val key = "Panel.background"
         val before = UIManager.getColor(key)
         try {
             UIManager.put(key, javax.swing.plaf.ColorUIResource(Color(11, 22, 33)))
             javax.swing.SwingUtilities.updateComponentTreeUI(panel)
-            assertEquals(Color(11, 22, 33), box.background)
-        } finally { UIManager.put(key, before); javax.swing.SwingUtilities.updateComponentTreeUI(panel) }
+            assertEquals(Color(11, 22, 33), combo.background)
+        } finally { UIManager.put(key, before); javax.swing.SwingUtilities.updateComponentTreeUI(panel); UIUtil.dispatchAllInvocationEvents() }
     }
 }

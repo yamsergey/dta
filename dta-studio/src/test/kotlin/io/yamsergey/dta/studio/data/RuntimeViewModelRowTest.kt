@@ -1,7 +1,6 @@
 package io.yamsergey.dta.studio.data
 
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
-import com.intellij.ui.ColoredTreeCellRenderer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.serialization.json.Json
@@ -30,9 +29,9 @@ class RuntimeViewModelRowTest : BasePlatformTestCase() {
         val node = root.depthFirstEnumeration().toList().map { it as DefaultMutableTreeNode }.first { it.userObject.toString().contains("SavedStateHandlesVM") }
         p.tree.expandPath(TreePath((node.parent as DefaultMutableTreeNode).path))
         p.tree.setSize(width, 300)
-        val r = p.tree.cellRenderer.getTreeCellRendererComponent(p.tree, node, false, false, true, p.tree.getRowForPath(TreePath(node.path)), false) as ColoredTreeCellRenderer
+        val r = p.tree.cellRenderer.getTreeCellRendererComponent(p.tree, node, false, false, true, p.tree.getRowForPath(TreePath(node.path)), false) as io.yamsergey.dta.studio.ui.CountedTreeRenderer.Row
         val tip = p.tree.getToolTipText(java.awt.event.MouseEvent(p.tree, 0, 0, 0, 40, p.tree.getRowBounds(p.tree.getRowForPath(TreePath(node.path)))?.y?.plus(2) ?: 2, 0, false))
-        return p to (r.getCharSequence(false).toString() + "\u0000" + tip)
+        return p to (r.leftText + "\u0000" + tip)
     }
 
     fun testTheClassNameIsWholeAndTheOwnerEndsInAnEllipsisWithATooltipAtANarrowWidth() {
@@ -75,8 +74,8 @@ class RuntimeViewModelRowTest : BasePlatformTestCase() {
         scroll.viewport.setSize(244, 300)
         p.tree.setSize(1200, 300)
         val node = (p.tree.model.root as DefaultMutableTreeNode).depthFirstEnumeration().toList().map { it as DefaultMutableTreeNode }.first { it.userObject.toString().contains("SavedStateHandlesVM") }
-        val r = p.tree.cellRenderer.getTreeCellRendererComponent(p.tree, node, false, false, true, p.tree.getRowForPath(TreePath(node.path)), false) as ColoredTreeCellRenderer
-        val text = r.getCharSequence(false).toString()
+        val r = p.tree.cellRenderer.getTreeCellRendererComponent(p.tree, node, false, false, true, p.tree.getRowForPath(TreePath(node.path)), false) as io.yamsergey.dta.studio.ui.CountedTreeRenderer.Row
+        val text = r.leftText
         assertTrue(text, text.endsWith("…"))
     }
 
@@ -88,11 +87,11 @@ class RuntimeViewModelRowTest : BasePlatformTestCase() {
         scroll.viewport.setSize(110, 300)
         p.tree.setSize(1200, 300)
         val node = (p.tree.model.root as DefaultMutableTreeNode).depthFirstEnumeration().toList().map { it as DefaultMutableTreeNode }.first { it.userObject.toString().contains("SavedStateHandlesVM") }
-        val r = p.tree.cellRenderer.getTreeCellRendererComponent(p.tree, node, false, false, true, p.tree.getRowForPath(TreePath(node.path)), false) as ColoredTreeCellRenderer
-        val text = r.getCharSequence(false).toString()
+        val r = p.tree.cellRenderer.getTreeCellRendererComponent(p.tree, node, false, false, true, p.tree.getRowForPath(TreePath(node.path)), false) as io.yamsergey.dta.studio.ui.CountedTreeRenderer.Row
+        val text = r.leftText
         assertTrue(text, text.endsWith("…"))
         assertTrue(text, text.length < "SavedStateHandlesVM".length + 3)
-        val metrics = p.tree.getFontMetrics(p.tree.font)
+        val metrics = p.tree.getFontMetrics(io.yamsergey.dta.studio.ui.monoFont(com.intellij.util.ui.UIUtil.getTreeFont().size))
         assertTrue("$text ${metrics.stringWidth(text)}", metrics.stringWidth(text) <= 110)
     }
 }

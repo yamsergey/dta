@@ -29,6 +29,9 @@ class RunFreshness(
 
     fun stale(device: String?, app: String?): Boolean = loadedFor != Triple(device, app, runs)
 
+    /** 075: the tab had nothing to read (no DTA in the app): what comes next is read when the tab is shown. */
+    fun forget() { loadedFor = null }
+
     /** The tab is reading for the chosen app's current run. */
     fun mark(device: String?, app: String?) { loadedFor = Triple(device, app, runs) }
 }

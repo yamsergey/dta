@@ -96,4 +96,18 @@ class FreshTabTest {
         tab.refresh()
         assertEquals(3, loads.get())
     }
+
+    /** 075: an app without DTA shows one phrase; when there is something to read again, the shown tab reads it, once. */
+    @Test
+    fun `a tab that had nothing to read reads once there is something`() = runBlocking<Unit> {
+        val f = RunFreshness(kotlinx.coroutines.flow.emptyFlow(), { "emulator-5554" to "com.example.shop" }, scope)
+        var loads = 0
+        val tab = FreshTab(f, { true }, { "emulator-5554" to "com.example.shop" }) { loads++ }
+        tab.refresh(available = true); tab.refresh(available = true)
+        assertEquals(1, loads)
+        tab.refresh(available = false)
+        assertEquals(1, loads, "nothing is read while there is nothing to read")
+        tab.refresh(available = true); tab.refresh(available = true)
+        assertEquals(2, loads)
+    }
 }

@@ -1,5 +1,6 @@
 package io.yamsergey.dta.studio.data
 
+import com.intellij.icons.AllIcons
 import com.intellij.openapi.fileChooser.FileChooser
 import com.intellij.openapi.fileChooser.FileChooserDescriptorFactory
 import com.intellij.openapi.fileChooser.FileChooserFactory
@@ -37,6 +38,16 @@ import io.yamsergey.dta.protocol.data.SqlKind
 import io.yamsergey.dta.protocol.data.SqlStatements
 import io.yamsergey.dta.protocol.data.StoreList
 import io.yamsergey.dta.protocol.rpc.DtaJson
+import com.intellij.util.ui.UIUtil
+import io.yamsergey.dta.studio.ui.StatusLine
+import io.yamsergey.dta.studio.ui.CountedTreeRenderer
+import io.yamsergey.dta.studio.ui.EmptyState
+import io.yamsergey.dta.studio.ui.NavSplit
+import io.yamsergey.dta.studio.ui.StripAction
+import io.yamsergey.dta.studio.ui.TabIcons
+import io.yamsergey.dta.studio.ui.actionStrip
+import io.yamsergey.dta.studio.ui.MonoTable
+import io.yamsergey.dta.studio.ui.monoFont
 import io.yamsergey.dta.studio.network.BodyEditor
 import io.yamsergey.dta.studio.network.BodyTree
 import kotlinx.coroutines.CoroutineScope
@@ -61,26 +72,49 @@ import javax.swing.tree.DefaultMutableTreeNode
 import javax.swing.tree.DefaultTreeModel
 
 /**
- * The Data tab (feature 027 US6): the app's stores in a tree — databases with their tables,
+ * The Data tab (feature 027 US6, redesigned in 075): the app's stores in a tree — databases with their tables,
  * preferences, DataStore, files — and the selected one on the right: a table grid edited in
- * place with a SQL console, a preferences grid, a Proto DataStore message, a folder or a file.
- * [call] runs one `data.*` operation for the chosen device and app and returns its result.
+ * place with a SQL line, a preferences grid, a Proto DataStore message, a folder or a file. The actions are a
+ * vertical icon strip at the left; below 700 px the tree is one combo. [call] runs one `data.*` operation for
+ * the chosen device and app and returns its result; [now] says the time of a read ("10:58:12").
  */
 class DataPanel(
     private val project: Project,
     private val scope: CoroutineScope,
     private val ui: (Runnable) -> Unit = { SwingUtilities.invokeLater(it) },
+    private val now: () -> String = { java.time.LocalTime.now().format(java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss")) },
     private val call: suspend (String, JsonObject) -> JsonObject,
 ) : JPanel(BorderLayout()) {
-    private val status = JBLabel(" ").apply { foreground = JBColor.GRAY; setCopyable(true) }
+    private val status = StatusLine()
+    internal val statusLine: String get() = status.value
     private val root = DefaultMutableTreeNode("Data")
     private val treeModel = DefaultTreeModel(root)
     val tree = Tree(treeModel)
     private val cards = CardLayout()
     private val right = JPanel(cards)
 
+    private var card = DataCard.EMPTY
+    private val titleLabel = JBLabel(" ").apply { font = monoFont(style = java.awt.Font.BOLD) }
+    private val factsLabel = JBLabel(" ").apply { foreground = JBColor.GRAY }
+    /** The store and table the content shows, as "notes.db › notes" (what the combo shows too). */
+    val titleLine: String get() = titleLabel.text.trim()
+    /** What the content holds and when it was read ("3 columns · 2 rows · read 10:58:12"). */
+    val factsLine: String get() = factsLabel.text.trim()
+    val emptyState = EmptyState("Select a store to see its contents.")
+    val unavailableState = EmptyState()
+    private val outer = CardLayout()
+    private val shell = JPanel(outer)
+    private val body = JPanel(BorderLayout())
+    /** False while the tab says the app has no DTA (one empty state in place of everything). */
+    val bodyShown: Boolean get() = !unavailable
+    private var unavailable = false
+    private var navSplit: NavSplit? = null
+    /** True while the tree is the combo above the content (the window is under 700 px). */
+    val narrow: Boolean get() = navSplit?.narrow == true
+    val navComboText: String get() = navSplit?.comboText.orEmpty()
+
     // table
-    private val sql = JBTextArea(3, 60).apply { lineWrap = true; emptyText.text = "SQL — Ctrl+Enter runs it" }
+    private val sql = JBTextArea(1, 60).apply { lineWrap = false; font = monoFont(); emptyText.text = "SQL — Ctrl+Enter runs it" }
     private var grid: RowGrid? = null
     private var gridStore: String? = null
     private var queryPage: QueryPage? = null
@@ -97,8 +131,9 @@ class DataPanel(
             exec(gridStore!!, statement) { reloadPage() }
         }
     }
-    val table = JBTable(gridModel).apply { setSelectionMode(ListSelectionModel.SINGLE_SELECTION); autoResizeMode = JBTable.AUTO_RESIZE_OFF; emptyText.text = "No rows" }
-    private val pageLabel = JBLabel(" ")
+    val table = MonoTable(gridModel).apply { setSelectionMode(ListSelectionModel.SINGLE_SELECTION); autoResizeMode = JBTable.AUTO_RESIZE_OFF; emptyText.text = "No rows"; font = monoFont(); rowHeight = JBUI.scale(25) }
+    private val pageLabel = JBLabel(" ").apply { foreground = JBColor.GRAY }
+    private var pageTotal: Int? = null
     private var offset = 0
 
     // preferences
@@ -115,7 +150,7 @@ class DataPanel(
             setPref(prefsStore!!, key, text, type)
         }
     }
-    val prefsTable = JBTable(prefsModel).apply { setSelectionMode(ListSelectionModel.SINGLE_SELECTION); emptyText.text = "No keys" }
+    val prefsTable = MonoTable(prefsModel).apply { setSelectionMode(ListSelectionModel.SINGLE_SELECTION); emptyText.text = "No keys"; font = monoFont(); rowHeight = JBUI.scale(25) }
 
     // proto, files
     private val protoType = ComboBox<String>().apply { isEditable = true; toolTipText = "A message type of the app's protobuf schemas (Schemas tab), to decode with names" }
@@ -134,27 +169,45 @@ class DataPanel(
         }
     }
 
-    val folderTable = JBTable(folderModel).apply { setSelectionMode(ListSelectionModel.SINGLE_SELECTION) }
+    val folderTable = MonoTable(folderModel).apply { setSelectionMode(ListSelectionModel.SINGLE_SELECTION); font = monoFont(); rowHeight = JBUI.scale(25) }
     private var folderPath: String? = null
-    private val fileHeader = JBLabel(" ")
     private val fileContent = JPanel(BorderLayout())
     private val editor by lazy { BodyEditor(project) }
     private var filePath: String? = null
 
+    private val strip = actionStrip(
+        "DtaData", this,
+        stripAction(DataAction.READ, TabIcons.refresh) { reread() },
+        stripAction(DataAction.RUN, TabIcons.run) { runConsole() },
+        stripAction(DataAction.PREV, AllIcons.Actions.Back, enabled = { offset > 0 }) { offset = maxOf(0, offset - PAGE); reloadPage() },
+        stripAction(DataAction.NEXT, AllIcons.Actions.Forward, enabled = { pageTotal?.let { offset + PAGE < it } ?: false }) { offset += PAGE; reloadPage() },
+        com.intellij.openapi.actionSystem.Separator.getInstance(),
+        stripAction(DataAction.ADD, TabIcons.plus) { add() },
+        stripAction(DataAction.DELETE, TabIcons.minus) { remove() },
+        stripAction(DataAction.UPLOAD, AllIcons.Actions.Upload) { upload() },
+        stripAction(DataAction.EDIT, AllIcons.Actions.Edit) { editProto() },
+        stripAction(DataAction.SAVE, TabIcons.export) { save() },
+    )
+
+    private fun stripAction(a: DataAction, icon: javax.swing.Icon, enabled: () -> Boolean = { true }, run: () -> Unit) =
+        StripAction(icon, { card.label(a) }, enabled, run)
+
+    /** The strip's tooltips now, in order (what the tests and the screen reader see). */
+    val stripTexts: List<String> get() = card.shown().map { it.second }
+
     init {
-        val refresh = JButton("Refresh").apply { addActionListener { load() } }
-        add(JPanel(BorderLayout()).apply {
-            border = JBUI.Borders.empty(6, 12)
-            add(JPanel(FlowLayout(FlowLayout.LEFT, JBUI.scale(6), 0)).apply { add(refresh) }, BorderLayout.WEST)
-            add(status, BorderLayout.CENTER)
-        }, BorderLayout.NORTH)
         tree.isRootVisible = false
         tree.showsRootHandles = true
-        tree.cellRenderer = object : ColoredTreeCellRenderer() {
-            override fun customizeCellRenderer(t: javax.swing.JTree, value: Any?, selected: Boolean, expanded: Boolean, leaf: Boolean, row: Int, hasFocus: Boolean) {
-                val node = (value as? DefaultMutableTreeNode)?.userObject as? DataNode ?: run { append(value.toString()); return }
-                append(node.label, if (node.kind == DataNodeKind.GROUP) SimpleTextAttributes.REGULAR_BOLD_ATTRIBUTES else SimpleTextAttributes.REGULAR_ATTRIBUTES)
-                if (node.detail.isNotEmpty() && node.kind != DataNodeKind.FOLDER) append("  " + node.detail, SimpleTextAttributes.GRAYED_ATTRIBUTES)
+        tree.rowHeight = JBUI.scale(25)
+        tree.cellRenderer = object : CountedTreeRenderer() {
+            override fun customize(c: ColoredTreeCellRenderer, value: Any?): String {
+                val node = (value as? DefaultMutableTreeNode)?.userObject as? DataNode ?: run { c.append(value.toString()); return "" }
+                val group = node.kind == DataNodeKind.GROUP
+                c.icon = iconOf(node)
+                // The app's names are mono; the group heads are DTA's words (rule 3).
+                c.font = if (group) UIUtil.getTreeFont() else monoFont(UIUtil.getTreeFont().size)
+                c.append(node.label, if (group) SimpleTextAttributes.REGULAR_BOLD_ATTRIBUTES else SimpleTextAttributes.REGULAR_ATTRIBUTES)
+                return node.count
             }
         }
         tree.addTreeSelectionListener { (tree.lastSelectedPathComponent as? DefaultMutableTreeNode)?.let { open(it) } }
@@ -162,16 +215,70 @@ class DataPanel(
             override fun treeWillExpand(event: TreeExpansionEvent) { (event.path.lastPathComponent as? DefaultMutableTreeNode)?.let { expand(it) } }
             override fun treeWillCollapse(event: TreeExpansionEvent) = Unit
         })
-        right.add(JBLabel("Choose a store on the left.").apply { border = JBUI.Borders.empty(12); foreground = JBColor.GRAY }, EMPTY)
+        right.add(emptyState, EMPTY)
         right.add(tableCard(), TABLE)
         right.add(prefsCard(), PREFS)
         right.add(protoCard(), PROTO)
         right.add(folderCard(), FOLDER)
         right.add(fileCard(), FILE)
-        add(JBSplitter(false, "dta.data.split", 0.28f).apply {
-            firstComponent = JBScrollPane(tree)
-            secondComponent = right
-        }, BorderLayout.CENTER)
+        val content = JPanel(BorderLayout()).apply {
+            add(JPanel(BorderLayout(JBUI.scale(10), 0)).apply {
+                border = JBUI.Borders.empty(6, 10, 2, 10)
+                add(titleLabel, BorderLayout.WEST)
+                add(factsLabel, BorderLayout.CENTER)
+            }, BorderLayout.NORTH)
+            add(right, BorderLayout.CENTER)
+            add(JPanel(BorderLayout()).apply {
+                border = JBUI.Borders.empty(2, 10, 4, 10)
+                add(status.label, BorderLayout.CENTER)
+                add(pageLabel, BorderLayout.EAST)
+            }, BorderLayout.SOUTH)
+        }
+        navSplit = NavSplit(tree, content, { titleLabel.text.trim().ifEmpty { "Choose a store" } }, "dta.data.split", 0.28f, mono = true)
+        body.add(strip.component, BorderLayout.WEST)
+        body.add(navSplit, BorderLayout.CENTER)
+        shell.add(body, "body")
+        shell.add(unavailableState, "unavailable")
+        add(shell, BorderLayout.CENTER)
+    }
+
+    /** Rule 4 and 5: the tab has nothing to read (no DTA in the app): one phrase in place of everything; null brings the tab back. */
+    fun showUnavailable(reason: String?) {
+        unavailable = reason != null
+        unavailableState.text = reason.orEmpty()
+        outer.show(shell, if (reason != null) "unavailable" else "body")
+        // What comes back is read by whoever shows the tab (D-122).
+        if (reason != null) load0Clear()
+    }
+
+    // In the narrow tab the combo says the store; the title line keeps the facts only (it would say it twice).
+    override fun doLayout() {
+        titleLabel.isVisible = navSplit?.narrow != true
+        super.doLayout()
+    }
+
+    private fun load0Clear() {
+        root.removeAllChildren()
+        treeModel.reload()
+        showCard(DataCard.EMPTY, EMPTY, "", "")
+    }
+
+    private fun iconOf(node: DataNode): javax.swing.Icon = when (node.kind) {
+        DataNodeKind.GROUP -> when (node.label) { "Databases" -> TabIcons.db; "Preferences" -> TabIcons.prefs; "DataStore" -> TabIcons.store; else -> TabIcons.folder }
+        DataNodeKind.DATABASE, DataNodeKind.PREFS, DataNodeKind.PROTO, DataNodeKind.FILE -> TabIcons.file
+        DataNodeKind.TABLE -> TabIcons.table
+        DataNodeKind.FOLDER -> TabIcons.folder
+    }
+
+    /** Shows [key]'s card and what it says above (the title and the facts) and below (the line stays what the opener sets). */
+    private fun showCard(c: DataCard, key: String, title: String, facts: String) {
+        card = c
+        titleLabel.text = title.ifEmpty { " " }
+        factsLabel.text = facts.ifEmpty { " " }
+        cards.show(right, key)
+        navSplit?.refreshCaption()
+        navSplit?.close()
+        strip.updateActionsAsync()
     }
 
     private fun tableCard() = JPanel(BorderLayout()).apply {
@@ -180,39 +287,18 @@ class DataPanel(
                 if (e.keyCode == java.awt.event.KeyEvent.VK_ENTER && (e.isControlDown || e.isMetaDown)) { e.consume(); runConsole() }
             }
         })
-        val run = JButton("Run").apply { addActionListener { runConsole() } }
-        add(JPanel(BorderLayout(JBUI.scale(6), 0)).apply {
-            border = JBUI.Borders.empty(6, 8)
-            add(JBScrollPane(sql), BorderLayout.CENTER)
-            add(JPanel(BorderLayout()).apply { add(run, BorderLayout.NORTH) }, BorderLayout.EAST)
-        }, BorderLayout.NORTH)
+        add(JBScrollPane(sql).apply { border = JBUI.Borders.empty(0, 10, 4, 10) }, BorderLayout.NORTH)
         add(JBScrollPane(table), BorderLayout.CENTER)
-        add(JPanel(FlowLayout(FlowLayout.LEFT, JBUI.scale(8), 0)).apply {
-            border = JBUI.Borders.empty(4, 8)
-            add(ActionLink("◀ Previous") { offset = maxOf(0, offset - PAGE); reloadPage() })
-            add(pageLabel)
-            add(ActionLink("Next ▶") { offset += PAGE; reloadPage() })
-            add(ActionLink("+ Row") { grid?.editable?.let { g -> exec(gridStore!!, g.insert()) { reloadPage() } } ?: run { status.text = grid?.readOnlyReason ?: "Run a query on a table to edit it" } })
-            add(ActionLink("− Row") { deleteRow() })
-        }, BorderLayout.SOUTH)
     }
 
     private fun prefsCard() = JPanel(BorderLayout()).apply {
         add(JBScrollPane(prefsTable), BorderLayout.CENTER)
-        add(JPanel(FlowLayout(FlowLayout.LEFT, JBUI.scale(8), 0)).apply {
-            border = JBUI.Borders.empty(4, 8)
-            add(ActionLink("+ Key") { addKey() })
-            add(ActionLink("− Key") { removeKey() })
-            add(JBLabel("Double-click a value to edit it.").apply { foreground = JBColor.GRAY })
-        }, BorderLayout.SOUTH)
     }
 
     private fun protoCard() = JPanel(BorderLayout()).apply {
         add(JPanel(FlowLayout(FlowLayout.LEFT, JBUI.scale(6), 0)).apply {
-            border = JBUI.Borders.empty(6, 8)
-            add(JBLabel("Type:")); add(protoType)
-            add(JButton("Decode").apply { addActionListener { protoStore?.let { readProto(it) } } })
-            add(ActionLink("Edit JSON…") { editProto() })
+            border = JBUI.Borders.empty(2, 10)
+            add(JBLabel("Message type")); add(protoType)
         }, BorderLayout.NORTH)
         add(protoContent, BorderLayout.CENTER)
     }
@@ -224,29 +310,82 @@ class DataPanel(
             }
         })
         add(JBScrollPane(folderTable), BorderLayout.CENTER)
-        add(JPanel(FlowLayout(FlowLayout.LEFT, JBUI.scale(8), 0)).apply {
-            border = JBUI.Borders.empty(4, 8)
-            add(ActionLink("Upload…") { upload(folderPath ?: return@ActionLink) })
-            add(ActionLink("New folder…") { newFolder() })
-            add(ActionLink("Delete…") { folderModel.listing?.entries?.getOrNull(folderTable.selectedRow)?.let { delete(it.path) } })
-        }, BorderLayout.SOUTH)
     }
 
     private fun fileCard() = JPanel(BorderLayout()).apply {
-        add(JPanel(FlowLayout(FlowLayout.LEFT, JBUI.scale(8), 0)).apply {
-            border = JBUI.Borders.empty(6, 8)
-            add(fileHeader)
-            add(ActionLink("Save to…") { saveFile() })
-            add(ActionLink("Replace from…") { filePath?.let { upload(it, replace = true) } })
-            add(ActionLink("Delete…") { filePath?.let { delete(it) } })
-        }, BorderLayout.NORTH)
         add(fileContent, BorderLayout.CENTER)
+    }
+
+    // ---- the strip's actions, by card ----
+
+    private fun reread() {
+        when (card) {
+            DataCard.TABLE -> reloadPage()
+            DataCard.PREFS -> prefsStore?.let { openPrefs(it) }
+            DataCard.PROTO -> protoStore?.let { readProto(it) }
+            DataCard.FOLDER -> folderPath?.let { openFolder(it) }
+            DataCard.FILE -> filePath?.let { openFile(it) }
+            DataCard.EMPTY -> Unit
+        }
+        // The tree is read again whatever is open: the counts move with the app.
+        load()
+    }
+
+    private fun add() {
+        when (card) {
+            DataCard.TABLE -> grid?.editable?.let { g -> exec(gridStore!!, g.insert()) { reloadPage() } } ?: run { status.text = grid?.readOnlyReason ?: "Run a query on a table to edit it" }
+            DataCard.PREFS -> addKey()
+            DataCard.FOLDER -> newFolder()
+            else -> Unit
+        }
+    }
+
+    private fun remove() {
+        when (card) {
+            DataCard.TABLE -> deleteRow()
+            DataCard.PREFS -> removeKey()
+            DataCard.FOLDER -> folderModel.listing?.entries?.getOrNull(folderTable.selectedRow)?.let { delete(it.path) } ?: run { status.text = "Select an entry first." }
+            DataCard.FILE -> filePath?.let { delete(it) }
+            else -> Unit
+        }
+    }
+
+    private fun upload() {
+        when (card) {
+            DataCard.FOLDER -> folderPath?.let { upload(it) }
+            DataCard.FILE -> filePath?.let { upload(it, replace = true) }
+            else -> Unit
+        }
+    }
+
+    private fun save() {
+        when (card) {
+            DataCard.TABLE -> saveCsv()
+            DataCard.FILE -> saveFile()
+            else -> Unit
+        }
+    }
+
+    /** The rows the grid shows now as CSV (what Save as CSV writes). */
+    fun gridCsv(): String = DataCaptions.csv(
+        (0 until gridModel.columnCount).map { gridModel.getColumnName(it) },
+        (0 until gridModel.rowCount).map { r -> (0 until gridModel.columnCount).map { c -> gridModel.getValueAt(r, c).toString() } },
+    )
+
+    private fun saveCsv() {
+        val name = (currentTable() ?: "result") + ".csv"
+        val wrapper = FileChooserFactory.getInstance().createSaveFileDialog(FileSaverDescriptor("Save as CSV", "The rows the grid shows"), project)
+        val target = wrapper.save(name)?.file ?: return
+        target.writeText(gridCsv())
+        status.text = "Saved ${Units.count(gridModel.rowCount, "row")} to ${target.path}."
     }
 
     // ---- loading ----
 
     /** Reads the app's stores again and rebuilds the tree. */
     fun load(): Unit = request("data.list", StoreList.serializer(), JsonObject(emptyMap())) { list ->
+        // An error said by an earlier read is not this read's statement.
+        if (card == DataCard.EMPTY) status.text = ""
         root.removeAllChildren()
         for (group in DataBrowser.tree(list)) {
             val g = DefaultMutableTreeNode(group)
@@ -255,7 +394,10 @@ class DataPanel(
         }
         treeModel.reload()
         for (i in 0 until tree.rowCount) tree.expandRow(i).also { if (i > 3) return@also }
-        status.text = list.completeness.firstOrNull()?.reason ?: "${Units.count(list.stores.size, "store")}."
+        // Nothing chosen yet: the line above says what the tree holds and when it was read (rule 5).
+        if (card == DataCard.EMPTY) {
+            factsLabel.text = (list.completeness.firstOrNull()?.reason ?: "${if (list.stores.isEmpty()) "no stores" else DataCaptions.stores(list.stores.size)} · read ${now()}")
+        }
     }
 
     private fun expand(n: DefaultMutableTreeNode) {
@@ -291,8 +433,14 @@ class DataPanel(
             DataNodeKind.PROTO -> { protoStore = node.store; loadProtoTypes(); readProto(node.store!!) }
             DataNodeKind.FOLDER -> openFolder(node.path!!)
             DataNodeKind.FILE -> openFile(node.path!!)
-            DataNodeKind.GROUP -> cards.show(right, EMPTY)
+            DataNodeKind.GROUP -> if (card != DataCard.EMPTY) showCard(DataCard.EMPTY, EMPTY, "", "")
         }
+    }
+
+    /** A store's name as the tree shows it (the id without its kind prefix is not always the name). */
+    private fun storeName(store: String): String {
+        val root = root
+        return root.depthFirstEnumeration().toList().map { it as DefaultMutableTreeNode }.firstNotNullOfOrNull { n -> (n.userObject as? DataNode)?.takeIf { it.store == store && it.table == null }?.label } ?: store.substringAfter(':')
     }
 
     private fun showDatabase(store: String) {
@@ -302,8 +450,10 @@ class DataPanel(
         consoleQuery = null
         sql.text = ""
         gridModel.fireTableStructureChanged()
-        pageLabel.text = "Choose a table, or run SQL on $store."
-        cards.show(right, TABLE)
+        pageLabel.text = ""
+        pageTotal = null
+        status.text = "Choose a table, or run SQL on ${storeName(store)}."
+        showCard(DataCard.TABLE, TABLE, storeName(store), "")
     }
 
     fun openTable(store: String, name: String) {
@@ -313,9 +463,11 @@ class DataPanel(
         consoleQuery = null
         offset = 0
         sql.text = "SELECT * FROM ${SqlStatements.identifier(name)}"
-        cards.show(right, TABLE)
+        showCard(DataCard.TABLE, TABLE, "${storeName(store)} › $name", "")
         reloadPage()
-        status.text = grid!!.readOnlyReason ?: "Double-click a cell to edit it (an UPDATE). " + (schemas[store]?.accessNote?.let { it.replaceFirstChar(Char::uppercase) + "." } ?: "")
+        status.text = grid!!.readOnlyReason?.replaceFirstChar(Char::uppercase)?.plus(".") ?: "Double-click a cell to change it (an UPDATE in the app's database)."
+        // How DTA reaches the store is the line's tooltip: the line itself stays short at a narrow width.
+        status.label.toolTipText = schemas[store]?.accessNote?.let { it.replaceFirstChar(Char::uppercase) + "." }
     }
 
     private fun reloadPage() {
@@ -325,6 +477,9 @@ class DataPanel(
             if (consoleQuery == null) grid?.show(page) else queryPage = page
             gridModel.fireTableStructureChanged()
             pageLabel.text = if (page.rows.isEmpty()) "No rows" else "Rows ${page.offset + 1}–${page.offset + page.rows.size}" + (page.total?.let { " of $it" } ?: "")
+            pageTotal = page.total
+            factsLabel.text = DataCaptions.facts(gridModel.columnCount, page.rows.size, page.total?.toLong(), now())
+            strip.updateActionsAsync()
         }
     }
 
@@ -372,8 +527,9 @@ class DataPanel(
         prefsStore = store
         prefs = PrefsGrid(content.entries)
         prefsModel.fireTableDataChanged()
-        cards.show(right, PREFS)
-        status.text = "${content.access.name.lowercase()}: ${content.accessNote}"
+        showCard(DataCard.PREFS, PREFS, storeName(store), DataCaptions.keys(content.entries.size, now()))
+        pageLabel.text = ""
+        status.text = "Double-click a value to edit it. ${content.accessNote.replaceFirstChar(Char::uppercase)}."
     }
 
     private fun setPref(store: String, key: String, value: String, type: PrefType): Unit = write("data.prefs.set", obj("store" to store, "key" to key, "value" to value, "type" to type.wireName)) { openPrefs(store) }
@@ -405,10 +561,10 @@ class DataPanel(
             protoContent.removeAll()
             val node = protoJson?.let { DataTrees.json(it) }
             protoContent.add(if (node != null) BodyTree(node) { } else JBLabel("Nothing decoded.").apply { border = JBUI.Borders.empty(12) }, BorderLayout.CENTER)
-            protoContent.add(JBLabel("${Units.count(content.sizeBytes, "byte")} · ${content.decodeNote ?: ""}").apply { foreground = JBColor.GRAY; border = JBUI.Borders.empty(4, 8) }, BorderLayout.SOUTH)
             protoContent.revalidate()
-            cards.show(right, PROTO)
-            status.text = "${content.access.name.lowercase()}: ${content.accessNote}"
+            showCard(DataCard.PROTO, PROTO, storeName(store), "${Units.bytes(content.sizeBytes.toLong())} · read ${now()}")
+            pageLabel.text = ""
+            status.text = "${content.decodeNote ?: "Not decoded."} ${content.accessNote.replaceFirstChar(Char::uppercase)}."
         }
     }
 
@@ -447,13 +603,13 @@ class DataPanel(
         folderPath = listing.path
         folderModel.listing = listing
         folderModel.fireTableDataChanged()
-        cards.show(right, FOLDER)
-        status.text = "${listing.path}: ${Units.count(listing.total, "entry", "entries")}. Double-click to open."
+        showCard(DataCard.FOLDER, FOLDER, listing.path, DataCaptions.entries(listing.total.toInt(), now()))
+        pageLabel.text = ""
+        status.text = "Double-click an entry to open it."
     }
 
     fun openFile(path: String): Unit = request("data.files.read", FileContent.serializer(), obj("path" to path)) { content ->
         filePath = path
-        fileHeader.text = "$path · ${Units.bytes(content.sizeBytes)}"
         fileContent.removeAll()
         val text = content.text
         if (text != null) {
@@ -463,7 +619,9 @@ class DataPanel(
             fileContent.add(JBLabel("Binary file: use Save to… to open it on this computer.").apply { border = JBUI.Borders.empty(12) }, BorderLayout.NORTH)
         }
         fileContent.revalidate()
-        cards.show(right, FILE)
+        showCard(DataCard.FILE, FILE, path, "${Units.bytes(content.sizeBytes)} · read ${now()}")
+        pageLabel.text = ""
+        status.text = ""
     }
 
     private fun saveFile() {

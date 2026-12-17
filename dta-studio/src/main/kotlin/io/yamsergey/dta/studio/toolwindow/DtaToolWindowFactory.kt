@@ -84,7 +84,7 @@ class DtaToolWindowFactory : ToolWindowFactory, DumbAware {
         val runtimeRun = io.yamsergey.dta.studio.data.RunFreshness(service.context.appConnections, chosenApp, service.scope) {
             javax.swing.SwingUtilities.invokeLater { runtimeTab.refresh() }
         }
-        runtimeTab = io.yamsergey.dta.studio.data.FreshTab(runtimeRun, { tabs.selectedComponent === runtimePanel }, chosenApp) { runtimePanel.loadSettled() }
+        runtimeTab = io.yamsergey.dta.studio.data.FreshTab(runtimeRun, { tabs.selectedComponent === runtimePanel && runtimePanel.bodyShown }, chosenApp) { runtimePanel.loadSettled() }
         openViewModels = {
             // The tab's own loading is skipped: the panel reads once, for this (again when it was read for an earlier run).
             val st = controller.state.value
@@ -98,7 +98,7 @@ class DtaToolWindowFactory : ToolWindowFactory, DumbAware {
         val dataRun = io.yamsergey.dta.studio.data.RunFreshness(service.context.appConnections, chosenApp, service.scope) {
             javax.swing.SwingUtilities.invokeLater { dataTab.refresh() }
         }
-        dataTab = io.yamsergey.dta.studio.data.FreshTab(dataRun, { tabs.selectedComponent === dataPanel }, chosenApp) { dataPanel.load() }
+        dataTab = io.yamsergey.dta.studio.data.FreshTab(dataRun, { tabs.selectedComponent === dataPanel && dataPanel.bodyShown }, chosenApp) { dataPanel.load() }
         // Feature 056: Schemas live in Settings › Tools › DTA, Timeline is a feature switched there; feature 073: Agents is a tab again, its settings there.
         tabs = JBTabbedPane().apply {
             addTab("Network", NetworkPanel(project, service.network, controller, service.scope, openHistory = { openHistory() }, openScript = { tabs.selectedComponent = scriptPanel; scriptPanel.refresh() }, storage = io.yamsergey.dta.studio.DtaApplicationService.get().storage))
@@ -236,8 +236,13 @@ class DtaToolWindowFactory : ToolWindowFactory, DumbAware {
                     bar.show(state)
                     banner.show(state.banner)
                     daemonPanel.refresh(state)
-                    runtimeTab.refresh()
-                    dataTab.refresh()
+                    // Feature 075: an app without DTA has no stores and no runtime to read: one empty state each.
+                    val noRuntime = io.yamsergey.dta.studio.ui.Unavailable.reason(state, "running app to read")
+                    val noStores = io.yamsergey.dta.studio.ui.Unavailable.reason(state, "stores to read")
+                    runtimePanel.showUnavailable(noRuntime)
+                    dataPanel.showUnavailable(noStores)
+                    runtimeTab.refresh(available = noRuntime == null)
+                    dataTab.refresh(available = noStores == null)
                     when (tabs.selectedComponent) {
                         scriptPanel -> scriptPanel.show(state)
                         linksPanel -> linksPanel.show(state)

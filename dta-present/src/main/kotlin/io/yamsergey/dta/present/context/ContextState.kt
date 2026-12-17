@@ -26,7 +26,7 @@ data class DaemonInfo(val phase: DaemonPhase = DaemonPhase.STARTING, val version
 enum class InjectionOutcome { OFF, INJECTED, PROJECT_PROVIDED, PROJECT_VERSION_DIFFERS, UNRESOLVED, UNSUPPORTED, NOT_RUN }
 
 /** A whole-view statement: cause and next step, in the statement's colours, with an optional action. */
-data class Banner(val kind: StatementKind, val text: String, val action: String? = null)
+data class Banner(val kind: StatementKind, val text: String, val action: String? = null, /** Feature 075 (H3): the same statement in one line, for a narrow window. */ val short: String? = null)
 
 /** What changes the context (data-model ContextState). */
 sealed interface ContextEvent {
@@ -193,7 +193,7 @@ data class ContextState(
             injection == InjectionOutcome.PROJECT_VERSION_DIFFERS && injectionReason != null &&
                 connection != Connection.CONNECTED && connection != Connection.REFUSED && connection != Connection.LOST ->
                 Banner(StatementKind.DEGRADED, injectionReason)
-            connection == Connection.NO_DTA -> Banner(StatementKind.DEGRADED, noDta(app))
+            connection == Connection.NO_DTA -> Banner(StatementKind.DEGRADED, noDta(app), short = "This app has no DTA: add it to the debug build.")
             connection == Connection.REFUSED -> Banner(
                 StatementKind.FAILED,
                 // The daemon's reason names its own remedy (an old or mismatched sidekick, spec 001 FR-003).

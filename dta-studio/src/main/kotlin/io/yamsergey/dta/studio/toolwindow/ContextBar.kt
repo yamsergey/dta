@@ -22,6 +22,8 @@ class ContextBar(private val controller: ContextController) : JPanel(FlowLayout(
     private val devices = ComboBox<String>()
     private val apps = ComboBox<String>()
     private val connection = JBLabel()
+    private val deviceCaption = JBLabel("Device")
+    private val appCaption = JBLabel("App")
     private var updating = false
     private var chipText = ""
     private var chipReason: String? = null
@@ -29,8 +31,8 @@ class ContextBar(private val controller: ContextController) : JPanel(FlowLayout(
     var onChanged: () -> Unit = {}
 
     init {
-        add(JBLabel("Device")); add(devices)
-        add(JBLabel("App")); add(apps)
+        add(deviceCaption); add(devices)
+        add(appCaption); add(apps)
         add(connection)
         devices.renderer = textRenderer<String>("No device") { it }
         apps.renderer = textRenderer<String>("No app") { it }
@@ -70,25 +72,22 @@ class ContextBar(private val controller: ContextController) : JPanel(FlowLayout(
      */
     fun fit(available: Int) {
         val gap = JBUI.scale(8)
-        // D-108: the chip's text whole, or only its dot when the combos would have to give up their floor.
+        // 075 rule 7: the words "Device" and "App" go first, then the combos shrink; D-108: only below their floor is the state its dot alone (the tooltip has it whole).
         connection.text = chipText
-        val base = components.filter { it !== devices && it !== apps && it !== connection }.sumOf { it.preferredSize.width + gap } + 2 * gap
         val fm = connection.getFontMetrics(connection.font)
-        val shown = ConnectionChipFit.of(chipText, chipReason, fm.stringWidth(chipText) + gap, fm.stringWidth(chipText.substringBefore(' ')) + gap, base, JBUI.scale(160), available)
+        val shown = ConnectionChipFit.of(chipText, chipReason, fm.stringWidth(chipText) + gap, fm.stringWidth(chipText.substringBefore(' ')) + gap, 3 * gap, 2 * HeaderFit.MIN_COMBO, available)
         connection.text = shown.text
         connection.toolTipText = shown.tooltip
-        val others = base + (if (shown.text.isEmpty()) 0 else connection.preferredSize.width + gap)
         devices.preferredSize = null
         apps.preferredSize = null
-        val room = (available - others).coerceAtLeast(JBUI.scale(60))
-        val d = devices.preferredSize
-        val a = apps.preferredSize
-        if (d.width + a.width > room) {
-            val half = room / 2
-            val dw = if (d.width <= half) d.width else if (a.width <= half) room - a.width else half
-            devices.preferredSize = java.awt.Dimension(dw, d.height)
-            apps.preferredSize = java.awt.Dimension((room - dw).coerceAtMost(a.width), a.height)
-        }
+        val plan = HeaderFit.plan(
+            available = available, device = devices.preferredSize.width, app = apps.preferredSize.width,
+            connection = connection.preferredSize.width, captions = deviceCaption.preferredSize.width + appCaption.preferredSize.width, gap = gap,
+        )
+        deviceCaption.isVisible = plan.captions
+        appCaption.isVisible = plan.captions
+        devices.preferredSize = java.awt.Dimension(plan.device, devices.preferredSize.height)
+        apps.preferredSize = java.awt.Dimension(plan.app, apps.preferredSize.height)
         revalidate()
     }
 
