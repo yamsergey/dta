@@ -42,28 +42,32 @@ class RefreshPolicy {
 
     /** Another device or app: nothing of the old one counts. */
     fun reset() {
-        inFlight = false; capturedAt = null; startedAt = Long.MIN_VALUE / 2
+        inFlight = false; capturedAt = null; lookedAt = null; recorded.clear(); startedAt = Long.MIN_VALUE / 2
         firstChange = null; lastChange = null; burstStart = null; lastSignal = null; reasons.clear(); lastMainMs = null
         gapMs = MIN_GAP_MS; signal = Signal.WAITING; failedAt = Long.MIN_VALUE / 2
     }
 
-    /** D-307: the least time a signal took from the device's stamp to here: the offset between the two clocks (their latency is small). */
-    private var minLagMs: Long? = null
+    /** D-307: a change signal that counts, with the device's own stamp of it (when it has one). */
+    private class Pending(val arrival: Long, val deviceAt: Long?, val why: List<String>)
+    private val recorded = ArrayList<Pending>()
+    /** D-307: the device's own time of the last capture's last look at the screen; null when it gave none (uiautomator, an older app). */
+    private var lookedAt: Long? = null
 
     /**
-     * A change signal reached this computer at [at]; [deviceAt] is the device's own stamp of it. A signal stamped before the shown capture
-     * ended is about a change that capture took in (or its image comparison reports): it may arrive just after the capture's answer
-     * (they travel different paths), and it must not start a second capture (057 SC-002).
+     * A change signal reached this computer at [at]; [deviceAt] is the device's own stamp of it (the same clock as a capture answer's
+     * `lookedAtMs`, so the two compare whatever the host's clock says). A signal stamped at or before the shown capture's last look is covered
+     * by it, and one stamped after is a new change, whichever reached this computer first (057 SC-002). Where either side has no device time
+     * the arrival decides: a signal that came before the answer is covered.
      */
     fun changed(at: Long, why: List<String>, deviceAt: Long? = null) {
-        if (deviceAt != null) {
-            val lag = at - deviceAt
-            // A lag far from the known offset is a clock that was set, not latency: the offset starts over (and this signal counts by its arrival).
-            val known = minLagMs
-            val least = (if (known == null || kotlin.math.abs(lag - known) > CLOCK_JUMP_MS) lag else minOf(known, lag)).also { minLagMs = it }
-            if (capturedAt != null && deviceAt + least <= capturedAt!!) return
-        }
-        if (capturedAt != null && at < capturedAt!!) return
+        val looked = lookedAt
+        val covered = if (deviceAt != null && looked != null) deviceAt <= looked else capturedAt != null && at < capturedAt!!
+        if (covered) return
+        recorded += Pending(at, deviceAt, why)
+        record(at, why)
+    }
+
+    private fun record(at: Long, why: List<String>) {
         if (firstChange == null) firstChange = at
         lastChange = at
         if (lastSignal == null || at - lastSignal!! > QUIET_MS) burstStart = at
@@ -73,12 +77,17 @@ class RefreshPolicy {
 
     fun captureStarted(at: Long) { inFlight = true; startedAt = at }
 
-    fun captureDone(at: Long, mainThreadMs: Long?, lookedAt: Long? = null) {
+    /** [looked]: the device's own time of the capture's last look at the screen. What came while it ran and was stamped after it is still a change. */
+    fun captureDone(at: Long, mainThreadMs: Long?, looked: Long? = null) {
         inFlight = false
         capturedAt = at
+        lookedAt = looked
+        val keep = if (looked != null) recorded.filter { it.deviceAt != null && it.deviceAt > looked } else emptyList()
+        recorded.clear()
         firstChange = null
         lastChange = null
         reasons.clear()
+        keep.forEach { recorded += it; if (firstChange == null) firstChange = it.arrival; lastChange = it.arrival; reasons += it.why }
         lastMainMs = mainThreadMs
         gapMs = if (mainThreadMs != null && mainThreadMs > SLOW_MS) (gapMs * 2).coerceAtMost(MAX_GAP_MS) else MIN_GAP_MS
     }
@@ -138,8 +147,6 @@ class RefreshPolicy {
 
     companion object {
         const val DEBOUNCE_MS = 500L
-        /** A device-to-host lag that differs from the known offset by more than this is a clock change, not latency. */
-        const val CLOCK_JUMP_MS = 5_000L
         /** The app sends at most two signals a second: a longer pause ends a run of changes. */
         const val QUIET_MS = 1_000L
         const val MIN_GAP_MS = 1_000L

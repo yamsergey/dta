@@ -256,7 +256,7 @@ class LayoutController(
                         return@onSuccess
                     }
                     synchronized(policy) {
-                        policy.captureDone(at, mainMs)
+                        policy.captureDone(at, mainMs, (result["lookedAtMs"] as? JsonPrimitive)?.content?.toLongOrNull())
                         // The app's own capture (sidekick) ends what a capture by uiautomator said (D-143): the app has DTA.
                         if (result["source"]?.let { (it as JsonPrimitive).content } == "uiautomator") policy.signal = RefreshPolicy.Signal.NO_DTA
                         else if (policy.signal == RefreshPolicy.Signal.NO_DTA && context.state.value.connection != io.yamsergey.dta.present.context.Connection.NO_DTA) policy.signal = RefreshPolicy.Signal.WAITING
