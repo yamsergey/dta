@@ -212,7 +212,7 @@ class LayoutController(
         scheduled = scope.launch {
             kotlinx.coroutines.delay((due - clock()).coerceAtLeast(0))
             val now = synchronized(policy) { policy.due(clock()) }
-            if (now != null && now <= clock()) refresh("screen change signal (${synchronized(policy) { policy.pendingReasons }.joinToString(", ")})") else schedule()
+            if (now != null && now <= clock()) refresh(synchronized(policy) { if (policy.retryDue) "the last capture failed, tried again" else "screen change signal (${policy.pendingReasons.joinToString(", ")})" }) else schedule()
         }
     }
 

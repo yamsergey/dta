@@ -107,6 +107,12 @@ class RefreshPolicy {
     /** A capture failed in a way that may pass (a timeout, an error of the daemon): Auto owes one more after the gap. Ended by the next capture. */
     private var retryAfterFailure = false
 
+    /**
+     * The next Auto capture is that retry: no change is pending. Not while the app cannot be reached or followed (its error would blink every
+     * [MAX_GAP_MS]); reaching it again is a change of its own (D-155).
+     */
+    val retryDue: Boolean get() = retryAfterFailure && firstChange == null && (signal == Signal.WATCHING || signal == Signal.WAITING)
+
     /** The screen keeps changing: signals have come without a pause for [STEADY_MS] (also across captures, D-191). */
     fun keepsChanging(now: Long): Boolean {
         val first = burstStart ?: return false
@@ -117,7 +123,7 @@ class RefreshPolicy {
     /** When to capture next (epoch ms), or null when nothing is due. */
     fun due(now: Long): Long? {
         if (mode != Mode.AUTO || !shown || inFlight || inFront != null) return null
-        if (firstChange == null && retryAfterFailure) return failedAt + gapMs
+        if (retryDue) return failedAt + gapMs
         val first = firstChange ?: return null
         val last = lastChange ?: return null
         val gap = if (keepsChanging(now)) maxOf(gapMs, STEADY_GAP_MS) else gapMs
