@@ -58,6 +58,8 @@ class DiView : JPanel(BorderLayout()) {
     var selectedId: String? = null
         private set
     private val nodesById = HashMap<String, DefaultMutableTreeNode>()
+    /** Why each list is empty. */
+    private val reasons = java.util.IdentityHashMap<JBList<*>, String>()
 
     init {
         tree.isRootVisible = false
@@ -110,7 +112,15 @@ class DiView : JPanel(BorderLayout()) {
     private fun listPanel(title: String, items: DefaultListModel<DiBrowser.Node>): Pair<JPanel, JBList<DiBrowser.Node>> {
         val panel = JPanel(BorderLayout())
         panel.add(JBLabel(title).apply { border = JBUI.Borders.empty(2, 8); foreground = JBColor.GRAY }, BorderLayout.NORTH)
-        val list = JBList(items).apply {
+        val list = object : JBList<DiBrowser.Node>(items) {
+            // Empty, the list is as wide as its pane (it took the reason's width), and the reason is wrapped again for that width.
+            override fun getScrollableTracksViewportWidth() = items.isEmpty || super.getScrollableTracksViewportWidth()
+            override fun setBounds(x: Int, y: Int, width: Int, height: Int) {
+                val was = this.width
+                super.setBounds(x, y, width, height)
+                if (width != was) reasons[this]?.let { explain(this, it) }
+            }
+        }.apply {
             cellRenderer = object : ColoredListCellRenderer<DiBrowser.Node>() {
                 override fun customizeCellRenderer(l: JList<out DiBrowser.Node>, v: DiBrowser.Node?, i: Int, s: Boolean, f: Boolean) {
                     v ?: return
@@ -128,9 +138,16 @@ class DiView : JPanel(BorderLayout()) {
         return panel to list
     }
 
-    /** An empty list's text, wrapped in lines the pane can show whole. */
+    /** An empty list's text, wrapped in lines the pane can show whole (44 characters at most). */
     private fun explain(list: JBList<DiBrowser.Node>, note: String) {
-        val lines = note.split(' ').fold(mutableListOf("")) { acc, w -> if (acc.last().length + w.length > 44 && acc.last().isNotEmpty()) acc.add(w) else acc[acc.lastIndex] = (acc.last() + " " + w).trim(); acc }
+        reasons[list] = note
+        val metrics = list.getFontMetrics(list.emptyText.component.font)
+        val room = (list.width - JBUI.scale(8)).takeIf { list.width > 0 } ?: Int.MAX_VALUE
+        val lines = note.split(' ').fold(mutableListOf("")) { acc, w ->
+            val next = (acc.last() + " " + w).trim()
+            if (acc.last().isNotEmpty() && (next.length > 44 || metrics.stringWidth(next) > room)) acc.add(w) else acc[acc.lastIndex] = next
+            acc
+        }
         list.emptyText.text = lines.first()
         lines.drop(1).forEach { list.emptyText.appendLine(it) }
     }

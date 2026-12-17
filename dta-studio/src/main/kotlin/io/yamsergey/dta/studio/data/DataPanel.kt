@@ -248,9 +248,12 @@ class DataPanel(
 
     /** Rule 4 and 5: the tab has nothing to read (no DTA in the app): one phrase in place of everything; null brings the tab back. */
     fun showUnavailable(reason: String?) {
+        val bodyShownBefore = !unavailable
         unavailable = reason != null
         unavailableState.text = reason.orEmpty()
         outer.show(shell, if (reason != null) "unavailable" else "body")
+        // The strip was not updated while hidden: it would come back with the last card's actions.
+        if (reason == null && !bodyShownBefore) strip.updateActionsAsync()
         // What comes back is read by whoever shows the tab (D-122).
         if (reason != null) load0Clear()
     }

@@ -254,9 +254,12 @@ class RuntimePanel(
 
     /** Rule 4 and 5: the tab has nothing to read (no DTA in the app): one phrase in place of everything; null brings the tab back, and whoever shows the tab loads it (D-122). */
     fun showUnavailable(reason: String?) {
+        val bodyShownBefore = !unavailable
         unavailable = reason != null
         unavailableState.text = reason.orEmpty()
         outer.show(shell, if (reason != null) "unavailable" else "body")
+        // The strip was not updated while hidden: it would come back with the last card's actions.
+        if (reason == null && !bodyShownBefore) strip.updateActionsAsync()
         if (reason != null) {
             root.removeAllChildren()
             treeModel.reload()
