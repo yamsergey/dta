@@ -103,4 +103,12 @@ class ValueRedactionTest {
         assertEquals(4, f.key!!.length)
         assertEquals(2, info.masked.size)
     }
+
+    /** 078: a page of elements can hold a thousand values; a place for each took the room of the elements themselves (35 entries of a map in an answer). */
+    @Test fun aPageOfElementsListsTwentyPlacesAndCountsTheRest() {
+        val many = (0 until 300).map { field("[$it]", JsonPrimitive("v$it")) }.toTypedArray()
+        val (_, info) = ValueRedaction.heapFields(fields(*many).copy(elements = 300, offset = 0))
+        assertEquals(20, info.masked.size)
+        assertTrue(info.withheld.any { "280 more masked values" in it }, info.withheld.toString())
+    }
 }
