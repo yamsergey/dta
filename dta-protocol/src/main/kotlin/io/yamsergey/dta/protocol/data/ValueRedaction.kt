@@ -21,7 +21,7 @@ object ValueRedaction {
     /** Masked places listed in a heap answer (074); the rest are counted in the notes. */
     const val MAX_LISTED = 200
 
-    /** Masked places listed in the answers that can hold hundreds (ViewModels, rows): the count says the rest. */
+    /** Masked places listed in the answers that can hold hundreds (ViewModels, rows, a page of elements): the count says the rest. */
     const val MAX_LISTED_ANSWER = 20
 
     /** One masking pass over an answer. */
@@ -54,7 +54,8 @@ object ValueRedaction {
 
     /** Heap fields (074 B3): a reference field has no value to mask; its id and class stay. */
     fun heapFields(f: HeapFields): Pair<HeapFields, RedactionInfo> {
-        val pass = Pass(MAX_LISTED)
+        // 078: an array's or a collection's page can hold a thousand values, and each mask shows its own length and fingerprint.
+        val pass = Pass(if (f.elements != null) MAX_LISTED_ANSWER else MAX_LISTED)
         val fields = f.fields.map { fld ->
             val here = "instance ${f.instance} field ${fld.name}"
             val value = fld.value?.let { pass.json(here, it) }
