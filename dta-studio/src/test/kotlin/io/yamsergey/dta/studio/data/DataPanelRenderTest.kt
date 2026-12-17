@@ -203,4 +203,21 @@ class DataPanelRenderTest : BasePlatformTestCase() {
         select(p, node(p, "notes"))
         assertEquals("id,title,done\r\n1,Milk,0\r\n2,Bread,1\r\n", p.gridCsv())
     }
+
+    fun `test a name wider than the tree ends in an ellipsis beside its whole count, the tooltip has it whole`() {
+        val p = panel()
+        size(p, 900, 640)
+        p.load()
+        val root = p.tree.model.root as DefaultMutableTreeNode
+        val node = root.depthFirstEnumeration().toList().map { it as DefaultMutableTreeNode }.first { (it.userObject as? DataNode)?.label == "profile.pb" }
+        for (i in 0 until 40) p.tree.expandRow(i)
+        val scroll = javax.swing.JScrollPane(p.tree)
+        scroll.viewport.setSize(130, 600)
+        p.tree.setSize(800, 600)
+        val row = p.tree.cellRenderer.getTreeCellRendererComponent(p.tree, node, false, false, true, 0, false) as io.yamsergey.dta.studio.ui.CountedTreeRenderer.Row
+        assertTrue(row.text, row.leftText.endsWith("…") && row.text.endsWith("9 B"))
+        assertTrue("${row.preferredSize.width}", row.preferredSize.width <= 130)
+        val at = p.tree.getPathBounds(javax.swing.tree.TreePath(node.path))!!
+        assertEquals("profile.pb", p.tree.getToolTipText(java.awt.event.MouseEvent(p.tree, 0, 0, 0, at.x + 4, at.y + 4, 0, false)))
+    }
 }

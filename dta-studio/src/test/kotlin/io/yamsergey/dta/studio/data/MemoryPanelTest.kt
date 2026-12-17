@@ -361,4 +361,14 @@ class MemoryPanelTest : BasePlatformTestCase() {
         repeat(3) { layout(p); com.intellij.util.ui.UIUtil.dispatchAllInvocationEvents() }
         assertEquals("the outer scroll after the table's and the list's own scrolling", 0, p.boardScroll.viewport.viewPosition.y)
     }
+
+    /** 075 rule 4: the phrase wraps in the width it has; beside the tab's strip at 420 px its end was cut off. */
+    fun testTheEmptyPhraseFitsANarrowPane() {
+        val empty = io.yamsergey.dta.studio.ui.EmptyState(io.yamsergey.dta.present.data.MemoryRows.EMPTY)
+        empty.setSize(300, 200); empty.doLayout()
+        empty.dispatchEvent(java.awt.event.ComponentEvent(empty, java.awt.event.ComponentEvent.COMPONENT_RESIZED))
+        empty.doLayout()
+        val label = empty.getComponent(0)
+        assertTrue("${label.bounds}", label.x >= 0 && label.x + label.width <= 300 && label.preferredSize.width <= 300)
+    }
 }

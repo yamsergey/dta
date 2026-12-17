@@ -89,7 +89,11 @@ class DataPanel(
     internal val statusLine: String get() = status.value
     private val root = DefaultMutableTreeNode("Data")
     private val treeModel = DefaultTreeModel(root)
-    val tree = Tree(treeModel)
+    val tree = object : Tree(treeModel) {
+        /** A name the pane cuts has its whole text in the tooltip. */
+        override fun getToolTipText(e: java.awt.event.MouseEvent): String? =
+            ((getPathForLocation(e.x, e.y)?.lastPathComponent as? DefaultMutableTreeNode)?.userObject as? DataNode)?.label
+    }.also { javax.swing.ToolTipManager.sharedInstance().registerComponent(it) }
     private val cards = CardLayout()
     private val right = JPanel(cards)
 
@@ -206,7 +210,8 @@ class DataPanel(
                 c.icon = iconOf(node)
                 // The app's names are mono; the group heads are DTA's words (rule 3).
                 c.font = if (group) UIUtil.getTreeFont() else monoFont(UIUtil.getTreeFont().size)
-                c.append(node.label, if (group) SimpleTextAttributes.REGULAR_BOLD_ATTRIBUTES else SimpleTextAttributes.REGULAR_ATTRIBUTES)
+                val shown = io.yamsergey.dta.studio.ui.TreeRowFit.run { fit(tree, node.label, c.font, room(tree, value, if (group) c.font.deriveFont(java.awt.Font.BOLD) else c.font, node.count)) }
+                c.append(shown, if (group) SimpleTextAttributes.REGULAR_BOLD_ATTRIBUTES else SimpleTextAttributes.REGULAR_ATTRIBUTES)
                 return node.count
             }
         }

@@ -21,7 +21,7 @@ abstract class CountedTreeRenderer : TreeCellRenderer {
             count = customize(this, value)
         }
     }
-    private val label = JBLabel().apply { foreground = JBColor.GRAY; border = JBUI.Borders.emptyRight(8) }
+    private val label = JBLabel().apply { foreground = JBColor.GRAY; border = JBUI.Borders.empty(0, TreeRowFit.COUNT_GAP, 0, TreeRowFit.COUNT_END) }
     private val row = Row()
 
     /** The row's panel; [text] is what it says ("name count"), [countBounds] where the count stands. */

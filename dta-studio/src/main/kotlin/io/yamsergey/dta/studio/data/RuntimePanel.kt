@@ -33,6 +33,7 @@ import io.yamsergey.dta.studio.ui.NavSplit
 import io.yamsergey.dta.studio.ui.StatusLine
 import io.yamsergey.dta.studio.ui.StripAction
 import io.yamsergey.dta.studio.ui.TabIcons
+import io.yamsergey.dta.studio.ui.TreeRowFit
 import io.yamsergey.dta.studio.ui.actionStrip
 import io.yamsergey.dta.studio.ui.MonoTable
 import io.yamsergey.dta.studio.ui.monoFont
@@ -195,16 +196,16 @@ class RuntimePanel(
                     c.font = UIUtil.getTreeFont()
                     val count = RuntimeCaptions.count(o, counts)
                     // D-192: a section name wider than the pane ends in "…" (the tooltip has it whole), never a hard cut.
-                    c.append(fitted(o.label, c.font, room(value, c.font, count)), SimpleTextAttributes.REGULAR_ATTRIBUTES)
+                    c.append(TreeRowFit.fit(tree, o.label, c.font, TreeRowFit.room(tree, value, c.font, count)), SimpleTextAttributes.REGULAR_ATTRIBUTES)
                     count
                 }
                 // What the app holds (a ViewModel, a navigation host) is data: mono.
                 is Item -> {
                     c.font = monoFont(UIUtil.getTreeFont().size)
                     val metrics = tree.getFontMetrics(c.font)
-                    val room = room(value, c.font, "")
+                    val room = TreeRowFit.room(tree, value, c.font, "")
                     // D-139: the name itself wider than the pane: an ellipsis inside it (the tooltip has the whole), no detail; never a clip.
-                    val label = fitted(o.label, c.font, room)
+                    val label = TreeRowFit.fit(tree, o.label, c.font, room)
                     c.append(label)
                     // Truncation rules, rule 4: the name stays whole, the secondary text ends in … at the room that is left.
                     if (label == o.label && o.detail.isNotEmpty()) {
@@ -249,22 +250,6 @@ class RuntimePanel(
         shell.add(body, "body")
         shell.add(unavailableState, "unavailable")
         add(shell, BorderLayout.CENTER)
-    }
-
-    /** The room a row's text has beside its icon and [count]; from the row's depth: the tree asks this renderer for its geometry, so never ask it back. 0: the tree has no width yet. */
-    private fun room(value: Any?, font: Font, count: String): Int {
-        val width = io.yamsergey.dta.studio.ui.VisibleWidth.of(tree)
-        if (width <= 0) return 0
-        val ui = tree.ui as? javax.swing.plaf.basic.BasicTreeUI
-        val depth = ((value as? DefaultMutableTreeNode)?.level ?: 1) - (if (tree.isRootVisible) 0 else 1)
-        val x = depth * ((ui?.leftChildIndent ?: 0) + (ui?.rightChildIndent ?: 0)) + JBUI.scale(20)
-        val taken = if (count.isEmpty()) 0 else tree.getFontMetrics(font).stringWidth(count) + JBUI.scale(16)
-        return (width - x - JBUI.scale(24) - taken).coerceAtLeast(1)
-    }
-
-    private fun fitted(text: String, font: Font, room: Int): String {
-        val m = tree.getFontMetrics(font)
-        return if (room <= 0 || m.stringWidth(text) <= room) text else io.yamsergey.dta.studio.ui.ClassNameFit.end(text, { m.stringWidth(it) }, room)
     }
 
     /** Rule 4 and 5: the tab has nothing to read (no DTA in the app): one phrase in place of everything; null brings the tab back, and whoever shows the tab loads it (D-122). */

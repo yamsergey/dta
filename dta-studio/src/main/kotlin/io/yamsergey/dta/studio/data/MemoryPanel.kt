@@ -241,7 +241,7 @@ class MemoryPanel(
         main.add(content, BorderLayout.CENTER)
         add(main, BorderLayout.CENTER)
 
-        content.add(JPanel(BorderLayout()).apply { add(JBLabel("<html><div style='width:320px;text-align:center'>${MemoryRows.EMPTY}</div></html>", JBLabel.CENTER).apply { foreground = JBColor.GRAY; name = "memory.empty" }, BorderLayout.CENTER); add(earlier, BorderLayout.SOUTH) }, EMPTY)
+        content.add(JPanel(BorderLayout()).apply { add(io.yamsergey.dta.studio.ui.EmptyState(MemoryRows.EMPTY).apply { name = "memory.empty" }, BorderLayout.CENTER); add(earlier, BorderLayout.SOUTH) }, EMPTY)
         // Two rows so nothing is cut at a narrow width: which snapshots, then which classes.
         val pickers = JPanel().apply {
             layout = BoxLayout(this, BoxLayout.Y_AXIS)
