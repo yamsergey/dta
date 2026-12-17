@@ -514,12 +514,7 @@ class TimelinePanel(
         if (v.paused != previous.sequence.paused || v.following != previous.sequence.following || v.hitRows.isEmpty() != previous.sequence.hitRows.isEmpty() ||
             v.recording?.flow != previous.sequence.recording?.flow || v.flows.isEmpty() != previous.sequence.flows.isEmpty() || s.app != previous.app
         ) strip.updateActionsAsync()
-        val empty = when {
-            s.app == null -> "Choose an app with DTA inside."
-            page != null && page.total > 0 -> "Nothing matches this filter."
-            v.startMs != null -> "Nothing since the view started."
-            else -> "Nothing recorded yet: use the app."
-        }
+        val empty = io.yamsergey.dta.studio.timeline.SequenceEmptyText.of(s.app, page?.total, v.startMs, (s.error != null && page == null) || s.sequenceError != null)
         sequence.show(v, empty)
         sequenceTitles.repaint()
         val target = v.flowTarget?.let(v::itemOfFlow) ?: -1
