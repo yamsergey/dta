@@ -45,7 +45,7 @@ class RefreshPolicy {
 
     /** Another device or app: nothing of the old one counts. */
     fun reset() {
-        inFlight = false; capturedAt = null; lookedAt = null; recorded.clear(); startedAt = Long.MIN_VALUE / 2
+        inFlight = false; retryAfterFailure = false; capturedAt = null; lookedAt = null; recorded.clear(); startedAt = Long.MIN_VALUE / 2
         firstChange = null; lastChange = null; burstStart = null; lastSignal = null; reasons.clear(); lastMainMs = null
         gapMs = MIN_GAP_MS; signal = Signal.WAITING; failedAt = Long.MIN_VALUE / 2
     }
@@ -78,7 +78,7 @@ class RefreshPolicy {
         reasons += why
     }
 
-    fun captureStarted(at: Long) { inFlight = true; startedAt = at }
+    fun captureStarted(at: Long) { inFlight = true; startedAt = at; retryAfterFailure = false }
 
     /** [looked]: the device's own time of the capture's last look at the screen. What came while it ran and was stamped after it is still a change. */
     fun captureDone(at: Long, mainThreadMs: Long?, looked: Long? = null) {
@@ -100,7 +100,12 @@ class RefreshPolicy {
         inFlight = false
         failedAt = at
         if (slow) gapMs = (gapMs * 2).coerceAtMost(MAX_GAP_MS)
+        // Auto goes on: the failed capture is tried again after the gap, though no change is pending (the main thread was blocked, so none came).
+        retryAfterFailure = slow
     }
+
+    /** A capture failed in a way that may pass (a timeout, an error of the daemon): Auto owes one more after the gap. Ended by the next capture. */
+    private var retryAfterFailure = false
 
     /** The screen keeps changing: signals have come without a pause for [STEADY_MS] (also across captures, D-191). */
     fun keepsChanging(now: Long): Boolean {
@@ -112,6 +117,7 @@ class RefreshPolicy {
     /** When to capture next (epoch ms), or null when nothing is due. */
     fun due(now: Long): Long? {
         if (mode != Mode.AUTO || !shown || inFlight || inFront != null) return null
+        if (firstChange == null && retryAfterFailure) return failedAt + gapMs
         val first = firstChange ?: return null
         val last = lastChange ?: return null
         val gap = if (keepsChanging(now)) maxOf(gapMs, STEADY_GAP_MS) else gapMs

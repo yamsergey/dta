@@ -276,8 +276,12 @@ class LayoutController(
                     schedule()
                 }
                 .onFailure { e ->
-                    synchronized(policy) { policy.captureFailed(clock()) }
-                    if (e !is kotlinx.coroutines.CancellationException) mutable.update { it.copy(loading = false, error = e.message ?: e.javaClass.simpleName) }
+                    synchronized(policy) { policy.captureFailed(clock(), slow = e !is kotlinx.coroutines.CancellationException) }
+                    if (e !is kotlinx.coroutines.CancellationException) {
+                        mutable.update { it.copy(loading = false, error = e.message ?: e.javaClass.simpleName) }
+                        reason()
+                        schedule()
+                    }
                 }
         }
     }
