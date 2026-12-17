@@ -80,6 +80,17 @@ class RuntimeAnswersTest {
         assertTrue("nothing matched" in (none["matched"] as JsonPrimitive).content.lowercase() && "x.Shape" in (none["matched"] as JsonPrimitive).content, none.toString())
     }
 
+    /** D-305 (seen on the device in the sweep of the CLI's output): the empty answers say how to widen or loosen in the caller's words. */
+    @Test
+    fun `the notes of an empty listing and an empty instance list are in the caller's syntax`() {
+        val cliList = RuntimeAnswers.viewModels(ViewModelList(emptyList()), null, filter = "QaNoSuchVm", syntax = io.yamsergey.dta.protocol.answers.Syntax.CLI)["note"]!!.let { (it as JsonPrimitive).content }
+        assertTrue("`dta runtime viewmodels` without a filter" in cliList && "runtime.viewmodels" !in cliList, cliList)
+        val cliHeap = (RuntimeAnswers.heapInstances(heap.copy(total = 0, instances = emptyList()), null, io.yamsergey.dta.protocol.answers.Syntax.CLI)["matched"] as JsonPrimitive).content
+        assertTrue("--subclasses includes" in cliHeap && "subclasses=true" !in cliHeap, cliHeap)
+        val mcpHeap = (RuntimeAnswers.heapInstances(heap.copy(total = 0, instances = emptyList()), null)["matched"] as JsonPrimitive).content
+        assertTrue("subclasses=true includes" in mcpHeap, mcpHeap)
+    }
+
     @Test
     fun `heap instances as a file are one instance a line`() {
         val dir = kotlin.io.path.createTempDirectory("heap-file").toFile()

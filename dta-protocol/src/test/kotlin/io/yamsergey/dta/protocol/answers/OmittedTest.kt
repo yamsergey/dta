@@ -35,10 +35,12 @@ class OmittedTest {
                 OmittedItem.value("3f2a9c/cart/items", 120),
             ),
         )!!
-        assertTrue("cursor=<next>" in s.how, s.how)
+        assertTrue("cursor (next)" in s.how, s.how)
         assertTrue("kinds" in s.how && "timeline/gap" in s.how, s.how)
-        assertTrue("part=<part>" in s.how, s.how)
+        assertTrue("by its part" in s.how, s.how)
         assertTrue("output=<file>" in s.how, s.how)
+        val cli = Omitted.of(listOf(OmittedItem.children(7, 3)), Syntax.CLI)!!
+        assertTrue("`dta layout --node <id>`" in cli.how && "--output <file>" in cli.how && "=" !in cli.how, cli.how)
     }
 
     @Test

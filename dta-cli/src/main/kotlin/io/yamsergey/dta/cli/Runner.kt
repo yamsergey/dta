@@ -119,7 +119,7 @@ class Runner(
             if (!globals.json) (e["items"] as? kotlinx.serialization.json.JsonArray)?.forEach { item -> out.println(formatters.foundLines(item as JsonObject)); shown++ }
             if (!globals.json && event.state == io.yamsergey.dta.protocol.network.FindState.WAITING) err.println("Waiting: ${event.position} search(es) of other clients run first.")
         }
-        val page = collector.json((params["fields"] as? kotlinx.serialization.json.JsonArray)?.map { (it as kotlinx.serialization.json.JsonPrimitive).content }, params)
+        val page = collector.json((params["fields"] as? kotlinx.serialization.json.JsonArray)?.map { (it as kotlinx.serialization.json.JsonPrimitive).content }, params, io.yamsergey.dta.protocol.answers.Syntax.CLI)
         if (globals.json) out.println(DtaJson.encodeToString(Selected.serializer(), Selected(selection, page)))
         else out.println(formatters.findEnd(page, shown))
         return if (collector.final?.state == io.yamsergey.dta.protocol.network.FindState.FAILED) ExitCodes.INTERNAL else ExitCodes.OK

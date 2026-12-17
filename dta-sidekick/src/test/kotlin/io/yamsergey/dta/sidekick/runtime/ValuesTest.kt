@@ -207,6 +207,8 @@ class ValuesTest {
         assertEquals(1, node.omitted.size)
         assertEquals(350, node.omitted.single().count)
         assertTrue("offset=150" in node.how!!, node.how)
+        // D-290/D-305: the listing's file is cut at the same page, so it is not offered as the whole.
+        assertTrue("whole" !in node.how!! && "<file>" !in node.how!!, node.how)
         // The page's value is the same elements, to the depth asked.
         assertEquals(50, (node.value as kotlinx.serialization.json.JsonArray).size)
     }
@@ -227,6 +229,7 @@ class ValuesTest {
         assertEquals(1_200_000 - ValueParts.TEXT_WINDOW, node.omitted.single().count)
         assertEquals("v1/text", node.omitted.single().part)
         assertTrue("offset=${ValueParts.TEXT_WINDOW}" in node.how!!, node.how)
+        assertTrue("whole" !in node.how!! && "<file>" !in node.how!!, node.how)
         val next = ValueParts.open(text, "v1/text", "text", depth = 2, offset = ValueParts.TEXT_WINDOW, limit = 12)
         assertEquals(text.substring(ValueParts.TEXT_WINDOW, ValueParts.TEXT_WINDOW + 12), (next.value as JsonPrimitive).content)
     }

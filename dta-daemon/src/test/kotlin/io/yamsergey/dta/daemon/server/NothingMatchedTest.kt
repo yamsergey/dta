@@ -7,6 +7,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlin.test.Test
@@ -70,6 +71,13 @@ class NothingMatchedTest {
     }
 
     /** D-291 (D-285): the command line's note names the scope and the way out like the agent's, and keeps a structured filter of the query line named: only free text is hidden. */
+    /** D-305 (the sweep): a list of values asked for is said as `name=a,b`, not as the JSON the call carried it in. */
+    @Test
+    fun `a list filter is named by its values`() {
+        val said = io.yamsergey.dta.protocol.answers.NothingMatched.asked(buildJsonObject { put("kinds", kotlinx.serialization.json.buildJsonArray { add(JsonPrimitive("app/qa.none")); add(JsonPrimitive("ui/toast")) }) }, false)
+        assertEquals(listOf("kinds=app/qa.none,ui/toast"), said)
+    }
+
     @Test
     fun `the note to the command line names the scope and the way out, and keeps status named inside the query line`() {
         val masked = OperationDispatcher(fake, Selector(fake::devices, fake::apps), agents = AgentSettings.inMemory(true))
@@ -78,7 +86,7 @@ class NothingMatchedTest {
         }
         val mixed = note("q" to "status:404 token", "archiveScope" to "all")
         assertTrue("status=404" in mixed && "status:404" !in mixed && "1 word" in mixed && "token" !in mixed, mixed)
-        assertTrue("in the whole archive" in mixed && "network.list without the query lists every entry" in mixed, mixed)
+        assertTrue("in the whole archive" in mixed && "`dta network list` without the query lists every entry" in mixed, mixed)
         val part = note("q" to "qa-no-such-word-162", "archiveScope" to "version:1.2")
         assertTrue("in the archive part version:1.2" in part && "current run" !in part, part)
         val words = note("q" to "qa-no-such-word-162")

@@ -51,7 +51,7 @@ class HeapLimitStatementTest {
             assertEquals("more", left["kind"]!!.jsonPrimitive.content)
             assertEquals("38", left["count"]!!.jsonPrimitive.content, "$kind")
             assertEquals("2", left["next"]!!.jsonPrimitive.content)
-            assertTrue("offset=2" in a["how"]!!.jsonPrimitive.content, a["how"].toString())
+            assertTrue((if (kind == ClientKind.CLI) "--offset 2" else "offset=2") in a["how"]!!.jsonPrimitive.content, a["how"].toString())
         }
         val whole = call("runtime.heap.instances", ClientKind.MCP, "class" to "app.A", "limit" to 1000)
         assertEquals(40, whole["instances"]!!.jsonArray.size)
@@ -65,7 +65,7 @@ class HeapLimitStatementTest {
             val shown = a["fields"]!!.jsonObject["fields"]?.jsonArray?.size ?: 0
             val left = a["omitted"]!!.jsonArray.sumOf { (it.jsonObject["count"]!!.jsonPrimitive.content).toInt() }
             assertEquals(5000, shown + left, "$kind $form: shown $shown + left out $left")
-            assertTrue("offset=$shown" in a["how"]!!.jsonPrimitive.content, "$kind $form: ${a["how"]}")
+            assertTrue((if (kind == ClientKind.CLI) "--offset $shown" else "offset=$shown") in a["how"]!!.jsonPrimitive.content, "$kind $form: ${a["how"]}")
         }
         val next = call("runtime.heap.fields", ClientKind.CLI, "instance" to 1, "values" to true, "offset" to 4500, "limit" to 500)
         assertEquals(500, next["fields"]!!.jsonObject["fields"]!!.jsonArray.size)

@@ -231,7 +231,7 @@ internal object ValueParts {
         }
         val left = page.total - (offset + shown.size)
         val omitted = if (left > 0) listOf(OmittedItem.items(left, (offset + shown.size).toString())) else emptyList()
-        val how = if (left > 0) "next page: part=$part offset=${offset + shown.size} limit=$limit; or runtime.viewmodels output=<file> for the whole listing" else null
+        val how = if (left > 0) "next page: part=$part offset=${offset + shown.size} limit=$limit" else null
         val nested = levels > 1 && shown.any { (_, c) -> nestedCut(c) }
         return ViewModelPart(
             part, name, type, kind, s.text, s.hasValues, json, children,
@@ -250,7 +250,7 @@ internal object ValueParts {
         val to = minOf(v.length, from + limit)
         val left = v.length - to
         val omitted = if (left > 0) listOf(OmittedItem.value(part, left)) else emptyList()
-        val how = if (left > 0) "next window: part=$part offset=$to limit=$limit; or runtime.viewmodels output=<file> for the whole value" else null
+        val how = if (left > 0) "next window: part=$part offset=$to limit=$limit" else null
         return ViewModelPart(
             part, name, type, kind, s.text, s.hasValues, JsonPrimitive(v.subSequence(from, to).toString()),
             offset = from, total = v.length, omitted = omitted, how = how, editable = editable, note = note,

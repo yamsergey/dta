@@ -1,0 +1,79 @@
+package io.yamsergey.dta.cli.format
+
+import kotlinx.serialization.json.Json
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+/**
+ * 077 FR-010 (D-305, D-306): the command line's text carries the statements the structured answer carries: nothing matched and what was
+ * searched, what an answer left out and how to read it, the app still reading its earlier history. The text prints the answer's own
+ * words; it does not make up a second wording.
+ */
+class StatementsInTextTest {
+    private val f = Formatters(Style.PLAIN)
+    private fun text(op: String, json: String) = f.format(op, Json.parseToJsonElement(json))
+
+    private val note = "nothing matched url (given, not shown) in the app's current run (0 entries searched); the same call without those filters lists every entry"
+
+    @Test
+    fun `an empty network list says nothing matched and what was searched`() {
+        val t = text("network.list", """{"entries":[],"note":"$note","coverage":{"searched":0}}""")
+        assertTrue(note in t, t)
+    }
+
+    @Test
+    fun `an empty network search says nothing matched and what was searched`() {
+        val t = text("network.search", """{"entries":[],"note":"$note"}""")
+        assertTrue(note in t, t)
+    }
+
+    @Test
+    fun `an empty timeline read says nothing matched and what was searched`() {
+        val said = "nothing matched kinds app/qa.none among the 4 events read from the start of the kept timeline; timeline.events without those filters lists every event"
+        val t = text("timeline.events", """{"events":[],"next":"s:4","note":"$said"}""")
+        assertTrue(said in t, t)
+        assertTrue(t.trimEnd().lines().last().startsWith("next:"), "the cursor stays the last line:\n$t")
+    }
+
+    @Test
+    fun `an empty timeline sequence says nothing matched and what was searched`() {
+        val said = "nothing matched kinds app/qa.none among the 1 rows read; timeline.sequence without those filters lists every step"
+        val t = text("timeline.sequence", """{"steps":[],"total":1,"lanes":[],"note":"$said"}""")
+        assertTrue(said in t, t)
+    }
+
+    @Test
+    fun `an answer without a filter keeps its text, and a statement the text already has is not printed twice`() {
+        val plain = text("network.list", """{"entries":[],"coverage":{"searched":0}}""")
+        assertTrue("No entries." in plain && "nothing matched" !in plain, plain)
+        val once = text("network.list", """{"entries":[],"note":"$note","coverage":{"searched":0}}""")
+        assertEquals(1, Regex(Regex.escape(note)).findAll(once).count(), once)
+    }
+
+    @Test
+    fun `a statement of any answer that its text drops is added, how and note`() {
+        val t = text("data.list", """{"stores":[],"omitted":[{"kind":"items","count":5}],"how":"data.list left out 5 of 9 stores: give output=<file> for the whole answer"}""")
+        assertTrue("give output=<file> for the whole answer" in t, t)
+    }
+
+    @Test
+    fun `the history says the app is still reading its earlier history, as the list does`() {
+        val reading = text("network.history", """{"device":{"entries":316,"bytes":1000,"keepBytes":1000,"warnBytes":2000,"reading":true},"archive":{"entries":200000,"bytes":1000}}""")
+        assertTrue("still reading its earlier history" in reading, reading)
+        val done = text("network.history", """{"device":{"entries":316,"bytes":1000,"keepBytes":1000,"warnBytes":2000,"reading":false},"archive":{"entries":0,"bytes":0}}""")
+        assertFalse("still reading" in done, done)
+    }
+
+    /** D-305 (CLIENT-086 on the device: `dta network search qa-no-such-term` printed "Not found." and the scope line, not the note). */
+    @Test
+    fun `a streamed search that found nothing says what was searched, as its structured answer does`() {
+        val note = "nothing matched q: 1 word, not shown in the app's current run; `dta network list` without the query lists every entry"
+        val end = f.findEnd(Json.parseToJsonElement("""{"entries":[],"state":"done","note":"$note"}""") as kotlinx.serialization.json.JsonObject, 0)
+        assertTrue(note in end, end)
+        assertEquals(1, Regex(Regex.escape(note)).findAll(end).count(), end)
+        val none = f.findEnd(Json.parseToJsonElement("""{"entries":[],"state":"done"}""") as kotlinx.serialization.json.JsonObject, 0)
+        assertFalse("nothing matched" in none, none)
+    }
+}

@@ -32,12 +32,28 @@ import java.time.format.DateTimeFormatter
 class Formatters(private val style: Style) {
 
     fun format(operation: String, result: JsonElement): String {
-        val text = formatBody(operation, result)
+        val body = formatBody(operation, result)
+        // 077 FR-010 (D-305): what the structured answer says in its own words (nothing matched and what was searched, what was left out
+        // and how to read it) is in the text too, when the operation's text does not say it already.
+        val text = body + (if (operation in OWN_LEFT_OUT) emptyList() else dropped(result, body)).joinToString("") { "\n" + style.paint(it, Token.INK_MUTED) }.let { added ->
+            val cursor = body.lastIndexOf("\nnext:")
+            if (operation == "timeline.events" && cursor >= 0 && added.isNotEmpty()) return withRedaction(operation, result, body.substring(0, cursor) + added + body.substring(cursor)) else added
+        }
+        return withRedaction(operation, result, text)
+    }
+
+    private fun withRedaction(operation: String, result: JsonElement, text: String): String {
         val said = redactionLines(operation, result)
         if (said.isEmpty()) return text
         // A page's last line stays its cursor ("next: ..."): the statement goes above it.
         val cursor = text.lastIndexOf("\nnext:")
         return if (operation == "timeline.events" && cursor >= 0) text.substring(0, cursor) + said + text.substring(cursor) else text + said
+    }
+
+    /** The answer's `note` and `how` that [text] does not hold. */
+    private fun dropped(result: JsonElement, text: String): List<String> {
+        val o = result as? JsonObject ?: return emptyList()
+        return listOf("note", "how").mapNotNull { k -> (o[k] as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { it.isString }?.content?.takeIf { it.isNotBlank() && it !in text } }.distinct()
     }
 
     /**
@@ -141,7 +157,7 @@ class Formatters(private val style: Style) {
             ?: (io.yamsergey.dta.present.data.HeapText.instances(decode(io.yamsergey.dta.protocol.data.HeapInstancesAnswer.serializer(), result)) + (result.obj.str("matched")?.let { "\n$it" } ?: ""))
         "runtime.heap.fields" -> io.yamsergey.dta.present.data.HeapText.fields(decode(io.yamsergey.dta.protocol.data.HeapFieldsAnswer.serializer(), result))
         "runtime.threads" -> io.yamsergey.dta.present.data.RuntimeText.threads(decode(io.yamsergey.dta.protocol.data.ThreadList.serializer(), result))
-        "runtime.di" -> io.yamsergey.dta.present.data.RuntimeText.di(decode(io.yamsergey.dta.protocol.data.DiReport.serializer(), result))
+        "runtime.di" -> diText(result)
         "runtime.functions" -> io.yamsergey.dta.present.data.RuntimeText.functions(decode(io.yamsergey.dta.protocol.data.FunctionList.serializer(), result))
         "runtime.navigate", "runtime.back", "runtime.vm.set", "runtime.saved.set" -> result.obj.let { w -> "${w.str("change")}." }
         "runtime.invoke" -> result.obj.let { r -> r.str("error")?.let { "${r.str("id")} threw $it" } ?: "${r.str("id")}: ${r["result"]?.let { PRETTY.encodeToString(JsonElement.serializer(), it) } ?: "done"}" }
@@ -411,6 +427,14 @@ class Formatters(private val style: Style) {
 
     // --- Network
 
+    /** The report whole, or (an overview: `--form concise`, or a cut one) the graphs with their binding counts and a line a binding. */
+    private fun diText(result: JsonElement): String = runCatching { io.yamsergey.dta.present.data.RuntimeText.di(decode(io.yamsergey.dta.protocol.data.DiReport.serializer(), result)) }.getOrElse {
+        val o = result.obj
+        val graphs = o.arr("graphs").map { g -> g.obj.let { "${it.str("framework")} ${it.str("name")}: ${it["bindings"]?.jsonPrimitive?.content ?: 0} bindings" + (it.str("note")?.let { n -> " — $n" } ?: "") } }
+        val bindings = (o["bindings"] as? kotlinx.serialization.json.JsonArray)?.map { b -> b.obj.let { listOfNotNull(it.str("id"), it.str("type"), it.str("kind"), it.str("graph")).joinToString("  ") } }.orEmpty()
+        (graphs + bindings + listOfNotNull(o.str("note"))).joinToString("\n").ifEmpty { "No dependency-injection graph." }
+    }
+
     private fun networkList(o: JsonObject): String = buildString {
         val entries = o.arr("entries")
         val archived = o.obj("archived")
@@ -489,6 +513,8 @@ class Formatters(private val style: Style) {
         append(style.paint(io.yamsergey.dta.present.network.ScopeCaption.cli(caption), Token.INK_MUTED))
         page.str("next")?.let { append(style.paint("  next page: --before $it", Token.INK_MUTED)) }
         if (scope?.runAllIgnored == true) append("\n" + style.paint(io.yamsergey.dta.present.network.ScopeCaption.RUN_ALL_HINT + " Add --archive to include earlier runs.", Token.INK_MUTED))
+        // 077 FR-010 (D-305): what the streamed search found nothing for, in the answer's own words.
+        page.str("note")?.let { append("\n" + style.paint(it, Token.INK_MUTED)) }
         page.arr("notSearched").forEach { append("\n" + style.mark(io.yamsergey.dta.present.StatementKind.DEGRADED, "not searched: ${it.jsonContent}")) }
         Statements.forRedaction(page["redaction"]).forEach { append("\n" + style.mark(it)) }
     }
@@ -655,6 +681,8 @@ class Formatters(private val style: Style) {
             appendLine(label.format("Device") + listOfNotNull("$entries entries", bytes(d.long("bytes") ?: 0), span(d.long("earliestMs"), d.long("latestMs")), share).joinToString(" · "))
             appendLine(label.format("") + "keeps ${bytes(d.long("keepBytes") ?: 0)}, warns above ${bytes(d.long("warnBytes") ?: 0)}")
             // Feature 068: how far behind the app the archive was lately (the channel's own delay not in it).
+            // 068 FR-010 / FR-017 (D-306): the wait is stated in the words `dta network list` uses.
+            if (d.bool("reading")) appendLine(label.format("") + style.mark(StatementKind.PENDING, "the app is still reading its earlier history"))
             d.long("feedLagMs")?.let { appendLine(label.format("") + style.paint("archived at most $it ms after the app wrote it (last 10 s)", Token.INK_MUTED)) }
             // 069 FR-010 (D-247): the catch-up's progress the structured answer already has.
             d.long("catchingUp")?.takeIf { it > 0 }?.let { appendLine(label.format("") + style.mark(StatementKind.NOT_CAPTURED, "Catching up: ${"%,d".format(java.util.Locale.ROOT, it)} records left to read from the device")) }
@@ -860,6 +888,8 @@ class Formatters(private val style: Style) {
     private fun section(title: String) = style.paint(title, Token.STRONG)
 
     companion object {
+        /** Operations whose text closes with its own left-out line in command-line words (flags, not parameters). */
+        private val OWN_LEFT_OUT = setOf("layout.tree")
         private val STATES_REDACTION = setOf("timeline.events", "timeline.sequence", "timeline.causes", "network.export")
 
         private val PRETTY = Json { prettyPrint = true }

@@ -28,6 +28,8 @@ dependencies {
     testFixturesApi(project(":dta-daemon"))
     testFixturesApi(project(":dta-client"))
     testFixturesImplementation(libs.junit.jupiter)
+    testFixturesApi(project(mapOf("path" to ":dta-daemon", "configuration" to "testClasses")))
+    testFixturesImplementation(kotlin("test"))
 
     // 077 T007: FakeOperations and FakeSidekick of the daemon's tests.
     testImplementation(project(mapOf("path" to ":dta-daemon", "configuration" to "testClasses")))

@@ -20,7 +20,7 @@ class ViewModelHowTest {
 
     @Test
     fun `the command line gets its own command and flags`() {
-        assertEquals("dta runtime viewmodel vm1/products --offset 200 --limit 200 reads the next page of products (300 left)", ViewModelHow.text(ClientKind.CLI, cut))
+        assertEquals("`dta runtime viewmodel vm1/products --offset 200 --limit 200` reads the next page of products (300 left)", ViewModelHow.text(ClientKind.CLI, cut))
     }
 
     @Test
