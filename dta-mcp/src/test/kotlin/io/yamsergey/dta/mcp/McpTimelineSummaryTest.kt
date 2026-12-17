@@ -117,7 +117,7 @@ class McpTimelineSummaryTest {
         call()
         toast("Saved")
         val second = call()
-        assertTrue(second.text.endsWith("Since your last call: 1 event — toast \"Saved\". timeline_events since=j:1 for details."), second.text)
+        assertTrue(second.text.endsWith("Since your last call: 1 event — toast \"Saved\". timeline_events since=j:0 for details."), second.text)
         val third = call()
         assertFalse("Since your last call" in third.text, third.text)
     }
@@ -127,7 +127,7 @@ class McpTimelineSummaryTest {
         call()
         click("Delete")
         toast("Deleted")
-        assertTrue(call().text.endsWith("Since your last call: 2 events — click \"Delete\", toast \"Deleted\". timeline_events since=j:2 for details."))
+        assertTrue(call().text.endsWith("Since your last call: 2 events — click \"Delete\", toast \"Deleted\". timeline_events since=j:0 for details."))
     }
 
     @Test
