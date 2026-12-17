@@ -51,7 +51,8 @@ class NetworkFilterEval(
     var neverCopied = 0
         private set
 
-    private fun noBody(entry: NetworkEntry, part: BodyPart) { if (bodyGone(entry, part)) neverCopied++ else notCopied++ }
+    /** A body this computer holds none of; one with nothing stored (empty, or its exchange still running) is missing nothing (the guard NetworkSearch has). */
+    private fun noBody(entry: NetworkEntry, info: BodyInfo, part: BodyPart) { if (info.storedBytes <= 0) return; if (bodyGone(entry, part)) neverCopied++ else notCopied++ }
 
     /** Decoded fields where the needle was found, by entry id. */
     val fieldPaths = LinkedHashMap<String, MutableList<String>>()
@@ -194,7 +195,7 @@ class NetworkFilterEval(
     private fun bodyHits(entry: NetworkEntry, needle: String, parts: (BodyPart) -> Boolean): List<MatchLocation> =
         bodies(entry).filter { parts(it.second) }.mapNotNull { (info, part) ->
             // D-314: bytes that are not here were not searched, by a schema or as bytes: they are counted as not copied.
-            val body = bodyBytes(entry, part) ?: run { noBody(entry, part); return@mapNotNull null }
+            val body = bodyBytes(entry, part) ?: run { noBody(entry, info, part); return@mapNotNull null }
             decodedHit(entry, info, part, needle)?.let { return@mapNotNull it }
             val at = firstIn(entry, info, part, needle, body) ?: return@mapNotNull null
             pending?.add(SearchHit(entry.id, place(part), needle, at.start, at.end, at.excerpt, part, binary = at.binary))
@@ -212,7 +213,7 @@ class NetworkFilterEval(
     private fun patternMatches(entry: NetworkEntry, text: String, parts: (BodyPart) -> Boolean): List<MatchLocation> {
         val p = pattern(text)
         return bodies(entry).filter { parts(it.second) }.mapNotNull { (info, part) ->
-            val body = bodyBytes(entry, part) ?: run { noBody(entry, part); return@mapNotNull null }
+            val body = bodyBytes(entry, part) ?: run { noBody(entry, info, part); return@mapNotNull null }
             val decodedJson = if (info.binary) {
                 decoded?.invoke(entry, part) ?: run { patternBinary++; return@mapNotNull null }
             } else null
