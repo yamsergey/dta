@@ -16,7 +16,7 @@ object NothingMatched {
     /** What the call asked, as `name=value` (a query line's words only when [redacted] is false), or `q: N words` when they are not shown. */
     fun asked(params: JsonObject, redacted: Boolean): List<String> =
         params.filterKeys { it !in ANSWER_SHAPE && !it.startsWith("_") }.map { (k, v) ->
-            val text = (v as? JsonPrimitive)?.content ?: v.toString()
+            val text = (v as? JsonPrimitive)?.content ?: (v as? kotlinx.serialization.json.JsonArray)?.joinToString(",") { (it as? JsonPrimitive)?.content ?: it.toString() } ?: v.toString()
             when {
                 !redacted || k !in FREE_TEXT -> "$k=$text"
                 k == QUERY_LINE -> queryLine(text)

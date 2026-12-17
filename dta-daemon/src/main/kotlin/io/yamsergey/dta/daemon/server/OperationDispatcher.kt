@@ -1172,7 +1172,7 @@ class OperationDispatcher(
                 io.yamsergey.dta.daemon.runtime.RuntimeAnswers.viewModelsFile(runtimeFiles, c.string("output"), header, list, redaction?.let { buildJsonObject { put("redaction", it) } } ?: JsonObject(emptyMap()))
             } catch (e: IllegalArgumentException) { invalid(e.message ?: "the file cannot be written") }
         }
-        return io.yamsergey.dta.daemon.runtime.RuntimeAnswers.viewModels(list, c.strings("fields"), c.string("filter"), redaction)
+        return io.yamsergey.dta.daemon.runtime.RuntimeAnswers.viewModels(list, c.strings("fields"), c.string("filter"), redaction, c.syntax)
     }
 
     /** D-232: a result row as `{column: cell}`; a repeated column name is told apart by `#2`, `#3`. */
@@ -1193,7 +1193,7 @@ class OperationDispatcher(
                 io.yamsergey.dta.daemon.runtime.RuntimeAnswers.heapInstancesFile(runtimeFiles, c.string("output"), header, answer)
             } catch (e: IllegalArgumentException) { invalid(e.message ?: "the file cannot be written") }
         }
-        return io.yamsergey.dta.daemon.runtime.RuntimeAnswers.heapInstances(answer, c.strings("fields"))
+        return io.yamsergey.dta.daemon.runtime.RuntimeAnswers.heapInstances(answer, c.strings("fields"), c.syntax)
     }
 
     private val runtimeFiles = io.yamsergey.dta.daemon.files.AnswerFile()

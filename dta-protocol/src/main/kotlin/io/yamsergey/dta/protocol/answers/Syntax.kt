@@ -18,6 +18,8 @@ class Syntax private constructor(val cli: Boolean) {
     fun flag(op: String, name: String, value: String): String {
         if (!cli) return "$name=$value"
         val p = Catalog.find(op)?.params?.firstOrNull { it.name == name }
+        // A switch of the command line (`--subclasses`) takes no value to turn it on.
+        if (p?.type == io.yamsergey.dta.protocol.ops.ParamType.BOOLEAN && value == "true") return "--${p.cliName ?: kebab(name)}"
         return if (p?.positional == true) value else "--${p?.cliName ?: kebab(name)} $value"
     }
 
