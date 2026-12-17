@@ -70,4 +70,27 @@ class ScreenDiffTest {
         val e = kotlin.test.assertFailsWith<IllegalStateException> { ScreenDiff.png("/system/bin/sh: screencap: inaccessible or not found\n".toByteArray()) }
         kotlin.test.assertTrue("screencap: inaccessible or not found" in e.message!!, e.message)
     }
+
+    // D-307 (lead, 2026-12-17): the bars the system draws over an edge-to-edge window (the status bar's clock) are not the app changing.
+    private val edgeToEdge = listOf(Rect(0, 0, 100, 200))
+    private val bar = listOf(Rect(0, 0, 100, 20))
+
+    @Test
+    fun `a change inside a system bar is not a change of the app, per pixel`() {
+        val b = png { it.box(62, 4, 82, 12) }
+        assertEquals(ScreenDiff.Result.Changed(Rect(62, 4, 82, 12)), ScreenDiff.compare(png(), b, edgeToEdge), "seen when nothing is ignored")
+        assertEquals(ScreenDiff.Result.Same, ScreenDiff.compare(png(), b, edgeToEdge, ignore = bar))
+    }
+
+    @Test
+    fun `a change that straddles the bar's edge reports its app part`() {
+        val b = png { it.box(10, 10, 30, 60) }
+        assertEquals(ScreenDiff.Result.Changed(Rect(10, 20, 30, 60)), ScreenDiff.compare(png(), b, edgeToEdge, ignore = bar))
+    }
+
+    @Test
+    fun `a change in the app area still counts with a bar ignored`() {
+        val b = png { it.box(10, 50, 30, 70) }
+        assertEquals(ScreenDiff.Result.Changed(Rect(10, 50, 30, 70)), ScreenDiff.compare(png(), b, edgeToEdge, ignore = bar))
+    }
 }

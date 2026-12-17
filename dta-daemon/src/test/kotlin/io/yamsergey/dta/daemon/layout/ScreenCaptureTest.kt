@@ -137,6 +137,31 @@ class ScreenCaptureTest {
         assertTrue("MainActivity" in text && "PopupWindow" !in text, text)
     }
 
+    // D-307: a statement "the app's pixels changed" is not made of a clock tick in the status bar of an edge-to-edge activity. Only bars that
+    // are on screen at that moment (the same windows list) are left out; where the list does not name one, its strip is the app's.
+    private fun bar(name: String, bounds: Rect) = window(name, bounds, ScreenWindowKind.SYSTEM, 0).copy(app = false, owner = "com.android.systemui")
+
+    @Test
+    fun `a clock tick in the status bar of an edge-to-edge activity is not a change of the app`() {
+        val activity = window("MainActivity", Rect(0, 0, 1080, 2400), ScreenWindowKind.ACTIVITY, 1)
+        val status = bar("StatusBar", Rect(0, 0, 1080, 121))
+        val tick = png(spot = Rect(62, 46, 82, 74))
+        assertNull(Device().capture.changes(listOf(status, activity), listOf(status, activity), png(), tick))
+        // the bar hidden (fullscreen): not in the list, so its strip is the app's and counts
+        assertTrue("[62,46][82,74]" in Device().capture.changes(listOf(activity), listOf(activity), png(), tick)!!)
+        // a list that does not name the bar (or cannot be read): compared as before
+        assertTrue("[62,46][82,74]" in Device().capture.changes(emptyList(), listOf(activity), png(), tick)!!)
+    }
+
+    @Test
+    fun `a change that straddles the status bar reports its part below it, and the navigation bar and the taskbar are left out too`() {
+        val activity = window("MainActivity", Rect(0, 0, 1080, 2400), ScreenWindowKind.ACTIVITY, 1)
+        val windows = listOf(bar("StatusBar", Rect(0, 0, 1080, 121)), bar("NavigationBar0", Rect(0, 2337, 1080, 2400)), bar("Taskbar", Rect(0, 2253, 1080, 2400)), activity)
+        val text = Device().capture.changes(windows, windows, png(), png(spot = Rect(100, 100, 200, 300)))!!
+        assertTrue("[100,121][200,300]" in text, text)
+        assertNull(Device().capture.changes(windows, windows, png(), png(spot = Rect(100, 2300, 200, 2390))))
+    }
+
     @Test
     fun `an image that cannot be decoded is still returned, the comparison is stated as not made`() {
         val broken = png().copyOf(64)

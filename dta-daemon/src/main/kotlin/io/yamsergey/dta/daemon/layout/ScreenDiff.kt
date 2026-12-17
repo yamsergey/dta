@@ -16,7 +16,7 @@ object ScreenDiff {
         data class Resized(val widthA: Int, val heightA: Int, val widthB: Int, val heightB: Int) : Result
     }
 
-    fun compare(a: ByteArray, b: ByteArray, appWindows: List<Rect>): Result {
+    fun compare(a: ByteArray, b: ByteArray, appWindows: List<Rect>, ignore: List<Rect> = emptyList()): Result {
         val imageA = ImageIO.read(ByteArrayInputStream(a)) ?: error("image A is not a PNG")
         val imageB = ImageIO.read(ByteArrayInputStream(b)) ?: error("image B is not a PNG")
         if (imageA.width != imageB.width || imageA.height != imageB.height) {
