@@ -196,4 +196,20 @@ class NetworkFilterEvalTest {
         assertEquals(listOf(ok.id), of(NetworkFilter(source = "app")))
         assertEquals(listOf(ok.id, tab.id), of(NetworkFilter(exclude = listOf(NetworkFilter(source = "webview")))))
     }
+
+    /** D-314: a body this computer holds none of is counted as not copied, text filter and pattern alike; "searched as bytes only" counts bytes that were read. */
+    @Test
+    fun `a binary body that is not here is counted as not copied, not as searched as bytes only`() {
+        val none = NetworkFilterEval(NetworkFilter(bodyContains = "checkout"), "r2-1", { null }, decoded = { _, _ -> null }, bodyBytes = { _, _ -> null })
+        assertNull(none.matches(upload))
+        assertEquals(0, none.binaryUndecoded)
+        assertEquals(1, none.notCopiedAll)
+        val pattern = NetworkFilterEval(NetworkFilter(bodyPattern = "check.*"), "r2-1", { null }, decoded = { _, _ -> null }, bodyBytes = { _, _ -> null })
+        assertNull(pattern.matches(upload))
+        assertEquals(1, pattern.notCopiedAll)
+        val held = NetworkFilterEval(NetworkFilter(bodyContains = "checkout"), "r2-1", { null }, decoded = { _, _ -> null }, bodyBytes = { _, _ -> NetworkFilterEval.BodyBytes(uploadBytes, true) })
+        held.matches(upload)
+        assertEquals(1, held.binaryUndecoded)
+        assertEquals(0, held.notCopiedAll)
+    }
 }

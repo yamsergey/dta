@@ -77,4 +77,22 @@ class DecodedSearchTest {
         val page = host.list(NetworkQuery(archiveScope = ArchiveScope(all = true), filter = NetworkFilter(bodyContains = "item-42")))
         assertEquals(listOf("name"), page.fields!!.getValue("r1-1:1"))
     }
+
+    /**
+     * D-314 (041 FR-004: no body is skipped without a count): a binary body this computer holds none of (only a part, or the app has not served it)
+     * is counted as not copied from the app yet; "searched as bytes only" is said of bytes that were searched.
+     */
+    @Test
+    fun `a binary body not copied is counted as not copied, never as searched as bytes only`() = runBlocking<Unit> {
+        val app = FakeJournalApp()
+        record(app, 1, "https://api/other", Field.newBuilder().setName("cart-item-42").build())       // copied: searched as bytes only
+        val big = HttpEntry("r1-1:2", "r1-1", 2, "okhttp3", method = "GET", url = "https://api/big", state = HttpState.COMPLETE, status = 200,
+            responseBody = BodyInfo(BodyPart.RESPONSE, 20_971_520, contentType = "application/octet-stream", binary = true, completeness = Completeness.COMPLETE))
+        app.record(big)        // its bytes are not served: this computer holds none of it
+        val host = HostIndex(HostStore(dir).also { stores += it }, DeviceIdentity("dev1"), "io.example", decoding = { BodyDecoding(listOf(rule)) }) { app }
+        val notSearched = host.list(NetworkQuery(filter = NetworkFilter(bodyContains = "item-42"))).coverage.notSearched.orEmpty()
+        assertTrue(notSearched.any { "not copied from the app yet" in it && "(1)" in it }, "$notSearched")
+        assertTrue(notSearched.any { "searched as bytes only" in it && "(1)" in it }, "the copied body only: $notSearched")
+        assertTrue(notSearched.none { "searched as bytes only" in it && "(2)" in it }, "$notSearched")
+    }
 }
