@@ -16,6 +16,7 @@ import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
 import java.io.File
+import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -111,6 +112,27 @@ class CopyAcrossSwitchTest {
             assertEquals(emptyList(), grown.filter { it > 0 }, "bytes of the body written under store/ after Keep on disk was turned off (FR-006)")
             check(sw, app, index)
             assertEquals(emptyList(), files("store/partial") + files("store/bodies") + files("session/partial"), "nothing of the body is on disk, no partial file is left")
+        } finally {
+            sw.store.close()
+        }
+    }
+
+    /** A copy cut short earlier (the daemon was stopped) has its pieces on disk. Turned off, its epoch is closed: nobody finishes that copy, so the pieces go. */
+    @Test
+    fun `turned off with a copy cut short before, its pieces do not stay on disk and the body is copied into the session`() = runBlocking<Unit> {
+        val sw = StorageSwitch.start(home, SessionKey.generate(), keepOnDisk = true, remover = DirRemover { it.deleteRecursively() })
+        try {
+            val app = SwitchingApp(3) { throw io.yamsergey.dta.daemon.connection.ConnectionLostException("app disconnected") }
+            val index = HostIndex(sw.store, DeviceIdentity("dev1", "emulator-5554"), "io.example") { app }
+            entry(app, 1, bytes)
+            index.list(NetworkQuery())
+            runCatching { index.copyBody("r1-1:1", BodyPart.RESPONSE) }
+            assertEquals(1, files("store/partial").size, "precondition: pieces of the body are on disk")
+            sw.off()
+            assertEquals(emptyList(), files("store/partial"), "pieces nobody will finish")
+            index.list(NetworkQuery())
+            index.pendingBodies().forEach { index.copyBody(it.entryId, it.part) }
+            check(sw, app, index)
         } finally {
             sw.store.close()
         }
