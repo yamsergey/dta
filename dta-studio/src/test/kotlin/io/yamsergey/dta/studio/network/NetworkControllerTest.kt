@@ -509,6 +509,9 @@ class NetworkControllerTest {
     fun `a clear by another client empties the list and says who cleared it`() = runBlocking<Unit> {
         session.start()
         await { it.list.rows.size == 3 && it.watching }
+        // A cleared history lists nothing: the tab reads the list again after a clear, and a fake still listing
+        // three rows put them back before a slow runner saw the empty list (CI run 50291142083).
+        daemon.ops.listed = { emptyList() }
         daemon.connect(ClientKind.CLI).client.call("network.clear", kotlinx.serialization.json.JsonObject(mapOf(
             "device" to JsonPrimitive("emulator-5554"), "app" to JsonPrimitive("com.example.shop"),
         )))
