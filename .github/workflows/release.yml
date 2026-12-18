@@ -23,6 +23,10 @@ jobs:
           df -h /
 
       - uses: actions/checkout@v4
+      - name: Release notes
+        # Every stable release has its notes in docs/release-notes/<version>.md; nothing is published without them.
+        run: test -s docs/release-notes/${{ github.ref_name }}.md || { echo "docs/release-notes/${{ github.ref_name }}.md is missing"; exit 1; }
+
       - uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
@@ -51,7 +55,8 @@ jobs:
             dta-cli-${{ github.ref_name }}.tar.gz
             dta-cli-${{ github.ref_name }}.zip
             dta-studio/build/distributions/dta-studio-${{ github.ref_name }}.zip
-          generate_release_notes: true
+          body_path: docs/release-notes/${{ github.ref_name }}.md
+          generate_release_notes: false
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 

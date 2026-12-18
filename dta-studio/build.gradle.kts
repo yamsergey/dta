@@ -127,8 +127,10 @@ intellijPlatform {
             untilBuild = provider { null }
         }
         changeNotes = providers.provider {
-            "<p>DTA ${project.version}: Network (HTTP and WebSocket in one live list), Layout, network Script and protobuf " +
-                "Schemas, DTA added to debug builds run from the IDE, and DTA's tools served to agents over HTTP.</p>"
+            "<p>DTA ${project.version}, the first release of the rewrite: Network (HTTP and WebSocket in one live list, " +
+                "search and saved filters, history kept while DTA runs or on disk), Data, Runtime, Links, Layout, Script and " +
+                "Timeline; DTA added to debug builds run from the IDE; DTA's tools served to agents over HTTP, with secrets " +
+                "masked by default. Nothing of 0.9 works with it: update the CLI and the sidekick too.</p>"
         }
     }
 

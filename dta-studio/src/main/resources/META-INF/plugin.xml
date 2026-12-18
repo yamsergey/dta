@@ -3,9 +3,11 @@
     <name>DTA - Development Tools for Android</name>
     <vendor url="https://github.com/yamsergey/dta">Sergey Yamshchikov</vendor>
     <description><![CDATA[
-<p>See what your Android app does while it runs: its screen as one View/Compose tree, and its
-HTTP and WebSocket traffic in one live list with bodies (protobuf decoded). Change traffic with
-network scripts, and give coding agents the same tools over a local MCP server.</p>
+<p>See what your Android app does while it runs: its screen as one View/Compose tree, its
+HTTP and WebSocket traffic in one live list with bodies (protobuf decoded), its preferences,
+databases and files, and its runtime: activities, navigation, ViewModels, live objects, threads and
+dependency injection. Change traffic with network scripts, and give coding agents the same tools
+over a local MCP server. When DTA cannot see something, it says what, why and what to do.</p>
     ]]></description>
 
     <depends>com.intellij.modules.androidstudio</depends>
