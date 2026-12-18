@@ -8,13 +8,13 @@ Gives Claude Code the DTA tools (`layout_tree`, `network_list`, `network_entry`,
 - `adb` (Android SDK platform-tools): found through `DTA_ADB`, `ANDROID_HOME`, `ANDROID_SDK_ROOT` or `PATH`.
 - The `dta` command on `PATH`:
   - from a checkout: `scripts/install-local.sh` (installs to `~/.local/bin/dta`);
-  - or from the package manager: `brew install <tap>/dta-cli` (stable) or `<tap>/dta-cli-dev` (development builds).
+  - or with Homebrew: `brew install yamsergey/packages/dta-cli` (stable) or `yamsergey/packages/dta-cli-dev` (development builds).
 - The app under inspection built with DTA inside (debug build).
 
 ## Install
 
 ```
-/plugin marketplace add <path to this repository's sources/ directory>
+/plugin marketplace add yamsergey/dta        # or the path of a checkout of this repository
 /plugin install dta@dta
 ```
 
