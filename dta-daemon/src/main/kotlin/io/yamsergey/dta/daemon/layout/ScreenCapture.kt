@@ -75,7 +75,15 @@ class ScreenCapture(
         log?.invoke("screen capture ${pkg ?: "-"}: dumpsys windows+policy ${tWindows} ms, screencap A +${tImageA - tWindows} ms${if (skip != null) " (skipped: ${skip.second})" else ""}, tree +${tTree - tImageA} ms, screencap B + dumpsys windows +${ms() - tTree} ms, total ${ms()} ms")
         val windows = after?.let { WindowDump.screenWindows(it, pkg) } ?: windowsBefore.orEmpty()
 
-        val aligned = ScreenAlignment.align(captured.windows, windows, absolute = captured.source == CaptureSource.UIAUTOMATOR)
+        val absolute = captured.source == CaptureSource.UIAUTOMATOR
+        // A filtered capture carries no windows, only matches: each match says where its tree window's root is
+        // (the first ancestor, or the match itself). With no match nothing can be compared: no alignment is stated.
+        val roots = if (captured.filtersApplied) filteredRoots(captured.matches.orEmpty()) else null
+        val aligned: ScreenAlignment.Result? = when {
+            roots == null -> ScreenAlignment.align(captured.windows, windows, absolute)
+            roots.none { it != null } && !absolute -> null
+            else -> ScreenAlignment.align(roots, windows, absolute)
+        }
         val failure = imageA?.exceptionOrNull() ?: imageB?.exceptionOrNull()
         val image = when {
             skip != null -> {
@@ -91,7 +99,7 @@ class ScreenCapture(
                 val a = imageA!!.getOrThrow()
                 val b = imageB!!.getOrThrow()
                 changes(windowsBefore.orEmpty(), windows, a, b)?.let { statements += marker(DegradationCodes.SCREEN_CHANGED_DURING_CAPTURE, it) }
-                when (aligned.alignment.kind) {
+                when (aligned?.alignment?.kind) {
                     AlignmentKind.NOT_ALIGNED -> statements += marker(DegradationCodes.SCREEN_NOT_ALIGNED, aligned.alignment.reason.orEmpty())
                     AlignmentKind.SCALED -> statements += marker(DegradationCodes.SCREEN_SCALED, "the tree's bounds are scaled by ${aligned.alignment.scale} to the image")
                     else -> {}
@@ -103,14 +111,21 @@ class ScreenCapture(
                     heightPx = size?.second,
                     displayId = after?.firstOrNull { it.owner == pkg && it.visible }?.displayId ?: 0,
                     takenAtMs = clock(),
-                    alignment = aligned.alignment,
+                    alignment = aligned?.alignment,
                     data = if (output == null) Base64.getEncoder().encodeToString(b) else null,
                     file = output?.let { write(it, b) },
                 )
             }
         }
         val degraded = captured.degraded.orEmpty() + statements
-        return captured.copy(screenImage = image, screenWindows = aligned.windows, degraded = degraded.ifEmpty { null })
+        return captured.copy(screenImage = image, screenWindows = aligned?.windows ?: windows, degraded = degraded.ifEmpty { null })
+    }
+
+    /** One root per tree window (indices as in the unfiltered tree, null where no match names the window). */
+    internal fun filteredRoots(matches: List<io.yamsergey.dta.protocol.layout.Match>): List<Rect?> {
+        val roots = arrayOfNulls<Rect>((matches.maxOfOrNull { it.window } ?: -1) + 1)
+        matches.forEach { if (roots[it.window] == null) roots[it.window] = it.ancestors.firstOrNull()?.bounds ?: it.node.bounds }
+        return roots.toList()
     }
 
     /** What changed between the two looks, or null when nothing did. */

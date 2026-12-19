@@ -215,6 +215,45 @@ class ScreenCaptureTest {
         assertTrue(DegradationCodes.SCREEN_NOT_ALIGNED in c.codes())
     }
 
+    private fun filtered(root: Rect?, matches: Int = 1) = tree.copy(
+        windows = emptyList(),
+        filtersApplied = true,
+        matches = List(matches) { i ->
+            val node = ViewNode(id = 10L + i, bounds = Rect(10, 10, 200, 100), className = "Text")
+            val ancestors = root?.let { listOf(io.yamsergey.dta.protocol.layout.AncestorRef("view", "DecorView", 1, it)) }.orEmpty()
+            io.yamsergey.dta.protocol.layout.Match(0, node, ancestors)
+        },
+    )
+
+    @Test
+    fun `a filtered capture is aligned by the root bounds its matches carry`() {
+        val c = Device().run(base = filtered(Rect(0, 0, 1080, 2400)))
+        assertEquals(AlignmentKind.ALIGNED, c.screenImage!!.alignment!!.kind)
+        assertTrue(DegradationCodes.SCREEN_NOT_ALIGNED !in c.codes())
+        assertEquals(listOf(0), c.screenWindows!!.mapNotNull { it.treeWindow })
+    }
+
+    @Test
+    fun `a filtered capture with a shifted root is an offset`() {
+        val c = Device().run(base = filtered(Rect(0, -121, 1080, 2279)))
+        assertEquals(AlignmentKind.OFFSET, c.screenImage!!.alignment!!.kind)
+        assertTrue(DegradationCodes.SCREEN_NOT_ALIGNED !in c.codes())
+    }
+
+    @Test
+    fun `a match with no ancestors is its window's root`() {
+        val base = filtered(null).let { it.copy(matches = it.matches!!.map { m -> m.copy(node = ViewNode(id = 1, bounds = Rect(0, 0, 1080, 2400), className = "D")) }) }
+        assertEquals(AlignmentKind.ALIGNED, Device().run(base = base).screenImage!!.alignment!!.kind)
+    }
+
+    @Test
+    fun `a filtered capture with no match states no alignment, and no not-aligned claim`() {
+        val c = Device().run(base = filtered(null, matches = 0))
+        assertEquals(ScreenImageState.PRESENT, c.screenImage!!.state)
+        assertEquals(null, c.screenImage!!.alignment)
+        assertTrue(DegradationCodes.SCREEN_NOT_ALIGNED !in c.codes())
+    }
+
     @Test
     fun `file mode writes the png and gives path, size and sha256 instead of data`() {
         val file = File(Files.createTempDirectory("screen").toFile(), "s.png")

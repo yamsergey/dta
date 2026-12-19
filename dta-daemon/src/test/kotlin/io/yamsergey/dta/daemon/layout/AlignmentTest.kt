@@ -74,4 +74,11 @@ class AlignmentTest {
         val r = ScreenAlignment.align(tree(Rect(0, 0, 1080, 2400)), screen(Rect(0, 121, 1080, 2337)), absolute = true)
         assertEquals(AlignmentKind.ALIGNED, r.alignment.kind)
     }
+
+    @Test
+    fun `unknown roots are left out of the pairing, the indices stay`() {
+        val r = ScreenAlignment.align(listOf(null, Rect(0, 0, 1080, 2400)), screen(Rect(0, 0, 1080, 2400)))
+        assertEquals(AlignmentKind.ALIGNED, r.alignment.kind)
+        assertEquals(listOf(1), r.windows.map { it.treeWindow })
+    }
 }

@@ -15,14 +15,23 @@ import kotlin.math.abs
 object ScreenAlignment {
     data class Result(val alignment: Alignment, val windows: List<ScreenWindow>)
 
-    fun align(tree: List<Window>, screen: List<ScreenWindow>, absolute: Boolean = false): Result {
+    @JvmName("alignWindows")
+    fun align(tree: List<Window>, screen: List<ScreenWindow>, absolute: Boolean = false): Result =
+        align(tree.map { it.root.bounds }, screen, absolute)
+
+    /**
+     * The same on the tree windows' root bounds: [roots] has one entry per tree window, null where the bounds are
+     * unknown (a filtered capture carries no windows; a window without a match has no root to measure). Unknown
+     * windows are not paired, their indices stay.
+     */
+    fun align(roots: List<Rect?>, screen: List<ScreenWindow>, absolute: Boolean = false): Result {
         if (absolute) return Result(Alignment(AlignmentKind.ALIGNED), screen)
-        val free = tree.indices.reversed().toMutableList()
+        val free = roots.indices.filter { roots[it] != null }.reversed().toMutableList()
         val pairs = mutableMapOf<Int, Int>()
         val appIndices = screen.indices.filter { screen[it].app }
         for (s in appIndices) {
             val b = screen[s].bounds
-            free.firstOrNull { t -> tree[t].root.bounds.let { it.width == b.width && it.height == b.height } }
+            free.firstOrNull { t -> roots[t]!!.let { it.width == b.width && it.height == b.height } }
                 ?.let { pairs[s] = it; free.remove(it) }
         }
         for (s in appIndices) if (s !in pairs && free.isNotEmpty()) pairs[s] = free.removeAt(0)
@@ -30,14 +39,14 @@ object ScreenAlignment {
         if (pairs.isEmpty()) {
             return Result(Alignment(AlignmentKind.NOT_ALIGNED, reason = "none of the app's windows in the tree is on screen"), windows)
         }
-        val fits = pairs.map { (s, t) -> fit(tree[t].root.bounds, screen[s].bounds) }
+        val fits = pairs.map { (s, t) -> fit(roots[t]!!, screen[s].bounds) }
         val first = fits.first()
         val agree = fits.all { it != null && it == first }
         val alignment = when {
             first == null || !agree -> Alignment(
                 AlignmentKind.NOT_ALIGNED,
                 reason = "the tree's windows and the windows on screen do not match: " +
-                    pairs.entries.joinToString("; ") { (s, t) -> "${tree[t].root.bounds.show()} vs ${screen[s].bounds.show()}" },
+                    pairs.entries.joinToString("; ") { (s, t) -> "${roots[t]!!.show()} vs ${screen[s].bounds.show()}" },
             )
             first.scale != 1f -> Alignment(AlignmentKind.SCALED, scale = first.scale)
             first.dx != 0 || first.dy != 0 -> Alignment(AlignmentKind.OFFSET, dx = first.dx, dy = first.dy)
