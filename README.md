@@ -96,4 +96,6 @@ End-to-end checks (a harness driving an emulator with fixture apps) are kept out
 
 ## License and third-party code
 
+DTA is licensed under the [Apache License 2.0](LICENSE).
+
 `dta-sidekick/src/main/cpp/third_party/slicer` is AOSP dexter/slicer (Apache 2.0), vendored with one patch (checks throw instead of aborting); see its `README.dta`. `dta-sidekick-rhino` repackages Mozilla Rhino (MPL 2.0, license kept as `META-INF/rhino-LICENSE.txt`). The control entry hook (`cpp/control_entry_hook.cc`) follows Android Studio's `ArrayParamsEntryHook` (Apache 2.0). The daemon uses protobuf-java (BSD-3-Clause), the OpenTelemetry protocol descriptors `opentelemetry-proto` (Apache 2.0) and Square Wire's `.proto` parser `wire-schema` (Apache 2.0); none of them ship in the app.
