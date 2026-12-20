@@ -10,8 +10,8 @@ sealed interface InitiatorRow {
     /** A library frame shown on its own (Show all, or a fold opened). */
     data class Library(val full: String, val generated: Boolean, val frame: FrameLine) : InitiatorRow
 
-    /** A run of consecutive non-app frames: [count] of them, [library] their common package root (null for compiler glue alone). */
-    data class Folded(val count: Int, val library: String?, val frames: List<FrameLine>) : InitiatorRow {
+    /** A run of consecutive non-app frames: [count] of them, [library] their common package root (null for compiler glue alone); [run] numbers the runs of the stack, to open one. */
+    data class Folded(val count: Int, val library: String?, val frames: List<FrameLine>, val run: Int = 0) : InitiatorRow {
         val text: String
             get() = if (library == null) "$count generated ${if (count == 1) "frame" else "frames"}"
             else "$count library ${if (count == 1) "frame" else "frames"}${library.takeIf { it.isNotEmpty() }?.let { " · $it" } ?: ""}"
@@ -48,7 +48,7 @@ object InitiatorRows {
             while (j < frames.size && !frames[j].app) j++
             val group = frames.subList(i, j).toList()
             hasRun = true
-            if (showAll || run in expanded) group.forEach { rows += library(it) } else rows += InitiatorRow.Folded(group.size, root(group), group)
+            if (showAll || run in expanded) group.forEach { rows += library(it) } else rows += InitiatorRow.Folded(group.size, root(group), group, run)
             run++
             i = j
         }

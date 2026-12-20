@@ -66,10 +66,15 @@ class InitiatorPaneRenderTest : BasePlatformTestCase() {
             if (!first.nameWhole()) assertEquals(where, first.frame.text, first.nameLabel.toolTipText)
             first.linkLabel?.let { link ->
                 assertTrue("$where: link '${link.text}' cut: ${link.width} < ${link.preferredSize.width}", link.width >= link.preferredSize.width)
+                // Too long for the pane: cut in the middle with the line number kept, the whole frame on hover.
+                if (first.linkFullWidth > link.width) {
+                    assertTrue("$where: '${link.text}'", link.text.contains("…") && link.text.matches(Regex(".*:\\d+$")))
+                    assertTrue(link.toolTipText.contains(first.frame.text.substringAfterLast('(')))
+                }
             }
             // Under the name when the two do not fit on a line, beside it when they do.
             if (first.linkLabel != null) {
-                val fits = first.nameLabel.preferredSize.width + first.gap + first.linkLabel!!.preferredSize.width <= first.width
+                val fits = first.nameLabel.preferredSize.width + first.gap + first.linkFullWidth <= first.width
                 assertEquals("$where: ${first.nameLabel.text}", !fits, first.linkLabel!!.y > first.nameLabel.y)
             }
         }
@@ -83,7 +88,7 @@ class InitiatorPaneRenderTest : BasePlatformTestCase() {
                 assertFalse(row.nameLabel.text.contains("\$lambda"))
             }
             val wide = initiatorAt(result, 900, name)
-            for (row in wide.appRows().filter { it.linkLabel != null && it.nameLabel.preferredSize.width + it.gap + it.linkLabel!!.preferredSize.width <= it.width }) {
+            for (row in wide.appRows().filter { it.linkLabel != null && it.nameLabel.preferredSize.width + it.gap + it.linkFullWidth <= it.width }) {
                 assertEquals("$name: ${row.nameLabel.text}", row.nameLabel.y, row.linkLabel!!.y)
                 assertTrue(row.linkLabel!!.x > row.nameLabel.x)
             }
