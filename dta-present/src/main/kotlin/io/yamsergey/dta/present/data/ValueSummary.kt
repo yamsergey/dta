@@ -44,7 +44,8 @@ object ValueSummary {
         return if (long) quoted.dropLast(1) + "…\"" else quoted
     }
 
-    private fun cut(text: String, room: Int, measure: (String) -> Int): String {
+    /** [text] cut at its end with "…" so it fits [room]; whole when it fits. */
+    fun cut(text: String, room: Int, measure: (String) -> Int): String {
         if (measure(text) <= room) return text
         var lo = 0
         var hi = text.length - 1
