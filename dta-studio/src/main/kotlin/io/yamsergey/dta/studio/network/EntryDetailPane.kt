@@ -315,7 +315,13 @@ class EntryDetailPane(
         section.headers.forEach { (name, value) -> field(name, value, mono = true) }
     }
 
-    private fun initiatorPage(detail: EntryDetail): Page = InitiatorPage(detail.initiator!!, navigator)
+    private var initiatorState = InitiatorState()
+    private var initiatorStateFor: String? = null
+
+    private fun initiatorPage(detail: EntryDetail): Page {
+        if (shown != initiatorStateFor) { initiatorState = InitiatorState(); initiatorStateFor = shown }
+        return InitiatorPage(detail.initiator!!, navigator, initiatorState)
+    }
 
     /**
      * Feature 042: the format control and a caption on top (one purpose per line), the messages

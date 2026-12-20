@@ -30,9 +30,11 @@ import javax.swing.JPopupMenu
  * Feature 079 (C2): the Initiator tab. App frames by place (`Class.method`, `File.kt:42` as a link), runs of library frames
  * folded into one line, "Show all N frames" at the end. Text that does not fit ends in an ellipsis and has the whole frame as its tooltip.
  */
-internal class InitiatorPage(private val view: InitiatorView, private val navigator: FrameNavigator) : Page() {
-    private var showAll = false
-    private val opened = mutableSetOf<Int>()
+internal class InitiatorPage(private val view: InitiatorView, private val navigator: FrameNavigator, private val state: InitiatorState = InitiatorState()) : Page() {
+    private var showAll: Boolean
+        get() = state.showAll
+        set(v) { state.showAll = v }
+    private val opened get() = state.opened
 
     init { rebuild() }
 
@@ -196,4 +198,10 @@ internal class AppFrameRow(val frame: FrameLine, val first: Boolean, name: Strin
     }
 
     override fun getInsets(): Insets = Insets(0, 0, 0, 0)
+}
+
+/** What the person opened in an entry's Initiator: kept while the same entry is read again, new for another entry. */
+internal class InitiatorState {
+    var showAll = false
+    val opened = mutableSetOf<Int>()
 }
