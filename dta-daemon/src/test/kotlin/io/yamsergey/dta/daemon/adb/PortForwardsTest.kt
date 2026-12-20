@@ -29,7 +29,7 @@ class PortForwardsTest {
             commands += args
             return when {
                 args.contains("/proc/uptime") -> AdbExec.Result(if (uptimeAndStat.isEmpty()) 1 else 0, uptimeAndStat, "")
-                args.contains("/proc/net/unix") -> {
+                args.any { it.contains("/proc/net/unix") } -> {
                     scans++
                     AdbExec.Result(0, if (bindsAtScan in 1..scans) PROC_NET_UNIX_WITH_FIXTURE else procNetUnix, "")
                 }
@@ -56,8 +56,26 @@ class PortForwardsTest {
             listOf("-s", "emulator-5554", "forward", "tcp:0", "localabstract:dta_sidekick_io.yamsergey.dta.fixture.channel"),
             forwardCmd,
         )
-        assertTrue(fake.commands.indexOfFirst { it.contains("/proc/net/unix") } <
+        assertTrue(fake.commands.indexOfFirst { c -> c.any { it.contains("/proc/net/unix") } } <
             fake.commands.indexOfFirst { it.contains("forward") }, "pre-flight must run before forward")
+    }
+
+    /**
+     * Android freezes a cached app: its process and listening socket stay, nothing answers. That is "not running"
+     * for the connection (so a list is answered from the copy this computer holds, 071), said at once: no dial that
+     * only times out.
+     */
+    @Test
+    fun `forward says an app the system froze is not running, without forwarding`() {
+        val fake = FakeAdb()
+        fake.procNetUnix = PROC_NET_UNIX_WITH_FIXTURE + "${io.yamsergey.dta.daemon.discovery.SidekickDiscovery.FROZEN_MARK}\n31784 io.yamsergey.dta.fixture.channel \n"
+        val forwards = PortForwards { fake.run(it) }
+
+        val e = assertFailsWith<AppNotRunningException> { forwards.forward(key) }
+
+        assertTrue("froze" in e.message!!, "the message says why: ${e.message}")
+        assertTrue(e !is AppWithoutDtaException)
+        assertTrue(fake.commands.none { it.contains("forward") }, "nothing is forwarded: ${fake.commands}")
     }
 
     @Test
