@@ -126,4 +126,24 @@ class InitiatorPaneRenderTest : BasePlatformTestCase() {
         val page = initiatorAt(result, 290, name)
         assertTrue(page.texts().any { it.endsWith("more frames not captured") })
     }
+
+    fun `test Show all and an opened fold stay while the same entry is read again, another entry starts closed`() {
+        val (name, result) = entries.first { (_, r) -> EntryDetail.of(r).initiator!!.frames.size > 40 }
+        val pane = EntryDetailPane(project, scope)
+        fun page(id: String): InitiatorPage {
+            pane.showLoaded(id, result)
+            val tabs = all(pane).filterIsInstance<JBTabbedPane>().single()
+            tabs.selectedIndex = (0 until tabs.tabCount).first { tabs.getTitleAt(it) == "Initiator" }
+            pane.setSize(290, 700)
+            repeat(3) { layout(pane) }
+            return all(pane).filterIsInstance<InitiatorPage>().single()
+        }
+        val first = page("r1-1:1")
+        val folds = first.foldLabels().size
+        first.openFold(0)
+        assertEquals(name, folds - 1, page("r1-1:1").foldLabels().size)
+        page("r1-1:1").toggleShowAll()
+        assertTrue(page("r1-1:1").foldLabels().isEmpty())
+        assertEquals(folds, page("r1-1:2").foldLabels().size)
+    }
 }
