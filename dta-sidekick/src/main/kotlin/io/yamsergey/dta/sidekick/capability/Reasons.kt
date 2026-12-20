@@ -36,6 +36,9 @@ object Reasons {
     const val LIBRARY_SETUP_FAILED = "DTA could not set up its capture of this library; restarting the app may help"
 
     fun scriptNotApplied(id: String, why: String) = "network script $id is not applied, so traffic passes unchanged: $why"
+    /** [engines]: what the library's traffic goes through, e.g. "CIO engine". */
+    fun scriptsDoNotReach(engines: String) = "network scripts and pushed WebSocket messages do not reach its $engines traffic"
+    fun scriptNotAppliedTo(library: String, engines: String) = "not applied to $library ($engines) traffic"
     fun scriptHooksOff(why: String) = "DTA's hooks are off: $why"
     fun scriptDoesNotCompile(message: String?) =
         "the saved script no longer compiles (${message ?: "no message"}); set it again or clear it"

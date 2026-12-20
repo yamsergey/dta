@@ -15,11 +15,13 @@ import kotlinx.serialization.json.longOrNull
  * explicit client action (constitution v1.4.0); the script is persisted so it applies
  * from the next process start until cleared.
  *
+ * @param notReached libraries in the app the script cannot reach, one statement each (named while a script is active)
  * @param unavailable why intervention cannot apply right now (hooks not attached), or null
  */
 class NetworkScriptMethods(
     private val runtime: ScriptRuntime,
     private val store: ScriptStore,
+    private val notReached: () -> List<String> = { emptyList() },
     private val unavailable: () -> String?,
 ) {
     fun install(registry: MethodRegistry) {
@@ -41,7 +43,7 @@ class NetworkScriptMethods(
         }
         val persisted = store.save(source, status.installedAtMs ?: 0)
         runtime.markPersisted(persisted)
-        return runtime.status(withSource = false)
+        return withGaps(runtime.status(withSource = false))
     }
 
     fun clear(): ScriptClearResult {
@@ -49,7 +51,9 @@ class NetworkScriptMethods(
         return ScriptClearResult(cleared = runtime.clear())
     }
 
-    fun status(): ScriptStatus = runtime.status(withSource = true)
+    fun status(): ScriptStatus = withGaps(runtime.status(withSource = true))
+
+    private fun withGaps(status: ScriptStatus) = if (status.active) status.copy(notApplied = notReached()) else status
 
     fun logs(params: JsonObject?): ScriptLogPage =
         runtime.logs((params?.get("since") as? JsonPrimitive)?.longOrNull ?: 0)

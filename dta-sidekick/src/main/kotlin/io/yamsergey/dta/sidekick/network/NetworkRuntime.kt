@@ -114,6 +114,9 @@ object NetworkRuntime {
         }
     }
 
+    /** Libraries the active script cannot reach (the Ktor client on CIO). */
+    fun scriptGaps(): List<String> = NetworkCapability.scriptGaps(libraries)
+
     fun capability(): CapabilityStatus {
         val bounds = store?.bounds ?: io.yamsergey.dta.sidekick.network.store.StoreBounds()
         return NetworkCapability.status(HookAttach.reason, libraries, bounds, scripts.summary(), HookAttach.detail)

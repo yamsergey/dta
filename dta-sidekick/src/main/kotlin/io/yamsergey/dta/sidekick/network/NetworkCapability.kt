@@ -25,6 +25,8 @@ data class LibraryState(
     val installFailureDetail: String? = null,
     /** An [unsupported] library whose presence does mean traffic goes uncaptured (the Ktor client on CIO): it degrades. */
     val degrades: Boolean = false,
+    /** What of this library network scripts and pushed WebSocket messages cannot reach (the Ktor client's CIO engine), e.g. "CIO engine"; stated while the library is captured. */
+    val scriptsNotReaching: String? = null,
 )
 
 /**
@@ -65,6 +67,12 @@ object NetworkCapability {
         return ktor(KTOR_ENGINES.filterValues { (cls, _) -> runCatching { loader.loadClass(cls) }.isSuccess }.keys)
     }
 
+    /** The Ktor client as captured (feature 034): its hooks' state, plus what scripts cannot reach on the engines in the app. */
+    fun ktorCaptured(hooks: LibraryState, loader: ClassLoader?): LibraryState {
+        loader ?: return hooks
+        return hooks.copy(scriptsNotReaching = probeKtor(loader).scriptsNotReaching)
+    }
+
     /** What the Ktor client with [engines] means for capture. Pure. */
     fun ktor(engines: Set<String>): LibraryState {
         if (engines.isEmpty()) return LibraryState(NetworkLibraries.KTOR, present = false, installFailure = null)
@@ -73,11 +81,16 @@ object NetworkCapability {
         val names = blind.joinToString(" and ") { if (it == "cio") "CIO" else it.replaceFirstChar(Char::uppercase) }
         return LibraryState(
             NetworkLibraries.KTOR, present = true, installFailure = null, degrades = true,
+            scriptsNotReaching = "$names engine${if (blind.size > 1) "s" else ""}",
             unsupported = "the app includes the Ktor client with the $names engine${if (blind.size > 1) "s" else ""}, which open${if (blind.size > 1) "" else "s"} " +
                 "${if (blind.size > 1) "their" else "its"} own connections: HTTP requests and WebSockets sent through it are not captured " +
                 "(Ktor's OkHttp and Android engines are; switch the debug build to one of them to see this traffic)",
         )
     }
+
+    /** One statement per present library whose traffic a script cannot reach: "not applied to ktor-client (CIO engine) traffic". */
+    fun scriptGaps(libraries: List<LibraryState>): List<String> =
+        libraries.filter { it.present && it.scriptsNotReaching != null }.map { Reasons.scriptNotAppliedTo(it.name, it.scriptsNotReaching!!) }
 
     fun status(
         attachFailure: String?,
@@ -97,7 +110,8 @@ object NetworkCapability {
         val uncovered = libraries.filter { !it.present || (it.unsupported != null && !it.degrades) }.map { it.name }.toSet()
         val problems = statuses.filter { it.name !in uncovered && it.status != CapabilityStatus.Status.AVAILABLE }
             .map { "${it.name}: ${it.reason}" } +
-            listOfNotNull(script?.unavailable?.let { Reasons.scriptNotApplied(script.id, it) })
+            listOfNotNull(script?.unavailable?.let { Reasons.scriptNotApplied(script.id, it) }) +
+            (if (script != null && script.unavailable == null) scriptGaps(libraries).map { "network script ${script.id} is ${it}" } else emptyList())
         val (status, reason) = when {
             attachFailure != null -> CapabilityStatus.Status.UNAVAILABLE to Reasons.offBecauseHooks(Reasons.NO_TRAFFIC, attachFailure)
             problems.isNotEmpty() -> CapabilityStatus.Status.DEGRADED to problems.joinToString("; ")

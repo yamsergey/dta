@@ -63,4 +63,11 @@ class ScriptViewTest {
         assertEquals(StatementKind.EVICTED, log.lost!!.kind)
         assertEquals("5 lines lost to the log buffer", log.lost!!.detail)
     }
+
+    @Test
+    fun `libraries the script cannot reach are stated as degraded`() {
+        val view = ScriptView.from(json("""{"active":true,"id":"x","persisted":true,"notApplied":["not applied to ktor-client (CIO engine) traffic"]}"""), ZoneOffset.UTC)
+        assertEquals(listOf(StatementKind.DEGRADED), view.statements.map { it.kind })
+        assertEquals("not applied to ktor-client (CIO engine) traffic", view.statements.single().detail)
+    }
 }
