@@ -39,4 +39,15 @@ class ConnectionChipFitTest {
         assertEquals("", s.text)
         assertTrue(s.tooltip == null)
     }
+
+    /** 079: "● paused in background" gives way to "● paused" before it gives way to the dot. */
+    @Test
+    fun `a chip with a short text shows the whole, then the short, then the dot`() {
+        fun f(available: Int) = ConnectionChipFit.of("● paused in background", "frozen", fullWidth = 140, dotWidth = 10, others = 150, combosMin = 160, available = available, shortText = "● paused", shortWidth = 60)
+        assertEquals("● paused in background", f(150 + 160 + 140).text)
+        assertEquals("● paused", f(150 + 160 + 139).text)
+        assertEquals("● paused", f(150 + 160 + 60).text)
+        assertEquals("●", f(150 + 160 + 59).text)
+        assertEquals("● paused in background: frozen", f(0).tooltip)
+    }
 }
