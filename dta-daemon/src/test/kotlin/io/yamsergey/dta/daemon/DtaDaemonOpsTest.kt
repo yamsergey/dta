@@ -21,7 +21,7 @@ class DtaDaemonOpsTest {
         when {
             args == listOf("devices", "-l") -> AdbExec.Result(0, "List of devices attached\nemulator-5554 device product:x model:Pixel_8\nR5CT unauthorized\n", "")
             args.takeLast(2) == listOf("getprop", "ro.product.model") -> AdbExec.Result(0, "Pixel 8\n", "")
-            args.takeLast(2) == listOf("cat", "/proc/net/unix") -> AdbExec.Result(0, unix, "")
+            args.any { "/proc/net/unix" in it } -> AdbExec.Result(0, unix, "")
             "dumpsys" in args -> AdbExec.Result(0, "mCurrentFocus=Window{1 u0 com.example.shop/com.example.shop.Main}", "")
             else -> AdbExec.Result(0, "", "")
         }
