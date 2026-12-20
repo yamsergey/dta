@@ -258,4 +258,72 @@ class AppConnectionEventsTest {
             events,
         )
     }
+
+    /** 079 US6, per fixture app: running -> frozen is `paused`, thawed is `resumed`, never `ended` / `connected` in between. */
+    @Test
+    fun `a frozen app is paused, not ended, and resumed when it thaws`() = runBlocking {
+        for (pkg in io.yamsergey.dta.daemon.FIXTURE_PACKAGES) {
+            val k = ConnectionKey("emulator-5554", pkg)
+            val h = Harness()
+            val frozen = java.util.concurrent.atomic.AtomicBoolean(false)
+            val watcher = AppConnectionWatcher(instances = { listOf(k) }, manager = h.manager, interval = 20.milliseconds, isPaused = { frozen.get() })
+            val events = withTimeout(5.seconds) {
+                val collected = async { watcher.events("emulator-5554").take(3).toList() }
+                kotlinx.coroutines.delay(150)
+                frozen.set(true)
+                kotlinx.coroutines.delay(300)
+                frozen.set(false)
+                collected.await()
+            }
+            assertEquals(listOf("connected", "paused", "resumed"), events.map { it.state }, pkg)
+            assertEquals("frozen by Android in the background", events[1].reason, pkg)
+            assertEquals(listOf(k), h.manager.openKeys(), "$pkg: dialled again after the thaw")
+        }
+    }
+
+    @Test
+    fun `a paused app that goes away is ended once`() = runBlocking {
+        val h = Harness()
+        var state = "running"
+        val watcher = AppConnectionWatcher(
+            instances = { if (state == "gone") emptyList() else listOf(key) },
+            manager = h.manager, interval = 20.milliseconds, isPaused = { state == "paused" },
+        )
+        val events = withTimeout(5.seconds) {
+            val collected = async { watcher.events("emulator-5554").take(3).toList() }
+            kotlinx.coroutines.delay(150)
+            state = "paused"
+            kotlinx.coroutines.delay(150)
+            state = "gone"
+            collected.await()
+        }
+        assertEquals(listOf("connected", "paused", "ended"), events.map { it.state })
+        assertEquals(emptyList(), h.manager.openKeys())
+    }
+
+    @Test
+    fun `a paused key is never dialled, also when it was frozen from the first look`() = runBlocking {
+        val dials = java.util.concurrent.atomic.AtomicInteger()
+        val manager = SidekickConnectionManager(
+            forwardOps = ForwardOps(forward = { 40000 }, remove = { _, _ -> }),
+            connector = { k, _ -> dials.incrementAndGet(); Link(k.packageName) },
+            probe = { true },
+            log = {},
+        )
+        val watcher = AppConnectionWatcher(instances = { listOf(key) }, manager = manager, interval = 20.milliseconds, isPaused = { true })
+        val first = withTimeout(5.seconds) { watcher.events("emulator-5554").first { it.state == "paused" } }
+        kotlinx.coroutines.delay(200)
+        assertEquals("com.example.shop", first.app)
+        assertEquals(0, dials.get(), "a frozen app is never dialled")
+    }
+
+    @Test
+    fun `a watcher that comes later is told the paused apps too`() = runBlocking {
+        val h = Harness()
+        h.manager.connect(key)
+        h.manager.paused(key)
+        val watcher = AppConnectionWatcher({ emptyList() }, h.manager, interval = 10.seconds)
+        val first = withTimeout(2.seconds) { watcher.events("emulator-5554").take(1).toList() }
+        assertEquals(listOf("paused"), first.map { it.state })
+    }
 }
