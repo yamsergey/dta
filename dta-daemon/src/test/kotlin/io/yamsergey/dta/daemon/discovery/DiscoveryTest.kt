@@ -21,6 +21,8 @@ private const val PROC_NET_UNIX = """Num       RefCount Protocol Flags    Type S
 garbage line that should be ignored
 """
 
+private const val FROZEN_MARK = SidekickDiscovery.FROZEN_MARK
+
 class DiscoveryTest {
 
     private fun discovery(
@@ -31,7 +33,7 @@ class DiscoveryTest {
         commands += args
         when {
             args.contains("devices") -> AdbExec.Result(0, devicesOutput, "")
-            args.contains("/proc/net/unix") -> AdbExec.Result(0, unixOutput, "")
+            args.any { it.contains("/proc/net/unix") } -> AdbExec.Result(0, unixOutput, "")
             else -> AdbExec.Result(1, "", "unexpected: $args")
         }
     }
@@ -67,16 +69,37 @@ class DiscoveryTest {
         val commands = mutableListOf<List<String>>()
         val instances = discovery(commands = commands).listInstances("emulator-5554")
         assertEquals(listOf("io.yamsergey.dta.fixture.channel", "com.example.other"), instances.map { it.packageName })
-        assertEquals(listOf(listOf("-s", "emulator-5554", "shell", "cat", "/proc/net/unix")), commands)
+        assertEquals(1, commands.size, "one adb call: $commands")
+        assertEquals(listOf("-s", "emulator-5554", "shell"), commands.single().take(3))
     }
 
     @Test
     fun `offline and unauthorized devices are never scanned`() {
         val commands = mutableListOf<List<String>>()
         discovery(commands = commands).listInstances()
-        val scans = commands.filter { it.contains("/proc/net/unix") }
+        val scans = commands.filter { c -> c.any { it.contains("/proc/net/unix") } }
         assertTrue(scans.all { it.contains("emulator-5554") }, "scanned: $scans")
         assertEquals(1, scans.size)
+    }
+
+    /**
+     * An app Android froze (cached, in the background) keeps its process and its listening socket but answers
+     * nothing: a connect to it only times out. It is not running as far as DTA can tell, so it is not listed;
+     * the next scan after it thaws lists it again.
+     */
+    @Test
+    fun `an app the system froze is not an instance`() {
+        val frozen = PROC_NET_UNIX + "$FROZEN_MARK\n31784 io.yamsergey.dta.fixture.channel \n"
+        val d = discovery(unixOutput = frozen)
+        assertEquals(listOf("com.example.other"), d.listInstances("emulator-5554").map { it.packageName })
+        assertEquals(listOf("com.example.other"), d.listInstances().map { it.packageName })
+    }
+
+    @Test
+    fun `a device that cannot say what is frozen lists every socket`() {
+        val d = discovery(unixOutput = PROC_NET_UNIX + "$FROZEN_MARK\n")
+        assertEquals(2, d.listInstances("emulator-5554").size)
+        assertEquals(2, discovery().listInstances("emulator-5554").size)
     }
 
     @Test

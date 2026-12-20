@@ -27,6 +27,11 @@ class SidekickDiscovery(
     /** The socket's inode (the field before its path, D-074) and the package. */
     private val socketPattern = Regex("""(?:(\d+)\s+)?@dta_sidekick_([A-Za-z0-9._]+)""")
 
+    companion object {
+        /** Line in one device scan between the socket table and the processes Android froze. */
+        const val FROZEN_MARK = "--dta-frozen--"
+    }
+
     fun listDevices(): List<Device> =
         runAdb(listOf("devices", "-l")).stdout
             .lineSequence()
