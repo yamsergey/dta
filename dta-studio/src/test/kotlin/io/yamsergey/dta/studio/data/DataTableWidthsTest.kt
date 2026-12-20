@@ -109,7 +109,7 @@ class DataTableWidthsTest : BasePlatformTestCase() {
                 val t = if ((node.userObject as DataNode).kind == DataNodeKind.PREFS) p.prefsTable else p.table
                 assertEquals("$fx $name", expected(t), widths(t))
                 assertTrue("$fx $name: min", widths(t).all { it >= TableWidths.min() })
-                assertEquals("$fx $name: fills", maxOf(viewport(t), widths(t).sum().coerceAtMost(viewport(t))), widths(t).sum().coerceAtLeast(viewport(t)))
+                assertTrue("$fx $name: ${widths(t).sum()} fills ${viewport(t)}", widths(t).sum() >= viewport(t))
                 checked++
             }
         }
