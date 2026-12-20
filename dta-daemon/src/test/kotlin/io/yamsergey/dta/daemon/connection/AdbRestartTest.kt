@@ -49,7 +49,7 @@ class AdbRestartTest {
                 Server.DEVICE_OFFLINE -> AdbExec.Result(0, "List of devices attached\nemulator-5554          offline transport_id:1\n\n", "")
                 Server.UP -> AdbExec.Result(0, "List of devices attached\nemulator-5554          device product:sdk model:Pixel transport_id:1\n\n", "")
             }
-            "shell" in args && "/proc/net/unix" in args -> when (server) {
+            "shell" in args && args.any { "/proc/net/unix" in it } -> when (server) {
                 Server.UP -> AdbExec.Result(0, "0000: 00000002 00000000 00010000 0001 01 1234 @dta_sidekick_com.example.shop\n", "")
                 Server.DEVICE_OFFLINE -> AdbExec.Result(1, "", "adb: device offline\n")
                 Server.GONE -> AdbExec.Result(1, "", "adb: device 'emulator-5554' not found\n")
