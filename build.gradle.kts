@@ -38,7 +38,7 @@ subprojects {
     val meta = publishedModules[name] ?: return@subprojects
     apply(plugin = "com.vanniktech.maven.publish")
     extensions.configure<com.vanniktech.maven.publish.MavenPublishBaseExtension> {
-        publishToMavenCentral()
+        publishToMavenCentral(automaticRelease = true)
         if (providers.gradleProperty("signingInMemoryKey").isPresent) signAllPublications()
         pluginManager.withPlugin("com.android.library") {
             // AGP's Dokka javadoc task fails on the sidekick; an empty javadoc jar satisfies Central.
