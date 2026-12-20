@@ -43,7 +43,7 @@ class SidekickConnectionManager(
     private val lastErrors = ConcurrentHashMap<ConnectionKey, String>()
     private val changeFlow = MutableSharedFlow<AppConnectionEvent>(extraBufferCapacity = 256)
 
-    /** `connected`, `lost`, `refused`, `ended` — each published once per change of state. */
+    /** `connected`, `lost`, `refused`, `paused`, `resumed`, `ended` — each published once per change of state. */
     val changes: SharedFlow<AppConnectionEvent> = changeFlow.asSharedFlow()
 
     /**
@@ -84,7 +84,8 @@ class SidekickConnectionManager(
             entries[key] = Entry(connection, port)
             failures.remove(key)
             lastErrors.remove(key)
-            change(key, "connected", null)
+            // 079: the first dial after a pause is the same process coming back, not a new app.
+            change(key, if (states[key] == "paused") "resumed" else "connected", null)
             connection
         } catch (e: Exception) {
             // No half-open state: a failed dial never leaves its forward behind.
@@ -134,6 +135,23 @@ class SidekickConnectionManager(
         states.remove(key)
         Unit
     }
+
+    /**
+     * 079: Android froze the app's process. Its link is released quietly; the run, the captures and the selections stay,
+     * and the apps that watch are told `paused` once. It is not dialled until it thaws ([connect] then says `resumed`).
+     */
+    suspend fun paused(key: ConnectionKey) = lockFor(key).withLock {
+        entries.remove(key)?.let { entry ->
+            runCatching { entry.connection.close() }
+            runCatching { forwardOps.remove(key.serial, entry.port) }
+        }
+        failures.remove(key)
+        lastErrors.remove(key)
+        change(key, "paused", "frozen by Android in the background")
+    }
+
+    /** Apps paused now, for a watcher that comes after they were frozen. */
+    fun pausedKeys(): List<ConnectionKey> = states.filterValues { it == "paused" }.keys.toList()
 
     /** D-069: why the last connect to [key] failed; null once connected, or never tried. */
     fun lastError(key: ConnectionKey): String? = lastErrors[key]

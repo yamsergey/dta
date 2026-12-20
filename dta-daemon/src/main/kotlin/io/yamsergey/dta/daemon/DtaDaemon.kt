@@ -256,11 +256,20 @@ class DtaDaemon(
     /** D-074: each app's sidekick socket as the watcher last saw it (its inode). */
     private val sidekickSockets = java.util.concurrent.ConcurrentHashMap<ConnectionKey, String>()
 
+    /** 079: the apps Android froze, as the watcher's last look saw them. */
+    private val pausedApps = java.util.concurrent.ConcurrentHashMap.newKeySet<ConnectionKey>()
+
     /** Keeps watched apps connected and says when that changes (feature 009, FR-017). */
     private val watcher = io.yamsergey.dta.daemon.connection.AppConnectionWatcher(
         instances = { serial ->
-            discovery.listInstances(serial).map { i -> ConnectionKey(i.serial, i.packageName).also { k -> i.socket?.let { s -> sidekickSockets[k] = s } } }
+            discovery.listInstances(serial).map { i ->
+                ConnectionKey(i.serial, i.packageName).also { k ->
+                    i.socket?.let { s -> sidekickSockets[k] = s }
+                    if (i.paused) pausedApps += k else pausedApps -= k
+                }
+            }
         },
+        isPaused = { it in pausedApps },
         manager = connections,
         socketOf = { sidekickSockets[it] },
         foreground = { foregroundDetector.foregroundPackage(it) },

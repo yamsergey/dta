@@ -11,6 +11,8 @@ data class SidekickInstance(
     val packageName: String,
     /** D-074: the socket's inode in /proc/net/unix; a new one is a new process of the app. */
     val socket: String? = null,
+    /** 079: Android froze the process (cached in the background); its socket stays but it answers nothing until it thaws. */
+    val paused: Boolean = false,
 )
 
 /** THE identity currency for (device, app) across all daemon components. */
@@ -71,12 +73,11 @@ class SidekickDiscovery(
      */
     private fun scan(serial: String): AdbExec.Result = runAdb(listOf("-s", serial, "shell", DeviceScan.SCRIPT))
 
-    /** A frozen process keeps its listening socket but answers nothing, so it is not an instance until it thaws. */
+    /** A frozen process keeps its listening socket but answers nothing: it is listed as [SidekickInstance.paused] until it thaws. */
     private fun instancesIn(serial: String, output: String): List<SidekickInstance> {
         val scan = DeviceScan.of(output)
         return socketPattern.findAll(scan.unix)
-            .map { SidekickInstance(serial, it.groupValues[2], it.groupValues[1].ifEmpty { null }) }
-            .filter { it.packageName !in scan.frozen }
+            .map { SidekickInstance(serial, it.groupValues[2], it.groupValues[1].ifEmpty { null }, paused = it.groupValues[2] in scan.frozen) }
             .distinctBy { it.packageName }
             .toList()
     }

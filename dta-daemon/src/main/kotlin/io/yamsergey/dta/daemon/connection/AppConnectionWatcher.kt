@@ -37,6 +37,8 @@ class AppConnectionWatcher(
     private val socketOf: (ConnectionKey) -> String? = { null },
     /** D-143: the package in front on [serial] (a change of it is told as a `foreground` event); null: not known. */
     private val foreground: (serial: String) -> String? = { null },
+    /** 079: the app is listed by [instances] but Android froze it: told as `paused`, never dialled, `ended` only when it is gone. */
+    private val isPaused: (ConnectionKey) -> Boolean = { false },
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
 ) {
     /** What each watcher watches: a device, or every device ([ALL]). */
@@ -56,6 +58,7 @@ class AppConnectionWatcher(
         }
         // Connected before this watcher came: no change will say so.
         manager.connectedKeys().filter { serial == null || it.serial == serial }.forEach { send(AppConnectionEvent(it.serial, it.packageName, "connected")) }
+        manager.pausedKeys().filter { serial == null || it.serial == serial }.forEach { send(AppConnectionEvent(it.serial, it.packageName, "paused", PAUSED_REASON)) }
         val token = Any()
         join(token, serial ?: ALL)
         try {
@@ -83,6 +86,7 @@ class AppConnectionWatcher(
 
     private suspend fun scan() = kotlinx.coroutines.coroutineScope {
         var known = emptySet<ConnectionKey>()
+        var knownPaused = emptySet<ConnectionKey>()
         // D-069: each app is dialled on its own, at most one dial per app at a time. Dialled one after another,
         // an app whose sidekick does not answer (a frozen background process: a 10 s hello wait) held the whole
         // round, so a freshly launched app behind a few of them was not dialled within `dta run`'s 30 s.
@@ -90,12 +94,13 @@ class AppConnectionWatcher(
         while (kotlinx.coroutines.currentCoroutineContext().isActive) {
             val targets = watching.values.toSet().let { t -> if (ALL in t) listOf<String?>(null) else t.toList() }
             val running = HashSet<ConnectionKey>()
+            val paused = HashSet<ConnectionKey>()
             val looked = HashSet<String?>()
             val devices = LinkedHashSet<String>()
             for (target in targets) {
                 // A failed look (adb hiccup) keeps what we knew rather than ending every app.
-                val found = runCatching { instances(target) }.getOrElse { known.filter { k -> target == null || k.serial == target } }
-                running += found
+                val found = runCatching { instances(target) }.getOrElse { (known + knownPaused).filter { k -> target == null || k.serial == target } }
+                found.forEach { if (isPaused(it)) paused += it else running += it }
                 looked += target
                 if (target != null) devices += target
                 found.forEach { devices += it.serial }
@@ -116,9 +121,12 @@ class AppConnectionWatcher(
                 val before = lastForeground.put(serial, now)
                 if (before != null && before != now) foregroundChanges.tryEmit(AppConnectionEvent(serial, now, "foreground"))
             }
+            // 079: a frozen app is paused (its run goes on), not ended; its link is released once.
+            (paused - knownPaused).forEach { key -> manager.paused(key) }
             // Only apps of a device looked at this round can have ended.
-            (known - running).filter { k -> null in looked || k.serial in looked }.forEach { key -> manager.ended(key) }
+            ((known + knownPaused) - running - paused).filter { k -> null in looked || k.serial in looked }.forEach { key -> manager.ended(key) }
             known = running
+            knownPaused = paused
             delay(interval)
         }
     }
@@ -126,5 +134,6 @@ class AppConnectionWatcher(
     private companion object {
         /** Not a serial: every device. */
         const val ALL = "\u0000all"
+        const val PAUSED_REASON = "frozen by Android in the background"
     }
 }
