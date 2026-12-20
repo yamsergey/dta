@@ -145,6 +145,16 @@ class NetworkRecorder(
         return id
     }
 
+    /** The HTTP exchange the handshake went through (a script changed it): the connection is where it connected, with what the app asked for and what the script did, once. */
+    fun wsScripted(id: String, url: String?, appRequest: HttpRequestSnapshot?, record: InterventionRecord?) = guard {
+        updateWs(id) {
+            if (it.appRequest != null || it.intervention != null) it
+            else it.copy(url = url ?: it.url, appRequest = appRequest, intervention = record)
+        }
+    }
+
+
+
     /** The server's handshake response headers replace the request's. */
     fun wsHandshake(id: String, responseHeaders: List<Header>) = guard {
         updateWs(id) { it.copy(handshakeHeaders = responseHeaders) }

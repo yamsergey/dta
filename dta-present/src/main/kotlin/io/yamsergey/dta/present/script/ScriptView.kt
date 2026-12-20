@@ -44,6 +44,7 @@ data class ScriptView(
                 if (active && (status["persisted"] as? JsonPrimitive)?.content == "false") {
                     add(Statement(StatementKind.DEGRADED, detail = "not saved on the device: lost when the app restarts"))
                 }
+                if (active) status.arr("notApplied").forEach { add(Statement(StatementKind.DEGRADED, detail = (it as JsonPrimitive).content)) }
                 status.str("unavailable")?.let { add(Statement(StatementKind.DEGRADED, detail = it)) }
             }
             if (!active) return ScriptView("No network script active", null, null, statements, canClear = false)

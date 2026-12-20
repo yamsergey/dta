@@ -21,6 +21,8 @@ data class ScriptStatus(
     val errors: Long = 0,
     /** Why the script cannot apply. */
     val unavailable: String? = null,
+    /** Libraries in the app whose traffic the script cannot reach, one statement each (an active script only). */
+    val notApplied: List<String> = emptyList(),
 )
 
 @Serializable

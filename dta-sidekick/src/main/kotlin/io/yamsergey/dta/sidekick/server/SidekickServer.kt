@@ -112,7 +112,7 @@ object SidekickServer {
             NetworkRuntime.store?.let { store ->
                 NetworkMethods(store, { NetworkRuntime.scripts.degradations() }, { name, data -> sessions.publish(name, data) }) { NetworkRuntime.capability() }.install(this)
             }
-            NetworkScriptMethods(NetworkRuntime.scripts, NetworkRuntime.scriptStore) {
+            NetworkScriptMethods(NetworkRuntime.scripts, NetworkRuntime.scriptStore, notReached = { NetworkRuntime.scriptGaps() }) {
                 if (io.yamsergey.dta.sidekick.hooks.HookAttach.attached) null else io.yamsergey.dta.sidekick.hooks.HookAttach.reason
             }.install(this)
             io.yamsergey.dta.sidekick.network.WsPushMethods({ NetworkRuntime.injector }) {

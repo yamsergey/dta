@@ -33,7 +33,7 @@ internal object OkHttpWebSocketCapture {
     private const val SOCKET = "okhttp3.internal.ws.RealWebSocket"
     private const val READER = "okhttp3.internal.ws.WebSocketReader"
 
-    fun install(loader: ClassLoader?, recorder: NetworkRecorder, initiators: Initiators, scripting: WsScripting, injector: WsInjector): LibraryState {
+    fun install(loader: ClassLoader?, recorder: NetworkRecorder, initiators: Initiators, scripting: WsScripting, injector: WsInjector, contexts: CallContexts = CallContexts()): LibraryState {
         val socketClass = EntryHooks.load(SOCKET, loader)
             ?: return LibraryState(NetworkLibraries.OKHTTP3_WS, present = false, installFailure = null)
         val sockets = WsSockets()
@@ -51,6 +51,7 @@ internal object OkHttpWebSocketCapture {
             hooks.on(NetworkEvents.HANDSHAKE, *HANDSHAKE) { self, params ->
                 val id = sockets[self] ?: return@on
                 val response = params[0] as? Response ?: return@on
+                WsHandshakeScript.apply(recorder, contexts, id, WsHandshakeScript.callOf(self))
                 val headers = (0 until response.headers.size).map { Header(response.headers.name(it), response.headers.value(it)) }
                 recorder.wsHandshake(id, headers)
             }
@@ -101,6 +102,7 @@ internal object OkHttpWebSocketCapture {
             // The exception is params[0] and the response params[1] in every form (research R1).
             hooks.on(NetworkEvents.FAILURES, *FAILURE) { self, params ->
                 val id = sockets[self] ?: return@on
+                WsHandshakeScript.apply(recorder, contexts, id, WsHandshakeScript.callOf(self))
                 recorder.wsFailed(id, params[0] as? Throwable ?: IllegalStateException("websocket failed"))
             }
         }
@@ -156,7 +158,7 @@ internal object OkHttpWebSocketCapture {
     )
 
     /** OkHttp stores ws:/wss: requests as http:/https:; report the scheme the app used. */
-    private fun wsUrl(url: String): String = when {
+    internal fun wsUrl(url: String): String = when {
         url.startsWith("http:") -> "ws:" + url.removePrefix("http:")
         url.startsWith("https:") -> "wss:" + url.removePrefix("https:")
         else -> url

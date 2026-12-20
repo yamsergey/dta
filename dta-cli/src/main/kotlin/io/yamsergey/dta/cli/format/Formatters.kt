@@ -809,6 +809,7 @@ class Formatters(private val style: Style) {
             append(style.paint("\ninvocations ${o.long("invocations") ?: 0}  changes ${o.long("changes") ?: 0}  errors ${o.long("errors") ?: 0}", Token.INK_MUTED))
             if (o.bool("persisted", default = true).not()) append("\n" + style.mark(StatementKind.DEGRADED, "not persisted: lost on app restart"))
         }
+        if (o.bool("active")) o.arr("notApplied").forEach { append("\n" + style.mark(StatementKind.DEGRADED, it.jsonContent)) }
         o.str("unavailable")?.let { append("\n" + style.mark(StatementKind.DEGRADED, it)) }
     }
 

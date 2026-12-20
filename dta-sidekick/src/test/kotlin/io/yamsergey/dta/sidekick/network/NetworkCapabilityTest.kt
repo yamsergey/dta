@@ -145,4 +145,26 @@ class NetworkCapabilityTest {
         assertEquals(Status.AVAILABLE, absent.status)
         assertEquals(NetworkCapability.ABSENT, absent.libraries!!.single().reason)
     }
+
+    @Test
+    fun `a captured Ktor client on CIO says scripts and pushes do not reach it, and a script makes the capability degraded`() {
+        val cio = NetworkCapability.ktor(setOf("cio")).copy(unsupported = null, degrades = false)
+        val plain = NetworkCapability.status(null, listOf(cio), bounds)
+        val ktor = plain.libraries!!.single()
+        assertEquals(Status.AVAILABLE, ktor.status)
+        assertEquals("network scripts and pushed WebSocket messages do not reach its CIO engine traffic", ktor.reason)
+        assertEquals(Status.AVAILABLE, plain.status)
+
+        val scripted = NetworkCapability.status(null, listOf(cio), bounds, script = io.yamsergey.dta.protocol.network.ScriptSummary("abc", 1))
+        assertEquals(Status.DEGRADED, scripted.status)
+        assertTrue("network script abc is not applied to ktor-client (CIO engine) traffic" in scripted.reason!!, scripted.reason)
+    }
+
+    @Test
+    fun `scripts reach Ktor on OkHttp or Android engines, so nothing is stated`() {
+        val ok = NetworkCapability.ktor(setOf("okhttp"))
+        assertEquals(null, ok.scriptsNotReaching)
+        assertEquals(null, NetworkCapability.status(null, listOf(ok), bounds).libraries!!.single().reason)
+        assertEquals("CIO and Java engines", NetworkCapability.ktor(setOf("cio", "java", "okhttp")).scriptsNotReaching)
+    }
 }

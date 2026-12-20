@@ -283,6 +283,11 @@ object Redactor {
                     failure = said(entry.failure, "failure"),
                     closeReason = said(entry.closeReason, "close reason"),
                     intervention = script(entry.intervention),
+                    appRequest = entry.appRequest?.let { a ->
+                        val (au, am) = url(a.url, "$at app-request")
+                        masked += am
+                        a.copy(url = au, headers = hdrs(a.headers, "app-request")!!, body = preview(a.body, "app-request"))
+                    },
                 )
             }
             is WsMessageEntry -> entry.copy(

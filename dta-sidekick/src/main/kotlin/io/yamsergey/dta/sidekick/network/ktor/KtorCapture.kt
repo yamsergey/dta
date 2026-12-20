@@ -47,7 +47,7 @@ internal object KtorCapture {
                 on(EVENT_RECEIVED, "byType", "(ZLio/ktor/websocket/FrameType;[BZZZ)Lio/ktor/websocket/Frame;") { _, p -> logic.onFrameReceived(p[1], p[2] as? ByteArray) }
             }
         }
-        return EntryHooks.state(NetworkLibraries.KTOR, *hooks.toTypedArray())
+        return NetworkCapability.ktorCaptured(EntryHooks.state(NetworkLibraries.KTOR, *hooks.toTypedArray()), loader)
     }
 }
 

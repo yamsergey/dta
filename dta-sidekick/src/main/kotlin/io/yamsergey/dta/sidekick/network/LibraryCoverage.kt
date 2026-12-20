@@ -2,6 +2,7 @@ package io.yamsergey.dta.sidekick.network
 
 import io.yamsergey.dta.protocol.network.LibraryStatus
 import io.yamsergey.dta.protocol.rpc.CapabilityStatus.Status
+import io.yamsergey.dta.sidekick.capability.Reasons
 import io.yamsergey.dta.sidekick.hooks.HookNames
 import io.yamsergey.dta.sidekick.hooks.Hooks.Install
 
@@ -16,6 +17,13 @@ object LibraryCoverage {
     const val ALL_TRAFFIC = "all of its traffic"
 
     fun of(state: LibraryState): LibraryStatus {
+        val status = base(state)
+        val gap = state.scriptsNotReaching?.takeIf { state.present } ?: return status
+        val note = Reasons.scriptsDoNotReach(gap)
+        return status.copy(reason = listOfNotNull(status.reason, note).joinToString("; "))
+    }
+
+    private fun base(state: LibraryState): LibraryStatus {
         if (!state.present) return LibraryStatus(state.name, Status.UNAVAILABLE, ABSENT)
         state.installFailure?.let {
             return LibraryStatus(state.name, Status.UNAVAILABLE, "nothing is captured: $it", notCaptured = listOf(ALL_TRAFFIC), detail = state.installFailureDetail)

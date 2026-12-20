@@ -3,6 +3,7 @@ package io.yamsergey.dta.sidekick.network.okhttp
 import io.yamsergey.dta.protocol.network.BodyCodec
 import io.yamsergey.dta.protocol.network.Header
 import io.yamsergey.dta.protocol.network.InitiatorSite
+import io.yamsergey.dta.protocol.network.HttpRequestSnapshot
 import io.yamsergey.dta.protocol.network.InterventionRecord
 import io.yamsergey.dta.protocol.network.NetworkLibraries
 import io.yamsergey.dta.protocol.network.ScriptHandler
@@ -69,6 +70,7 @@ internal class ScriptInterceptor(
                     val reason = "dropped by DTA network script ${active.id}"
                     val id = recorder.httpDropped(NetworkLibraries.OKHTTP3, original.method, original.url.toString(), headers(original.headers),
                         initiators.forCall(chain.call(), InitiatorSite.CALL), reason, record!!)
+                    noteHandshake(chain.call(), original, original, record)
                     scripts.account(ScriptHandler.REQUEST, result, id)
                     throw IOException(reason)
                 }
@@ -137,6 +139,7 @@ internal class ScriptInterceptor(
                 requestResult?.let { InterventionDiff.record(active.id, ScriptHandler.REQUEST, it) },
                 responseResult?.let { InterventionDiff.record(active.id, ScriptHandler.RESPONSE, it) },
             ) ?: return
+            noteHandshake(chain.call(), original, sent, record)
             for (id in ids) recordOn(id, record)
             if (sent !== original) {
                 for (id in ids) {
@@ -152,6 +155,17 @@ internal class ScriptInterceptor(
             }
         } catch (_: Throwable) {
         }
+    }
+
+    /** A WebSocket handshake has no HTTP entry (no network interceptor runs for it): keep what the script did for its connection entry. */
+    private fun noteHandshake(call: okhttp3.Call, original: Request, sent: Request, record: InterventionRecord) {
+        if (!original.header("Upgrade").equals("websocket", ignoreCase = true)) return
+        val changed = sent !== original
+        contexts.handshakeScripted(call, HandshakeNote(
+            record,
+            sentUrl = sent.url.toString().takeIf { changed },
+            appRequest = if (changed) HttpRequestSnapshot(original.url.toString(), original.method, headers(original.headers)) else null,
+        ))
     }
 
     private fun recordOn(id: String, record: InterventionRecord) = recorder.recordIntervention(id, record)

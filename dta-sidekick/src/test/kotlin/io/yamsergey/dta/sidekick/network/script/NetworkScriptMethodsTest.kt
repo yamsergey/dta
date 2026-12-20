@@ -83,4 +83,14 @@ class NetworkScriptMethodsTest {
         assertEquals(false, status.persisted)
         assertEquals(listOf(DegradationCodes.NETWORK_SCRIPT_NOT_PERSISTED), runtime.degradations())
     }
+
+    @Test
+    fun `an active script names the libraries it cannot reach, in set and in status`() {
+        val named = NetworkScriptMethods(runtime, ScriptStore(dir), notReached = { listOf("not applied to ktor-client (CIO engine) traffic") }) { null }
+        val src = JsonObject(mapOf("source" to kotlinx.serialization.json.JsonPrimitive("function onRequest(r) {}")))
+        assertEquals(listOf("not applied to ktor-client (CIO engine) traffic"), named.set(src).notApplied)
+        assertEquals(listOf("not applied to ktor-client (CIO engine) traffic"), named.status().notApplied)
+        named.clear()
+        assertEquals(emptyList(), named.status().notApplied)
+    }
 }
