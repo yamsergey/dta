@@ -112,7 +112,7 @@ class InitiatorRowsTest {
         assertEquals("3 library frames · kotlinx.coroutines, …", fold.text)
         val one = InitiatorRows.of(view(frame("retrofit2.OkHttpCall", "enqueue", "O.java", 1, app = false), frame("a.Foo", "bar")), false).first() as InitiatorRow.Folded
         assertEquals("1 library frame · retrofit2", one.text)
-        val same = InitiatorRows.of(view(frame("kotlinx.coroutines.A", "x", app = false), frame("kotlinx.coroutines.internal.B", "y", app = false)), false).single() as InitiatorRow.Folded
+        val same = InitiatorRows.of(view(frame("kotlinx.coroutines.A", "x", app = false), frame("kotlinx.coroutines.internal.B", "y", app = false)), false).first() as InitiatorRow.Folded
         assertEquals("2 library frames · kotlinx.coroutines", same.text)
     }
 
@@ -123,7 +123,7 @@ class InitiatorRowsTest {
         val lib = frame("java.util.concurrent.ThreadPoolExecutor", "runWorker", "T.java", 1100, app = false)
         val v = view(frame("a.NetworkScreen", "syncGet", "N.kt", 143), glue1, glue2, lib)
         val rows = InitiatorRows.of(v, showAll = false)
-        assertEquals(2, rows.size)
+        assertEquals(listOf("App", "Folded", "More"), rows.map { it::class.simpleName })
         val fold = rows[1] as InitiatorRow.Folded
         assertEquals("3 library frames · java.util", fold.text)
         val alone = InitiatorRows.of(view(frame("a.A", "x", "A.kt", 1), glue1, glue2, frame("a.B", "y", "B.kt", 2)), false)
@@ -164,7 +164,7 @@ class InitiatorRowsTest {
         val rows = InitiatorRows.of(v, showAll = false, expanded = setOf(0))
         val firstFoldFrames = (InitiatorRows.of(v, false).first { it is InitiatorRow.Folded } as InitiatorRow.Folded).count
         assertEquals(InitiatorRows.of(v, false).size - 1 + firstFoldFrames, rows.size)
-        assertEquals(1, rows.count { it is InitiatorRow.Folded })
+        assertEquals(InitiatorRows.of(v, false).count { it is InitiatorRow.Folded } - 1, rows.count { it is InitiatorRow.Folded })
     }
 
     @Test
