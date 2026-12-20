@@ -66,6 +66,28 @@ class LayoutControllerTest {
         assertEquals(shown.tree!!.initiallyExpanded, shown.expanded)
     }
 
+    /** 079 US6: no capture is made of a paused app (no "Capture failed"); when it is opened the view reads it again. */
+    @Test
+    fun `a paused app is not captured, says paused, and is read again when it resumes`() = runBlocking<Unit> {
+        session.start()
+        await { it.app == "com.example.shop" }
+        layout.setActive(true)
+        await { it.tree != null }
+        withTimeout(5_000) { context.watching.first { it } }
+        val before = daemon.ops.layoutRequests.size
+        daemon.ops.appEventFlow.emit(io.yamsergey.dta.protocol.ops.AppConnectionEvent("emulator-5554", "com.example.shop", "paused", "frozen by Android in the background"))
+        val paused = await { it.paused }
+        assertNull(paused.error)
+        assertTrue(paused.reason.first.contains("paused by Android in the background"), paused.reason.first)
+        layout.refresh("by hand")
+        kotlinx.coroutines.delay(300)
+        assertEquals(before, daemon.ops.layoutRequests.size, "nothing is captured while paused")
+        assertNull(layout.state.value.error)
+        daemon.ops.appEventFlow.emit(io.yamsergey.dta.protocol.ops.AppConnectionEvent("emulator-5554", "com.example.shop", "resumed"))
+        await { !it.paused && it.error == null }
+        withTimeout(5_000) { while (daemon.ops.layoutRequests.size == before) kotlinx.coroutines.delay(20) }
+    }
+
     @Test
     fun `a refresh keeps the selected node where it moved, and says when it is gone`() = runBlocking<Unit> {
         daemon.ops.capture = screen(button(2, "Pay"))

@@ -328,6 +328,21 @@ class RuntimePanelRenderTest : BasePlatformTestCase() {
         assertTrue(p.bodyShown)
     }
 
+    /** 079 US6: a paused app is the paused empty state with the mascot, not an error, and the tab comes back when it is opened. */
+    fun `test a paused app is one empty state with the mascot and the network line`() {
+        val p = panel()
+        val paused = io.yamsergey.dta.present.context.ContextState(connection = io.yamsergey.dta.present.context.Connection.PAUSED, app = "com.example.shop")
+        p.showUnavailable(io.yamsergey.dta.studio.ui.Unavailable.reason(paused, "running app to read", comes = "objects"), io.yamsergey.dta.studio.ui.Unavailable.hint(paused))
+        assertEquals("The app is paused by Android in the background. Its objects come back when you open the app.", p.unavailableState.text)
+        assertEquals("Network history stays readable meanwhile.", p.unavailableState.hint)
+        assertTrue(p.unavailableState.mascotShown)
+        assertFalse(p.bodyShown)
+        p.showUnavailable("No running app to read: this app has no DTA.", null)
+        assertFalse("no mascot for no DTA", p.unavailableState.mascotShown)
+        p.showUnavailable(null)
+        assertTrue(p.bodyShown)
+    }
+
     fun `test activities are rows with their fragments, mono, under one statement`() {
         val p = panel()
         size(p, 900, 640)

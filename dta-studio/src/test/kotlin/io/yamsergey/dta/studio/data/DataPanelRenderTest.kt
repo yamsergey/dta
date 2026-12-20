@@ -196,6 +196,18 @@ class DataPanelRenderTest : BasePlatformTestCase() {
         assertTrue(p.bodyShown)
     }
 
+    fun `test a paused app is one empty state with the mascot and the network line`() {
+        val p = panel()
+        val paused = io.yamsergey.dta.present.context.ContextState(connection = io.yamsergey.dta.present.context.Connection.PAUSED, app = "com.example.shop")
+        p.showUnavailable(io.yamsergey.dta.studio.ui.Unavailable.reason(paused, "stores to read", comes = "data"), io.yamsergey.dta.studio.ui.Unavailable.hint(paused))
+        assertEquals("The app is paused by Android in the background. Its data come back when you open the app.", p.unavailableState.text)
+        assertEquals("Network history stays readable meanwhile.", p.unavailableState.hint)
+        assertTrue(p.unavailableState.mascotShown)
+        assertFalse(p.bodyShown)
+        p.showUnavailable(null)
+        assertTrue(p.bodyShown)
+    }
+
     fun `test a table is saved as csv from the rows the grid shows`() {
         val p = panel()
         size(p, 900, 640)
