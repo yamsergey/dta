@@ -38,7 +38,7 @@ class ContextBar(private val controller: ContextController) : JPanel(FlowLayout(
         add(connection)
         devices.renderer = textRenderer<String>("No device") { it }
         // 079: an app Android paused stays listed, with `paused` at its right.
-        apps.renderer = textRenderer<String>("No app") { pkg -> marks(pkg)?.let { "$pkg   $it" } ?: pkg }
+        apps.renderer = AppComboRenderer { pkg -> marks(pkg) }
         devices.addPopupMenuListener(onOpen { controller.refreshDevices() })
         apps.addPopupMenuListener(onOpen { controller.refreshApps() })
         devices.addItemListener { e -> if (!updating && e.stateChange == ItemEvent.SELECTED) controller.chooseDevice((e.item as String).substringBefore(' ')) }
