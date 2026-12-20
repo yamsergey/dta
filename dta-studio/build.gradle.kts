@@ -215,6 +215,11 @@ val verifyDaemonBundle = tasks.register<VerifyDaemonBundle>("verifyDaemonBundle"
 tasks.named("buildPlugin") { finalizedBy(verifyDaemonBundle) }
 tasks.named("check") { dependsOn(verifyDaemonBundle) }
 
+// Feature 079: the pure views and the Swing views read the same canned answers of the fixture apps.
+tasks.processTestResources {
+    from(rootProject.file("dta-present/src/test/resources/canned/079")) { into("canned/079") }
+}
+
 tasks.test {
     // D-179: a test that resolves the default DTA home never reaches the developer's real one.
     systemProperty("dta.home", layout.buildDirectory.dir("test-dta-home").get().asFile.path)
