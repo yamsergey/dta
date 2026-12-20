@@ -31,6 +31,8 @@ class SidekickConnectionManager(
     private val clock: () -> Long = System::currentTimeMillis,
     /** D-069: where a new connect error is said (the daemon's log). */
     private val log: (String) -> Unit = { System.err.println(it) },
+    /** 079: whether Android froze the app's process; asked before a broken link is said `lost` (a freeze breaks it too). */
+    private val frozen: suspend (ConnectionKey) -> Boolean = { false },
 ) {
     private class Entry(val connection: AppConnection, val port: Int)
     /** A failed dial: when, why, how many in a row ([streak]) and on which socket of the app. */
@@ -54,6 +56,10 @@ class SidekickConnectionManager(
         entries[key]?.let { entry ->
             if (probe(entry.connection)) return entry.connection
             teardown(key, entry)
+            if (runCatching { frozen(key) }.getOrDefault(false)) {
+                change(key, "paused", PAUSED_REASON)
+                throw io.yamsergey.dta.daemon.adb.AppPausedException(key.packageName)
+            }
             change(key, "lost", "the app's sidekick stopped answering on its channel")
         }
 
@@ -85,7 +91,12 @@ class SidekickConnectionManager(
             failures.remove(key)
             lastErrors.remove(key)
             // 079: the first dial after a pause is the same process coming back, not a new app.
-            change(key, if (states[key] == "paused") "resumed" else "connected", null)
+            // The watcher already said `resumed` when it saw the thaw (before the dial): then nothing more is said.
+            when (states[key]) {
+                "paused" -> change(key, "resumed", null)
+                "resumed" -> Unit
+                else -> change(key, "connected", null)
+            }
             connection
         } catch (e: Exception) {
             // No half-open state: a failed dial never leaves its forward behind.
@@ -111,7 +122,8 @@ class SidekickConnectionManager(
         val entry = entries[key] ?: return null
         if (probe(entry.connection)) return entry.connection
         teardown(key, entry)
-        change(key, "lost", "the app's sidekick stopped answering on its channel")
+        if (runCatching { frozen(key) }.getOrDefault(false)) change(key, "paused", PAUSED_REASON)
+        else change(key, "lost", "the app's sidekick stopped answering on its channel")
         null
     }
 
@@ -140,18 +152,20 @@ class SidekickConnectionManager(
      * 079: Android froze the app's process. Its link is released quietly; the run, the captures and the selections stay,
      * and the apps that watch are told `paused` once. It is not dialled until it thaws ([connect] then says `resumed`).
      */
-    suspend fun paused(key: ConnectionKey) = lockFor(key).withLock {
+    suspend fun paused(key: ConnectionKey, announce: Boolean = true) = lockFor(key).withLock {
         entries.remove(key)?.let { entry ->
             runCatching { entry.connection.close() }
             runCatching { forwardOps.remove(key.serial, entry.port) }
         }
         failures.remove(key)
         lastErrors.remove(key)
-        change(key, "paused", "frozen by Android in the background")
+        if (announce) change(key, "paused", PAUSED_REASON) else states[key] = "paused"
     }
 
-    /** Apps paused now, for a watcher that comes after they were frozen. */
-    fun pausedKeys(): List<ConnectionKey> = states.filterValues { it == "paused" }.keys.toList()
+    /** 079: the app thawed: said at once, before it is dialled again (the dial then says nothing more). */
+    suspend fun resumed(key: ConnectionKey) = lockFor(key).withLock {
+        if (states[key] == "paused") change(key, "resumed", null)
+    }
 
     /** D-069: why the last connect to [key] failed; null once connected, or never tried. */
     fun lastError(key: ConnectionKey): String? = lastErrors[key]
@@ -196,6 +210,7 @@ class SidekickConnectionManager(
 
     private companion object {
         const val MAX_BACKOFF_MS = 60_000L
+        const val PAUSED_REASON = "frozen by Android in the background"
     }
 
     private fun lockFor(key: ConnectionKey): Mutex = locks.computeIfAbsent(key) { Mutex() }
