@@ -93,12 +93,14 @@ object InitiatorRows {
             val lambda = rest.isNotEmpty() && anonymous || lambdaMethod
             return if (lambda && fn != "invoke") "$fn { }" else fn
         }
-        if (!anonymous) return "$outer.$base" + if (lambdaMethod) " { }" else ""
+        // A nested class reads by its innermost named class (`Connection$StateManager` is `StateManager`).
+        val cls = rest.takeWhile { it.isNotEmpty() && it[0].isUpperCase() && !isNumber(it) }.lastOrNull() ?: outer
+        if (!anonymous) return "$cls.$base" + if (lambdaMethod) " { }" else ""
         val enclosing = rest.firstOrNull { it.isNotEmpty() && it[0].isLowerCase() && !it.startsWith("lambda-") }
         val sam = f.method in SAM
         return when {
-            enclosing != null -> if (sam) "$outer.$enclosing { }" else "$outer.$enclosing.$base"
-            else -> if (sam) "$outer { }" else "$outer.$base"
+            enclosing != null -> if (sam) "$cls.$enclosing { }" else "$cls.$enclosing.$base"
+            else -> if (sam) "$cls { }" else "$cls.$base"
         }
     }
 
