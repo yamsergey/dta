@@ -1,0 +1,1 @@
+{"selection":{"device":"emulator-5554","deviceRule":"named","app":"io.yamsergey.dta.fixture.plain","appRule":"named"},"result":{"stores":[],"roots":[{"name":"data","path":"/data/user/0/io.yamsergey.dta.fixture.plain"},{"name":"external","path":"/storage/emulated/0/Android/data/io.yamsergey.dta.fixture.plain"}]}}
