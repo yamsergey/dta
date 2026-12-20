@@ -144,7 +144,7 @@ class RuntimePanelRenderTest : BasePlatformTestCase() {
         select(p, "CartViewModel")
         assertEquals("All properties of CartViewModel", p.valueView.header)
         render(p, "runtime-viewmodel-whole")
-        assertEquals("{2} {\"items\":2,\"coupon\":null}", p.propsTable.getValueAt(0, 2))
+        assertEquals("{2} items 2 · coupon null", p.propsTable.getValueAt(0, 2))
         assertFalse(p.propsTable.model.isCellEditable(0, 2))
         assertTrue(p.propsTable.model.isCellEditable(1, 2))
         p.propsTable.setRowSelectionInterval(0, 0)

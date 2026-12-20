@@ -16,8 +16,8 @@ class PropertyRows(private val vm: ViewModelInfo) {
         val label: String, val kind: String, val value: String, val editable: Boolean, val saved: Boolean, val path: String, val note: String?,
         val type: String = "", val json: JsonElement = Json.parseToJsonElement(value),
     ) {
-        /** Feature 033: a reference (repository, client) reads as an arrow to its class. */
-        val preview: String get() = if (kind == "reference") "→ " + type else preview(json)
+        /** Feature 033: a reference (repository, client) reads as an arrow to its class; any other value as its one-line summary (079). */
+        val preview: String get() = if (kind == "reference") "→ " + type else ValueSummary.of(json)
     }
 
     val rows: List<Row> = vm.properties.map { Row(it.path, it.kind, (it.value ?: JsonNull).toString(), it.editable, false, it.path, it.note, it.type, it.value ?: JsonNull) } +
@@ -44,12 +44,27 @@ class PropertyRows(private val vm: ViewModelInfo) {
     /** What row [i] shows: the value, with every page read on merged in. */
     fun json(i: Int): JsonElement = paged(i)?.value ?: rows[i].json
 
-    /** Row [i]'s value in one line for the table; the size of a cut list is the app's real one. */
-    fun preview(i: Int): String {
-        val real = paged(i)?.rootSize ?: return rows[i].preview
-        // One count, the app's true size; then what is read (a map's own "{n}" is not a second count).
-        return "[$real] " + json(i).toString().let { if (it.length > PREVIEW_LIMIT) it.take(PREVIEW_LIMIT - 1) + "…" else it }
+    /** Row [i]'s value in one line, whole: [summary] with all the room there is. */
+    fun preview(i: Int): String = summary(i, Int.MAX_VALUE) { it.length }
+
+    /**
+     * Feature 079 (D1): row [i]'s value in one line for a table cell of [room] ([measure] counts it): the object's fields in
+     * order, collections by count (the app's real size of a cut list), cut with "…". A reference reads as an arrow to its class.
+     */
+    fun summary(i: Int, room: Int, measure: (String) -> Int): String {
+        val r = rows[i]
+        if (r.kind == "reference") return ValueSummary.cut("→ " + r.type, room, measure)
+        return ValueSummary.of(json(i), room, measure, paged(i)?.rootSize)
     }
+
+    /** The cell's tooltip: the value indented, its first [TOOLTIP_LINES] lines, then how many more are shown below. */
+    fun tooltip(i: Int): String {
+        val lines = pretty(i).lines()
+        return if (lines.size <= TOOLTIP_LINES) lines.joinToString("\n") else (lines.take(TOOLTIP_LINES) + "… ${lines.size - TOOLTIP_LINES} more lines — shown below").joinToString("\n")
+    }
+
+    /** Whether row [i] is a scalar short enough to edit in its cell; anything else is edited in the viewer below (031). */
+    fun inlineEditable(i: Int): Boolean = rows[i].let { it.editable && !structured(i) && it.value.length <= INLINE_LIMIT }
 
     /** Row [i]'s value indented, as the viewer shows it. */
     fun pretty(i: Int): String = PRETTY.encodeToString(JsonElement.serializer(), json(i))
@@ -85,14 +100,8 @@ class PropertyRows(private val vm: ViewModelInfo) {
     }
 
     companion object {
-        const val PREVIEW_LIMIT = 80
+        const val TOOLTIP_LINES = 40
+        private const val INLINE_LIMIT = 80
         private val PRETTY = Json { prettyPrint = true; prettyPrintIndent = "  " }
-
-        /** A value in one short line: objects and arrays prefixed with their size, cut with … at [PREVIEW_LIMIT]. */
-        fun preview(value: JsonElement): String {
-            val size = when (value) { is JsonObject -> "{${value.size}} "; is JsonArray -> "[${value.size}] "; else -> "" }
-            val text = size + value.toString()
-            return if (text.length <= PREVIEW_LIMIT) text else text.take(PREVIEW_LIMIT - 1) + "…"
-        }
     }
 }
