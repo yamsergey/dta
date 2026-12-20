@@ -44,6 +44,22 @@ class DtaDaemonOpsTest {
         assertEquals(listOf("com.example.shop" to true, "com.example.news" to false), apps.apps.map { it.packageName to it.foreground })
     }
 
+    /** 079 US6: a frozen app stays in the list, as paused; the others are running. Every fixture app. */
+    @Test
+    fun `apps lists an app Android froze with state paused, the others running`() {
+        for (pkg in FIXTURE_PACKAGES) {
+            val table = unix + "\n0000000000000000: 00000002 00000000 00010000 0001 01 12400 @dta_sidekick_$pkg"
+            val adb: (List<String>) -> AdbExec.Result = { args ->
+                if (args.any { "/proc/net/unix" in it }) AdbExec.Result(0, table + "\n${io.yamsergey.dta.daemon.discovery.SidekickDiscovery.FROZEN_MARK}\n777 $pkg \n", "") else fake(args)
+            }
+            val apps = daemon(adb).apps("emulator-5554")
+            assertEquals(
+                listOf("com.example.shop" to "running", "com.example.news" to "running", pkg to "paused"),
+                apps.apps.map { it.packageName to it.state }, pkg,
+            )
+        }
+    }
+
     @Test
     fun `adb unavailable is reported, not thrown at construction`() {
         val d = DtaDaemon.withoutAdb("adb not found — set ANDROID_HOME", Files.createTempDirectory("dta").toFile())

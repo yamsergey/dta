@@ -43,8 +43,10 @@ class HostIndexStoppedTest {
             responseBody = BodyInfo(BodyPart.RESPONSE, text.length.toLong(), completeness = Completeness.COMPLETE, contentType = "application/json", preview = text)))
     }
 
+    private var paused = false
     private var now = 7_000L
     private fun host(store: HostStore) = HostIndex(store, DeviceIdentity("dev1"), "io.example", clock = { now }) {
+        if (paused) throw io.yamsergey.dta.daemon.adb.AppPausedException("io.example")
         if (!running) throw AppNotRunningException("io.example is not running on dev1 — launch it first")
         app
     }
@@ -59,6 +61,26 @@ class HostIndexStoppedTest {
         host.list(NetworkQuery())
         running = false
         return store to host
+    }
+
+    /** 079 US6, FR-008: a paused app answers from the copy as a stopped one does, but its run did not end. */
+    @Test
+    fun `a list and a search with the app paused answer from the copy and the run is not ended`() = runBlocking<Unit> {
+        val (_, host) = stopped()
+        running = true
+        paused = true
+        val page = host.list(NetworkQuery())
+        assertEquals(listOf("r2:2", "r2:1"), page.entries.map { it.id })
+        assertEquals("r2", page.scope!!.run!!.runId)
+        assertEquals(null, page.scope!!.run!!.ended, "paused is not ended")
+        assertEquals(null, page.scope!!.run!!.endedMs)
+        val found = host.search(NetworkQuery(q = "token"))
+        assertEquals(listOf("r2:1"), found.entries.map { it.id })
+        assertEquals(null, found.scope!!.run!!.ended)
+        // The frozen app is gone later: now the run ends.
+        paused = false; running = false
+        host.appEnded(9_000)
+        assertEquals(RunEnd.PROCESS_ENDED, host.list(NetworkQuery()).scope!!.run!!.ended)
     }
 
     @Test

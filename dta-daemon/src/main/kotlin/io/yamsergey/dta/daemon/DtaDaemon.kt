@@ -256,11 +256,20 @@ class DtaDaemon(
     /** D-074: each app's sidekick socket as the watcher last saw it (its inode). */
     private val sidekickSockets = java.util.concurrent.ConcurrentHashMap<ConnectionKey, String>()
 
+    /** 079: the apps Android froze, as the watcher's last look saw them. */
+    private val pausedApps = java.util.concurrent.ConcurrentHashMap.newKeySet<ConnectionKey>()
+
     /** Keeps watched apps connected and says when that changes (feature 009, FR-017). */
     private val watcher = io.yamsergey.dta.daemon.connection.AppConnectionWatcher(
         instances = { serial ->
-            discovery.listInstances(serial).map { i -> ConnectionKey(i.serial, i.packageName).also { k -> i.socket?.let { s -> sidekickSockets[k] = s } } }
+            discovery.listInstances(serial).map { i ->
+                ConnectionKey(i.serial, i.packageName).also { k ->
+                    i.socket?.let { s -> sidekickSockets[k] = s }
+                    if (i.paused) pausedApps += k else pausedApps -= k
+                }
+            }
         },
+        isPaused = { it in pausedApps },
         manager = connections,
         socketOf = { sidekickSockets[it] },
         foreground = { foregroundDetector.foregroundPackage(it) },
@@ -1015,8 +1024,11 @@ class DtaDaemon(
     /** Apps on [serial] with a running sidekick, and the foreground app. */
     fun apps(serial: String): AppList {
         val foreground = foregroundDetector.foregroundPackage(serial)
-        val withDta = discovery.listInstances().filter { it.serial == serial }.map { it.packageName }.distinct()
-        return AppList(serial, foreground, withDta.map { AppInfo(it, it == foreground, connections.lastError(ConnectionKey(serial, it))) })
+        val withDta = discovery.listInstances().filter { it.serial == serial }.distinctBy { it.packageName }
+        // 079: an app Android froze stays listed, as paused (it is not gone, and it is not running).
+        return AppList(serial, foreground, withDta.map { i ->
+            AppInfo(i.packageName, i.packageName == foreground, connections.lastError(ConnectionKey(serial, i.packageName)), if (i.paused) AppInfo.PAUSED else AppInfo.RUNNING)
+        })
     }
 
     fun foregroundPackage(serial: String): String? = foregroundDetector.foregroundPackage(serial)

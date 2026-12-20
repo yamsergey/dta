@@ -62,6 +62,20 @@ class AppsWatchTest {
         assertTrue(Catalog.agentTools.none { it.name == "apps.watch" })
     }
 
+    /** 079 US6-AS4: a watcher gets paused, then resumed, as they are; nothing turns them into ended. */
+    @Test
+    fun `paused and resumed reach the watcher as they are`() = runBlocking<Unit> {
+        val client = connect()
+        val received = async { withTimeout(5_000) { client.appEvents(buildJsonObject { put("device", "emulator-5554") }).take(3).toList() } }
+        delay(300)
+        fake.appEventFlow.emit(event("emulator-5554", "com.example.shop", "paused", "frozen by Android in the background"))
+        fake.appEventFlow.emit(event("emulator-5554", "com.example.shop", "resumed"))
+        assertEquals(
+            listOf(event("emulator-5554", "com.example.shop", "paused", "frozen by Android in the background"), event("emulator-5554", "com.example.shop", "resumed")),
+            received.await().drop(1).map(::decode),
+        )
+    }
+
     @Test
     fun `first the current apps list, then only the watched device's events`() = runBlocking<Unit> {
         val client = connect()

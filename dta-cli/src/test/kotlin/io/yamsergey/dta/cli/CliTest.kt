@@ -339,6 +339,61 @@ class CliTest {
         assertEquals(ExitCodes.NOT_AVAILABLE, exit.get())
     }
 
+    /** 079 US6, per fixture app: a paused app is listed with its state, a running one stays as it was. */
+    @Test
+    fun `apps lists a paused app as paused, in every fixture, and --json carries the state`() {
+        for (pkg in io.yamsergey.dta.testing.FIXTURE_PACKAGES) {
+            outBytes.reset()
+            daemon.ops.appInfos = listOf(
+                io.yamsergey.dta.protocol.ops.AppInfo("com.example.shop", true),
+                io.yamsergey.dta.protocol.ops.AppInfo(pkg, false, state = "paused"),
+            )
+            assertEquals(0, dta("apps"), stderr)
+            val lines = stdout.lines().filter { it.isNotBlank() }
+            assertEquals("com.example.shop  foreground", lines[0], pkg)
+            assertEquals("$pkg  paused by Android in the background — open it to resume", lines[1], pkg)
+            outBytes.reset()
+            assertEquals(0, dta("--json", "apps"), stderr)
+            val apps = DtaJson.parseToJsonElement(stdout.trim()).jsonObject["result"]!!.jsonObject["apps"]!!.jsonArray
+            assertEquals(listOf("running", "paused"), apps.map { it.jsonObject["state"]!!.jsonPrimitive.content }, pkg)
+        }
+    }
+
+    @Test
+    fun `apps watch says paused and resumed, the snapshot lists a paused app`() {
+        daemon.ops.appInfos = listOf(
+            io.yamsergey.dta.protocol.ops.AppInfo("com.example.shop", true),
+            io.yamsergey.dta.protocol.ops.AppInfo("com.example.news", false, state = "paused"),
+        )
+        val watch = kotlin.concurrent.thread { dta("-d", "emulator-5554", "apps", "watch") }
+        waitFor { "Watching app connections" in stderr }
+        daemon.ops.appEventFlow.tryEmit(io.yamsergey.dta.protocol.ops.AppConnectionEvent("emulator-5554", "com.example.shop", "paused", "frozen by Android in the background"))
+        daemon.ops.appEventFlow.tryEmit(io.yamsergey.dta.protocol.ops.AppConnectionEvent("emulator-5554", "com.example.shop", "resumed"))
+        waitFor { "resumed" in stdout }
+        daemon.close()
+        watch.join(5_000)
+        val lines = stdout.lines().filter { it.isNotBlank() }
+        assertTrue(lines[0].endsWith("emulator-5554  com.example.shop  running (foreground)"), lines[0])
+        assertTrue(lines[1].endsWith("emulator-5554  com.example.news  paused: frozen by Android in the background"), lines[1])
+        assertTrue(lines[2].endsWith("emulator-5554  com.example.shop  paused: frozen by Android in the background"), lines[2])
+        assertTrue(lines[3].endsWith("emulator-5554  com.example.shop  resumed"), lines[3])
+    }
+
+    /** 079 FR-008: a live command on a paused app prints the paused sentence, with no "built with DTA" and the not-available exit. */
+    @Test
+    fun `a live command on a paused app prints the paused text, in every fixture`() {
+        for (pkg in io.yamsergey.dta.testing.FIXTURE_PACKAGES) {
+            outBytes.reset(); errBytes.reset()
+            daemon.ops.layoutFailure = io.yamsergey.dta.daemon.adb.AppPausedException(pkg)
+            assertEquals(ExitCodes.NOT_AVAILABLE, dta("-a", pkg, "layout"), pkg)
+            assertTrue(
+                "$pkg is paused by Android in the background (cached). It resumes when the app is opened; network history is still answered from the copy." in stderr,
+                "$pkg: $stderr",
+            )
+            assertFalse("built with DTA" in stderr, stderr)
+        }
+    }
+
     @Test
     fun `apps watch json prints each event as one JSON line`() {
         val watch = kotlin.concurrent.thread { dta("--json", "apps", "watch") }

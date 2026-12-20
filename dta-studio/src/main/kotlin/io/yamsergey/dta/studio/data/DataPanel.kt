@@ -247,9 +247,12 @@ class DataPanel(
     }
 
     /** Rule 4 and 5: the tab has nothing to read (no DTA in the app): one phrase in place of everything; null brings the tab back. */
-    fun showUnavailable(reason: String?) {
+    fun showUnavailable(reason: String?, hint: String? = null) {
         val bodyShownBefore = !unavailable
         unavailable = reason != null
+        // 079: an app Android paused is the mascot with a second line (network history stays readable); no DTA is the one phrase.
+        unavailableState.mascot = reason != null && hint != null
+        unavailableState.hint = if (reason != null) hint.orEmpty() else ""
         unavailableState.text = reason.orEmpty()
         outer.show(shell, if (reason != null) "unavailable" else "body")
         // The strip was not updated while hidden: it would come back with the last card's actions.

@@ -11,7 +11,8 @@ package io.yamsergey.dta.present.layout
 class RefreshPolicy {
     enum class Mode { AUTO, MANUAL }
 
-    enum class Signal { WAITING, WATCHING, UNSUPPORTED, RECONNECTING, NO_DTA }
+    /** [PAUSED] (079): Android froze the app in the background; nothing is captured until it is opened again. */
+    enum class Signal { WAITING, WATCHING, UNSUPPORTED, RECONNECTING, NO_DTA, PAUSED }
 
     /** D-283: choosing Auto starts a new run: the slow back-off begins again at [MIN_GAP_MS], whatever slow captures came by hand. */
     var mode = Mode.MANUAL
@@ -122,7 +123,7 @@ class RefreshPolicy {
 
     /** When to capture next (epoch ms), or null when nothing is due. */
     fun due(now: Long): Long? {
-        if (mode != Mode.AUTO || !shown || inFlight || inFront != null) return null
+        if (mode != Mode.AUTO || !shown || inFlight || inFront != null || signal == Signal.PAUSED) return null
         if (retryDue) return failedAt + gapMs
         val first = firstChange ?: return null
         val last = lastChange ?: return null
@@ -141,6 +142,10 @@ class RefreshPolicy {
             else -> null
         }
         val changedSince = firstChange?.let { f -> capturedAt?.let { c -> "The screen changed ${((f - c) / 1000).coerceAtLeast(0)} s after this capture (${reasons.joinToString(", ")})." } }
+        if (signal == Signal.PAUSED) {
+            return (if (mode == Mode.AUTO) "Auto is stopped while the app is paused by Android in the background; it follows the app again when you open it."
+            else "The app is paused by Android in the background; Refresh works again when you open it.") to true
+        }
         return when (mode) {
             Mode.MANUAL -> if (changedSince != null) "$changedSince Refresh to see it. Manual, because each capture briefly runs on the app's main thread." to true
             else "Refresh by hand. $cost" to false

@@ -7,6 +7,13 @@ open class AppNotRunningException(message: String) : Exception(message)
 
 /** The app runs, but no DTA sidekick listens in it: it was built without DTA. */
 class AppWithoutDtaException(message: String) : AppNotRunningException(message)
+/**
+ * 079: Android froze the app's process (cached in the background): it keeps its socket and answers nothing. It is not gone:
+ * lists and searches are answered from the copy this computer holds, a live read says this at once.
+ */
+class AppPausedException(val app: String) : AppNotRunningException(
+    "$app is paused by Android in the background (cached). It resumes when the app is opened; network history is still answered from the copy.",
+)
 class DeviceGoneException(message: String) : Exception(message)
 class AdbCommandException(message: String) : Exception(message)
 
@@ -33,9 +40,7 @@ class PortForwards(
             val seen = DeviceScan.of(scan.stdout)
             // Android froze the cached app: its socket stays and nothing answers, so a dial only times out.
             if ("@$socketName" in seen.unix && key.packageName in seen.frozen) {
-                throw AppNotRunningException(
-                    "${key.packageName} on ${key.serial} was frozen by Android (it is cached in the background) — open it again",
-                )
+                throw AppPausedException(key.packageName)
             }
             return "@$socketName" in seen.unix
         }
