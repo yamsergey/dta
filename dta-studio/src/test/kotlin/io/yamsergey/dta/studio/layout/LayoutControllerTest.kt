@@ -76,7 +76,7 @@ class LayoutControllerTest {
         withTimeout(5_000) { context.watching.first { it } }
         val before = daemon.ops.layoutRequests.size
         daemon.ops.appEventFlow.emit(io.yamsergey.dta.protocol.ops.AppConnectionEvent("emulator-5554", "com.example.shop", "paused", "frozen by Android in the background"))
-        val paused = await { it.paused }
+        val paused = await { it.paused && it.reason.first.contains("paused by Android") }
         assertNull(paused.error)
         assertTrue(paused.reason.first.contains("paused by Android in the background"), paused.reason.first)
         layout.refresh("by hand")

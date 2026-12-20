@@ -237,10 +237,11 @@ class DtaToolWindowFactory : ToolWindowFactory, DumbAware {
                     banner.show(state.banner)
                     daemonPanel.refresh(state)
                     // Feature 075: an app without DTA has no stores and no runtime to read: one empty state each.
-                    val noRuntime = io.yamsergey.dta.studio.ui.Unavailable.reason(state, "running app to read")
-                    val noStores = io.yamsergey.dta.studio.ui.Unavailable.reason(state, "stores to read")
-                    runtimePanel.showUnavailable(noRuntime)
-                    dataPanel.showUnavailable(noStores)
+                    val noRuntime = io.yamsergey.dta.studio.ui.Unavailable.reason(state, "running app to read", comes = "objects")
+                    val noStores = io.yamsergey.dta.studio.ui.Unavailable.reason(state, "stores to read", comes = "data")
+                    val hint = io.yamsergey.dta.studio.ui.Unavailable.hint(state)
+                    runtimePanel.showUnavailable(noRuntime, hint)
+                    dataPanel.showUnavailable(noStores, hint)
                     runtimeTab.refresh(available = noRuntime == null)
                     dataTab.refresh(available = noStores == null)
                     when (tabs.selectedComponent) {

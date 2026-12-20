@@ -108,6 +108,12 @@ class LayoutPanel(
         openSource = { source, anchor, onMissing -> navigator.open(source, last.app, anchor, onMissing) },
     )
     private val splitter = JBSplitter(false, 0.45f)
+    /** 079: an app Android paused is this one empty state (the mascot, what comes back) in place of the view. */
+    internal val pausedState = io.yamsergey.dta.studio.ui.EmptyState(io.yamsergey.dta.present.context.PausedTexts.title("screen and views"), mascot = true).apply { hint = io.yamsergey.dta.present.context.PausedTexts.hint }
+    private val cards = java.awt.CardLayout()
+    private val shell = JPanel(cards)
+    internal var pausedShown = false
+        private set
     /** Feature 014: the picture beside the tree, between the tree and the detail. */
     private val screen = io.yamsergey.dta.studio.layout.ScreenPane(controller)
     private val screenToggle = JBCheckBox("Screen", true)
@@ -158,7 +164,9 @@ class LayoutPanel(
         inner.firstComponent = screenPanel
         inner.secondComponent = detail
         splitter.secondComponent = inner
-        add(splitter, BorderLayout.CENTER)
+        shell.add(splitter, "body")
+        shell.add(pausedState, "paused")
+        add(shell, BorderLayout.CENTER)
         addComponentListener(object : ComponentAdapter() {
             override fun componentResized(e: ComponentEvent?) { splitter.orientation = width < JBUI.scale(900) }
         })
@@ -211,9 +219,10 @@ class LayoutPanel(
         controller.setExpanded(node.path, expanded)
     }
 
-    private fun show(s: LayoutViewState) {
+    internal fun show(s: LayoutViewState) {
         val previous = last
         last = s
+        if (s.paused != pausedShown) { pausedShown = s.paused; cards.show(shell, if (s.paused) "paused" else "body") }
         updating = true
         try {
             if (s.tree !== previous.tree || s.search != previous.search || s.hideNonMatching != previous.hideNonMatching || nodes.isEmpty()) rebuild(s)
@@ -246,6 +255,7 @@ class LayoutPanel(
             status.show(when {
                 s.device == null -> "Choose a device to see its screen."
                 s.loading && s.tree == null -> "Capturing the screen…"
+                s.paused -> ""
                 s.error != null -> "Capture failed: ${s.error}"
                 s.loading -> "Refreshing…"
                 else -> ""
