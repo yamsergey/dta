@@ -302,7 +302,7 @@ class AppConnectionEventsTest {
     }
 
     @Test
-    fun `a paused key is never dialled, also when it was frozen from the first look`() = runBlocking {
+    fun `a paused key is never dialled, and one frozen from the first look is not announced again (the snapshot says it)`() = runBlocking {
         val dials = java.util.concurrent.atomic.AtomicInteger()
         val manager = SidekickConnectionManager(
             forwardOps = ForwardOps(forward = { 40000 }, remove = { _, _ -> }),
@@ -310,20 +310,95 @@ class AppConnectionEventsTest {
             probe = { true },
             log = {},
         )
-        val watcher = AppConnectionWatcher(instances = { listOf(key) }, manager = manager, interval = 20.milliseconds, isPaused = { true })
-        val first = withTimeout(5.seconds) { watcher.events("emulator-5554").first { it.state == "paused" } }
-        kotlinx.coroutines.delay(200)
-        assertEquals("com.example.shop", first.app)
+        val frozen = java.util.concurrent.atomic.AtomicBoolean(true)
+        val watcher = AppConnectionWatcher(instances = { listOf(key) }, manager = manager, interval = 20.milliseconds, isPaused = { frozen.get() })
+        val seen = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val job = launch { watcher.events("emulator-5554").collect { seen += it.state } }
+        kotlinx.coroutines.delay(300)
+        assertEquals(emptyList(), seen.toList(), "frozen from the first look: no event, the list says it")
         assertEquals(0, dials.get(), "a frozen app is never dialled")
+        frozen.set(false)
+        withTimeout(5.seconds) { while ("resumed" !in seen) kotlinx.coroutines.delay(20) }
+        assertEquals(listOf("resumed"), seen.toList())
+        job.cancel()
+    }
+
+    /** D1: per transition only the app that changed is told, `paused` once on the freeze, `resumed` once on the thaw. */
+    @Test
+    fun `only the app that changed is told, others already paused say nothing`() = runBlocking {
+        val h = Harness()
+        val keys = io.yamsergey.dta.daemon.FIXTURE_PACKAGES.map { ConnectionKey("emulator-5554", it) }
+        val frozen = java.util.concurrent.ConcurrentHashMap.newKeySet<ConnectionKey>().apply { addAll(keys.drop(1)) }
+        val watcher = AppConnectionWatcher(instances = { keys }, manager = h.manager, interval = 20.milliseconds, isPaused = { it in frozen })
+        val seen = java.util.concurrent.CopyOnWriteArrayList<AppConnectionEvent>()
+        val job = launch { watcher.events("emulator-5554").collect { seen += it } }
+        kotlinx.coroutines.delay(300)
+        seen.clear()
+        frozen += keys[0]
+        withTimeout(5.seconds) { while (seen.none { it.state == "paused" }) kotlinx.coroutines.delay(20) }
+        kotlinx.coroutines.delay(200)
+        assertEquals(listOf(keys[0].packageName to "paused"), seen.map { it.app to it.state })
+        seen.clear()
+        frozen -= keys[0]
+        withTimeout(5.seconds) { while (seen.none { it.state == "resumed" }) kotlinx.coroutines.delay(20) }
+        kotlinx.coroutines.delay(200)
+        assertEquals(listOf(keys[0].packageName to "resumed"), seen.map { it.app to it.state })
+        job.cancel()
     }
 
     @Test
-    fun `a watcher that comes later is told the paused apps too`() = runBlocking {
+    fun `resumed is told before the foreground line of the same look`() = runBlocking {
+        val h = Harness()
+        val frozen = java.util.concurrent.atomic.AtomicBoolean(true)
+        val front = java.util.concurrent.atomic.AtomicReference<String?>("com.example.other")
+        val watcher = AppConnectionWatcher(instances = { listOf(key) }, manager = h.manager, interval = 20.milliseconds, isPaused = { frozen.get() }, foreground = { front.get() })
+        val seen = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val job = launch { watcher.events("emulator-5554").collect { seen += it.state } }
+        kotlinx.coroutines.delay(200)
+        frozen.set(false); front.set(key.packageName)
+        withTimeout(5.seconds) { while ("foreground" !in seen) kotlinx.coroutines.delay(20) }
+        job.cancel()
+        assertEquals(listOf("resumed", "foreground"), seen.toList().filter { it == "resumed" || it == "foreground" })
+    }
+
+    /** D1: a link that broke because Android froze the app is `paused`, never `lost` (the freeze is checked before saying lost). */
+    @Test
+    fun `a link broken by a freeze is paused, not lost`() = runBlocking {
+        val frozen = java.util.concurrent.atomic.AtomicBoolean(false)
+        val link = java.util.concurrent.atomic.AtomicReference<Link>()
+        val manager = SidekickConnectionManager(
+            forwardOps = ForwardOps(forward = { 40000 }, remove = { _, _ -> }),
+            connector = { k, _ -> Link(k.packageName).also { link.set(it) } },
+            probe = { c -> runCatching { c.request("ping", null, 1.seconds) }.isSuccess },
+            log = {},
+            frozen = { frozen.get() },
+        )
+        manager.connect(key)
+        val seen = mutableListOf<AppConnectionEvent>()
+        val collector = kotlinx.coroutines.GlobalScope.async(start = CoroutineStart.UNDISPATCHED) { manager.changes.collect { seen += it } }
+        frozen.set(true); link.get().answers = false
+        assertFailsWith<io.yamsergey.dta.daemon.adb.AppPausedException> { manager.connect(key) }
+        frozen.set(false)
+        manager.connect(key)
+        // and held() on a link that stops answering while frozen
+        frozen.set(true); link.get().answers = false
+        assertEquals(null, manager.held(key))
+        kotlinx.coroutines.delay(50)
+        collector.cancel()
+        assertEquals(listOf("paused", "resumed", "paused"), seen.map { it.state })
+    }
+
+    /** A later watcher gets the paused apps from the apps list it reads first, not as events. */
+    @Test
+    fun `a watcher that comes later is not replayed paused apps`() = runBlocking {
         val h = Harness()
         h.manager.connect(key)
         h.manager.paused(key)
         val watcher = AppConnectionWatcher({ emptyList() }, h.manager, interval = 10.seconds)
-        val first = withTimeout(2.seconds) { watcher.events("emulator-5554").take(1).toList() }
-        assertEquals(listOf("paused"), first.map { it.state })
+        val seen = mutableListOf<String>()
+        val job = launch { watcher.events("emulator-5554").collect { seen += it.state } }
+        kotlinx.coroutines.delay(200)
+        job.cancel()
+        assertEquals(emptyList(), seen)
     }
 }

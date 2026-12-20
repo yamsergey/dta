@@ -57,6 +57,23 @@ class DtaDaemonOpsTest {
                 listOf("com.example.shop" to "running", "com.example.news" to "running", pkg to "paused"),
                 apps.apps.map { it.packageName to it.state }, pkg,
             )
+            assertEquals(null, apps.apps.single { it.state == "paused" }.connectError, "$pkg: the state says it, no connect error")
+        }
+    }
+
+    /** 079 D2: a layout of a paused app fails at once with the paused text; it never falls back to the screen of whatever is in front. */
+    @Test
+    fun `layout of a paused app fails with the paused text, for every fixture`() {
+        for (pkg in FIXTURE_PACKAGES) {
+            val table = unix + "\n0000000000000000: 00000002 00000000 00010000 0001 01 12400 @dta_sidekick_$pkg"
+            val seen = mutableListOf<List<String>>()
+            val adb: (List<String>) -> AdbExec.Result = { args ->
+                seen += args
+                if (args.any { "/proc/net/unix" in it }) AdbExec.Result(0, table + "\n${io.yamsergey.dta.daemon.discovery.SidekickDiscovery.FROZEN_MARK}\n777 $pkg \n", "") else fake(args)
+            }
+            val e = assertFailsWith<io.yamsergey.dta.daemon.adb.AppPausedException> { runBlocking { daemon(adb).layout("emulator-5554", pkg) } }
+            assertEquals(pkg, e.app)
+            assertEquals(emptyList(), seen.filter { "uiautomator" in it || "dump" in it }, "$pkg: no fallback")
         }
     }
 
