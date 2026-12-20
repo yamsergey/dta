@@ -1,5 +1,6 @@
 package io.yamsergey.dta.daemon.server
 
+import io.yamsergey.dta.protocol.ops.AppInfo
 import io.yamsergey.dta.protocol.ops.AppList
 import io.yamsergey.dta.protocol.ops.AppRule
 import io.yamsergey.dta.protocol.ops.ClientErrorCodes
@@ -31,7 +32,9 @@ class Selector(
 
         val list = apps(serial)
         val foreground = list.foreground
-        if (foreground != null && list.apps.any { it.packageName == foreground }) {
+        // 079: a paused app is never the default: nothing of it can be read live (named, it still resolves; history answers from the copy).
+        val paused = list.apps.filter { it.state == AppInfo.PAUSED }.map { it.packageName }
+        if (foreground != null && foreground !in paused && list.apps.any { it.packageName == foreground }) {
             return Resolution(serial, foreground, SelectionStatement(serial, deviceRule, foreground, AppRule.FOREGROUND))
         }
         if (scope == Scope.APP_OR_FALLBACK) {
@@ -43,19 +46,22 @@ class Selector(
             return Resolution(serial, null, SelectionStatement(serial, deviceRule, note = note))
         }
         val withDta = list.apps.map { it.packageName }
+        val pausedNote = paused.filter { it != foreground }.joinToString(" ") { "$it is paused by Android in the background." }
         throw ClientException(
             ClientErrorCodes.NO_APP,
             buildString {
-                append(if (foreground == null) "No foreground app detected" else "The foreground app $foreground has no DTA inside")
+                append(if (foreground == null) "No foreground app detected" else if (foreground in paused) "The foreground app $foreground is paused by Android in the background" else "The foreground app $foreground has no DTA inside")
                 if (withDta.isEmpty()) {
                     append("; no running app on $serial has DTA. Build the app with DTA and start it.")
                 } else {
                     append("; name an app with DTA: ${withDta.joinToString(", ")}.")
                 }
+                if (pausedNote.isNotEmpty()) append(" $pausedNote")
             },
             buildJsonObject {
                 foreground?.let { put("foreground", it) }
                 putJsonArray("appsWithDta") { withDta.forEach { add(JsonPrimitive(it)) } }
+                if (paused.isNotEmpty()) putJsonArray("pausedApps") { paused.forEach { add(JsonPrimitive(it)) } }
             },
         )
     }

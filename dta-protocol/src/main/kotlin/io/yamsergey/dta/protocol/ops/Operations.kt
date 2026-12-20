@@ -314,12 +314,12 @@ object Catalog {
             Scope.NONE, cliPathOverride = listOf("devices"),
         ),
         OperationSpec(
-            "apps.list", "List apps on the device that have DTA inside and are running, and which app is in the foreground.",
+            "apps.list", "List apps on the device that have DTA inside and are running or paused by Android in the background (state), and which app is in the foreground.",
             Scope.DEVICE, cliPathOverride = listOf("apps"),
         ),
         OperationSpec(
             "apps.watch",
-            "Follow apps with DTA connecting, losing their link, being refused or ending, until interrupted. Every device when none is given; the app option narrows it to one app.",
+            "Follow apps with DTA connecting, losing their link, being refused, paused by Android in the background, resumed or ending, until interrupted. Every device when none is given; the app option narrows it to one app.",
             Scope.DEVICE, streaming = true, cliOnly = true, cliPathOverride = listOf("apps", "watch"),
         ),
         OperationSpec(

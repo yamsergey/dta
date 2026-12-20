@@ -982,6 +982,8 @@ class OperationDispatcher(
             unavailable("decoding", e.decoding.reason ?: "not decoded"),
         )
         is BinaryBodyException -> ClientException(ClientErrorCodes.NOT_AVAILABLE, e.message ?: "binary body", unavailable("text", "binary body"))
+        // 079: a paused app is not an app without DTA: the sentence says so, and that the copy still answers.
+        is io.yamsergey.dta.daemon.adb.AppPausedException -> ClientException(ClientErrorCodes.NOT_AVAILABLE, e.message!!, unavailable("connection", "paused"))
         is io.yamsergey.dta.daemon.adb.AppNotRunningException -> ClientException(
             ClientErrorCodes.NOT_AVAILABLE,
             "${e.message}; DTA works only in apps built with DTA inside.",

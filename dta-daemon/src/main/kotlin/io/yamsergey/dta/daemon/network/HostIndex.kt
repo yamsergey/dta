@@ -399,9 +399,10 @@ class HostIndex(
         // One hold of the mutex when there are no bodies to copy: beside a catch-up, each hold waits for a page.
         var snapshot: Pair<Triple<String?, HistoryContext, Long>, Extra>? = null
         var stopped: Pair<String, HistoryContext>? = null
+        var pausedNow = false
         var noRun = false
         val toCopy = mutex.withLock {
-            val app = try { connection() } catch (e: Exception) { stopped = stoppedAt(e); noRun = stopped == null && noRunToShow(query, e); if (stopped == null && !noRun) throw e; null }
+            val app = try { connection() } catch (e: Exception) { stopped = stoppedAt(e); pausedNow = e is io.yamsergey.dta.daemon.adb.AppPausedException; noRun = stopped == null && noRunToShow(query, e); if (stopped == null && !noRun) throw e; null }
             if (app == null) return@withLock emptyList()
             if (!sync(app)) return appAnswers(app, query)
             (if (needsBodies(query)) pending() else emptyList()).also { if (it.isEmpty()) snapshot = liveSnapshot() }
@@ -410,7 +411,7 @@ class HostIndex(
         // D-060: the app is not running: the copy answers, its last run said ended.
         stopped?.let { (epochId, ctx) ->
             val page = livePass(query, epochId, ctx, pass)
-            return page.copy(scope = scopeOf(query, epochId, ctx, stopped = true), archived = if (query.archive) marks(page.entries.map { it.id }) else page.archived)
+            return page.copy(scope = scopeOf(query, epochId, ctx, stopped = !pausedNow), archived = if (query.archive) marks(page.entries.map { it.id }) else page.archived)
         }
         // Copied outside the mutex: opening an entry does not wait for the bodies a search needs.
         copyAll(toCopy)
@@ -610,9 +611,10 @@ class HostIndex(
         }
         var at: Pair<String?, HistoryContext>? = null
         var stopped: Pair<String, HistoryContext>? = null
+        var pausedNow = false
         var noRun = false
         val toCopy = mutex.withLock {
-            val app = try { connection() } catch (e: Exception) { stopped = stoppedAt(e); noRun = stopped == null && noRunToShow(query, e); if (stopped == null && !noRun) throw e; null }
+            val app = try { connection() } catch (e: Exception) { stopped = stoppedAt(e); pausedNow = e is io.yamsergey.dta.daemon.adb.AppPausedException; noRun = stopped == null && noRunToShow(query, e); if (stopped == null && !noRun) throw e; null }
             if (app == null) return@withLock emptyList()
             if (!sync(app)) {
                 return SearchPage(emptyList(), degraded = listOf(DegradationMarker(NetworkHistoryView.CAPABILITY, DegradationCodes.NETWORK_SEARCH_UNAVAILABLE)))
@@ -625,7 +627,7 @@ class HostIndex(
             return archivePass(query, epochs) { v -> v.search(query) }.copy(scope = explicitScope(ALL_ARCHIVE, epochs))
         }
         // D-060: the app is not running: the copy answers, its last run said ended.
-        stopped?.let { (epochId, ctx) -> return livePass(query, epochId, ctx, pass).copy(scope = scopeOf(query, epochId, ctx, stopped = true)) }
+        stopped?.let { (epochId, ctx) -> return livePass(query, epochId, ctx, pass).copy(scope = scopeOf(query, epochId, ctx, stopped = !pausedNow)) }
         copyAll(toCopy)
         val (epochId, ctx) = at ?: mutex.withLock { epoch?.id to context!! }
         return livePass(query, epochId, ctx, pass).copy(scope = scopeOf(query, epochId, ctx))
@@ -648,8 +650,9 @@ class HostIndex(
         }
         var at: Pair<String?, HistoryContext>? = null
         var stopped: Pair<String, HistoryContext>? = null
+        var pausedNow = false
         val toCopy = mutex.withLock {
-            val app = try { connection() } catch (e: Exception) { stopped = stoppedAt(e) ?: throw e; null }
+            val app = try { connection() } catch (e: Exception) { stopped = stoppedAt(e) ?: throw e; pausedNow = e is io.yamsergey.dta.daemon.adb.AppPausedException; null }
             if (app == null) return@withLock emptyList()
             check(sync(app)) { "this app keeps no history to search on this computer" }
             (if (needsBodies(query)) pending() else emptyList()).also { if (it.isEmpty()) at = epoch?.id to context!! }
@@ -657,7 +660,7 @@ class HostIndex(
         // D-060: the app is not running: the copy answers (nothing to copy from it), its last run said ended.
         if (stopped == null) copyAll(toCopy)
         val (epochId, ctx) = stopped ?: at ?: mutex.withLock { epoch?.id to context!! }
-        val scope = scopeOf(query, epochId, ctx, stopped = stopped != null)
+        val scope = scopeOf(query, epochId, ctx, stopped = stopped != null && !pausedNow)
         return Pass(scope) { stop, onItem ->
             val view = if (query.archive) wholeView(epochId, ctx, stop) else liveView(epochId, ctx, runBound(epochId, ctx), stop)
             val archivedMarks = if (query.archive) store.epochs(device.key, packageName, io.yamsergey.dta.protocol.network.ArchiveScope(all = true)).associate { it.id to mark(it) } else emptyMap()
@@ -716,7 +719,8 @@ class HostIndex(
         val live = epoch ?: store.liveEpoch(device.key, packageName) ?: return null
         val known = context
         // This daemon had the app's run: it ended by now at the latest (the connection manager may say so later).
-        if (known != null) appEnded(clock())
+        // 079: a paused app did not end; its run goes on when it is opened.
+        if (known != null && e !is io.yamsergey.dta.daemon.adb.AppPausedException) appEnded(clock())
         val ctx = known ?: store.runs(live.id).firstOrNull()?.let { emptyContext().copy(runId = it.runId) } ?: return null
         return live.id to ctx
     }

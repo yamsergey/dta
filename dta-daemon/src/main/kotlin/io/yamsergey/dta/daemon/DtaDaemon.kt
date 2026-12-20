@@ -1024,8 +1024,11 @@ class DtaDaemon(
     /** Apps on [serial] with a running sidekick, and the foreground app. */
     fun apps(serial: String): AppList {
         val foreground = foregroundDetector.foregroundPackage(serial)
-        val withDta = discovery.listInstances().filter { it.serial == serial }.map { it.packageName }.distinct()
-        return AppList(serial, foreground, withDta.map { AppInfo(it, it == foreground, connections.lastError(ConnectionKey(serial, it))) })
+        val withDta = discovery.listInstances().filter { it.serial == serial }.distinctBy { it.packageName }
+        // 079: an app Android froze stays listed, as paused (it is not gone, and it is not running).
+        return AppList(serial, foreground, withDta.map { i ->
+            AppInfo(i.packageName, i.packageName == foreground, connections.lastError(ConnectionKey(serial, i.packageName)), if (i.paused) AppInfo.PAUSED else AppInfo.RUNNING)
+        })
     }
 
     fun foregroundPackage(serial: String): String? = foregroundDetector.foregroundPackage(serial)
