@@ -69,14 +69,15 @@ object NetworkRuntime {
         if (!HookAttach.attached) return
         val loader = context.classLoader
         val initiators = Initiators()
+        val callContexts = io.yamsergey.dta.sidekick.network.okhttp.CallContexts()
         val wsScripting = WsScripting(recorder, scripts)
         val injector = WsInjector(recorder.pushRecorder(), io.yamsergey.dta.sidekick.util.ThreadScheduler("dta-ws-push"))
         this.injector = injector
         scripts.host = ScriptPushes(injector)
         libraries = listOf(
-            { OkHttpCapture.install(loader, recorder, initiators, scripts) },
+            { OkHttpCapture.install(loader, recorder, initiators, scripts, callContexts) },
             { UrlConnectionCapture.install(recorder, initiators, scripts) },
-            { OkHttpWebSocketCapture.install(loader, recorder, initiators, wsScripting, injector) },
+            { OkHttpWebSocketCapture.install(loader, recorder, initiators, wsScripting, injector, callContexts) },
             { NvWebSocketCapture.install(loader, recorder, initiators, wsScripting, injector) },
             { JavaWebSocketCapture.install(loader, recorder, initiators, wsScripting, injector) },
             { NetworkCapability.probeGrpc(loader) },

@@ -236,8 +236,10 @@ data class WsConnectionEntry(
     /** Sent + received. */
     val messageCount: Int = 0,
     override val intervention: InterventionRecord? = null,
+    /** The handshake request as the app built it, when the script changed it ([url] is where it connected, as for [HttpEntry]). */
+    val appRequest: HttpRequestSnapshot? = null,
 ) : NetworkEntry {
-    override fun summary() = copy(handshakeHeaders = null)
+    override fun summary() = copy(handshakeHeaders = null, appRequest = appRequest?.copy(headers = emptyList()))
 }
 
 @Serializable

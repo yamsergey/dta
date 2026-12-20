@@ -217,6 +217,9 @@ class RedactorTest {
             failure = "Expected HTTP 101 response but was '401' at wss://h/s?token=SECRET-F", closeReason = "bye wss://h/s?token=SECRET-C",
         )
         assertFalse("SECRET" in Redactor.entry(socket).first.toString())
+        // The handshake the app built (a script changed it) is the same traffic: masked alike.
+        val moved = socket.copy(appRequest = HttpRequestSnapshot("wss://h/s?token=SECRET-A", "GET", listOf(Header("Authorization", "Bearer SECRET-H"))))
+        assertFalse("SECRET" in Redactor.entry(moved).first.toString(), Redactor.entry(moved).first.toString())
         assertEquals("no url here", Redactor.text("no url here", "x").first)
     }
 

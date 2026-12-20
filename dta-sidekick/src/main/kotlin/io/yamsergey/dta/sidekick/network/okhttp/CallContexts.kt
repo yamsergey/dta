@@ -16,6 +16,26 @@ internal class CallContexts {
         synchronized(entries) { entries.getOrPut(call) { mutableListOf() } += entryId }
     }
 
+    private val handshakes: MutableMap<Call, HandshakeNote> = Collections.synchronizedMap(WeakHashMap())
+
+    /**
+     * What the script did to a WebSocket handshake. OkHttp runs no network interceptor for it, so
+     * no HTTP entry carries this: the connection entry takes it (see [WsHandshakeScript]).
+     */
+    fun handshakeScripted(call: Call, note: HandshakeNote) {
+        handshakes[call] = note
+    }
+
+    fun handshake(call: Call): HandshakeNote? = handshakes[call]
+
     /** Entries the network layer recorded for [call]; empty when the request never got there. */
     fun entries(call: Call): List<String> = synchronized(entries) { entries[call]?.toList() ?: emptyList() }
 }
+
+/** The script's record on a WebSocket handshake, and the request the app built when the script changed it. */
+internal class HandshakeNote(
+    val record: io.yamsergey.dta.protocol.network.InterventionRecord,
+    /** The handshake as sent (where it connected), when the script changed it. */
+    val sentUrl: String?,
+    val appRequest: io.yamsergey.dta.protocol.network.HttpRequestSnapshot?,
+)

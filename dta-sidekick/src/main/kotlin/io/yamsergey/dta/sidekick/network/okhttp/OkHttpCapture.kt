@@ -31,9 +31,8 @@ internal object OkHttpCapture {
 
     private const val CLIENT = "okhttp3.OkHttpClient"
 
-    fun install(loader: ClassLoader?, recorder: NetworkRecorder, initiators: Initiators, scripts: ScriptRuntime): LibraryState {
+    fun install(loader: ClassLoader?, recorder: NetworkRecorder, initiators: Initiators, scripts: ScriptRuntime, contexts: CallContexts = CallContexts()): LibraryState {
         val client = probe(loader) ?: return LibraryState(NetworkLibraries.OKHTTP3, present = false, installFailure = null)
-        val contexts = CallContexts()
         val network = DtaInterceptor(recorder, contexts, initiators)
         val app = ScriptInterceptor(recorder, contexts, initiators, scripts, recorder.bodyBound)
         // RealCall moved package in OkHttp 4; one of the two names is in every app.
