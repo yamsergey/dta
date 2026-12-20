@@ -244,6 +244,20 @@ class OperationDispatcherTest {
         assertTrue("DTA" in noDta.message!!, noDta.message)
     }
 
+    /** 079 US6, FR-008: a live call on a frozen app fails at once with the paused sentence, not "built with DTA". */
+    @Test
+    fun `a paused app is not available with reason paused and the exact text`() {
+        for (pkg in io.yamsergey.dta.daemon.FIXTURE_PACKAGES) {
+            val text = "$pkg is paused by Android in the background (cached). It resumes when the app is opened; network history is still answered from the copy."
+            fake.bodyFailure = io.yamsergey.dta.daemon.adb.AppPausedException(pkg)
+            val e = assertFailsWith<ClientException> { call("network.body", buildJsonObject { put("id", "r1-1:1"); put("part", "response") }) }
+            assertEquals(ClientErrorCodes.NOT_AVAILABLE, e.code, pkg)
+            assertEquals(text, e.message, pkg)
+            assertFalse("built with DTA" in e.message!!, pkg)
+            assertEquals("paused", e.data!!["reason"]!!.jsonPrimitive.content, pkg)
+        }
+    }
+
     @Test
     fun `an incompatible sidekick version is told as it is, without asking whether the app has DTA`() {
         val text = "the app's dta-sidekick 0.9.39 is an older, incompatible build; this daemon is 0.10.0 — remove the explicit dta-sidekick dependency; then rebuild"

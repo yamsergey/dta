@@ -414,4 +414,25 @@ class DaemonServerTest {
         assertNotNull(server.captures.get(key, "emulator-5554", "com.example.other"))
         http.close()
     }
+
+    /** 079: `paused` and `resumed` take nothing: the app lives, its captures stay. */
+    @Test
+    fun `079 a paused app keeps the client's capture, resumed too`() = runBlocking<Unit> {
+        val http = connect(ClientKind.MCP_HTTP)
+        http.call("network.clear", agentSession("s1"))
+        val key = keys().single()
+        val capture = io.yamsergey.dta.protocol.layout.LayoutCapture(io.yamsergey.dta.protocol.layout.Screen(1, 1, 1f), io.yamsergey.dta.protocol.layout.CaptureSource.SIDEKICK, emptyList())
+        server.captures.put(key, "emulator-5554", "com.example.shop", capture, at = 1)
+        // Dispatched once so the server follows app events (followAppEnds is on the first request; the clear above did it).
+        for (state in listOf("paused", "resumed")) {
+            fake.appEventFlow.emit(io.yamsergey.dta.protocol.ops.AppConnectionEvent("emulator-5554", "com.example.shop", state, null))
+            Thread.sleep(200)
+            assertNotNull(server.captures.get(key, "emulator-5554", "com.example.shop"), state)
+        }
+        fake.appEventFlow.emit(io.yamsergey.dta.protocol.ops.AppConnectionEvent("emulator-5554", "com.example.shop", "ended", null))
+        val deadline = System.currentTimeMillis() + 5_000
+        while (server.captures.get(key, "emulator-5554", "com.example.shop") != null && System.currentTimeMillis() < deadline) Thread.sleep(25)
+        assertNull(server.captures.get(key, "emulator-5554", "com.example.shop"), "ended after a pause still takes it")
+        http.close()
+    }
 }

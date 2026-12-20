@@ -66,14 +66,18 @@ class PortForwardsTest {
      * only times out.
      */
     @Test
-    fun `forward says an app the system froze is not running, without forwarding`() {
+    fun `forward says an app the system froze is paused, without forwarding`() {
         val fake = FakeAdb()
         fake.procNetUnix = PROC_NET_UNIX_WITH_FIXTURE + "${io.yamsergey.dta.daemon.discovery.SidekickDiscovery.FROZEN_MARK}\n31784 io.yamsergey.dta.fixture.channel \n"
         val forwards = PortForwards { fake.run(it) }
 
         val e = assertFailsWith<AppNotRunningException> { forwards.forward(key) }
 
-        assertTrue("froze" in e.message!!, "the message says why: ${e.message}")
+        assertTrue(e is AppPausedException, "a frozen app is paused: $e")
+        assertEquals(
+            "io.yamsergey.dta.fixture.channel is paused by Android in the background (cached). It resumes when the app is opened; network history is still answered from the copy.",
+            e.message,
+        )
         assertTrue(e !is AppWithoutDtaException)
         assertTrue(fake.commands.none { it.contains("forward") }, "nothing is forwarded: ${fake.commands}")
     }

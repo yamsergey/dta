@@ -85,4 +85,26 @@ class SelectorTest {
         assertNull(r.statement!!.app)
         assertTrue(r.statement!!.note!!.contains("com.android.settings"))
     }
+
+    private fun withPaused(foreground: String?, running: List<String>, paused: List<String>) =
+        Selector(devices = { listOf(pixel) }, apps = { serial ->
+            AppList(serial, foreground, running.map { AppInfo(it, it == foreground) } + paused.map { AppInfo(it, it == foreground, state = "paused") })
+        })
+
+    /** 079: a paused app is never the default; the NO_APP message names it, for every fixture. */
+    @Test
+    fun `a paused app is never the foreground default and is named in the refusal`() {
+        for (pkg in io.yamsergey.dta.daemon.FIXTURE_PACKAGES) {
+            val e = assertFailsWith<ClientException> { withPaused(foreground = pkg, running = emptyList(), paused = listOf(pkg)).resolve(Scope.APP, null, null) }
+            assertEquals(ClientErrorCodes.NO_APP, e.code, pkg)
+            assertTrue("$pkg is paused by Android in the background" in e.message!!, e.message)
+            assertEquals(listOf(pkg), e.data!!["pausedApps"]!!.jsonArray.map { it.jsonPrimitive.content })
+        }
+    }
+
+    @Test
+    fun `a paused app can still be named`() {
+        val r = withPaused(foreground = null, running = emptyList(), paused = listOf("com.example.shop")).resolve(Scope.APP, null, "com.example.shop")
+        assertEquals("com.example.shop", r.pkg)
+    }
 }
