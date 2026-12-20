@@ -29,7 +29,7 @@ class SidekickDiscovery(
 
     companion object {
         /** Line in one device scan between the socket table and the processes Android froze. */
-        const val FROZEN_MARK = "--dta-frozen--"
+        const val FROZEN_MARK = DeviceScan.FROZEN_MARK
     }
 
     fun listDevices(): List<Device> =
@@ -69,18 +69,14 @@ class SidekickDiscovery(
      * background), one `pid cmdline` per line. Listing the frozen ones costs no second call, and a device
      * without the freezer's files just prints nothing after the mark.
      */
-    private fun scan(serial: String): AdbExec.Result = runAdb(listOf("-s", serial, "shell", SCAN_SCRIPT))
+    private fun scan(serial: String): AdbExec.Result = runAdb(listOf("-s", serial, "shell", DeviceScan.SCRIPT))
 
     /** A frozen process keeps its listening socket but answers nothing, so it is not an instance until it thaws. */
     private fun instancesIn(serial: String, output: String): List<SidekickInstance> {
-        val mark = output.indexOf(FROZEN_MARK)
-        val unix = if (mark < 0) output else output.substring(0, mark)
-        val frozen = if (mark < 0) emptySet() else output.substring(mark + FROZEN_MARK.length).lineSequence()
-            .mapNotNull { it.trim().split(Regex("\\s+"), 3).getOrNull(1)?.trim('\u0000') }
-            .toSet()
-        return socketPattern.findAll(unix)
+        val scan = DeviceScan.of(output)
+        return socketPattern.findAll(scan.unix)
             .map { SidekickInstance(serial, it.groupValues[2], it.groupValues[1].ifEmpty { null }) }
-            .filter { it.packageName !in frozen }
+            .filter { it.packageName !in scan.frozen }
             .distinctBy { it.packageName }
             .toList()
     }
@@ -91,11 +87,31 @@ class SidekickDiscovery(
             .flatMap { device -> instancesIn(device.serial, scan(device.serial).stdout) }
 }
 
-private val SCAN_SCRIPT = """
-    cat /proc/net/unix
-    echo ${SidekickDiscovery.FROZEN_MARK}
-    for f in ${'$'}(grep -l 1 /sys/fs/cgroup/apps/uid_*/pid_*/cgroup.freeze 2>/dev/null); do
-      p=${'$'}{f%/cgroup.freeze}; p=${'$'}{p##*pid_}
-      echo "${'$'}p ${'$'}(tr '\0' ' ' </proc/${'$'}p/cmdline 2>/dev/null)"
-    done
-""".trimIndent()
+/**
+ * One adb shell answer: the socket table ([unix]), then [FROZEN_MARK], then the processes Android froze (cgroup
+ * freezer: cached apps in the background), one `pid cmdline` per line. A device without the freezer's files
+ * prints nothing after the mark, so [frozen] is empty.
+ */
+class DeviceScan(val unix: String, val frozen: Set<String>) {
+    companion object {
+        const val FROZEN_MARK = "--dta-frozen--"
+
+        val SCRIPT = """
+            cat /proc/net/unix
+            echo $FROZEN_MARK
+            for f in ${'$'}(grep -l 1 /sys/fs/cgroup/apps/uid_*/pid_*/cgroup.freeze 2>/dev/null); do
+              p=${'$'}{f%/cgroup.freeze}; p=${'$'}{p##*pid_}
+              echo "${'$'}p ${'$'}(tr '\0' ' ' </proc/${'$'}p/cmdline 2>/dev/null)"
+            done
+        """.trimIndent()
+
+        fun of(output: String): DeviceScan {
+            val mark = output.indexOf(FROZEN_MARK)
+            if (mark < 0) return DeviceScan(output, emptySet())
+            val frozen = output.substring(mark + FROZEN_MARK.length).lineSequence()
+                .mapNotNull { it.trim().split(Regex("\\s+"), 3).getOrNull(1)?.trim('\u0000') }
+                .toSet()
+            return DeviceScan(output.substring(0, mark), frozen)
+        }
+    }
+}

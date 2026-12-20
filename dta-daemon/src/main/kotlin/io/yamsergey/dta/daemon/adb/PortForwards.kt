@@ -1,6 +1,7 @@
 package io.yamsergey.dta.daemon.adb
 
 import io.yamsergey.dta.daemon.discovery.ConnectionKey
+import io.yamsergey.dta.daemon.discovery.DeviceScan
 
 open class AppNotRunningException(message: String) : Exception(message)
 
@@ -25,11 +26,18 @@ class PortForwards(
     fun forward(key: ConnectionKey): Int {
         val socketName = "dta_sidekick_${key.packageName}"
         fun listening(): Boolean {
-            val scan = runAdb(listOf("-s", key.serial, "shell", "cat", "/proc/net/unix"))
+            val scan = runAdb(listOf("-s", key.serial, "shell", DeviceScan.SCRIPT))
             if (scan.exitCode != 0 && "not found" in scan.stderr) {
                 throw DeviceGoneException("device ${key.serial} disconnected")
             }
-            return "@$socketName" in scan.stdout
+            val seen = DeviceScan.of(scan.stdout)
+            // Android froze the cached app: its socket stays and nothing answers, so a dial only times out.
+            if ("@$socketName" in seen.unix && key.packageName in seen.frozen) {
+                throw AppNotRunningException(
+                    "${key.packageName} on ${key.serial} was frozen by Android (it is cached in the background) — open it again",
+                )
+            }
+            return "@$socketName" in seen.unix
         }
         fun pid(): String = runAdb(listOf("-s", key.serial, "shell", "pidof", key.packageName)).stdout.trim()
         if (!listening()) {
