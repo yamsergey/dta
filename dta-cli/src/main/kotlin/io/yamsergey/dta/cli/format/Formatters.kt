@@ -255,14 +255,20 @@ class Formatters(private val style: Style) {
     /** The apps running when `apps watch` starts, one line each. */
     fun appsSnapshot(result: JsonElement): String = result.obj.arr("apps").flatMap { list ->
         val device = list.obj.str("device")
-        list.obj.arr("apps").map { a -> "$device  ${a.obj.str("packageName")}  running" + if (a.obj.bool("foreground")) " (foreground)" else "" }
+        list.obj.arr("apps").map { a ->
+            val name = a.obj.str("packageName")
+            // 079: an app Android froze is paused, not running; said as the watch says it when it happens.
+            if (a.obj.str("state") == "paused") "$device  $name  ${style.paint("paused", Token.CAVEAT)}: frozen by Android in the background"
+            else "$device  $name  running" + if (a.obj.bool("foreground")) " (foreground)" else ""
+        }
     }.joinToString("\n")
 
     /** One `app.connection` event: device, app, state and its reason. */
     fun appEventLine(event: JsonObject): String {
         val state = event.str("state") ?: "?"
         val shown = when (state) {
-            "lost", "refused" -> style.paint(state, Token.CAVEAT)
+            "lost", "refused", "paused" -> style.paint(state, Token.CAVEAT)
+            "resumed" -> style.paint(state, Token.LIVE)
             "ended" -> style.paint(state, Token.INK_MUTED)
             else -> state
         }
@@ -281,7 +287,8 @@ class Formatters(private val style: Style) {
         val apps = o.arr("apps")
         val lines = apps.map { a ->
             val name = a.obj.str("packageName")!!
-            if (a.obj.bool("foreground")) "$name  ${style.paint("foreground", Token.INK_MUTED)}" else name
+            if (a.obj.str("state") == "paused") "$name  ${style.paint("paused by Android in the background — open it to resume", Token.CAVEAT)}"
+            else if (a.obj.bool("foreground")) "$name  ${style.paint("foreground", Token.INK_MUTED)}" else name
         }
         val foreground = o.str("foreground")
         val tail = if (foreground != null && apps.none { it.obj.str("packageName") == foreground }) {
