@@ -8,10 +8,16 @@ package io.yamsergey.dta.studio.toolwindow
 object ConnectionChipFit {
     data class Shown(val text: String, val tooltip: String?)
 
-    fun of(text: String, reason: String?, fullWidth: Int, dotWidth: Int, others: Int, combosMin: Int, available: Int): Shown {
+    /** 079: a chip with a [shortText] ("● paused") shows it before it gives way to the dot. */
+    fun of(
+        text: String, reason: String?, fullWidth: Int, dotWidth: Int, others: Int, combosMin: Int, available: Int,
+        shortText: String? = null, shortWidth: Int = 0,
+    ): Shown {
         if (text.isEmpty()) return Shown("", null)
         val tooltip = if (reason.isNullOrBlank()) text else "$text: $reason"
         val fits = available - others - fullWidth >= combosMin
-        return Shown(if (fits) text else text.substringBefore(' '), tooltip)
+        if (fits) return Shown(text, tooltip)
+        if (shortText != null && available - others - shortWidth >= combosMin) return Shown(shortText, tooltip)
+        return Shown(text.substringBefore(' '), tooltip)
     }
 }

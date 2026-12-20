@@ -27,6 +27,8 @@ class ContextBar(private val controller: ContextController) : JPanel(FlowLayout(
     private var updating = false
     private var chipText = ""
     private var chipReason: String? = null
+    private var chipShort: String? = null
+    private var marks: (String) -> String? = { null }
     /** What the bar's owner does when its contents' widths changed. */
     var onChanged: () -> Unit = {}
 
@@ -35,7 +37,8 @@ class ContextBar(private val controller: ContextController) : JPanel(FlowLayout(
         add(appCaption); add(apps)
         add(connection)
         devices.renderer = textRenderer<String>("No device") { it }
-        apps.renderer = textRenderer<String>("No app") { it }
+        // 079: an app Android paused stays listed, with `paused` at its right.
+        apps.renderer = textRenderer<String>("No app") { pkg -> marks(pkg)?.let { "$pkg   $it" } ?: pkg }
         devices.addPopupMenuListener(onOpen { controller.refreshDevices() })
         apps.addPopupMenuListener(onOpen { controller.refreshApps() })
         devices.addItemListener { e -> if (!updating && e.stateChange == ItemEvent.SELECTED) controller.chooseDevice((e.item as String).substringBefore(' ')) }
@@ -57,6 +60,8 @@ class ContextBar(private val controller: ContextController) : JPanel(FlowLayout(
         val line = state.connectionLine
         chipText = line?.text ?: ""
         chipReason = line?.reason
+        chipShort = line?.short
+        marks = state::appMark
         connection.foreground = line?.let { if (it.token == "ink-muted") com.intellij.ui.JBColor.GRAY else DtaColors.of(it.token) }
         // Whole until fit() says the room is short (D-108); the owner's onChanged fits again.
         connection.text = chipText
@@ -75,7 +80,7 @@ class ContextBar(private val controller: ContextController) : JPanel(FlowLayout(
         // 075 rule 7: the words "Device" and "App" go first, then the combos shrink; D-108: only below their floor is the state its dot alone (the tooltip has it whole).
         connection.text = chipText
         val fm = connection.getFontMetrics(connection.font)
-        val shown = ConnectionChipFit.of(chipText, chipReason, fm.stringWidth(chipText) + gap, fm.stringWidth(chipText.substringBefore(' ')) + gap, 3 * gap, 2 * HeaderFit.MIN_COMBO, available)
+        val shown = ConnectionChipFit.of(chipText, chipReason, fm.stringWidth(chipText) + gap, fm.stringWidth(chipText.substringBefore(' ')) + gap, 3 * gap, 2 * HeaderFit.MIN_COMBO, available, chipShort, chipShort?.let { fm.stringWidth(it) + gap } ?: 0)
         connection.text = shown.text
         connection.toolTipText = shown.tooltip
         devices.preferredSize = null
