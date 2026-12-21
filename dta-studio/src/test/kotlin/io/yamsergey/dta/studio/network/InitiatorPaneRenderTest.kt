@@ -74,7 +74,7 @@ class InitiatorPaneRenderTest : BasePlatformTestCase() {
             }
             // Under the name when the two do not fit on a line, beside it when they do.
             if (first.linkLabel != null) {
-                val fits = first.nameLabel.preferredSize.width + first.gap + first.linkFullWidth <= first.width
+                val fits = first.nameFullWidth + first.gap + first.linkFullWidth <= first.width
                 assertEquals("$where: ${first.nameLabel.text}", !fits, first.linkLabel!!.y > first.nameLabel.y)
             }
         }
@@ -88,7 +88,7 @@ class InitiatorPaneRenderTest : BasePlatformTestCase() {
                 assertFalse(row.nameLabel.text.contains("\$lambda"))
             }
             val wide = initiatorAt(result, 900, name)
-            for (row in wide.appRows().filter { it.linkLabel != null && it.nameLabel.preferredSize.width + it.gap + it.linkFullWidth <= it.width }) {
+            for (row in wide.appRows().filter { it.linkLabel != null && it.nameFullWidth + it.gap + it.linkFullWidth <= it.width }) {
                 assertEquals("$name: ${row.nameLabel.text}", row.nameLabel.y, row.linkLabel!!.y)
                 assertTrue(row.linkLabel!!.x > row.nameLabel.x)
             }
@@ -145,5 +145,38 @@ class InitiatorPaneRenderTest : BasePlatformTestCase() {
         page("r1-1:1").toggleShowAll()
         assertTrue(page("r1-1:1").foldLabels().isEmpty())
         assertEquals(folds, page("r1-1:2").foldLabels().size)
+    }
+
+    /** V1: the method of a frame is never cut: the class shrinks, then the name wraps. */
+    fun `test the method of every app frame is whole at 290 and 900 px, the class shrinks or the name wraps`() {
+        var shrunk = 0
+        for (width in listOf(290, 420, 900)) for ((name, result) in entries) {
+            for (row in initiatorAt(result, width, name).appRows()) {
+                val full = io.yamsergey.dta.present.network.InitiatorRows.nameOf(row.frame)
+                val tail = full.substringAfter('.', full)
+                val shown = row.shownName
+                if (full.contains('.')) assertTrue("$name at $width: '$shown' lost the method of '$full'", shown.endsWith(tail))
+                if (shown != full) shrunk++
+                assertTrue("$name at $width: ${row.nameLabel.width} < ${row.nameLabel.preferredSize.width}", row.nameLabel.width >= row.nameLabel.preferredSize.width)
+            }
+        }
+        assertTrue("a name was shortened or wrapped somewhere: $shrunk", shrunk > 0)
+        val broker = entries.first { it.first == "broker-koin/1.json" }
+        val row = initiatorAt(broker.second, 290, "broker").appRows().first { it.first }
+        assertEquals("OkHttpClientWebSocketConnectionEstablisher.establishConnection", io.yamsergey.dta.present.network.InitiatorRows.nameOf(row.frame))
+        assertTrue(row.shownName, row.shownName.endsWith(".establishConnection"))
+    }
+
+    /** V3: a frame whose source is not in the project says so in place, where the link was. */
+    fun `test a link whose source is not found shows the message`() {
+        val (name, result) = entries.first { it.first == "weather-hilt/22.json" }
+        val page = initiatorAt(result, 290, name)
+        val row = page.appRows().first { it.linkLabel != null }
+        row.markMissing()
+        repeat(3) { layout(page) }
+        val msg = row.missingLabel
+        assertTrue(msg.text, msg.isVisible && msg.width > 0 && msg.text.contains("not in this project or its libraries"))
+        assertFalse(row.linkLabel!!.isVisible)
+        assertTrue(msg.toolTipText.contains(row.frame.file!!))
     }
 }

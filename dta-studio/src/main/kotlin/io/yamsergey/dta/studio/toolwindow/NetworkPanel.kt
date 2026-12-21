@@ -269,7 +269,7 @@ class NetworkPanel(
     }
     private val detail = EntryDetailPane(project, scope, copyMenu, open = { id -> network.reveal(id) }, formatsChanged = { network.refresh() })
     // The list gets most of the width; the person's own split is remembered.
-    private val splitter = JBSplitter(false, "dta.network.split", 0.68f)
+    private val splitter = io.yamsergey.dta.studio.ui.OrientedSplitter("dta.network.split", 0.68f, 0.44f)
     private var programmaticScroll = false
     private var scrollValue = 0
     private inner class Toggle(text: String, icon: javax.swing.Icon, private val enabled: () -> Boolean = { true }, private val on: () -> Boolean, private val set: (Boolean) -> Unit) : ToggleAction(text, null, icon) {
@@ -386,7 +386,7 @@ class NetworkPanel(
         add(splitter, BorderLayout.CENTER)
         // Detail to the right when wide, below when narrow (the view patterns).
         addComponentListener(object : ComponentAdapter() {
-            override fun componentResized(e: ComponentEvent?) { splitter.orientation = width < JBUI.scale(NARROW) }
+            override fun componentResized(e: ComponentEvent?) { splitter.vertical = width < JBUI.scale(NARROW) }
         })
         // D-024: a narrow list (not the whole tab: the split decides the list's width) drops Time and the host.
         scroll.addComponentListener(object : ComponentAdapter() {

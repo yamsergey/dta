@@ -12,11 +12,12 @@ object ColumnWidths {
     fun fit(headers: List<String>, rows: List<List<String>>, measure: (String) -> Int, min: Int, cap: Int, viewport: Int): List<Int> {
         if (headers.isEmpty()) return emptyList()
         val shown = rows.take(MAX_ROWS)
-        val natural = headers.indices.map { c -> maxOf(measure(headers[c]), shown.maxOfOrNull { r -> r.getOrNull(c)?.let(measure) ?: 0 } ?: 0) }
-        val widths = natural.map { it.coerceIn(min, cap) }.toMutableList()
+        val content = headers.indices.map { c -> shown.maxOfOrNull { r -> r.getOrNull(c)?.let(measure) ?: 0 } ?: 0 }
+        val widths = headers.indices.map { c -> maxOf(measure(headers[c]), content[c]).coerceIn(min, cap) }.toMutableList()
         val spare = viewport - widths.sum()
         if (viewport > 0 && spare > 0) {
-            val widest = natural.indices.maxByOrNull { natural[it] }!!
+            // The cells decide, not the headers (a Type column's header is no reason to widen it); no cells, the headers.
+            val widest = headers.indices.maxByOrNull { if (shown.isEmpty()) measure(headers[it]) else content[it] }!!
             // maxByOrNull keeps the first of equals.
             widths[widest] += spare
         }
