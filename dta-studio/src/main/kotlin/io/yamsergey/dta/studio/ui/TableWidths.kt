@@ -19,7 +19,8 @@ import java.awt.event.MouseEvent
  * and put back after the next page, an edit or opening the table again. The table never shrinks columns to fit: it scrolls sideways.
  */
 class TableWidths(private val table: MonoTable, private val rows: () -> List<List<String>>) {
-    private class Kept(val headers: List<String>, var widths: List<Int>, var auto: Boolean)
+    /** Widths the person set. Computed widths are not kept: they follow the content. */
+    private class Kept(val headers: List<String>, var widths: List<Int>)
 
     private val kept = HashMap<String, Kept>()
     private var key: String? = null
@@ -48,24 +49,19 @@ class TableWidths(private val table: MonoTable, private val rows: () -> List<Lis
         this.key = key
         val headers = headers()
         val k = kept[key]
-        if (k != null && k.headers == headers) set(k.widths) else fit(auto = true)
+        if (k != null && k.headers == headers) set(k.widths) else fit()
         viewportAtFit = viewport()
     }
 
     /** "Fit all columns": the content widths again, for the window as it is. */
-    fun fitAll() { if (key != null) { fit(auto = true); viewportAtFit = viewport() } }
+    fun fitAll() { val k = key ?: return; kept.remove(k); fit(); viewportAtFit = viewport() }
 
     private fun headers() = (0 until table.columnCount).map { table.getColumnName(it) }
     private fun viewport(): Int = (table.parent as? JViewport)?.width ?: 0
 
     private fun measure(text: String) = table.getFontMetrics(table.font).stringWidth(text) + pad()
 
-    private fun fit(auto: Boolean) {
-        val k = key ?: return
-        val widths = ColumnWidths.fit(headers(), rows(), ::measure, min(), cap(), viewport())
-        set(widths)
-        kept[k] = Kept(headers(), widths, auto)
-    }
+    private fun fit() { set(ColumnWidths.fit(headers(), rows(), ::measure, min(), cap(), viewport())) }
 
     private fun set(widths: List<Int>) {
         if (widths.size != table.columnCount) return
@@ -76,16 +72,14 @@ class TableWidths(private val table: MonoTable, private val rows: () -> List<Lis
     }
 
     private fun person() {
-        val k = key?.let { kept[it] } ?: return
-        k.widths = (0 until table.columnCount).map { table.columnModel.getColumn(it).width }
-        k.auto = false
+        val k = key ?: return
+        kept[k] = Kept(headers(), (0 until table.columnCount).map { table.columnModel.getColumn(it).width })
     }
 
     /** A table nobody dragged follows its window: fitted again when the window is another width. */
     private fun refit() {
-        val k = key?.let { kept[it] } ?: return
-        if (!k.auto || k.headers != headers() || viewport() == viewportAtFit) return
-        fit(auto = true)
+        if (key == null || kept.containsKey(key) || viewport() == viewportAtFit) return
+        fit()
         viewportAtFit = viewport()
     }
 
