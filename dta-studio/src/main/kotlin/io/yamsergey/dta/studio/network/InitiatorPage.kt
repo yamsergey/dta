@@ -111,90 +111,122 @@ internal class InitiatorPage(private val view: InitiatorView, private val naviga
 }
 
 /**
- * An app frame: its [nameLabel] and, when it has a source, [linkLabel]. Beside each other when both fit in the width,
- * else the link under the name, indented. The name ends in an ellipsis when even alone it does not fit.
+ * An app frame: its [nameLabel] and, when it has a source, [linkLabel]. Beside each other when both fit in the width, else the
+ * link under the name, indented. The method of the name is never cut: the class shrinks in the middle, then the name wraps onto
+ * [name2Label]. A source that is not in the project is said in [missingLabel] where the link was.
  */
-internal class AppFrameRow(val frame: FrameLine, val first: Boolean, name: String, link: String?, private val navigator: FrameNavigator) : JPanel(null) {
+internal class AppFrameRow(val frame: FrameLine, val first: Boolean, private val name: String, link: String?, private val navigator: FrameNavigator) : JPanel(null) {
     val nameLabel = FitLabel().apply {
         text = name
         toolTipText = frame.text
         font = InitiatorPage.mono(if (first) Font.BOLD else Font.PLAIN)
         foreground = JBColor.foreground()
     }
+    /** The second line of a name that wrapped. */
+    val name2Label = FitLabel().apply {
+        toolTipText = frame.text
+        font = nameLabel.font
+        foreground = JBColor.foreground()
+        isVisible = false
+    }
     val linkLabel: ActionLink? = link?.let { text ->
         ActionLink(text) {
-            navigator.open(frame.className, frame.method, frame.file, frame.line, onMissing = {
-                linkLabel?.apply { this.text = "$text — not in this project or its libraries"; isEnabled = false }
-                revalidate()
-            })
+            navigator.open(frame.className, frame.method, frame.file, frame.line, onMissing = { markMissing() })
         }.apply {
             font = InitiatorPage.mono(Font.PLAIN)
             toolTipText = "<html>${frame.text.replace("&", "&amp;").replace("<", "&lt;")}<br>Click the file to open it · right-click to copy</html>"
         }
     }
-    /** The link's whole text and the width it asks for; a shorter room cuts the text in the middle (`File…:42`), never the line number. */
+    /** Where the link was, once its source is known not to be in the project or its libraries. */
+    val missingLabel = FitLabel().apply {
+        text = "${link ?: frame.file ?: frame.text} — not in this project or its libraries"
+        toolTipText = frame.text
+        font = InitiatorPage.mono(Font.PLAIN)
+        foreground = JBColor.GRAY
+        isVisible = false
+    }
+    private var missing = false
     private val linkFull = link
     val linkFullWidth: Int = linkLabel?.preferredSize?.width ?: 0
-    private val linkHeight: Int = linkLabel?.preferredSize?.height ?: 0
+    private val linkHeight: Int = linkLabel?.preferredSize?.height ?: JBUI.scale(18)
+    val nameFullWidth: Int = nameLabel.getFontMetrics(nameLabel.font).stringWidth(name) + nameLabel.insets.left + nameLabel.insets.right
     val gap: Int = JBUI.scale(10)
     private val indent = JBUI.scale(14)
     private val vpad = JBUI.scale(2)
 
     init {
         isOpaque = false
-        add(nameLabel)
+        add(nameLabel); add(name2Label); add(missingLabel)
         linkLabel?.let { add(it) }
         InitiatorPage.copyMenu(this, frame.text)
         InitiatorPage.copyMenu(nameLabel, frame.text)
+        InitiatorPage.copyMenu(name2Label, frame.text)
         linkLabel?.let { InitiatorPage.copyMenu(it, frame.text) }
     }
 
-    /** The name reads whole (it is not cut by an ellipsis). */
-    fun nameWhole() = nameLabel.width >= nameLabel.preferredSize.width
+    /** The name as shown now, both lines. */
+    val shownName: String get() = nameLabel.text + if (name2Label.isVisible) name2Label.text else ""
 
-    private fun room(): Int = width.takeIf { it > 0 } ?: parent?.let { it.width - it.insets.left - it.insets.right } ?: 0
+    /** The name reads whole (neither shrunk nor wrapped nor cut). */
+    fun nameWhole() = nameLabel.text == name && nameLabel.width >= nameFullWidth
 
-    private fun besideFits(room: Int): Boolean =
-        linkLabel == null || room <= 0 || nameLabel.preferredSize.width + gap + linkFullWidth <= room
-
-    override fun getPreferredSize(): Dimension {
-        val room = parent?.let { it.width - it.insets.left - it.insets.right }?.takeIf { it > 0 } ?: room()
-        val n = nameLabel.preferredSize
-        val h = if (linkLabel == null || besideFits(room)) maxOf(n.height, linkHeight, JBUI.scale(18)) + 2 * vpad
-        else n.height + linkHeight + 2 * vpad
-        val w = if (linkLabel == null) n.width else if (besideFits(room)) n.width + gap + linkFullWidth else maxOf(n.width, indent + linkFullWidth)
-        return Dimension(w, h)
+    fun markMissing() {
+        missing = true
+        linkLabel?.isVisible = false
+        missingLabel.isVisible = true
+        invalidate()
+        parent?.let { it.invalidate(); it.revalidate() }
     }
+
+    private class Plan(val beside: Boolean, val lines: List<String>)
+
+    private fun measureName(s: String) = nameLabel.getFontMetrics(nameLabel.font).stringWidth(s)
+
+    private fun plan(room: Int): Plan {
+        if (room <= 0) return Plan(true, listOf(name))
+        if (!missing && linkLabel != null && nameFullWidth + gap + linkFullWidth <= room) return Plan(true, listOf(name))
+        return Plan(linkLabel == null && !missing && nameFullWidth <= room, io.yamsergey.dta.present.network.FrameNameFit.fit(name, ::measureName, room))
+    }
+
+    private fun room(): Int = parent?.let { it.width - it.insets.left - it.insets.right }?.takeIf { it > 0 } ?: width
+
+    private val lineHeight get() = nameLabel.preferredSize.height
+
+    private fun heightFor(p: Plan): Int {
+        val hasSecond = linkLabel != null || missing
+        return if (p.beside && linkLabel != null) maxOf(lineHeight, linkHeight, JBUI.scale(18)) + 2 * vpad
+        else p.lines.size * lineHeight + (if (hasSecond) linkHeight else 0) + 2 * vpad
+    }
+
+    override fun getPreferredSize(): Dimension = Dimension(nameFullWidth, heightFor(plan(room())))
 
     override fun getMinimumSize(): Dimension = Dimension(0, preferredSize.height)
     override fun getMaximumSize(): Dimension = Dimension(Int.MAX_VALUE, preferredSize.height)
 
     override fun doLayout() {
         val w = width
+        val p = plan(w)
         val link = linkLabel
-        val n = nameLabel.preferredSize
-        if (link == null) {
-            nameLabel.setBounds(0, vpad, w, height - 2 * vpad)
-            return
-        }
-        if (besideFits(w)) {
-            fitLink(link, linkFullWidth)
+        nameLabel.text = p.lines[0]
+        name2Label.isVisible = p.lines.size > 1
+        if (p.lines.size > 1) name2Label.text = p.lines[1]
+        if (p.beside && link != null && !missing) {
+            link.text = linkFull
             link.setBounds(w - linkFullWidth, vpad, linkFullWidth, height - 2 * vpad)
             nameLabel.setBounds(0, vpad, w - linkFullWidth - gap, height - 2 * vpad)
-        } else {
-            nameLabel.setBounds(0, vpad, w, n.height)
-            val lw = minOf(linkFullWidth, (w - indent).coerceAtLeast(0))
-            fitLink(link, lw)
-            link.setBounds(indent, vpad + n.height, lw, linkHeight)
+            return
         }
-    }
-
-    private fun fitLink(link: ActionLink, room: Int) {
-        val full = linkFull ?: return
-        val fm = link.getFontMetrics(link.font)
-        val extra = linkFullWidth - fm.stringWidth(full)
-        val shown = if (room >= linkFullWidth) full else io.yamsergey.dta.studio.ui.ClassNameFit.middle(full, { fm.stringWidth(it) + extra }, room)
-        if (shown != link.text && link.isEnabled) link.text = shown
+        var y = vpad
+        nameLabel.setBounds(0, y, w, lineHeight); y += lineHeight
+        if (p.lines.size > 1) { name2Label.setBounds(0, y, w, lineHeight); y += lineHeight }
+        val lw = (w - indent).coerceAtLeast(0)
+        if (missing) missingLabel.setBounds(indent, y, lw, linkHeight)
+        else if (link != null) {
+            val fm = link.getFontMetrics(link.font)
+            val extra = linkFullWidth - fm.stringWidth(linkFull ?: "")
+            link.text = io.yamsergey.dta.present.network.FrameNameFit.link(linkFull ?: "", { fm.stringWidth(it) + extra }, minOf(linkFullWidth, lw))
+            link.setBounds(indent, y, minOf(linkFullWidth, lw), linkHeight)
+        }
     }
 
     override fun getInsets(): Insets = Insets(0, 0, 0, 0)

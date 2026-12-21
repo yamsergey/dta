@@ -86,7 +86,6 @@ class InitiatorPaneRenderTest : BasePlatformTestCase() {
             for (row in narrow.appRows()) {
                 assertEquals("$name: ${row.frame.text}", row.frame.text, row.nameLabel.toolTipText)
                 assertFalse(row.nameLabel.text.contains("\$lambda"))
-                assertEquals("$name: ${row.frame.text}", row.frame.text, row.shownName.let { row.nameLabel.toolTipText })
             }
             val wide = initiatorAt(result, 900, name)
             for (row in wide.appRows().filter { it.linkLabel != null && it.nameFullWidth + it.gap + it.linkFullWidth <= it.width }) {
@@ -176,7 +175,7 @@ class InitiatorPaneRenderTest : BasePlatformTestCase() {
         row.markMissing()
         repeat(3) { layout(page) }
         val msg = row.missingLabel
-        assertTrue(msg.isVisible && msg.width > 0 && msg.text.contains("not in this project or its libraries"), msg.text)
+        assertTrue(msg.text, msg.isVisible && msg.width > 0 && msg.text.contains("not in this project or its libraries"))
         assertFalse(row.linkLabel!!.isVisible)
         assertTrue(msg.toolTipText.contains(row.frame.file!!))
     }
