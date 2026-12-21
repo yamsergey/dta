@@ -2,6 +2,7 @@ package io.yamsergey.dta.present.script
 
 import io.yamsergey.dta.present.Statement
 import io.yamsergey.dta.present.StatementKind
+import io.yamsergey.dta.present.network.EntryRows
 import io.yamsergey.dta.present.network.InterventionView
 import io.yamsergey.dta.present.network.arr
 import io.yamsergey.dta.present.network.bool
@@ -23,6 +24,10 @@ data class ChangeRow(val entryId: String, val time: String, val request: String,
 /** "Changed in this run": [rows] (at most 20), [more] entries left out ([moreExact] false: at least that many), [emptyText] when none. */
 data class Changes(val rows: List<ChangeRow>, val more: Int, val moreExact: Boolean, val emptyText: String?) {
     val moreText: String? get() = if (more > 0) "$more${if (moreExact) "" else "+"} more — Show in Network →" else null
+
+    /** "4 entries": what the list holds (a lower bound with "+" when the page is not the end); null when empty. */
+    val countText: String?
+        get() = (rows.size + more).takeIf { it > 0 }?.let { "$it${if (moreExact) "" else "+"} ${if (it == 1 && moreExact) "entry" else "entries"}" }
 }
 
 /** The part of the source shown first; [showAll] is the link's text when lines are left out. */
@@ -59,6 +64,9 @@ data class ScriptView(
     companion object {
         /** Feature 079: source lines and changes shown before the rest is counted (constitution X: the rest is stated). */
         const val SHOWN = 20
+
+        /** What the counters count: the script's handler calls, not entries. */
+        const val COUNTERS_TIP = "Handler calls this run. One call can change more than one entry: a WebSocket handshake is an HTTP exchange and a connection."
         private const val PAGE = 100
 
         private fun countLines(text: String): Int = text.removeSuffix("\n").split('\n').size.takeIf { text.isNotEmpty() } ?: 0
@@ -85,7 +93,8 @@ data class ScriptView(
                 ChangeRow(
                     entryId = e.str("id").orEmpty(),
                     time = e.long("timeMs")?.let { STAMP.format(Instant.ofEpochMilli(it).atZone(zone)) }.orEmpty(),
-                    request = listOfNotNull(e.str("method"), where).joinToString(" "),
+                    // The word the Network list shows: the method of an HTTP exchange, WS for a connection.
+                    request = listOf(EntryRows.of(e, zone).label, where).joinToString(" "),
                     change = "✎ " + change.trimEnd('.'),
                 )
             }

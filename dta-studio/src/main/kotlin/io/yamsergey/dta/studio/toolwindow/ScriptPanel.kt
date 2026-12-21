@@ -134,7 +134,7 @@ class ScriptPanel(
         } else {
             form.addComponent(JBLabel(view.headline))
             view.handlers?.let { form.addLabeledComponent("Handlers", JBLabel(it)) }
-            view.counters?.let { form.addLabeledComponent("This run", JBLabel(it).apply { foreground = JBColor.GRAY }) }
+            view.counters?.let { form.addLabeledComponent("This run", JBLabel(it).apply { foreground = JBColor.GRAY; toolTipText = ScriptView.COUNTERS_TIP }) }
             view.statements.forEach { s ->
                 form.addComponent(JPanel(FlowLayout(FlowLayout.LEFT, JBUI.scale(6), 0)).apply { add(StatementMark(s)); add(JBLabel(s.detail)) })
             }
@@ -171,6 +171,7 @@ class ScriptPanel(
         if (view?.changesQuery == null) { changes.revalidate(); changes.repaint(); return }
         val query = view.changesQuery!!
         val head = heading("Changed in this run", *listOfNotNull(
+            result?.countText?.let { JBLabel(it).apply { foreground = JBColor.GRAY } },
             result?.takeIf { it.rows.isNotEmpty() }?.let { ActionLink("Show in Network →") { showInNetwork(query) } },
             result?.emptyText?.let { JBLabel("none").apply { foreground = JBColor.GRAY } },
         ).toTypedArray())

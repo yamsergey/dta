@@ -54,10 +54,10 @@ class ScriptPanelTest : BasePlatformTestCase() {
             intervention = InterventionRecord("ab12cd34ef56", delayMs = 1500, description = "delay the answer to ?q=o$it by 1.5 s"))
     }
 
-    private fun panel(status: ScriptStatus, entries: Int = 3): ScriptPanel {
+    private fun panel(status: ScriptStatus, entries: Int = 3, refreshMs: Long = 5_000): ScriptPanel {
         daemon.ops.scriptStatus = status
         daemon.ops.listed = { touched(entries) }
-        val p = ScriptPanel(project, context, scope, showInNetwork = { shown += it })
+        val p = ScriptPanel(project, context, scope, showInNetwork = { shown += it }, refreshMs = refreshMs)
         runBlocking { session.start() }
         until("device and app") { context.state.value.device != null && context.state.value.app != null }
         p.show(context.state.value)
@@ -120,5 +120,68 @@ class ScriptPanelTest : BasePlatformTestCase() {
         ScriptNames.remember("ab12cd34ef56", file.path)
         link().doClick()
         assertTrue(FileEditorManager.getInstance(project).selectedFiles.single().name.endsWith(".js") && !FileEditorManager.getInstance(project).selectedFiles.single().name.startsWith("script "))
+    }
+
+    /** S1: the tab reads again when it is shown and every few seconds while it is, and stops when it is hidden. */
+    fun testRefreshesItselfWhileVisibleAndStopsWhenHidden() {
+        val p = panel(ScriptStatus(active = true, id = "ab12cd34ef56", source = "a", invocations = 3, changes = 3), entries = 3, refreshMs = 100)
+        p.shownNow(true)
+        until("3 entries") { "3 entries" in texts(p) }
+        daemon.ops.scriptStatus = ScriptStatus(active = true, id = "ab12cd34ef56", source = "a", invocations = 6, changes = 5)
+        daemon.ops.listed = { touched(5) }
+        until("it follows the daemon without Refresh") { "5 entries" in texts(p) && "6 calls · 5 changed · 0 errors" in texts(p) }
+        p.shownNow(false)
+        Thread.sleep(150)
+        val reads = daemon.ops.queries.size
+        daemon.ops.listed = { touched(7) }
+        Thread.sleep(500)
+        UIUtil.dispatchAllInvocationEvents()
+        assertEquals("a hidden tab reads nothing", reads, daemon.ops.queries.size)
+        assertTrue("5 entries" in texts(p))
+        // Shown again: read at once.
+        p.shownNow(true)
+        until("shown again") { "7 entries" in texts(p) }
+        p.shownNow(false)
+    }
+
+    fun testAnUnchangedReadLeavesTheOpenedSourceAlone() {
+        val p = panel(ScriptStatus(active = true, id = "ab12cd34ef56", source = source), refreshMs = 100)
+        until("link") { texts(p).any { it == "Show all 25 lines" } }
+        all(p).filterIsInstance<ActionLink>().first { it.text == "Show all 25 lines" }.doClick()
+        p.shownNow(true)
+        val before = daemon.ops.queries.size
+        until("more reads") { daemon.ops.queries.size >= before + 2 }
+        UIUtil.dispatchAllInvocationEvents()
+        assertTrue("the source stays open: ${texts(p)}", texts(p).none { it == "Show all 25 lines" })
+        p.shownNow(false)
+    }
+
+    /** S2: four buttons need about 508 px; at 420 px the row wraps instead of clipping Clear and Refresh. */
+    fun testTheButtonsWrapAtNarrowWidth() {
+        val p = panel(ScriptStatus(active = true, id = "ab12cd34ef56", source = "a"))
+        for (width in listOf(420, 520, 900)) {
+            p.setSize(width, 800)
+            repeat(4) { layoutAll(p) }
+            val buttons = all(p).filterIsInstance<JButton>().filter { it.text in listOf("Install from File…", "Install Current Editor", "Clear", "Refresh") }
+            assertEquals(4, buttons.size)
+            val host = buttons.first().parent
+            for (b in buttons) assertTrue("$width px: ${b.text} at x=${b.x} w=${b.width} in ${host.width}", b.x >= 0 && b.x + b.width <= host.width)
+            if (width == 420) assertTrue("wrapped: ${buttons.map { it.y }}", buttons.map { it.y }.distinct().size >= 2)
+            if (width == 900) assertEquals(1, buttons.map { it.y }.distinct().size)
+        }
+    }
+
+    private fun layoutAll(c: Component) { c.doLayout(); (c as? Container)?.components?.forEach(::layoutAll) }
+
+    /** S2: the source viewer scrolls sideways: room for its scrollbar under the lines. */
+    fun testTheSourceBoxHasRoomForASidewaysScrollbar() {
+        val p = panel(ScriptStatus(active = true, id = "ab12cd34ef56", source = "var s = '" + "x".repeat(400) + "';\n"))
+        until("source") { texts(p).any { it.endsWith("· read-only") } }
+        val box = all(p).filterIsInstance<io.yamsergey.dta.studio.network.BodyEditor>().single().parent
+        val oneLine = box.preferredSize.height
+        assertTrue("height $oneLine holds a line and a scrollbar", oneLine >= ScriptPanel.sourceHeight(1))
+        assertEquals("no lines: only the padding and the scrollbar", com.intellij.util.ui.JBUI.scale(10) + com.intellij.util.ui.JBUI.scale(14), ScriptPanel.sourceHeight(0))
+        assertTrue(ScriptPanel.sourceHeight(1) - ScriptPanel.sourceHeight(0) > 0)
+        assertEquals(ScriptPanel.sourceHeight(2) - ScriptPanel.sourceHeight(1), ScriptPanel.sourceHeight(9) - ScriptPanel.sourceHeight(8))
     }
 }
