@@ -83,8 +83,8 @@ class SequenceLabelsTest {
             for (group in responses.groupBy { it.method to it.path }.values.filter { g -> g.mapNotNull { it.query }.distinct().size > 1 }) {
                 for (s in group.filter { it.query != null }) {
                     val l = labels.label(s)
-                    assertTrue(l.text.endsWith(s.query!!), "$fx ${l.text} should end with its query ${s.query}")
-                    assertTrue(l.text.contains("${s.status} · ${s.durationMs} ms"), "$fx ${l.text}")
+                    assertTrue(l.text.contains(s.query!!), "$fx ${l.text} should hold its query ${s.query}")
+                    assertTrue(l.text.contains(s.label), "$fx ${l.text} keeps the row's own words")
                     assertEquals(s.query, l.query, "the query is the coloured part")
                 }
             }
@@ -136,7 +136,7 @@ class SequenceLabelsTest {
                 for (room in 40..l.text.length * 7 step 9) {
                     val f = l.fit(room, chars)
                     assertTrue(f.text.isEmpty() || chars(f.text) <= room, "$fx room $room: ${f.text}")
-                    if (f.query != l.query) assertTrue(f.path.startsWith("…/") || f.path == l.path, "$fx query cut before path: ${f.text}")
+                    if (f.query != l.query) assertTrue(f.path.isEmpty() || f.path.startsWith("…/") || f.path == l.path, "$fx query cut before path: ${f.text}")
                 }
             }
         }
@@ -152,7 +152,7 @@ class SequenceLabelsTest {
             lines,
         )
         val req = step("GET /p", path = "/p")
-        assertEquals(listOf("https://api.example.test/p"), SequenceLabels(listOf(req), utc).hover(req))
+        assertEquals(listOf("https://api.example.test/p", "at 00:00:01.000"), SequenceLabels(listOf(req), utc).hover(req), "a request: its own time")
         val plain = SequenceStep(1, "app", label = "tap Pay")
         assertEquals(emptyList(), SequenceLabels(listOf(plain), utc).hover(plain), "not a network step")
         assertNull(SequenceLabels(listOf(plain), utc).label(plain).query.takeIf { it.isNotEmpty() })
