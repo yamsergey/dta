@@ -98,6 +98,8 @@ class BodyEditor(private val project: Project) : JPanel(BorderLayout()) {
             isUseSoftWraps = false
         }
         created.setCaretVisible(editable)
+        // A long line scrolls sideways (079): the bar is there when the text is wider than the box.
+        created.scrollPane.horizontalScrollBarPolicy = javax.swing.ScrollPaneConstants.HORIZONTAL_SCROLLBAR_AS_NEEDED
         editor = created
         add(created.component, BorderLayout.CENTER)
         // Fold regions come from the file's language (objects, arrays, elements), computed off the UI thread.

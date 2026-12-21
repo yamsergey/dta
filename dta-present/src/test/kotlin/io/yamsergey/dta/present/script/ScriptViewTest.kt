@@ -135,4 +135,28 @@ class ScriptViewTest {
         assertTrue(c.rows.isEmpty())
         assertEquals("Nothing changed yet in this run.", c.emptyText)
     }
+
+    /** S3: a WebSocket handshake is one handler call and two entries (the HTTP exchange and the connection), both carry the change. */
+    private fun ws(n: Int) =
+        """{"id":"r1-1:$n","type":"ws-connection","url":"ws://127.0.0.1:8090/weather/alerts/stream?since=0","timeMs":${1700000000000 + n * 1000},"intervention":{"scriptId":"ab12cd34ef56","changed":[],"delayMs":50,"description":"delay the handshake"}}"""
+
+    @Test
+    fun `a connection row reads with the type word Network shows for it, not with no word`() {
+        val c = ScriptView.changes(json("""{"entries":[${entry(1)},${ws(2)}]}"""), ZoneOffset.UTC)
+        assertEquals("GET /weather/places?q=o1", c.rows[0].request)
+        assertEquals("WS /weather/alerts/stream?since=0", c.rows[1].request)
+    }
+
+    @Test
+    fun `the list says how many entries it holds, the counter says what it counts`() {
+        assertEquals("4 entries", ScriptView.changes(page(4), ZoneOffset.UTC).countText)
+        assertEquals("1 entry", ScriptView.changes(page(1), ZoneOffset.UTC).countText)
+        assertEquals("25 entries", ScriptView.changes(page(25), ZoneOffset.UTC).countText)
+        assertEquals("25+ entries", ScriptView.changes(page(25, next = "c1"), ZoneOffset.UTC).countText)
+        assertNull(ScriptView.changes(json("""{"entries":[]}"""), ZoneOffset.UTC).countText)
+        assertEquals(
+            "Handler calls this run. One call can change more than one entry: a WebSocket handshake is an HTTP exchange and a connection.",
+            ScriptView.COUNTERS_TIP,
+        )
+    }
 }
