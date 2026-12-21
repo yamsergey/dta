@@ -46,6 +46,18 @@ data class InterventionView(val summary: String, val hasAppSide: Boolean, val mo
         val by = name ?: scriptId
         return "✎ Changed by script${by?.let { " $it" } ?: ""}: $what." + if (hasAppSide) " The original is kept." else ""
     }
+
+    companion object {
+        /** The view of an entry's `intervention` object; [hasAppSide]: the entry keeps what the app saw too. */
+        fun of(i: JsonObject, hasAppSide: Boolean): InterventionView {
+            val changed = i.arr("changed").joinToString(", ") { c -> c.text }
+            return InterventionView(
+                summary = listOfNotNull(changed.takeIf { c -> c.isNotEmpty() }?.let { c -> "changed $c" }, i.long("delayMs")?.let { d -> "delayed $d ms" },
+                    if (i.bool("mocked")) "answered by the script" else null, if (i.bool("dropped")) "dropped" else null).joinToString(" · ").ifEmpty { "ran, changed nothing" },
+                hasAppSide = hasAppSide, mocked = i.bool("mocked"), dropped = i.bool("dropped"), error = i.str("error"), description = i.str("description"), scriptId = i.str("scriptId"),
+            )
+        }
+    }
 }
 
 /**
@@ -103,14 +115,7 @@ data class EntryDetail(
             }
             val i = e.obj("intervention")
             val hasAppSide = e["appRequest"] != null || e["appResponse"] != null || e["appPayload"] != null
-            val intervention = i?.let {
-                val changed = it.arr("changed").joinToString(", ") { c -> c.text }
-                InterventionView(
-                    summary = listOfNotNull(changed.takeIf { c -> c.isNotEmpty() }?.let { c -> "changed $c" }, it.long("delayMs")?.let { d -> "delayed $d ms" },
-                        if (it.bool("mocked")) "answered by the script" else null, if (it.bool("dropped")) "dropped" else null).joinToString(" · ").ifEmpty { "ran, changed nothing" },
-                    hasAppSide = hasAppSide, mocked = it.bool("mocked"), dropped = it.bool("dropped"), error = it.str("error"), description = it.str("description"), scriptId = it.str("scriptId"),
-                )
-            }
+            val intervention = i?.let { InterventionView.of(it, hasAppSide) }
             val appRequest = e.obj("appRequest").takeIf { app }
             val appResponse = e.obj("appResponse").takeIf { app }
             val request = when (type) {
