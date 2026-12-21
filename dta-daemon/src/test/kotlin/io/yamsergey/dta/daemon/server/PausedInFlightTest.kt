@@ -60,10 +60,8 @@ class PausedInFlightTest {
         val ops = listOf("data.list", "data.db.schema", "data.db.query", "data.prefs.read", "data.proto.read", "data.files.list", "data.files.read", "data.db.exec", "data.files.mkdir")
         for (pkg in FIXTURE_PACKAGES) for (op in ops) {
             fake.pausedApps = emptySet()
-            fake.sidekick = FakeSidekick { _, _ -> error("unused") }.let { hung ->
-                object : io.yamsergey.dta.daemon.connection.AppConnection by hung {
-                    override suspend fun request(method: String, params: kotlinx.serialization.json.JsonObject?, timeout: kotlin.time.Duration?): kotlinx.serialization.json.JsonElement { delay(60_000); error("unreachable") }
-                }
+            fake.sidekick = object : FakeSidekick({ _, _ -> error("unused") }) {
+                override suspend fun request(method: String, params: kotlinx.serialization.json.JsonObject?, timeout: kotlin.time.Duration?): kotlinx.serialization.json.JsonElement { delay(60_000); error("unreachable") }
             }
             val spec = io.yamsergey.dta.protocol.ops.Catalog[op]
             val params = buildJsonObject {

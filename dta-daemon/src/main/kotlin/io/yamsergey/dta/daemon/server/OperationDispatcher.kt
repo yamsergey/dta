@@ -374,7 +374,7 @@ class OperationDispatcher(
     private suspend fun <T> livePausedGuard(method: String, r: Selector.Resolution, read: suspend () -> T): T {
         val serial = r.serial
         val pkg = r.pkg
-        if (serial == null || pkg == null || !(method.startsWith("layout.") || method.startsWith("runtime."))) return read()
+        if (serial == null || pkg == null || !(method.startsWith("layout.") || method.startsWith("runtime.") || method.startsWith("data."))) return read()
         return kotlinx.coroutines.coroutineScope {
             val work = async { read() }
             val froze = async {
