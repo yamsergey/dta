@@ -768,6 +768,20 @@ class HostIndex(
         return fromAppJournal(DtaJson.decodeFromJsonElement(NetworkEntryDetail.serializer(), askApp!!.request("network_entry", buildJsonObject { put("id", id) })))
     }
 
+    /**
+     * Feature 079: the entries [ids] name, as this computer holds them (the live run, else the archive), in one read: no app
+     * is asked and no mutex taken, as `entry` does for one it holds. An id held nowhere is left out.
+     */
+    fun entries(ids: Set<String>): Map<String, NetworkEntry> {
+        val live = epoch
+        val out = HashMap<String, NetworkEntry>()
+        for (id in ids) {
+            val found = live?.let { store.entry(it.id, id) } ?: store.findArchived(device.key, packageName, id)?.second
+            if (found != null) out[id] = found
+        }
+        return out
+    }
+
     /** D-190: the highest journal number this host ever stored per run: what lies at or below it was once DTA's history. */
     private val covered = java.util.concurrent.ConcurrentHashMap<String, Long>()
 

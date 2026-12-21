@@ -659,11 +659,14 @@ class DtaDaemon(
         // Decision 2026-11-22: built from the redacted events and sockets, so its rows and its query line read the masked text.
         val (events, sockets, redaction) = if (redact) io.yamsergey.dta.protocol.timeline.TimelineRedaction.sequenceInput(recorded.events, recorded.sockets)
             else Triple(recorded.events, recorded.sockets, null)
-        return io.yamsergey.dta.daemon.timeline.SequenceBuilder().build(
+        val built = io.yamsergey.dta.daemon.timeline.SequenceBuilder().build(
             events, sockets, recorded.sources, limit, q, sinceMs, recorded.note,
             flows = flows.list(serial, pkg), only = only, flowsNote = flows.problem(serial, pkg),
             judgement = judgeTimeline(serial, pkg, q, ignoreSavedFilters), kinds = kinds, spans = spans,
-        ).copy(redaction = redaction)
+        )
+        // Feature 079: the network steps on the page get their query, status, time and script from their entries, read once.
+        val joined = io.yamsergey.dta.daemon.timeline.SequenceJoin.join(built, redact) { ids -> networkService(serial, pkg).entriesById(ids) }
+        return joined.page.copy(redaction = redaction?.let { it.copy(masked = it.masked + joined.masked) })
     }
 
     private class Recorded(

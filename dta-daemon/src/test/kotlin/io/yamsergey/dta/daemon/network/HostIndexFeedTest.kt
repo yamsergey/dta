@@ -271,6 +271,20 @@ class HostIndexFeedTest {
         assertEquals("r1-1:5", host.entry("r1-1:5").entry.id)
     }
 
+    /** 079 B1: entries by id from this computer's copy in one read, the app not asked; an id held nowhere is left out. */
+    @Test
+    fun `entries by id are read from the copy in one call without asking the app`() = runBlocking<Unit> {
+        val app = FakeJournalApp()
+        repeat(5) { http(app) }
+        val host = index(app)
+        assertNotNull(host.openFeed()?.subscription)
+        val asked = app.requests.size
+        val found = host.entries(setOf("r1-1:1", "r1-1:4", "r1-1:99"))
+        assertEquals(setOf("r1-1:1", "r1-1:4"), found.keys)
+        assertEquals(emptyList(), app.requests.drop(asked))
+        assertEquals(emptyMap(), host.entries(emptySet()))
+    }
+
     /** D-033, the other side: an entry this computer does not hold yet is still answered (the app is asked). */
     @Test
     fun `an entry not archived yet is still found`() = runBlocking<Unit> {
