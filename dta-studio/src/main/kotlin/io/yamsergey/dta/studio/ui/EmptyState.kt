@@ -51,7 +51,8 @@ class EmptyState(text: String = "", mascot: Boolean = false) : JPanel(GridBagLay
         add(label, GridBagConstraints().apply { gridy = 1; anchor = GridBagConstraints.CENTER })
         add(hintLabel, GridBagConstraints().apply { gridy = 2; anchor = GridBagConstraints.CENTER; insets = JBUI.insetsTop(6) })
         addComponentListener(object : ComponentAdapter() {
-            override fun componentResized(e: ComponentEvent) = render()
+            // The icon and the texts change with the size: lay out again here, or the mascot's label keeps the size it had and clips it.
+            override fun componentResized(e: ComponentEvent) { render(); invalidate(); doLayout() }
         })
         this.text = text
     }
