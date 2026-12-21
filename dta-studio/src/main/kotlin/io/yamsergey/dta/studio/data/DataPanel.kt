@@ -125,10 +125,12 @@ class DataPanel(
     private var queryPage: QueryPage? = null
     private var consoleQuery: String? = null
     private val gridModel = object : AbstractTableModel() {
-        override fun getRowCount() = grid?.rowCount ?: queryPage?.rows?.size ?: 0
-        override fun getColumnCount() = grid?.columns?.size ?: queryPage?.columns?.size ?: 0
-        override fun getColumnName(column: Int) = grid?.columns?.get(column) ?: queryPage?.columns?.get(column) ?: ""
-        override fun getValueAt(row: Int, column: Int): Any = grid?.text(row, column) ?: DataText.cell(queryPage!!.rows[row][column])
+        // The last action wins: a custom query's result while there is one, else the open table's page.
+        private val shownGrid: RowGrid? get() = if (consoleQuery != null) null else grid
+        override fun getRowCount() = shownGrid?.rowCount ?: queryPage?.rows?.size ?: 0
+        override fun getColumnCount() = shownGrid?.columns?.size ?: queryPage?.columns?.size ?: 0
+        override fun getColumnName(column: Int) = shownGrid?.columns?.get(column) ?: queryPage?.columns?.get(column) ?: ""
+        override fun getValueAt(row: Int, column: Int): Any = shownGrid?.text(row, column) ?: DataText.cell(queryPage!!.rows[row][column])
         override fun isCellEditable(row: Int, column: Int) = consoleQuery == null && grid?.editable != null
         override fun setValueAt(value: Any?, row: Int, column: Int) {
             val g = grid ?: return
@@ -503,6 +505,9 @@ class DataPanel(
         }
     }
 
+    /** Tests: runs [text] as if typed in the console. */
+    internal fun runSql(text: String) { sql.text = text; runConsole() }
+
     private fun runConsole() {
         val store = gridStore ?: return
         val text = sql.text.trim().takeIf { it.isNotEmpty() } ?: return
@@ -510,6 +515,7 @@ class DataPanel(
             // The table's own page stays editable; any other query is a read-only result.
             val own = grid?.let { text.equals("SELECT * FROM ${SqlStatements.identifier(it.columns.let { _ -> currentTable() ?: "" })}", ignoreCase = true) } == true
             consoleQuery = if (own) null else text
+            if (!own) queryPage = null
             offset = 0
             reloadPage()
         } else {
