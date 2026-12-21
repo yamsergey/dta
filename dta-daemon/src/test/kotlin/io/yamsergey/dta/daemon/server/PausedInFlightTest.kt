@@ -31,7 +31,7 @@ class PausedInFlightTest {
             fake.layoutHook = { delay(60_000) }
             val started = System.currentTimeMillis()
             val failure = runBlocking {
-                kotlinx.coroutines.launch(kotlinx.coroutines.Dispatchers.Default) { delay(200); fake.pausedApps = setOf(pkg) }
+                kotlin.concurrent.thread { Thread.sleep(200); fake.pausedApps = setOf(pkg) }
                 withTimeout(10_000) { runCatching { dispatcher.dispatch("layout.tree", buildJsonObject { put("app", pkg) }, io.yamsergey.dta.protocol.ops.ClientKind.IDE) }.exceptionOrNull() }
             } as ClientException
             assertTrue(System.currentTimeMillis() - started < 5_000, "$pkg: promptly")
