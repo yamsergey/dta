@@ -200,6 +200,9 @@ class SidekickConnectionManager(
         runCatching { forwardOps.remove(key.serial, entry.port) }
     }
 
+    /** 079: an event that is not a state of a connection (`foreground`), in the same ordered stream as the states, so it never overtakes one. */
+    fun publish(event: AppConnectionEvent) { changeFlow.tryEmit(event) }
+
     private fun change(key: ConnectionKey, state: String, reason: String?) {
         if (states.put(key, state) == state) return
         changeFlow.tryEmit(AppConnectionEvent(key.serial, key.packageName, state, reason))
