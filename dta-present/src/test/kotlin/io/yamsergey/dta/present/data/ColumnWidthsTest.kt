@@ -44,6 +44,8 @@ class ColumnWidthsTest {
     private val min = 60
     private val cap = 360
     private fun fit(t: Table, viewport: Int) = ColumnWidths.fit(t.headers, t.rows, measure, min, cap, viewport)
+    /** The widest cell of the column, not its header: who takes the spare room. */
+    private fun content(t: Table, c: Int) = t.rows.take(200).maxOfOrNull { measure(it[c]) } ?: measure(t.headers[c])
     private fun natural(t: Table, c: Int) = (listOf(measure(t.headers[c])) + t.rows.take(200).map { measure(it[c]) }).max()
 
     @Test
@@ -70,7 +72,7 @@ class ColumnWidthsTest {
             if (base.sum() >= viewport) assertEquals(base, w, "${t.name} at $viewport")
             else {
                 assertEquals(viewport, w.sum(), "${t.name} at $viewport")
-                val widest = t.headers.indices.maxByOrNull { natural(t, it) }!!
+                val widest = t.headers.indices.maxByOrNull { content(t, it) }!!
                 assertEquals(base.mapIndexed { i, b -> if (i == widest) viewport - (base.sum() - b) else b }, w, "${t.name} at $viewport")
             }
         }
@@ -98,5 +100,18 @@ class ColumnWidthsTest {
     @Test
     fun `a width the window has not given yet leaves the columns as they are`() {
         for (t in tables) assertEquals(fit(t, 0), fit(t, -1), t.name)
+    }
+
+    @Test
+    fun `the spare room goes to the column whose cells are widest, not to the one with the longest header or type`() {
+        val headers = listOf("identifier_long_header", "Type", "Value")
+        val rows = listOf(listOf("1", "boolean", "false"), listOf("2", "stringSet", "[\"a\",\"b\",\"c\",\"d\",\"e\"]"))
+        val w = ColumnWidths.fit(headers, rows, measure, min, cap, 900)
+        assertEquals(900, w.sum())
+        assertEquals(w.max(), w[2], w.toString())
+        // Cells wider than the cap on two columns: the wider one fills (the first of equals only when they are equal).
+        val two = ColumnWidths.fit(listOf("a", "b"), listOf(listOf("x".repeat(60), "y".repeat(90))), measure, min, cap, 1000)
+        assertEquals(listOf(cap, 1000 - cap), two)
+        assertEquals(listOf(1000 - cap, cap), ColumnWidths.fit(listOf("a", "b"), listOf(listOf("x".repeat(60), "y".repeat(60))), measure, min, cap, 1000))
     }
 }

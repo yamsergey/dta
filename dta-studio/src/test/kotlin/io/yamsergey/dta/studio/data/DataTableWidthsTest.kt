@@ -35,6 +35,7 @@ class DataTableWidthsTest : BasePlatformTestCase() {
     private val fixtures = listOf("weather-hilt", "weather-metro", "broker-koin", "channel-fixture", "plain-app")
     private var fixture = "weather-hilt"
     private var total = 0
+    private var longCell: String? = null
 
     private fun dir(fx: String) = File(javaClass.getResource("/canned/079/$fx/data")!!.toURI())
     private val mask = Regex("""\[redacted len=(\d+) #[0-9a-f]+]""")
@@ -54,7 +55,8 @@ class DataTableWidthsTest : BasePlatformTestCase() {
             val store = (params["store"] as JsonPrimitive).content.substringAfter(':')
             val table = Regex("""FROM "?([\w$]+)"?""").find((params["sql"] as JsonPrimitive).content)!!.groupValues[1]
             val page = canned(fixture, "$store.$table.rows.json")!!
-            if (total > 0) JsonObject(page + mapOf("total" to JsonPrimitive(total), "offset" to (params["offset"] ?: JsonPrimitive(0)))) else page
+            val cut = longCell?.let { text -> JsonObject(page + mapOf("rows" to JsonArray(page["rows"]!!.jsonArray.map { row -> JsonArray(listOf<JsonElement>(JsonObject(mapOf("type" to JsonPrimitive("text"), "value" to JsonPrimitive(text)))) + row.jsonArray.drop(1)) }))) } ?: page
+            if (total > 0) JsonObject(cut + mapOf("total" to JsonPrimitive(total), "offset" to (params["offset"] ?: JsonPrimitive(0)))) else cut
         }
         "data.prefs.read" -> canned(fixture, "${(params["store"] as JsonPrimitive).content.substringAfter(':')}.prefs.json")!!
         "data.db.exec" -> Json.parseToJsonElement("""{"exec":{"store":"s","changed":1,"invalidated":0,"statement":"x"},"write":{"store":"s","change":"1 row changed","access":"live"}}""").jsonObject
@@ -110,6 +112,11 @@ class DataTableWidthsTest : BasePlatformTestCase() {
                 assertEquals("$fx $name", expected(t), widths(t))
                 assertTrue("$fx $name: min", widths(t).all { it >= TableWidths.min() })
                 assertTrue("$fx $name: ${widths(t).sum()} fills ${viewport(t)}", widths(t).sum() >= viewport(t))
+                // The spare room is the column with the widest cells' (a prefs Value, not a Type).
+                if (widths(t).sum() == viewport(t)) {
+                    val widest = (0 until t.columnCount).maxByOrNull { c -> cells(t).maxOfOrNull { it[c].length } ?: 0 }!!
+                    assertEquals("$fx $name: ${widths(t)}", widths(t).max(), widths(t)[widest])
+                }
                 checked++
             }
         }
@@ -215,5 +222,31 @@ class DataTableWidthsTest : BasePlatformTestCase() {
         size(p, 1500)
         assertTrue("$small → ${widths(p.table).sum()}", widths(p.table).sum() > small)
         assertEquals(expected(p.table), widths(p.table))
+    }
+
+    /** V4: only the widths the person set are kept; a computed width follows the content of the page shown. */
+    fun `test computed widths follow the content after the next page and a reselect, set widths do not`() {
+        fixture = "weather-hilt"
+        total = 450
+        val p = panel()
+        size(p, 900)
+        p.load()
+        val tables = stores(p).filter { (it.second.userObject as DataNode).kind == DataNodeKind.TABLE }
+        val (_, first) = tables[0]
+        select(p, first)
+        size(p, 900)
+        val before = widths(p.table)
+        longCell = "w".repeat(60)
+        p.nextPage()
+        size(p, 900)
+        assertEquals("a computed width follows the new rows", expected(p.table), widths(p.table))
+        assertTrue("$before to ${widths(p.table)}", widths(p.table) != before)
+        for (c in 0 until p.table.columnCount) assertTrue("col $c: ${widths(p.table)[c]} below content", widths(p.table)[c] >= natural(p.table, c).coerceIn(TableWidths.min(), TableWidths.cap()))
+        longCell = null
+        select(p, tables[1].second)
+        select(p, first)
+        size(p, 900)
+        assertEquals("a reselect reads the content again", expected(p.table), widths(p.table))
+        total = 0
     }
 }
