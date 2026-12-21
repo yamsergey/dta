@@ -1037,6 +1037,9 @@ class DtaDaemon(
         })
     }
 
+    fun isPaused(serial: String, pkg: String): Boolean =
+        runCatching { discovery.listInstances(serial) }.getOrNull()?.any { it.packageName == pkg && it.paused } == true
+
     fun foregroundPackage(serial: String): String? = foregroundDetector.foregroundPackage(serial)
 
     /** What the app's sidekick reports about its capabilities and libraries. */

@@ -52,4 +52,17 @@ class EmptyStatePausedTest : BasePlatformTestCase() {
         assertTrue("room again: the mascot is back", e.mascotShown)
         for (c in e.components.filter { it.isVisible }) assertTrue("${c.bounds}", c.y >= 0 && c.y + c.height <= 400)
     }
+
+    /** P2: as in the window, a resize is the only thing that lays it out again: the mascot's label must have grown to its icon, not stay at the size it had. */
+    fun `test the mascot label is as tall as its icon after a resize alone, at 440 px`() {
+        for (h in listOf(500, 696)) {
+            val e = EmptyState("The app is paused by Android in the background. Its screen and views come back when you open the app.", mascot = true)
+            e.hint = "Network history stays readable meanwhile."
+            e.setSize(440, h)
+            e.dispatchEvent(java.awt.event.ComponentEvent(e, java.awt.event.ComponentEvent.COMPONENT_RESIZED))
+            val label = e.components.filterIsInstance<JLabel>().first { it.icon != null }
+            assertTrue("$h: shown", e.mascotShown)
+            assertTrue("$h: label ${label.bounds} holds the icon ${label.icon.iconWidth}x${label.icon.iconHeight}", label.height >= label.icon.iconHeight && label.width >= label.icon.iconWidth && label.y >= 0)
+        }
+    }
 }

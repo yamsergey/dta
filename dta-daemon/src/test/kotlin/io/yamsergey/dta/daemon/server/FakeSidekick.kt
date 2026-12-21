@@ -11,7 +11,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlin.time.Duration
 
 /** An app connection that answers each sidekick method from [answer] and records the requests (077: runtime and data answers). */
-class FakeSidekick(private val answer: (String, JsonObject) -> JsonElement) : AppConnection {
+open class FakeSidekick(private val answer: (String, JsonObject) -> JsonElement) : AppConnection {
     override val hello = HelloResult(PROTOCOL_VERSION, "dta-sidekick", "0.1.0", "app")
     override val events: SharedFlow<Event> = MutableSharedFlow()
     override val isOpen = true

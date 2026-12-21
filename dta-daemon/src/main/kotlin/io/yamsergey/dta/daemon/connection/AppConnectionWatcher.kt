@@ -47,14 +47,10 @@ class AppConnectionWatcher(
 
     /** D-143: the package in front per device as the last look saw it, and the changes of it (told to every watcher of that device). */
     private val lastForeground = ConcurrentHashMap<String, String>()
-    private val foregroundChanges = kotlinx.coroutines.flow.MutableSharedFlow<AppConnectionEvent>(extraBufferCapacity = 64)
 
     fun events(serial: String?): Flow<AppConnectionEvent> = channelFlow {
         launch(start = CoroutineStart.UNDISPATCHED) {
             manager.changes.collect { if (serial == null || it.device == serial) send(it) }
-        }
-        launch(start = CoroutineStart.UNDISPATCHED) {
-            foregroundChanges.collect { if (serial == null || it.device == serial) send(it) }
         }
         // Connected before this watcher came: no change will say so.
         manager.connectedKeys().filter { serial == null || it.serial == serial }.forEach { send(AppConnectionEvent(it.serial, it.packageName, "connected")) }
@@ -121,7 +117,7 @@ class AppConnectionWatcher(
             for (serial in devices) {
                 val now = runCatching { foreground(serial) }.getOrNull() ?: continue
                 val before = lastForeground.put(serial, now)
-                if (before != null && before != now) foregroundChanges.tryEmit(AppConnectionEvent(serial, now, "foreground"))
+                if (before != null && before != now) manager.publish(AppConnectionEvent(serial, now, "foreground"))
             }
             // 079: a frozen app is paused (its run goes on), not ended; its link is released once.
             // The first look of a loop is told by the apps list every client reads first, not again as events.

@@ -401,4 +401,24 @@ class AppConnectionEventsTest {
         job.cancel()
         assertEquals(emptyList(), seen)
     }
+
+    /** P3: one ordered stream: a `resumed` of one app and the `foreground` of another in the same look always come resumed first. */
+    @Test
+    fun `resumed always comes before the foreground line of the same look, across apps`() = runBlocking {
+        repeat(15) { round ->
+            val h = Harness()
+            val a = ConnectionKey("emulator-5554", "com.example.a")
+            val b = ConnectionKey("emulator-5554", "com.example.b")
+            val frozen = java.util.concurrent.atomic.AtomicBoolean(true)
+            val front = java.util.concurrent.atomic.AtomicReference<String?>("com.example.a")
+            val watcher = AppConnectionWatcher(instances = { listOf(a, b) }, manager = h.manager, interval = 10.milliseconds, isPaused = { it == a && frozen.get() }, foreground = { front.get() })
+            val seen = java.util.concurrent.CopyOnWriteArrayList<String>()
+            val job = launch { watcher.events("emulator-5554").collect { if (it.state == "resumed" || it.state == "foreground") seen += it.state } }
+            kotlinx.coroutines.delay(100)
+            frozen.set(false); front.set("com.example.b")
+            withTimeout(5.seconds) { while (seen.size < 2) kotlinx.coroutines.delay(5) }
+            job.cancel()
+            assertEquals(listOf("resumed", "foreground"), seen.toList(), "round $round")
+        }
+    }
 }

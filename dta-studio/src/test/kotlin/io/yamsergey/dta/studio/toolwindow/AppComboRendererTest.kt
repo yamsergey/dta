@@ -30,7 +30,7 @@ class AppComboRendererTest : BasePlatformTestCase() {
             assertEquals("$pkg $w", "paused", mark.text)
             assertTrue("$pkg $w: mark inside ${mark.bounds}", mark.x >= 0 && mark.x + mark.width <= w && mark.width >= mark.preferredSize.width)
             assertTrue("$pkg $w: name left of the mark ${name.bounds} ${mark.bounds}", name.x + name.width <= mark.x)
-            assertTrue("$pkg $w: shortened, in the middle, ends like the package: ${name.text}", name.text == pkg || (name.text.contains("…") && name.text.endsWith(pkg.takeLast(3)) && name.text.startsWith("io")))
+            assertTrue("$pkg $w: whole, or its last segments after an ellipsis: ${name.text}", name.text == pkg || (name.text.startsWith("…") && name.text.endsWith(pkg.substringAfterLast('.'))))
             assertEquals(pkg, name.toolTipText)
         }
     }

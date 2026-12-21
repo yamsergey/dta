@@ -79,6 +79,26 @@ object ClassNameFit {
         return "…"
     }
 
+    /**
+     * 079: a package name that must stay identifiable: whole, else its leading segments go (`…weather.hilt`) down to the last
+     * one (`…hilt`), and only below that the last segment is cut at its end with an ellipsis. Never empty.
+     */
+    fun tail(text: String, measure: (String) -> Int, width: Int): String {
+        if (measure(text) <= width) return text
+        val segments = text.split('.')
+        for (keep in segments.size - 1 downTo 1) {
+            val candidate = "…" + segments.takeLast(keep).joinToString(".")
+            if (measure(candidate) <= width) return candidate
+        }
+        val last = segments.last()
+        if (measure(last) <= width) return last
+        for (n in last.length - 1 downTo 1) {
+            val candidate = last.take(n) + "…"
+            if (measure(candidate) <= width) return candidate
+        }
+        return "…"
+    }
+
     /** [text] cut at its end with an ellipsis so it fits [width]; whole when it fits. */
     fun end(text: String, measure: (String) -> Int, width: Int): String {
         if (measure(text) <= width) return text

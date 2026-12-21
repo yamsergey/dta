@@ -83,9 +83,15 @@ open class FakeOperations : DaemonOperations {
     override fun apps(serial: String) = AppList(serial, "com.example.shop", listOf(AppInfo("com.example.shop", true)))
     override suspend fun capabilityReport(serial: String, pkg: String) = IdentityReport(1, "0.1.0", pkg, emptyList()).also { calls += "capability" }
     var lastScreen: io.yamsergey.dta.daemon.layout.ScreenRequest? = null
+    /** 079: runs inside a layout call (a read in flight); tests hang or fail it. */
+    @Volatile var layoutHook: suspend () -> Unit = {}
+    /** 079: the apps Android froze (what the scan says). */
+    @Volatile var pausedApps: Set<String> = emptySet()
+    override fun isPaused(serial: String, pkg: String) = pkg in pausedApps
     override suspend fun layout(serial: String, pkg: String?, filters: LayoutFilter?, detail: DetailLevel, frameworkFrames: Boolean, screen: io.yamsergey.dta.daemon.layout.ScreenRequest?): LayoutCapture {
         lastLayout = Triple(pkg, filters, detail)
         lastScreen = screen
+        layoutHook()
         return LayoutCapture(Screen(1080, 2400, 2.6f), CaptureSource.SIDEKICK, emptyList())
     }
     /** The current process's entries a watch with history=current replays; [duringHistory] runs while it is read. */
