@@ -51,7 +51,8 @@ class DataTableWidthsTest : BasePlatformTestCase() {
     private fun answer(op: String, params: JsonObject): JsonObject = when (op) {
         "data.list" -> canned(fixture, "list.json")!!
         "data.db.schema" -> canned(fixture, "${(params["store"] as JsonPrimitive).content.substringAfter(':')}.schema.json")!!
-        "data.db.query" -> {
+        "data.db.query" -> if ((params["sql"] as JsonPrimitive).content.contains("COUNT", ignoreCase = true)) Json.parseToJsonElement(
+            """{"store":"s","columns":["n","label"],"offset":0,"total":1,"rows":[[{"type":"integer","value":"3"},{"type":"text","value":"three rows"}]]}""").jsonObject else {
             val store = (params["store"] as JsonPrimitive).content.substringAfter(':')
             val table = Regex("""FROM "?([\w$]+)"?""").find((params["sql"] as JsonPrimitive).content)!!.groupValues[1]
             val page = canned(fixture, "$store.$table.rows.json")!!
@@ -248,5 +249,27 @@ class DataTableWidthsTest : BasePlatformTestCase() {
         size(p, 900)
         assertEquals("a reselect reads the content again", expected(p.table), widths(p.table))
         total = 0
+    }
+
+    /** V6: the last action wins: a custom SQL result is shown while a table is open, and the table again when it is opened again. */
+    fun `test a custom SQL result is shown over the open table, the table comes back when opened again`() {
+        fixture = "weather-hilt"
+        val p = panel()
+        size(p, 900)
+        p.load()
+        val (_, first) = stores(p).first { (it.second.userObject as DataNode).kind == DataNodeKind.TABLE }
+        select(p, first)
+        size(p, 900)
+        val tableColumns = headers(p.table)
+        assertTrue(tableColumns != listOf("n", "label"))
+        p.runSql("SELECT COUNT(*) AS n, 'three rows' AS label FROM saved_places")
+        assertEquals(listOf("n", "label"), headers(p.table))
+        assertEquals(1, p.table.rowCount)
+        assertEquals("three rows", p.table.getValueAt(0, 1))
+        assertFalse(p.table.model.isCellEditable(0, 0))
+        select(p, stores(p).first { (it.second.userObject as DataNode).kind == DataNodeKind.TABLE }.second.let { first })
+        p.openTable((first.userObject as DataNode).store!!, (first.userObject as DataNode).table!!)
+        size(p, 900)
+        assertEquals(tableColumns, headers(p.table))
     }
 }
