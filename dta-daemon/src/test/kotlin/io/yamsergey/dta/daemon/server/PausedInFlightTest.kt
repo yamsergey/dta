@@ -53,4 +53,35 @@ class PausedInFlightTest {
             }
         }
     }
+
+    /** The app's stores (`data.*`) are live reads of the app too: they end with the paused sentence, for every fixture and every operation. */
+    @Test
+    fun `a data read that hangs while the app freezes fails with the paused text, every data operation, every fixture`() {
+        val ops = listOf("data.list", "data.db.schema", "data.db.query", "data.prefs.read", "data.proto.read", "data.files.list", "data.files.read", "data.db.exec", "data.files.mkdir")
+        for (pkg in FIXTURE_PACKAGES) for (op in ops) {
+            fake.pausedApps = emptySet()
+            fake.sidekick = FakeSidekick { _, _ -> error("unused") }.let { hung ->
+                object : io.yamsergey.dta.daemon.connection.AppConnection by hung {
+                    override suspend fun request(method: String, params: kotlinx.serialization.json.JsonObject?, timeout: kotlin.time.Duration?): kotlinx.serialization.json.JsonElement { delay(60_000); error("unreachable") }
+                }
+            }
+            val spec = io.yamsergey.dta.protocol.ops.Catalog[op]
+            val params = buildJsonObject {
+                put("app", pkg)
+                spec.params.filter { it.required }.forEach { p ->
+                    when (p.type) {
+                        io.yamsergey.dta.protocol.ops.ParamType.STRING -> put(p.name, if (p.name == "path") "data:/x" else if (p.name == "sql") "select 1" else "x")
+                        io.yamsergey.dta.protocol.ops.ParamType.STRING_LIST -> put(p.name, kotlinx.serialization.json.buildJsonArray { add(kotlinx.serialization.json.JsonPrimitive("x")) })
+                        else -> Unit
+                    }
+                }
+            }
+            val started = System.currentTimeMillis()
+            kotlin.concurrent.thread { Thread.sleep(200); fake.pausedApps = setOf(pkg) }
+            val failure = runBlocking { withTimeout(10_000) { runCatching { dispatcher.dispatch(op, params, io.yamsergey.dta.protocol.ops.ClientKind.IDE) }.exceptionOrNull() } } as ClientException
+            assertTrue(System.currentTimeMillis() - started < 5_000, "$pkg $op: promptly")
+            assertEquals(text(pkg), failure.message, "$pkg $op")
+            assertEquals("paused", failure.data!!["reason"]!!.jsonPrimitive.content, "$pkg $op")
+        }
+    }
 }
