@@ -72,6 +72,7 @@ data class NetworkFilters(
             "status" -> "Status $text"
             "kinds" -> "Kinds $text"
             "intervened" -> if ((value as? JsonPrimitive)?.booleanOrNull == true) "Scripted only" else "Untouched only"
+            "scriptId" -> "Script $text"
             "sinceMs" -> "Since ${time()}"
             "untilMs" -> "Until ${time()}"
             "bodyContains" -> "Body contains $text"

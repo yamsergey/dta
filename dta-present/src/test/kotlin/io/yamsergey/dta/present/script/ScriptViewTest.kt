@@ -70,4 +70,69 @@ class ScriptViewTest {
         assertEquals(listOf(StatementKind.DEGRADED), view.statements.map { it.kind })
         assertEquals("not applied to ktor-client (CIO engine) traffic", view.statements.single().detail)
     }
+
+    private fun entry(n: Int, extra: String = """"description":"delay the answer to ?q=o by 1.5 s","delayMs":1500""") =
+        """{"id":"r1-1:$n","type":"http","method":"GET","url":"http://127.0.0.1:8090/weather/places?q=o$n","timeMs":${1700000000000 + n * 1000},"intervention":{"scriptId":"ab12cd34ef56","changed":[],$extra}}"""
+
+    private fun page(count: Int, next: String? = null) =
+        json("""{"entries":[${(1..count).joinToString(",") { entry(it) }}],"next":${next?.let { "\"$it\"" } ?: "null"}}""")
+
+    @Test
+    fun `the active script carries its id, source, line count and the query for its changes`() {
+        val view = ScriptView.from(json("""{"active":true,"id":"ab12cd34ef56","source":"var a = 1;\nfunction onRequest(req) {}\n"}"""), ZoneOffset.UTC)
+        assertEquals("ab12cd34ef56", view.id)
+        assertEquals("script:ab12cd34ef56 run:current", view.changesQuery)
+        assertEquals("var a = 1;\nfunction onRequest(req) {}\n", view.source)
+        assertEquals(2, view.sourceLines)
+        assertEquals("2 lines · read-only", view.sourceCaption)
+        val none = ScriptView.from(json("""{"active":false}"""), ZoneOffset.UTC)
+        assertNull(none.id); assertNull(none.changesQuery); assertNull(none.source); assertEquals(0, none.sourceLines)
+    }
+
+    @Test
+    fun `source is cut at 20 lines with Show all N lines, shorter is shown whole`() {
+        val long = (1..25).joinToString("\n") { "// line $it" }
+        val head = ScriptView.sourceHead(long)
+        assertEquals((1..20).joinToString("\n") { "// line $it" }, head.text)
+        assertEquals("Show all 25 lines", head.showAll)
+        val short = ScriptView.sourceHead("a\nb")
+        assertEquals("a\nb", short.text)
+        assertNull(short.showAll)
+        assertEquals("1 line · read-only", ScriptView.from(json("""{"active":true,"id":"x","source":"one"}"""), ZoneOffset.UTC).sourceCaption)
+    }
+
+    @Test
+    fun `changes list time, request with its query and what the script did`() {
+        val c = ScriptView.changes(page(2), ZoneOffset.UTC)
+        assertEquals(2, c.rows.size)
+        assertEquals("22:13:21.000", c.rows[0].time)
+        assertEquals("GET /weather/places?q=o1", c.rows[0].request)
+        assertEquals("✎ delay the answer to ?q=o by 1.5 s", c.rows[0].change)
+        assertEquals("r1-1:1", c.rows[0].entryId)
+        assertNull(c.moreText)
+        assertNull(c.emptyText)
+    }
+
+    @Test
+    fun `a change without a description says what was recorded`() {
+        val c = ScriptView.changes(json("""{"entries":[${entry(1, """"changed":["url"],"delayMs":null""").replace("\"changed\":[],", "")}]}"""), ZoneOffset.UTC)
+        assertEquals("✎ changed url", c.rows.single().change)
+    }
+
+    @Test
+    fun `more than 20 changes show 20 rows and count the rest, a next cursor makes the count a lower bound`() {
+        val c = ScriptView.changes(page(25), ZoneOffset.UTC)
+        assertEquals(20, c.rows.size)
+        assertEquals("5 more — Show in Network →", c.moreText)
+        val open = ScriptView.changes(page(25, next = "c1"), ZoneOffset.UTC)
+        assertEquals("5+ more — Show in Network →", open.moreText)
+        assertEquals(null, ScriptView.changes(page(20), ZoneOffset.UTC).moreText)
+    }
+
+    @Test
+    fun `nothing changed yet is one line`() {
+        val c = ScriptView.changes(json("""{"entries":[]}"""), ZoneOffset.UTC)
+        assertTrue(c.rows.isEmpty())
+        assertEquals("Nothing changed yet in this run.", c.emptyText)
+    }
 }

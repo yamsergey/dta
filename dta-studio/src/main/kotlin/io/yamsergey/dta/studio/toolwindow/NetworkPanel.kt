@@ -142,7 +142,7 @@ class NetworkPanel(
     ).apply {
         setPlaceholder("Filter and search: body:text body:/regex/ status:4xx dir:received host:… -host:… token \"a phrase\" (${completionShortcut()} for every filter)")
         setShowPlaceholderWhenFocused(true)
-        toolTipText = "<html>key:value words filter. Any entry: body: url: host: kind: source:webview has:intervention run: since:5m until:<br>" +
+        toolTipText = "<html>key:value words filter. Any entry: body: url: host: kind: source:webview has:intervention script:&lt;id&gt; run: since:5m until:<br>" +
             "HTTP: method: (or GET/POST…) status: header: req: resp: mime: duration:&gt;1s size:&gt;100k<br>" +
             "WebSocket: dir:sent|received frame:text|binary type: topic: conn: status:open|closed|1006<br>" +
             "body: req: resp: take text or a /regex/ pattern: body:/\"id\":\\s*\\d+/ (case ignored; body:\"/x/\" is literal text)<br>" +

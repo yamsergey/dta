@@ -50,7 +50,11 @@ class DtaToolWindowFactory : ToolWindowFactory, DumbAware {
             openSettings = { com.intellij.openapi.options.ShowSettingsUtil.getInstance().showSettingsDialog(project, io.yamsergey.dta.studio.settings.AgentsConfigurable::class.java) },
         )
         val layoutPanel = LayoutPanel(project, service.layout, service.scope, service.selection)
-        val scriptPanel = ScriptPanel(project, controller, service.scope)
+        val scriptPanel = ScriptPanel(project, controller, service.scope, showInNetwork = { q ->
+            // Feature 079: the Network tab, filtered by the script (out of an archive scope, as a reveal does).
+            service.network.setQuery(q)
+            tabs.selectedIndex = 0
+        })
         val linksPanel = LinksPanel(project, controller, service.scope)
         // Feature 048: set once the Runtime tab exists.
         var openViewModels: () -> Unit = {}

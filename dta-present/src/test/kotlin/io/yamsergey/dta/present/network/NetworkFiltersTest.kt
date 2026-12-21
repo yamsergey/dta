@@ -16,7 +16,7 @@ class NetworkFiltersTest {
     @Test
     fun `every network list filter parameter can be a chip`() {
         val catalog = Catalog["network.list"].params.map { it.name }.toSet()
-        assertEquals(setOf("url", "method", "status", "kinds", "intervened", "sinceMs", "untilMs", "bodyContains", "runs"), NetworkFilters.NAMES.toSet())
+        assertEquals(setOf("url", "method", "status", "kinds", "intervened", "scriptId", "sinceMs", "untilMs", "bodyContains", "runs"), NetworkFilters.NAMES.toSet())
         assertEquals(NetworkFilters.NAMES.toSet(), NetworkFilters.NAMES.toSet() intersect catalog, "only catalog parameters")
         assertFailsWith<IllegalArgumentException> { NetworkFilters().with("limit", JsonPrimitive(5)) }
     }

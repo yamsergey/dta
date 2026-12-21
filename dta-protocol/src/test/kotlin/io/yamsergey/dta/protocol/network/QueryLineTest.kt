@@ -41,6 +41,16 @@ class QueryLineTest {
     }
 
     @Test
+    fun `script key reads, renders and excludes a script id`() {
+        assertEquals(NetworkFilter(scriptId = "3f2a9c01d4be"), parse("script:3f2a9c01d4be").filter)
+        assertEquals(NetworkFilter(scriptId = "3f2a", runs = RunScope.CURRENT), parse("script:3f2a run:current").filter)
+        assertEquals(listOf(NetworkFilter(scriptId = "3f2a")), parse("-script:3f2a").exclude)
+        assertEquals("script:3f2a run:current", QueryLine.render(parse("run:current script:3f2a")))
+        assertTrue(parse("script:").problems.isNotEmpty())
+        assertTrue("script" in QueryLine.KEYS)
+    }
+
+    @Test
     fun `other keys`() {
         val p = parse("""url:/orders body:"order id" run:current since:5m until:${now - 1000} kind:ws-message""")
         assertEquals(
