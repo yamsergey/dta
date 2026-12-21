@@ -267,16 +267,18 @@ class AppConnectionEventsTest {
             val h = Harness()
             val frozen = java.util.concurrent.atomic.AtomicBoolean(false)
             val watcher = AppConnectionWatcher(instances = { listOf(k) }, manager = h.manager, interval = 20.milliseconds, isPaused = { frozen.get() })
-            val events = withTimeout(5.seconds) {
-                val collected = async { watcher.events("emulator-5554").take(3).toList() }
-                kotlinx.coroutines.delay(150)
-                frozen.set(true)
-                kotlinx.coroutines.delay(300)
-                frozen.set(false)
-                collected.await()
-            }
+            // Each step waits for what the one before said, never for a fixed time: a slow machine only makes it slower.
+            val events = java.util.concurrent.CopyOnWriteArrayList<AppConnectionEvent>()
+            val job = launch { watcher.events("emulator-5554").collect { events += it } }
+            suspend fun until(state: String) = withTimeout(10.seconds) { while (events.none { it.state == state }) kotlinx.coroutines.delay(5) }
+            until("connected"); frozen.set(true)
+            until("paused"); frozen.set(false)
+            until("resumed")
+            job.cancel()
             assertEquals(listOf("connected", "paused", "resumed"), events.map { it.state }, pkg)
             assertEquals("frozen by Android in the background", events[1].reason, pkg)
+            // `resumed` is said when the thaw is seen, before the dial: the link follows.
+            withTimeout(5.seconds) { while (h.manager.openKeys().isEmpty()) kotlinx.coroutines.delay(10) }
             assertEquals(listOf(k), h.manager.openKeys(), "$pkg: dialled again after the thaw")
         }
     }
@@ -289,14 +291,13 @@ class AppConnectionEventsTest {
             instances = { if (state == "gone") emptyList() else listOf(key) },
             manager = h.manager, interval = 20.milliseconds, isPaused = { state == "paused" },
         )
-        val events = withTimeout(5.seconds) {
-            val collected = async { watcher.events("emulator-5554").take(3).toList() }
-            kotlinx.coroutines.delay(150)
-            state = "paused"
-            kotlinx.coroutines.delay(150)
-            state = "gone"
-            collected.await()
-        }
+        val events = java.util.concurrent.CopyOnWriteArrayList<AppConnectionEvent>()
+        val job = launch { watcher.events("emulator-5554").collect { events += it } }
+        suspend fun until(s: String) = withTimeout(10.seconds) { while (events.none { it.state == s }) kotlinx.coroutines.delay(5) }
+        until("connected"); state = "paused"
+        until("paused"); state = "gone"
+        until("ended")
+        job.cancel()
         assertEquals(listOf("connected", "paused", "ended"), events.map { it.state })
         assertEquals(emptyList(), h.manager.openKeys())
     }
@@ -332,7 +333,8 @@ class AppConnectionEventsTest {
         val watcher = AppConnectionWatcher(instances = { keys }, manager = h.manager, interval = 20.milliseconds, isPaused = { it in frozen })
         val seen = java.util.concurrent.CopyOnWriteArrayList<AppConnectionEvent>()
         val job = launch { watcher.events("emulator-5554").collect { seen += it } }
-        kotlinx.coroutines.delay(300)
+        // The first look is done when the one running app is connected (the others are frozen from it, silently).
+        withTimeout(10.seconds) { while (h.manager.openKeys().isEmpty()) kotlinx.coroutines.delay(5) }
         seen.clear()
         frozen += keys[0]
         withTimeout(5.seconds) { while (seen.none { it.state == "paused" }) kotlinx.coroutines.delay(20) }
@@ -349,13 +351,16 @@ class AppConnectionEventsTest {
     @Test
     fun `resumed is told before the foreground line of the same look`() = runBlocking {
         val h = Harness()
-        val frozen = java.util.concurrent.atomic.AtomicBoolean(true)
-        val front = java.util.concurrent.atomic.AtomicReference<String?>("com.example.other")
-        val watcher = AppConnectionWatcher(instances = { listOf(key) }, manager = h.manager, interval = 20.milliseconds, isPaused = { frozen.get() }, foreground = { front.get() })
+        // One world, read once per look: a look never sees the thaw without the foreground change (or the reverse), as the device scan does not.
+        val world = java.util.concurrent.atomic.AtomicReference(true to "com.example.other")
+        val look = java.util.concurrent.atomic.AtomicReference(world.get())
+        val looks = java.util.concurrent.atomic.AtomicInteger()
+        val watcher = AppConnectionWatcher(instances = { looks.incrementAndGet(); look.set(world.get()); listOf(key) }, manager = h.manager, interval = 20.milliseconds, isPaused = { look.get().first }, foreground = { look.get().second })
         val seen = java.util.concurrent.CopyOnWriteArrayList<String>()
         val job = launch { watcher.events("emulator-5554").collect { seen += it.state } }
-        kotlinx.coroutines.delay(200)
-        frozen.set(false); front.set(key.packageName)
+        // Two looks done: the frozen app and the front package were seen once, silently.
+        withTimeout(10.seconds) { while (looks.get() < 2) kotlinx.coroutines.delay(5) }
+        world.set(false to key.packageName)
         withTimeout(5.seconds) { while ("foreground" !in seen) kotlinx.coroutines.delay(20) }
         job.cancel()
         assertEquals(listOf("resumed", "foreground"), seen.toList().filter { it == "resumed" || it == "foreground" })
@@ -409,13 +414,14 @@ class AppConnectionEventsTest {
             val h = Harness()
             val a = ConnectionKey("emulator-5554", "com.example.a")
             val b = ConnectionKey("emulator-5554", "com.example.b")
-            val frozen = java.util.concurrent.atomic.AtomicBoolean(true)
-            val front = java.util.concurrent.atomic.AtomicReference<String?>("com.example.a")
-            val watcher = AppConnectionWatcher(instances = { listOf(a, b) }, manager = h.manager, interval = 10.milliseconds, isPaused = { it == a && frozen.get() }, foreground = { front.get() })
+            val world = java.util.concurrent.atomic.AtomicReference(true to "com.example.a")
+            val look = java.util.concurrent.atomic.AtomicReference(world.get())
+            val looks = java.util.concurrent.atomic.AtomicInteger()
+            val watcher = AppConnectionWatcher(instances = { looks.incrementAndGet(); look.set(world.get()); listOf(a, b) }, manager = h.manager, interval = 10.milliseconds, isPaused = { it == a && look.get().first }, foreground = { look.get().second })
             val seen = java.util.concurrent.CopyOnWriteArrayList<String>()
             val job = launch { watcher.events("emulator-5554").collect { if (it.state == "resumed" || it.state == "foreground") seen += it.state } }
-            kotlinx.coroutines.delay(100)
-            frozen.set(false); front.set("com.example.b")
+            withTimeout(10.seconds) { while (looks.get() < 2) kotlinx.coroutines.delay(5) }
+            world.set(false to "com.example.b")
             withTimeout(5.seconds) { while (seen.size < 2) kotlinx.coroutines.delay(5) }
             job.cancel()
             assertEquals(listOf("resumed", "foreground"), seen.toList(), "round $round")
