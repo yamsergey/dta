@@ -65,8 +65,11 @@ class EmptyState(text: String = "", mascot: Boolean = false) : JPanel(GridBagLay
         label.accessibleContext.accessibleName = text
         hintLabel.text = html(hint)
         hintLabel.isVisible = hint.isNotEmpty()
-        mascotLabel.isVisible = mascot
-        mascotLabel.icon = if (mascot) IconUtil.toSize(MASCOT, JBUI.scale(if (width in 1 until JBUI.scale(700)) 64 else 88), JBUI.scale(if (width in 1 until JBUI.scale(700)) 64 else 88)) else null
+        val size = JBUI.scale(if (width in 1 until JBUI.scale(700)) 64 else 88)
+        // The mascot goes when the pane has no room for it and the text: nothing is clipped (079).
+        val fits = height <= 0 || height >= size + JBUI.scale(12) + label.preferredSize.height + (if (hint.isNotEmpty()) JBUI.scale(6) + hintLabel.preferredSize.height else 0)
+        mascotLabel.isVisible = mascot && fits
+        mascotLabel.icon = if (mascot && fits) IconUtil.toSize(MASCOT, size, size) else null
     }
 
     private fun escape(s: String) = s.replace("&", "&amp;").replace("<", "&lt;")

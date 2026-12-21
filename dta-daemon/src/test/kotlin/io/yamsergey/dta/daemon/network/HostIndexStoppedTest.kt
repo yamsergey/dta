@@ -19,6 +19,7 @@ import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
 
 /**
  * D-060 (071 edge "The app is not running"): with the app stopped, the current session is the last process run this
@@ -81,6 +82,24 @@ class HostIndexStoppedTest {
         paused = false; running = false
         host.appEnded(9_000)
         assertEquals(RunEnd.PROCESS_ENDED, host.list(NetworkQuery()).scope!!.run!!.ended)
+    }
+
+    /** 079 D3: an app paused before this computer ever read it has no copy: an empty list that says what was searched, no error. */
+    @Test
+    fun `an app paused before it was ever read answers an empty list and an empty search, not an error`() = runBlocking<Unit> {
+        paused = true
+        val host = host(HostStore(dir).also { stores += it })
+        val page = host.list(NetworkQuery())
+        assertEquals(emptyList(), page.entries.map { it.id })
+        assertEquals(false, page.scope!!.archive)
+        assertEquals(0L, page.scope!!.entries)
+        assertEquals(null, page.scope!!.run?.ended)
+        val found = host.search(NetworkQuery(q = "token"))
+        assertEquals(emptyList(), found.entries.map { it.id })
+        assertTrue(found.scope != null)
+        // Not running (not paused) with nothing copied stays an error.
+        paused = false; running = false
+        assertFailsWith<AppNotRunningException> { host.list(NetworkQuery()) }
     }
 
     @Test

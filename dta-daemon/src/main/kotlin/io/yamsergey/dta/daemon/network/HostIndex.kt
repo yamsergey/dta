@@ -398,7 +398,7 @@ class HostIndex(
         query.archiveScope?.let { return archived(query, it) }
         // One hold of the mutex when there are no bodies to copy: beside a catch-up, each hold waits for a page.
         var snapshot: Pair<Triple<String?, HistoryContext, Long>, Extra>? = null
-        var stopped: Pair<String, HistoryContext>? = null
+        var stopped: Pair<String?, HistoryContext>? = null
         var pausedNow = false
         var noRun = false
         val toCopy = mutex.withLock {
@@ -610,7 +610,7 @@ class HostIndex(
             return archivePass(query, epochs) { v -> v.search(query) }.copy(scope = explicitScope(scope, epochs))
         }
         var at: Pair<String?, HistoryContext>? = null
-        var stopped: Pair<String, HistoryContext>? = null
+        var stopped: Pair<String?, HistoryContext>? = null
         var pausedNow = false
         var noRun = false
         val toCopy = mutex.withLock {
@@ -649,7 +649,7 @@ class HostIndex(
             }
         }
         var at: Pair<String?, HistoryContext>? = null
-        var stopped: Pair<String, HistoryContext>? = null
+        var stopped: Pair<String?, HistoryContext>? = null
         var pausedNow = false
         val toCopy = mutex.withLock {
             val app = try { connection() } catch (e: Exception) { stopped = stoppedAt(e) ?: throw e; pausedNow = e is io.yamsergey.dta.daemon.adb.AppPausedException; null }
@@ -714,9 +714,10 @@ class HostIndex(
      * its history, the live epoch and the context to answer from: the last run received is the current one.
      * Null: answer [e] as it is (nothing copied, or another reason, e.g. an app running without DTA).
      */
-    private fun stoppedAt(e: Throwable): Pair<String, HistoryContext>? {
+    private fun stoppedAt(e: Throwable): Pair<String?, HistoryContext>? {
         if (e !is io.yamsergey.dta.daemon.adb.AppNotRunningException || e is io.yamsergey.dta.daemon.adb.AppWithoutDtaException) return null
-        val live = epoch ?: store.liveEpoch(device.key, packageName) ?: return null
+        // 079: an app paused before this computer ever read it has no copy: the answer is an empty one, not an error (nothing is lost, nothing ended).
+        val live = epoch ?: store.liveEpoch(device.key, packageName) ?: return if (e is io.yamsergey.dta.daemon.adb.AppPausedException) null to emptyContext() else null
         val known = context
         // This daemon had the app's run: it ended by now at the latest (the connection manager may say so later).
         // 079: a paused app did not end; its run goes on when it is opened.

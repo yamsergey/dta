@@ -58,7 +58,6 @@ class AppConnectionWatcher(
         }
         // Connected before this watcher came: no change will say so.
         manager.connectedKeys().filter { serial == null || it.serial == serial }.forEach { send(AppConnectionEvent(it.serial, it.packageName, "connected")) }
-        manager.pausedKeys().filter { serial == null || it.serial == serial }.forEach { send(AppConnectionEvent(it.serial, it.packageName, "paused", PAUSED_REASON)) }
         val token = Any()
         join(token, serial ?: ALL)
         try {
@@ -87,6 +86,7 @@ class AppConnectionWatcher(
     private suspend fun scan() = kotlinx.coroutines.coroutineScope {
         var known = emptySet<ConnectionKey>()
         var knownPaused = emptySet<ConnectionKey>()
+        var firstRound = true
         // D-069: each app is dialled on its own, at most one dial per app at a time. Dialled one after another,
         // an app whose sidekick does not answer (a frozen background process: a 10 s hello wait) held the whole
         // round, so a freshly launched app behind a few of them was not dialled within `dta run`'s 30 s.
@@ -105,6 +105,8 @@ class AppConnectionWatcher(
                 if (target != null) devices += target
                 found.forEach { devices += it.serial }
             }
+            // 079: told at once, before the dial and before any foreground line of this look.
+            (knownPaused - paused).filter { it in running }.forEach { key -> manager.resumed(key) }
             running.filter { dialling.add(it) }.forEach { key ->
                 launch {
                     try {
@@ -122,7 +124,9 @@ class AppConnectionWatcher(
                 if (before != null && before != now) foregroundChanges.tryEmit(AppConnectionEvent(serial, now, "foreground"))
             }
             // 079: a frozen app is paused (its run goes on), not ended; its link is released once.
-            (paused - knownPaused).forEach { key -> manager.paused(key) }
+            // The first look of a loop is told by the apps list every client reads first, not again as events.
+            (paused - knownPaused).forEach { key -> manager.paused(key, announce = !firstRound) }
+            firstRound = false
             // Only apps of a device looked at this round can have ended.
             ((known + knownPaused) - running - paused).filter { k -> null in looked || k.serial in looked }.forEach { key -> manager.ended(key) }
             known = running
@@ -134,6 +138,5 @@ class AppConnectionWatcher(
     private companion object {
         /** Not a serial: every device. */
         const val ALL = "\u0000all"
-        const val PAUSED_REASON = "frozen by Android in the background"
     }
 }

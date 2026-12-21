@@ -37,4 +37,19 @@ class EmptyStatePausedTest : BasePlatformTestCase() {
             assertTrue("$w: mascot above text", icon.y + icon.height <= text.y)
         }
     }
+
+    /** 079 D6: with no room for the mascot and the text, the mascot goes; nothing is ever clipped. */
+    fun `test the mascot is dropped when the pane is too short for it and the text`() {
+        val text = "The app is paused by Android in the background. Its screen and views come back when you open the app."
+        val e = EmptyState(text, mascot = true)
+        e.hint = "Network history stays readable meanwhile."
+        e.setSize(420, 90); e.doLayout()
+        e.dispatchEvent(java.awt.event.ComponentEvent(e, java.awt.event.ComponentEvent.COMPONENT_RESIZED)); e.doLayout()
+        assertFalse("short pane: no mascot", e.mascotShown)
+        for (c in e.components.filter { it.isVisible }) assertTrue("${c.bounds}", c.y >= 0 && c.y + c.height <= 90)
+        e.setSize(420, 400); e.doLayout()
+        e.dispatchEvent(java.awt.event.ComponentEvent(e, java.awt.event.ComponentEvent.COMPONENT_RESIZED)); e.doLayout()
+        assertTrue("room again: the mascot is back", e.mascotShown)
+        for (c in e.components.filter { it.isVisible }) assertTrue("${c.bounds}", c.y >= 0 && c.y + c.height <= 400)
+    }
 }

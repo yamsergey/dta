@@ -251,6 +251,7 @@ class DtaDaemon(
         probe = { connection ->
             runCatching { connection.request("ping", null, 2.seconds) }.isSuccess
         },
+        frozen = { key -> discovery.listInstances(key.serial).any { it.packageName == key.packageName && it.paused } },
     )
 
     /** D-074: each app's sidekick socket as the watcher last saw it (its inode). */
@@ -295,6 +296,10 @@ class DtaDaemon(
         /** Feature 014: also the screen image and the windows on screen, around the tree. */
         screen: io.yamsergey.dta.daemon.layout.ScreenRequest? = null,
     ): LayoutCapture {
+        // 079: a frozen app answers nothing; the fallback would capture whatever is on screen as if it were the app.
+        if (pkg != null && runCatching { discovery.listInstances(serial) }.getOrNull()?.any { it.packageName == pkg && it.paused } == true) {
+            throw io.yamsergey.dta.daemon.adb.AppPausedException(pkg)
+        }
         val service = LayoutService(
             foregroundPackage = { foregroundDetector.foregroundPackage(it) },
             sidekickCapture = pkg?.let { p ->
@@ -1027,7 +1032,8 @@ class DtaDaemon(
         val withDta = discovery.listInstances().filter { it.serial == serial }.distinctBy { it.packageName }
         // 079: an app Android froze stays listed, as paused (it is not gone, and it is not running).
         return AppList(serial, foreground, withDta.map { i ->
-            AppInfo(i.packageName, i.packageName == foreground, connections.lastError(ConnectionKey(serial, i.packageName)), if (i.paused) AppInfo.PAUSED else AppInfo.RUNNING)
+            // A paused app says so by its state; an old connect error belongs to the app as it was.
+            AppInfo(i.packageName, i.packageName == foreground, if (i.paused) null else connections.lastError(ConnectionKey(serial, i.packageName)), if (i.paused) AppInfo.PAUSED else AppInfo.RUNNING)
         })
     }
 
