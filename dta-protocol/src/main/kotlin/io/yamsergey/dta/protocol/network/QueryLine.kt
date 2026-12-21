@@ -70,6 +70,7 @@ object QueryLine {
         KeyInfo("kind", "http, ws, ws-connection, ws-message", ALL),
         KeyInfo("source", "app, webview (the app's WebView pages) or custom-tab", ALL),
         KeyInfo("has", "intervention: entries the network script changed", ALL),
+        KeyInfo("script", "entries one network script changed: script:<id> (its id is on the Script tab)", ALL),
         KeyInfo("run", "current or all app runs (this session only)", ALL),
         KeyInfo("since", "newer than: 5m, 2h, 1d (this session only)", ALL),
         KeyInfo("until", "older than: 5m, 2h, 1d (this session only)", ALL),
@@ -171,6 +172,7 @@ object QueryLine {
                 "kind" -> kinds(value)?.let { NetworkFilter(kinds = it) } ?: run { problem("kind: takes http, ws, ws-connection or ws-message; was '$value'"); continue }
                 "source" -> if (value in SOURCES) NetworkFilter(source = value) else { problem("source: takes app, webview or custom-tab; was '$value'"); continue }
                 "has" -> if (value == "intervention") NetworkFilter(intervened = !raw.negated) else { problem("has: takes intervention; was '$value'"); continue }
+                "script" -> NetworkFilter(scriptId = value)
                 "run" -> if (value == "current") NetworkFilter(runs = RunScope.CURRENT) else if (value == "all") NetworkFilter(runs = RunScope.ALL) else { problem("run: takes current or all; was '$value'"); continue }
                 "since", "until" -> time(value, nowMs)?.let { if (key == "since") NetworkFilter(sinceMs = it) else NetworkFilter(untilMs = it) }
                     ?: run { problem("$key: takes a time ago (5m, 2h, 1d) or epoch milliseconds; was '$value'"); continue }
@@ -233,6 +235,7 @@ object QueryLine {
                 if (name != null) add(if (negated) "-kind:$name" else name) else k.forEach { add("${n}kind:${kindName(it)}") }
             }
             f.intervened?.let { add(if (it) "has:intervention" else "-has:intervention") }
+            f.scriptId?.let { add("${n}script:${quote(it)}") }
             f.source?.let { add("${n}source:$it") }
             f.bodyContains?.let { add("${n}body:${literal(it)}") }
             f.requestContains?.let { add("${n}req:${literal(it)}") }
