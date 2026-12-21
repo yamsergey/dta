@@ -43,6 +43,8 @@ class ScriptPanel(
     private val scope: CoroutineScope,
     /** Feature 079: sets the Network query to this line and shows the Network tab. */
     private val showInNetwork: (String) -> Unit = {},
+    /** How often the tab reads again while it is visible (the cadence of the Network tab's script status). */
+    private val refreshMs: Long = 5_000,
 ) : JPanel(BorderLayout()) {
     private val status = JPanel(BorderLayout())
     private val error = JPanel(FlowLayout(FlowLayout.LEFT, JBUI.scale(6), 0))
@@ -52,6 +54,8 @@ class ScriptPanel(
     private val sourceBox = JPanel(BorderLayout())
     private var current: ScriptView? = null
     private var sourceShown = ""
+    private var sourceKeyShown: String? = null
+    private var changesKey: Triple<io.yamsergey.dta.present.script.Changes?, String?, String?>? = null
     private var changesSeq = 0
     private val clear = JButton("Clear")
     private var since = 0L
@@ -62,7 +66,8 @@ class ScriptPanel(
         val fromEditor = JButton("Install Current Editor").apply { addActionListener { currentEditor() } }
         clear.addActionListener { run("network.script.clear") { refresh() } }
         val refresh = JButton("Refresh").apply { addActionListener { refresh() } }
-        val actions = JPanel(FlowLayout(FlowLayout.LEFT, JBUI.scale(6), 0)).apply { listOf(fromFile, fromEditor, clear, refresh).forEach(::add) }
+        // The four buttons need about 508 px: the row wraps when the tab is narrower (079).
+        val actions = JPanel(com.intellij.util.ui.WrapLayout(FlowLayout.LEFT, JBUI.scale(6), JBUI.scale(4))).apply { listOf(fromFile, fromEditor, clear, refresh).forEach(::add) }
         val top = JPanel(BorderLayout()).apply {
             border = JBUI.Borders.empty(8, 12)
             add(actions, BorderLayout.NORTH)
@@ -82,6 +87,31 @@ class ScriptPanel(
             }, BorderLayout.CENTER)
         }
         add(JBScrollPane(column, javax.swing.ScrollPaneConstants.VERTICAL_SCROLLBAR_AS_NEEDED, javax.swing.ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER).apply { border = JBUI.Borders.empty() }, BorderLayout.CENTER)
+        addHierarchyListener { e -> if (e.changeFlags and java.awt.event.HierarchyEvent.SHOWING_CHANGED.toLong() != 0L) shownNow(isShowing) }
+    }
+
+    companion object {
+        /** The source box's height for [lines] lines: the lines, a little padding and room for a sideways scrollbar. */
+        fun sourceHeight(lines: Int): Int {
+            val scheme = com.intellij.openapi.editor.colors.EditorColorsManager.getInstance().globalScheme
+            return JBUI.scale((scheme.editorFontSize * scheme.lineSpacing * 1.35f).toInt()) * lines + JBUI.scale(10) + JBUI.scale(14)
+        }
+    }
+
+    private var ticker: kotlinx.coroutines.Job? = null
+
+    /** The tab is shown or hidden: shown, it reads at once and then every [refreshMs]; hidden, it reads nothing. */
+    internal fun shownNow(visible: Boolean) {
+        ticker?.cancel()
+        ticker = null
+        if (!visible) return
+        refresh()
+        ticker = scope.launch {
+            while (true) {
+                kotlinx.coroutines.delay(refreshMs)
+                withContext(Dispatchers.Main) { refresh() }
+            }
+        }
     }
 
     /** The scrolled column follows the viewport's width, so wide rows are cut by their cells, not scrolled. */
@@ -143,7 +173,8 @@ class ScriptPanel(
         status.add(form.panel, BorderLayout.CENTER)
         status.revalidate()
         status.repaint()
-        renderSource(view)
+        val sourceKey = view?.let { "${it.id}|${it.source}" }
+        if (sourceKey != sourceKeyShown) { sourceKeyShown = sourceKey; renderSource(view) }
         loadChanges(view)
     }
 
@@ -167,6 +198,10 @@ class ScriptPanel(
     }
 
     private fun showChanges(result: io.yamsergey.dta.present.script.Changes?, view: ScriptView?, problem: String?) {
+        // The same read again leaves the list as it is (no flicker every few seconds).
+        val key = Triple(result, problem, view?.changesQuery)
+        if (key == changesKey) return
+        changesKey = key
         changes.removeAll()
         if (view?.changesQuery == null) { changes.revalidate(); changes.repaint(); return }
         val query = view.changesQuery!!
@@ -215,9 +250,8 @@ class ScriptPanel(
         sourceShown = head.text
         val body = JPanel(BorderLayout()).apply { border = JBUI.Borders.emptyTop(4); add(editor, BorderLayout.CENTER) }
         fun size(text: String) {
-            val scheme = com.intellij.openapi.editor.colors.EditorColorsManager.getInstance().globalScheme
             val lines = text.removeSuffix("\n").split('\n').size
-            body.preferredSize = java.awt.Dimension(JBUI.scale(200), JBUI.scale((scheme.editorFontSize * scheme.lineSpacing * 1.35f).toInt()) * lines + JBUI.scale(10))
+            body.preferredSize = java.awt.Dimension(JBUI.scale(200), sourceHeight(lines))
         }
         size(head.text)
         sourceBox.add(body, BorderLayout.CENTER)
