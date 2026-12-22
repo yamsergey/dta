@@ -69,7 +69,7 @@ class ScriptPanel(
         // The four buttons need about 508 px: the row wraps when the tab is narrower (079).
         val actions = JPanel(com.intellij.util.ui.WrapLayout(FlowLayout.LEFT, JBUI.scale(6), JBUI.scale(4))).apply { listOf(fromFile, fromEditor, clear, refresh).forEach(::add) }
         val top = JPanel(BorderLayout()).apply {
-            border = JBUI.Borders.empty(8, 12)
+            border = JBUI.Borders.empty(4, 12, 2, 12)
             add(actions, BorderLayout.NORTH)
             add(status, BorderLayout.CENTER)
             add(error, BorderLayout.SOUTH)
@@ -79,7 +79,12 @@ class ScriptPanel(
             add(JPanel().apply {
                 layout = javax.swing.BoxLayout(this, javax.swing.BoxLayout.Y_AXIS)
                 border = JBUI.Borders.empty(0, 12, 8, 12)
-                listOf(changes, sourceBox, JPanel(BorderLayout()).apply {
+                listOf(JPanel().apply {
+                    // The mock's rule above "Changed in this run".
+                    name = "script-divider"
+                    preferredSize = java.awt.Dimension(0, 1); maximumSize = java.awt.Dimension(Int.MAX_VALUE, 1)
+                    background = JBColor.border(); isOpaque = true
+                }, changes, sourceBox, JPanel(BorderLayout()).apply {
                     border = JBUI.Borders.emptyTop(6)
                     add(JBLabel("Log").apply { font = font.deriveFont(java.awt.Font.BOLD) }, BorderLayout.NORTH)
                     add(JBScrollPane(log), BorderLayout.CENTER)
@@ -214,26 +219,47 @@ class ScriptPanel(
         when {
             problem != null -> changes.add(JBLabel(problem).apply { foreground = DtaColors.of("status-server") }, BorderLayout.CENTER)
             result == null -> Unit
-            result.rows.isEmpty() -> changes.add(JBLabel(result.emptyText ?: "").apply { foreground = JBColor.GRAY; border = JBUI.Borders.emptyTop(2) }, BorderLayout.CENTER)
+            result.rows.isEmpty() -> Unit
             else -> changes.add(rowsOf(result, query), BorderLayout.CENTER)
         }
         changes.revalidate()
         changes.repaint()
     }
 
-    private fun rowsOf(result: io.yamsergey.dta.present.script.Changes, query: String): JPanel = JPanel(java.awt.GridBagLayout()).apply {
-        border = JBUI.Borders.emptyTop(2)
-        fun cell(c: javax.swing.JComponent, x: Int, y: Int, weight: Double, span: Int = 1) = add(c, java.awt.GridBagConstraints().apply {
-            gridx = x; gridy = y; weightx = weight; gridwidth = span; fill = java.awt.GridBagConstraints.HORIZONTAL; anchor = java.awt.GridBagConstraints.WEST
-            insets = JBUI.insets(1, 0, 1, 12)
-        })
-        fun text(t: String, gray: Boolean = false) = JBLabel(t).apply { toolTipText = t; if (gray) foreground = JBColor.GRAY; minimumSize = java.awt.Dimension(JBUI.scale(40), preferredSize.height) }
-        result.rows.forEachIndexed { y, r ->
-            cell(text(r.time, gray = true), 0, y, 0.0)
-            cell(text(r.request), 1, y, 0.6)
-            cell(text(r.change).apply { foreground = DtaColors.of("intervened") }, 2, y, 0.4)
+    /** The mock's bordered table: a Time / Request / Change header, plain text, the cut rows counted under it. */
+    private fun rowsOf(result: io.yamsergey.dta.present.script.Changes, query: String): JPanel {
+        val model = object : javax.swing.table.DefaultTableModel(arrayOf("Time", "Request", "Change"), 0) {
+            override fun isCellEditable(row: Int, column: Int) = false
         }
-        result.moreText?.let { cell(ActionLink(it) { showInNetwork(query) }, 0, result.rows.size, 1.0, span = 3) }
+        result.rows.forEach { model.addRow(arrayOf(it.time, it.request, it.change)) }
+        val table = com.intellij.ui.table.JBTable(model).apply {
+            name = "script-changes"
+            setShowGrid(false)
+            intercellSpacing = java.awt.Dimension(JBUI.scale(8), 0)
+            tableHeader.reorderingAllowed = false
+            autoResizeMode = javax.swing.JTable.AUTO_RESIZE_SUBSEQUENT_COLUMNS
+            columnModel.getColumn(0).apply { preferredWidth = JBUI.scale(110); minWidth = JBUI.scale(96); maxWidth = JBUI.scale(120) }
+            columnModel.getColumn(1).preferredWidth = JBUI.scale(300)
+            columnModel.getColumn(2).preferredWidth = JBUI.scale(220)
+            columnModel.getColumn(0).cellRenderer = object : javax.swing.table.DefaultTableCellRenderer() {
+                override fun getTableCellRendererComponent(t: javax.swing.JTable, v: Any?, sel: Boolean, foc: Boolean, r: Int, c: Int) =
+                    super.getTableCellRendererComponent(t, v, sel, foc, r, c).also { if (!sel) foreground = JBColor.GRAY }
+            }
+            rowSelectionAllowed = false
+            setDefaultRenderer(Any::class.java, object : javax.swing.table.DefaultTableCellRenderer() {
+                override fun getTableCellRendererComponent(t: javax.swing.JTable, v: Any?, sel: Boolean, foc: Boolean, r: Int, c: Int) =
+                    super.getTableCellRendererComponent(t, v, sel, foc, r, c).also { toolTipText = v?.toString() }
+            })
+        }
+        return JPanel(BorderLayout()).apply {
+            border = JBUI.Borders.emptyTop(4)
+            add(JPanel(BorderLayout()).apply {
+                border = JBUI.Borders.customLine(JBColor.border())
+                add(table.tableHeader, BorderLayout.NORTH)
+                add(table, BorderLayout.CENTER)
+            }, BorderLayout.CENTER)
+            result.moreText?.let { add(ActionLink(it) { showInNetwork(query) }.apply { border = JBUI.Borders.emptyTop(2) }, BorderLayout.SOUTH) }
+        }
     }
 
     /** "Source": the script read-only, 20 lines, then "Show all N lines"; Open in Editor. */
@@ -248,24 +274,27 @@ class ScriptPanel(
         val head = ScriptView.sourceHead(source)
         editor.show(head.text, "js")
         sourceShown = head.text
-        val body = JPanel(BorderLayout()).apply { border = JBUI.Borders.emptyTop(4); add(editor, BorderLayout.CENTER) }
+        // The frame holds the editor and, under its lines, the link that shows the rest (as in the mock).
+        val frame = JPanel(BorderLayout()).apply { name = "script-source-frame"; border = JBUI.Borders.customLine(JBColor.border()) }
+        val body = JPanel(BorderLayout()).apply { add(editor, BorderLayout.CENTER) }
         fun size(text: String) {
             val lines = text.removeSuffix("\n").split('\n').size
             body.preferredSize = java.awt.Dimension(JBUI.scale(200), sourceHeight(lines))
         }
         size(head.text)
-        sourceBox.add(body, BorderLayout.CENTER)
+        frame.add(body, BorderLayout.CENTER)
         head.showAll?.let { label ->
             var link: ActionLink? = null
             link = ActionLink(label) {
-                editor.show(source, "js")
+                editor.show(source.removeSuffix("\n"), "js")
                 sourceShown = source
                 size(source)
-                link?.let(sourceBox::remove)
-                sourceBox.revalidate(); sourceBox.repaint()
-            }.apply { border = JBUI.Borders.emptyTop(2) }
-            sourceBox.add(link, BorderLayout.SOUTH)
+                link?.let(frame::remove)
+                frame.revalidate(); frame.repaint()
+            }.apply { border = JBUI.Borders.empty(2, 6) }
+            frame.add(link, BorderLayout.SOUTH)
         }
+        sourceBox.add(JPanel(BorderLayout()).apply { border = JBUI.Borders.emptyTop(4); add(frame, BorderLayout.CENTER) }, BorderLayout.CENTER)
         sourceBox.revalidate()
         sourceBox.repaint()
     }

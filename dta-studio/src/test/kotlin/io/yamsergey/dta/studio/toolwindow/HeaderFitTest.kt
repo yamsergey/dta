@@ -36,4 +36,24 @@ class HeaderFitTest : TestCase() {
         assertEquals(HeaderFit.MIN_COMBO, p.device)
         assertEquals(HeaderFit.MIN_COMBO, p.app)
     }
+
+    /** 079 P1: the app is what the person looks for: it gets what it needs, the Device combo gives the rest back. */
+    fun `test the app combo keeps what it needs and the device combo shortens instead`() {
+        val p = HeaderFit.plan(available = 520, device = 250, app = 270, connection = 80, captions = 70, gap = 8, appNeed = 190)
+        assertEquals(190, p.app)
+        assertEquals(520 - 80 - 24 - 190, p.device)
+        assertFalse(p.captions)
+    }
+
+    fun `test with little room the device goes to its minimum before the app is cut below its need`() {
+        val p = HeaderFit.plan(available = 300, device = 250, app = 270, connection = 60, captions = 70, gap = 8, appNeed = 190)
+        assertEquals(HeaderFit.MIN_COMBO, p.device)
+        assertEquals(300 - 60 - 24 - HeaderFit.MIN_COMBO, p.app)
+    }
+
+    fun `test a short device keeps its width and the app takes what is left`() {
+        val p = HeaderFit.plan(available = 400, device = 90, app = 270, connection = 80, captions = 70, gap = 8, appNeed = 100)
+        assertEquals(90, p.device)
+        assertEquals(400 - 80 - 24 - 90, p.app)
+    }
 }

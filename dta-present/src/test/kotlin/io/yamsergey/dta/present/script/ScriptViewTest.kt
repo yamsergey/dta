@@ -95,6 +95,7 @@ class ScriptViewTest {
         val head = ScriptView.sourceHead(long)
         assertEquals((1..20).joinToString("\n") { "// line $it" }, head.text)
         assertEquals("Show all 25 lines", head.showAll)
+        assertEquals("a\nb\nc", ScriptView.sourceHead("a\nb\nc\n").text, "the last newline is no fourth line")
         val short = ScriptView.sourceHead("a\nb")
         assertEquals("a\nb", short.text)
         assertNull(short.showAll)
@@ -133,7 +134,7 @@ class ScriptViewTest {
     fun `nothing changed yet is one line`() {
         val c = ScriptView.changes(json("""{"entries":[]}"""), ZoneOffset.UTC)
         assertTrue(c.rows.isEmpty())
-        assertEquals("Nothing changed yet in this run.", c.emptyText)
+        assertEquals("none", c.emptyText)
     }
 
     /** S3: a WebSocket handshake is one handler call and two entries (the HTTP exchange and the connection), both carry the change. */

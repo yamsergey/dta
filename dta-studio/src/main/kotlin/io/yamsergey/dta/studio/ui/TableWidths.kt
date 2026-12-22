@@ -32,9 +32,11 @@ class TableWidths(private val table: MonoTable, private val rows: () -> List<Lis
         table.onLayout = { refit() }
         val header = table.tableHeader
         header.componentPopupMenu = JPopupMenu().apply { add(JMenuItem("Fit all columns").apply { addActionListener { fitAll() } }) }
-        header.addMouseListener(object : MouseAdapter() {
-            override fun mouseClicked(e: MouseEvent) { if (e.clickCount == 2) fitBorderAt(e.x) }
-        })
+        // The mockup's hover on a border: how to resize it and where Fit all columns is. Elsewhere in the header: no tip.
+        // The tip is a function of the point, asked at every move: a column border gets it, nowhere else does.
+        table.headerTip = { e -> if (borderIndexAt(e.x) >= 0) BORDER_TIP else null }
+        // A double-click on a border runs the header's pack: this fit stands in for it (one fit, at the real metrics).
+        table.columnPack = ::fitColumn
         table.columnModel.addColumnModelListener(object : TableColumnModelListener {
             override fun columnMarginChanged(e: ChangeEvent) { if (!applying && header.resizingColumn != null) person() }
             override fun columnAdded(e: TableColumnModelEvent) {}
@@ -59,9 +61,7 @@ class TableWidths(private val table: MonoTable, private val rows: () -> List<Lis
     private fun headers() = (0 until table.columnCount).map { table.getColumnName(it) }
     private fun viewport(): Int = (table.parent as? JViewport)?.width ?: 0
 
-    private fun measure(text: String) = table.getFontMetrics(table.font).stringWidth(text) + pad()
-
-    private fun fit() { set(ColumnWidths.fit(headers(), rows(), ::measure, min(), cap(), viewport())) }
+    private fun fit() { set(ColumnWidths.fit(headers(), rows(), { cellWidth(table, 0, it) }, min(), cap(), viewport(), header = { headerWidth(table, it) })) }
 
     private fun set(widths: List<Int>) {
         if (widths.size != table.columnCount) return
@@ -84,23 +84,55 @@ class TableWidths(private val table: MonoTable, private val rows: () -> List<Lis
     }
 
     /** A double-click on the border right of a column: that column as wide as its content, within the minimum and the cap. */
-    private fun fitBorderAt(x: Int) {
+    private fun borderIndexAt(x: Int): Int {
         var edge = 0
         for (c in 0 until table.columnCount) {
             edge += table.columnModel.getColumn(c).width
-            if (kotlin.math.abs(edge - x) <= JBUI.scale(4)) {
-                val w = ColumnWidths.fit(listOf(table.getColumnName(c)), rows().map { listOf(it[c]) }, ::measure, min(), cap(), 0).single()
-                applying = true
-                try { table.columnModel.getColumn(c).also { it.preferredWidth = w; it.width = w } } finally { applying = false }
-                person()
-                return
-            }
+            if (kotlin.math.abs(edge - x) <= JBUI.scale(4)) return c
         }
+        return -1
+    }
+
+    /**
+     * Column [c] as wide as its header and cells at the renderers' real metrics, within the minimum and the cap; the room that it
+     * leaves (or needs) goes to the column whose cells are widest, so the table still fills its window. The person's choice: kept.
+     */
+    private fun fitColumn(c: Int) {
+        if (c !in 0 until table.columnCount) return
+        val cells = rows()
+        val own = ColumnWidths.fit(listOf(table.getColumnName(c)), cells.map { listOf(it[c]) }, { cellWidth(table, c, it) }, min(), cap(), 0, header = { headerWidth(table, c) }).single()
+        val widths = (0 until table.columnCount).map { table.columnModel.getColumn(it).width }.toMutableList()
+        widths[c] = own
+        val spare = viewport() - widths.sum()
+        if (spare > 0) {
+            val widest = widths.indices.maxByOrNull { k -> cells.maxOfOrNull { cellWidth(table, k, it[k]) } ?: headerWidth(table, k) }!!
+            widths[widest] += spare
+        }
+        set(widths)
+        person()
     }
 
     companion object {
-        /** The padding around a cell's text, in the width a column asks for. */
-        fun pad() = JBUI.scale(20)
+        const val BORDER_TIP = "<html>⇔ Drag to resize · double-click to fit<br><font color=gray>Right-click a header: Fit all columns</font></html>"
+
+        /**
+         * The width a cell of column [column] asks for with [text]: as its own renderer draws it, in its font and with its insets
+         * (the IDE replaces a table's font by a look-and-feel update, the renderers keep theirs), plus the gap between columns.
+         */
+        fun cellWidth(table: JTable, column: Int, text: String): Int {
+            val probe = if (table.rowCount > 0 && table.columnCount > column) table.prepareRenderer(table.getCellRenderer(0, column), 0, column) else null
+            val font = probe?.font ?: table.font
+            val insets = (probe as? javax.swing.JComponent)?.insets ?: java.awt.Insets(0, 0, 0, 0)
+            return table.getFontMetrics(font).stringWidth(text) + insets.left + insets.right + table.intercellSpacing.width
+        }
+
+        /** The width column [column]'s header asks for, as the header renderer draws it (font, insets, sort icon). */
+        fun headerWidth(table: JTable, column: Int): Int {
+            val header = table.tableHeader
+            val renderer = table.columnModel.getColumn(column).headerRenderer ?: header.defaultRenderer
+            val comp = renderer.getTableCellRendererComponent(table, table.getColumnName(column), false, false, -1, column)
+            return comp.preferredSize.width + table.intercellSpacing.width
+        }
         fun min() = JBUI.scale(60)
         fun cap() = JBUI.scale(360)
     }

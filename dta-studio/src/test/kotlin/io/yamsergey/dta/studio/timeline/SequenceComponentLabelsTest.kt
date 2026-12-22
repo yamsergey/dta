@@ -61,11 +61,45 @@ class SequenceComponentLabelsTest : BasePlatformTestCase() {
                 if (s.url != null) {
                     network++
                     val q = s.query
-                    if (q != null && !s.back && "?$q" !in text) assertTrue("$fx @$width query cut before the path was: $text", "…/" in text || text.endsWith("…"))
+                    if (q != null && !s.back && "?$q" !in text) assertTrue("$fx @$width query cut before the path was an ellipsis alone: $text", text.contains(" …?") || text.endsWith("…"))
                 }
             }
             assertTrue("$fx has arrows", rows.any { it.to != null })
             if (fx == "weather-hilt") assertTrue("network rows labelled: $network", network > 5)
+        }
+    }
+
+    /** T1: at 420 and 900 two responses to the same path that differ in query or request time read differently. */
+    private fun distinct(width: Int) {
+        for (fx in fixtures) {
+            val c = component(fx, width)
+            val fm = c.getFontMetrics(Font(Font.MONOSPACED, Font.PLAIN, com.intellij.util.ui.JBUI.Fonts.label().size))
+            val responses = c.items().filterIsInstance<io.yamsergey.dta.present.timeline.SequenceItem.Row>().map { it.step }.filter { it.back && it.url != null }
+            for ((key, group) in responses.groupBy { it.method to it.path }.filterValues { it.size > 1 }) {
+                val told = group.associateWith { c.arrowText(it, fm)!! }
+                for ((a, b) in group.flatMap { x -> group.filter { y -> y !== x && (x.query != y.query || x.atMs != y.atMs) }.map { x to it } }) {
+                    assertTrue("$fx @$width $key: '${told[a]}' and '${told[b]}' read alike", told[a] != told[b])
+                }
+            }
+        }
+    }
+
+    fun testResponsesToTheSamePathAreToldApartAt420() = distinct(420)
+
+    fun testResponsesToTheSamePathAreToldApartAt900() = distinct(900)
+
+    /** T2: a note (content changed, window, toast) stays inside its lane at any width. */
+    fun testNotesStayInsideTheirLane() {
+        for (width in listOf(420, 900)) for (fx in fixtures) {
+            val c = component(fx, width)
+            val fm = c.getFontMetrics(Font(Font.MONOSPACED, Font.PLAIN, com.intellij.util.ui.JBUI.Fonts.label().size))
+            val notes = c.items().filterIsInstance<io.yamsergey.dta.present.timeline.SequenceItem.Row>().map { it.step }.filter { it.to == null && !it.boundary }
+            val rooms = io.yamsergey.dta.present.timeline.LaneTitles.of(c.lanes().map { it.id }, width) { c.laneX(it) }
+            for (s in notes) {
+                val (text, x, w) = c.noteBox(s, fm)
+                val room = rooms.first { it.id == s.from }
+                assertTrue("$fx @$width '$text' at $x+$w leaves its lane ${room.from}..${room.to}", x >= maxOf(room.from, c.laneX(io.yamsergey.dta.protocol.timeline.SequenceLanes.USER).coerceAtMost(0)) && x + w <= room.to + 1)
+            }
         }
     }
 

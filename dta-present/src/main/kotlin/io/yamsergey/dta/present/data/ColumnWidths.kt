@@ -9,15 +9,19 @@ package io.yamsergey.dta.present.data
 object ColumnWidths {
     const val MAX_ROWS = 200
 
-    fun fit(headers: List<String>, rows: List<List<String>>, measure: (String) -> Int, min: Int, cap: Int, viewport: Int): List<Int> {
+    fun fit(
+        headers: List<String>, rows: List<List<String>>, measure: (String) -> Int, min: Int, cap: Int, viewport: Int,
+        /** The width column [i]'s header asks for, when it is not drawn like a cell. */
+        header: (Int) -> Int = { measure(headers[it]) },
+    ): List<Int> {
         if (headers.isEmpty()) return emptyList()
         val shown = rows.take(MAX_ROWS)
         val content = headers.indices.map { c -> shown.maxOfOrNull { r -> r.getOrNull(c)?.let(measure) ?: 0 } ?: 0 }
-        val widths = headers.indices.map { c -> maxOf(measure(headers[c]), content[c]).coerceIn(min, cap) }.toMutableList()
+        val widths = headers.indices.map { c -> maxOf(header(c), content[c]).coerceIn(min, cap) }.toMutableList()
         val spare = viewport - widths.sum()
         if (viewport > 0 && spare > 0) {
             // The cells decide, not the headers (a Type column's header is no reason to widen it); no cells, the headers.
-            val widest = headers.indices.maxByOrNull { if (shown.isEmpty()) measure(headers[it]) else content[it] }!!
+            val widest = headers.indices.maxByOrNull { if (shown.isEmpty()) header(it) else content[it] }!!
             // maxByOrNull keeps the first of equals.
             widths[widest] += spare
         }

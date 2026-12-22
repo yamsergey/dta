@@ -81,7 +81,7 @@ object ClassNameFit {
 
     /**
      * 079: a package name that must stay identifiable: whole, else its leading segments go (`…weather.hilt`) down to the last
-     * one (`…hilt`), and only below that the last segment is cut at its end with an ellipsis. Never empty.
+     * one (`…hilt`), and only below that the last segment is cut from its start with an ellipsis. Never empty.
      */
     fun tail(text: String, measure: (String) -> Int, width: Int): String {
         if (measure(text) <= width) return text
@@ -92,8 +92,9 @@ object ClassNameFit {
         }
         val last = segments.last()
         if (measure(last) <= width) return last
+        // From the start, so the end of the name (what tells apps apart) stays: `…nnel`, never `chan…`.
         for (n in last.length - 1 downTo 1) {
-            val candidate = last.take(n) + "…"
+            val candidate = "…" + last.takeLast(n)
             if (measure(candidate) <= width) return candidate
         }
         return "…"
