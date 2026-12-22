@@ -33,17 +33,8 @@ class TableWidths(private val table: MonoTable, private val rows: () -> List<Lis
         val header = table.tableHeader
         header.componentPopupMenu = JPopupMenu().apply { add(JMenuItem("Fit all columns").apply { addActionListener { fitAll() } }) }
         // The mockup's hover on a border: how to resize it and where Fit all columns is. Elsewhere in the header: no tip.
-        // The tooltip manager reads the tip as the pointer moves: this listener goes before it (the header registers itself first),
-        // so every move shows the tip of where the pointer now is.
-        javax.swing.ToolTipManager.sharedInstance().unregisterComponent(header)
-        header.addMouseMotionListener(object : MouseAdapter() {
-            override fun mouseMoved(e: MouseEvent) { header.toolTipText = if (borderIndexAt(e.x) >= 0) BORDER_TIP else "" }
-        })
-        header.addMouseListener(object : MouseAdapter() {
-            override fun mouseExited(e: MouseEvent) { header.toolTipText = "" }
-        })
-        header.toolTipText = ""
-        javax.swing.ToolTipManager.sharedInstance().registerComponent(header)
+        // The tip is a function of the point, asked at every move: a column border gets it, nowhere else does.
+        table.headerTip = { e -> if (borderIndexAt(e.x) >= 0) BORDER_TIP else null }
         header.addMouseListener(object : MouseAdapter() {
             override fun mouseClicked(e: MouseEvent) { if (e.clickCount == 2) fitBorderAt(e.x) }
         })

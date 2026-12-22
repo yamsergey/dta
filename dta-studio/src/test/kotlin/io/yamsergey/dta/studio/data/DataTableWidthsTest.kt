@@ -285,40 +285,56 @@ class DataTableWidthsTest : BasePlatformTestCase() {
         assertEquals(tableColumns, headers(p.table))
     }
 
-    /** The mockup's hover on a column border: how to resize, and where Fit all columns is. */
-    fun `test a column border says how to resize it, elsewhere in the header there is no tip`() {
+    /** The mockup's hover on a column border: how to resize, and where Fit all columns is. The tip is a function of the pointer's point. */
+    fun `test the header's tip is a function of the point, a border has it, between borders and at the edges there is none`() {
         fixture = "channel-fixture"
         val p = panel()
         size(p, 900)
         p.load()
         select(p, stores(p).first { (n, _) -> n.endsWith("|notes") }.second)
         size(p, 900)
-        val header = p.table.tableHeader
-        val border = p.table.columnModel.getColumn(0).width
-        fun hover(x: Int) = header.dispatchEvent(MouseEvent(header, MouseEvent.MOUSE_MOVED, 0, 0, x, 5, 0, false))
-        // The listeners that the tooltip manager and this table have: ours sets the tip first, so the manager reads the current one.
-        val order = header.mouseMotionListeners.map { it.javaClass.name }
-        val ours = order.indexOfFirst { it.contains("TableWidths") }
-        val manager = order.indexOfFirst { it.startsWith("javax.swing.ToolTipManager") }
-        assertTrue("ours before the manager: $order", ours >= 0 && (manager < 0 || ours < manager))
-        hover(border - 1)
-        assertTrue(header.toolTipText, header.toolTipText.contains("Drag to resize · double-click to fit"))
-        assertTrue(header.toolTipText, header.toolTipText.contains("Right-click a header: Fit all columns"))
-        hover(border / 2)
-        assertTrue("no tip inside a column: '${header.toolTipText}'", header.toolTipText.isNullOrEmpty())
-        // From inside a column to a border again, and away to another spot: the tip follows every move.
-        hover(border - 2)
-        assertTrue(header.toolTipText.contains("Drag to resize"))
-        hover(5)
-        assertTrue("moved away: '${header.toolTipText}'", header.toolTipText.isNullOrEmpty())
-        hover(border + 1)
-        assertTrue(header.toolTipText.contains("Drag to resize"))
-        header.dispatchEvent(MouseEvent(header, MouseEvent.MOUSE_EXITED, 0, 0, -1, -1, 0, false))
-        assertTrue("left the header: '${header.toolTipText}'", header.toolTipText.isNullOrEmpty())
-        // The grid's tip goes with the tables: prefs and folder have it too.
-        for (t in listOf(p.prefsTable, p.folderTable)) {
-            val h = t.tableHeader
-            assertEquals("", h.toolTipText)
+        p.openFolder("data:/"); size(p, 900)
+        for ((name, t) in listOf("grid" to p.table, "folder" to p.folderTable)) {
+            if (name == "folder") size(p, 900)
+            val header = t.tableHeader
+            fun tip(x: Int) = header.getToolTipText(MouseEvent(header, MouseEvent.MOUSE_MOVED, 0, 0, x, 5, 0, false))
+            val edges = (0 until t.columnCount).runningFold(0) { acc, c -> acc + t.columnModel.getColumn(c).width }.drop(1)
+            val reach = JBUI.scale(4)
+            for (edge in edges) {
+                for (dx in -reach..reach) {
+                    val text = tip(edge + dx)
+                    assertTrue("$name: at $edge+$dx: $text", text != null && text.contains("Drag to resize · double-click to fit") && text.contains("Right-click a header: Fit all columns"))
+                }
+                assertNull("$name: just off the border ${edge + reach + 1}", tip(edge + reach + 1).takeIf { x -> edges.none { kotlin.math.abs(edge + reach + 1 - it) <= reach } })
+            }
+            // Between borders (further than the reach from every one), at the left edge and past the last column: none.
+            val between = (0..edges.last()).filter { x -> edges.all { kotlin.math.abs(x - it) > reach } }
+            assertTrue(between.isNotEmpty())
+            for (x in between.filterIndexed { i, _ -> i % 7 == 0 } + listOf(0, 1, edges.last() + reach + 10)) assertNull("$name: at $x", tip(x))
+            // A sequence of moves through the tooltip manager: after each, the tip is the one of that point and of no earlier one.
+            val manager = javax.swing.ToolTipManager.sharedInstance()
+            val sequence = listOf(edges[0], between[between.size / 2], edges[1], 0, edges[0] + 1, between[3], edges.last(), between[1])
+            for (x in sequence) {
+                val e = MouseEvent(header, MouseEvent.MOUSE_MOVED, 0, 0, x, 5, 0, false)
+                manager.mouseMoved(e)
+                val expectTip = edges.any { kotlin.math.abs(x - it) <= reach }
+                assertEquals("$name: after the move to $x", expectTip, header.getToolTipText(e) != null)
+            }
+        }
+    }
+
+    /** The header keeps the IDE's own class and look: that of a JBTable's header. */
+    fun `test the tables' header is a JBTable header, as a plain JBTable has`() {
+        val p = panel()
+        size(p, 900)
+        val plain = JBTable(javax.swing.table.DefaultTableModel(arrayOf(arrayOf<Any>("a")), arrayOf<Any>("h")))
+        for (t in listOf(p.table, p.prefsTable, p.folderTable)) {
+            assertEquals("com.intellij.ui.table.JBTable\$JBTableHeader", plain.tableHeader.javaClass.name)
+            assertEquals("${t.tableHeader.javaClass}", plain.tableHeader.javaClass.name, t.tableHeader.javaClass.superclass.name)
+            assertEquals(plain.tableHeader.ui.javaClass, t.tableHeader.ui.javaClass)
+            assertEquals(plain.tableHeader.defaultRenderer.javaClass, t.tableHeader.defaultRenderer.javaClass)
+            assertEquals(plain.tableHeader.isOpaque, t.tableHeader.isOpaque)
+            assertEquals(plain.tableHeader.reorderingAllowed, t.tableHeader.reorderingAllowed)
         }
     }
 }
