@@ -35,4 +35,13 @@ class AppComboRenderer(private val mark: (String) -> String?) : ListCellRenderer
         pkgLabel.foreground = if (selected) list.selectionForeground else list.foreground
         return cell
     }
+
+    /** What the package label shows when the cell is [width] wide (tests and the bar's own measure). */
+    fun shown(value: String, width: Int): String {
+        getListCellRendererComponent(JList<String>(), value, -1, false, false)
+        cell.setSize(width.coerceAtLeast(1), JBUI.scale(24)); cell.doLayout()
+        return pkgLabel.text
+    }
+
+    fun markText(value: String): String = mark(value).orEmpty()
 }
