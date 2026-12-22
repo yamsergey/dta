@@ -64,7 +64,7 @@ class RuntimeCancelTest : BasePlatformTestCase() {
         assertTrue("the new read asked for all four: ${trail.toList()}", trail.count { it.first == 2 } == 4)
         assertTrue(shown.toString(), shown.none { it.contains("cancelled") })
         val root = p.tree.model.root as DefaultMutableTreeNode
-        val viewModels = root.children().toList().map { it as DefaultMutableTreeNode }.first { "${it.userObject}".startsWith("ViewModels") }
+        val viewModels = root.children().toList().map { it as DefaultMutableTreeNode }.first { it.userObject == RuntimeSection.VIEWMODELS }
         assertEquals(1, viewModels.childCount)
     }
 
