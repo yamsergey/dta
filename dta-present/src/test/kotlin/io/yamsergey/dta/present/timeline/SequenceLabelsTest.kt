@@ -109,12 +109,14 @@ class SequenceLabelsTest {
     }
 
     @Test
-    fun `a scripted exchange starts with the pencil, a linked request keeps its arrow`() {
+    fun `a scripted request starts with the pencil, a scripted response ends with it (as the mock), a linked request keeps its arrow`() {
         val req = step("GET /p", path = "/p", query = "x=1", script = "delayed (script 3f2a…)", linked = true)
         val res = step("200 · 5 ms", back = true, path = "/p", query = "x=1", status = 200, ms = 5, script = "delayed (script 3f2a…)", at = 1)
         val labels = SequenceLabels(listOf(req, res), utc)
         assertEquals("⤷ ✎ GET /p?x=1", labels.label(req).text)
-        assertEquals("✎ 200 · 5 ms", labels.label(res).text)
+        assertEquals("200 · 5 ms ✎", labels.label(res).text)
+        val other = step("200 · 7 ms", back = true, path = "/p", query = "x=2", status = 200, ms = 7, at = 2, id = "z")
+        assertEquals("200 · 5 ms · x=1 ✎", SequenceLabels(listOf(res, other), utc).label(res).text, "the query, then the pencil")
     }
 
     @Test
@@ -159,5 +161,25 @@ class SequenceLabelsTest {
         val plain = SequenceStep(1, "app", label = "tap Pay")
         assertEquals(emptyList(), SequenceLabels(listOf(plain), utc).hover(plain), "not a network step")
         assertNull(SequenceLabels(listOf(plain), utc).label(plain).query.takeIf { it.isNotEmpty() })
+    }
+
+    @Test
+    fun `a response that is cut keeps what tells it apart - ms goes first, then the middle of the query`() {
+        val a = step("200 · 6 ms", back = true, path = "/echo", query = "q=same", status = 200, ms = 6, at = 1_700_000_001_234, id = "a")
+        val b = step("200 · 11 ms", back = true, path = "/echo", query = "q=same", status = 200, ms = 11, at = 1_700_000_005_678, id = "b")
+        val c = step("200 · 8 ms", back = true, path = "/echo", query = "q=other-and-longer", status = 200, ms = 8, at = 1_700_000_009_000, id = "c")
+        val labels = SequenceLabels(listOf(a, b, c), utc)
+        val l = labels.label(a)
+        assertEquals("200 · 6 ms · q=same · 22:13:21.234", l.text)
+        val noMs = l.fit(chars("200 · q=same · 22:13:21.234"), chars)
+        assertEquals("200 · q=same · 22:13:21.234", noMs.text, "ms first")
+        val tight = labels.label(c).fit(chars("200 · q=oth…er · ") , chars)
+        assertTrue(tight.text.startsWith("200 · q=") && tight.text.contains("…") && tight.text.endsWith("r"), tight.text)
+        for (room in 150..chars(l.text) step 7) {
+            val fa = labels.label(a).fit(room, chars).text
+            val fb = labels.label(b).fit(room, chars).text
+            if (room >= chars("200 · q=s…e · 22:13:21.234")) assertTrue(fa != fb, "room $room: $fa / $fb")
+            assertTrue(fa.endsWith("22:13:21.234") || room < chars("200 · q=s…e · 22:13:21.234"), "the time stays: $fa")
+        }
     }
 }

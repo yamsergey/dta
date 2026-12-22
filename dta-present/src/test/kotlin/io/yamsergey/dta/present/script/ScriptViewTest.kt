@@ -133,7 +133,7 @@ class ScriptViewTest {
     fun `nothing changed yet is one line`() {
         val c = ScriptView.changes(json("""{"entries":[]}"""), ZoneOffset.UTC)
         assertTrue(c.rows.isEmpty())
-        assertEquals("Nothing changed yet in this run.", c.emptyText)
+        assertEquals("none", c.emptyText)
     }
 
     /** S3: a WebSocket handshake is one handler call and two entries (the HTTP exchange and the connection), both carry the change. */

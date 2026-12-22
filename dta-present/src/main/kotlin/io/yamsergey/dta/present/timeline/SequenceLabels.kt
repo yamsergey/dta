@@ -6,25 +6,57 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
-/** A step's label in parts, so the query can be coloured and cut last: [text] is their concatenation. */
-data class Label(val prefix: String, val path: String, val query: String, val suffix: String) {
+/**
+ * A step's label in parts, so the query can be coloured and cut last: [text] is their concatenation.
+ * [brief] is the prefix without its milliseconds, tried first when the room is short; [fallbacks] are
+ * the shorter wordings that still tell the row apart, tried when cutting this one is not enough.
+ */
+data class Label(
+    val prefix: String,
+    val path: String,
+    val query: String,
+    val suffix: String,
+    val brief: String? = null,
+    val fallbacks: List<Label> = emptyList(),
+) {
     val text: String get() = prefix + path + query + suffix
 
-    /** This label cut to [room] (as [width] measures): the path from the left first (`…/places`), then the query's tail with `…`. */
+    /**
+     * This label cut to [room] (as [width] measures). A request: the path from the left first (`…/places`), then the
+     * query's tail with `…`. A response: its milliseconds first, then the middle of its query; what tells it apart is kept.
+     */
     fun fit(room: Int, width: (String) -> Int): Label {
         if (width(text) <= room) return this
         var base = this
+        brief?.let { b ->
+            val cut = copy(prefix = b, brief = null)
+            if (width(cut.text) <= room) return cut
+            base = cut
+        }
         val segments = path.trim('/').split('/').filter { it.isNotEmpty() }
         if (path.startsWith("/") && segments.size > 1) {
             for (k in segments.size - 1 downTo 1) {
-                val cut = copy(path = "…/" + segments.takeLast(k).joinToString("/"))
+                val cut = base.copy(path = "…/" + segments.takeLast(k).joinToString("/"))
                 if (width(cut.text) <= room) return cut
             }
-            base = copy(path = "…/" + segments.last())
+            base = base.copy(path = "…/" + segments.last())
         }
-        for (n in query.length - 1 downTo 1) {
-            val cut = base.copy(query = query.take(n) + "…")
-            if (width(cut.text) <= room) return cut
+        if (path.isEmpty()) {
+            // A response: the middle of the query goes, its start and end tell the queries apart.
+            for (k in query.length - 1 downTo 2) {
+                val head = (k + 1) / 2
+                val cut = base.copy(query = query.take(head) + "…" + query.takeLast(k - head))
+                if (width(cut.text) <= room) return cut
+            }
+        } else {
+            for (n in query.length - 1 downTo 1) {
+                val cut = base.copy(query = query.take(n) + "…")
+                if (width(cut.text) <= room) return cut
+            }
+        }
+        for (f in fallbacks) {
+            val cut = f.fit(room, width)
+            if (width(cut.text) <= room && !cut.text.endsWith("…")) return cut
         }
         val whole = base.text
         for (n in whole.length - 1 downTo 1) {
@@ -53,7 +85,19 @@ class SequenceLabels(private val steps: List<SequenceStep>, private val zone: Zo
         val differs = q != null && others.any { it.query != q }
         val same = others.any { it.query == q }
         val time = if (same) step.atMs?.let { " · " + CLOCK.withZone(zone).format(Instant.ofEpochMilli(it)) }.orEmpty() else ""
-        return if (differs) Label("$marks${step.label} · ", "", q!!, time + judged) else Label(marks + step.label, "", "", time + judged)
+        val pencil = if (step.script != null) " ✎" else ""
+        val tail = judged
+        val brief = if (step.status != null && step.durationMs != null) "${step.status}" else null
+        fun head(withMs: Boolean) = (if (step.linked) "⤷ " else "") + (if (withMs) step.label else brief ?: step.label)
+        val label = if (differs) Label(head(true) + " · ", "", q!!, time + pencil + tail, brief = brief?.let { head(false) + " · " })
+        else Label(head(true), "", "", time + pencil + tail, brief = brief?.let { head(false) })
+        // Too narrow for both: the time tells every response apart, the query only the ones with another query.
+        val alone = if (differs && time.isNotEmpty()) listOf(
+            Label(head(false) + time, "", "", pencil + tail),
+            Label(time.removePrefix(" · "), "", "", pencil + tail),
+            Label(head(false) + " · ", "", q!!, pencil + tail),
+        ) else emptyList()
+        return label.copy(fallbacks = alone)
     }
 
     /** The lines of a network step's hover: the full URL, status, time, size, what the script did; none for another step. */

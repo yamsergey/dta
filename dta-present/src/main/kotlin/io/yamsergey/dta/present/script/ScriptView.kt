@@ -85,7 +85,7 @@ data class ScriptView(
         /** "Changed in this run" from a `network.list` page: the first [SHOWN] rows, the rest counted. */
         fun changes(page: JsonObject, zone: ZoneId = ZoneId.systemDefault()): Changes {
             val entries = page.arr("entries").map { it as JsonObject }
-            if (entries.isEmpty()) return Changes(emptyList(), 0, true, "Nothing changed yet in this run.")
+            if (entries.isEmpty()) return Changes(emptyList(), 0, true, "none")
             val rows = entries.take(SHOWN).map { e ->
                 val url = e.str("url").orEmpty()
                 val where = url.substringAfter("://", url).let { u -> if (u.startsWith("/")) u else "/" + u.substringAfter('/', "") }
