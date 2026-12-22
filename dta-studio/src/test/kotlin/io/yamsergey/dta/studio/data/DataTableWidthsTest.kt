@@ -272,4 +272,27 @@ class DataTableWidthsTest : BasePlatformTestCase() {
         size(p, 900)
         assertEquals(tableColumns, headers(p.table))
     }
+
+    /** The mockup's hover on a column border: how to resize, and where Fit all columns is. */
+    fun `test a column border says how to resize it, elsewhere in the header there is no tip`() {
+        fixture = "channel-fixture"
+        val p = panel()
+        size(p, 900)
+        p.load()
+        select(p, stores(p).first { (n, _) -> n.endsWith("|notes") }.second)
+        size(p, 900)
+        val header = p.table.tableHeader
+        val border = p.table.columnModel.getColumn(0).width
+        fun hover(x: Int) = header.dispatchEvent(MouseEvent(header, MouseEvent.MOUSE_MOVED, 0, 0, x, 5, 0, false))
+        hover(border - 1)
+        assertTrue(header.toolTipText, header.toolTipText.contains("Drag to resize · double-click to fit"))
+        assertTrue(header.toolTipText, header.toolTipText.contains("Right-click a header: Fit all columns"))
+        hover(border / 2)
+        assertTrue("no tip inside a column: '${header.toolTipText}'", header.toolTipText.isNullOrEmpty())
+        // The grid's tip goes with the tables: prefs and folder have it too.
+        for (t in listOf(p.prefsTable, p.folderTable)) {
+            val h = t.tableHeader
+            assertEquals("", h.toolTipText)
+        }
+    }
 }
