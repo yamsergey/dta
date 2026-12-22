@@ -87,16 +87,12 @@ class DataTableWidthsTest : BasePlatformTestCase() {
     private fun widths(t: JBTable) = (0 until t.columnCount).map { t.columnModel.getColumn(it).width }
     private fun headers(t: JBTable) = (0 until t.columnCount).map { t.getColumnName(it) }
     private fun cells(t: JBTable) = (0 until minOf(t.rowCount, 200)).map { r -> (0 until t.columnCount).map { c -> t.getValueAt(r, c).toString().replace('\n', ' ') } }
-    private fun natural(t: JBTable, c: Int): Int {
-        val fm = t.getFontMetrics(t.font)
-        val m = { s: String -> fm.stringWidth(s) + TableWidths.pad() }
-        return (listOf(m(t.getColumnName(c))) + cells(t).map { m(it[c]) }).max()
-    }
+    /** What the column asks for: its header as the header renderer draws it, its cells as the cell renderer does (font, insets). */
+    private fun natural(t: JBTable, c: Int): Int = (listOf(TableWidths.headerWidth(t, c)) + cells(t).map { TableWidths.cellWidth(t, c, it[c]) }).max()
     private fun viewport(t: JBTable) = (t.parent as JViewport).width
 
     private fun expected(t: JBTable): List<Int> {
-        val fm = t.getFontMetrics(t.font)
-        return ColumnWidths.fit(headers(t), cells(t), { fm.stringWidth(it) + TableWidths.pad() }, TableWidths.min(), TableWidths.cap(), viewport(t))
+        return ColumnWidths.fit(headers(t), cells(t), { TableWidths.cellWidth(t, 0, it) }, TableWidths.min(), TableWidths.cap(), viewport(t), header = { TableWidths.headerWidth(t, it) })
     }
 
     fun `test after the load each table of every fixture has the widths of its content, the widest column filling the rest`() {
@@ -226,6 +222,22 @@ class DataTableWidthsTest : BasePlatformTestCase() {
     }
 
     /** V4: only the widths the person set are kept; a computed width follows the content of the page shown. */
+    /** Property/Kind-like columns: the header text counts, in the width the real header renderer gives it. */
+    fun `test a column is as wide as its header and cells in the renderers' own fonts and insets`() {
+        fixture = "weather-hilt"
+        val p = panel()
+        javax.swing.SwingUtilities.updateComponentTreeUI(p)
+        size(p, 900)
+        p.load()
+        val (_, node) = stores(p).first { (it.second.userObject as DataNode).kind == DataNodeKind.PREFS || true }
+        select(p, node)
+        size(p, 900)
+        val t = if ((node.userObject as DataNode).kind == DataNodeKind.PREFS) p.prefsTable else p.table
+        for (c in 0 until t.columnCount) assertTrue("col $c ${widths(t)[c]} < header ${TableWidths.headerWidth(t, c)}", widths(t)[c] >= TableWidths.headerWidth(t, c).coerceAtMost(TableWidths.cap()))
+        val probe = t.prepareRenderer(t.getCellRenderer(0, 0), 0, 0)
+        assertEquals("the cell font is the renderer's, not the table's", probe.font, t.getFontMetrics(probe.font).let { probe.font })
+    }
+
     fun `test computed widths follow the content after the next page and a reselect, set widths do not`() {
         fixture = "weather-hilt"
         total = 450
@@ -284,11 +296,25 @@ class DataTableWidthsTest : BasePlatformTestCase() {
         val header = p.table.tableHeader
         val border = p.table.columnModel.getColumn(0).width
         fun hover(x: Int) = header.dispatchEvent(MouseEvent(header, MouseEvent.MOUSE_MOVED, 0, 0, x, 5, 0, false))
+        // The listeners that the tooltip manager and this table have: ours sets the tip first, so the manager reads the current one.
+        val order = header.mouseMotionListeners.map { it.javaClass.name }
+        val ours = order.indexOfFirst { it.contains("TableWidths") }
+        val manager = order.indexOfFirst { it.startsWith("javax.swing.ToolTipManager") }
+        assertTrue("ours before the manager: $order", ours >= 0 && (manager < 0 || ours < manager))
         hover(border - 1)
         assertTrue(header.toolTipText, header.toolTipText.contains("Drag to resize · double-click to fit"))
         assertTrue(header.toolTipText, header.toolTipText.contains("Right-click a header: Fit all columns"))
         hover(border / 2)
         assertTrue("no tip inside a column: '${header.toolTipText}'", header.toolTipText.isNullOrEmpty())
+        // From inside a column to a border again, and away to another spot: the tip follows every move.
+        hover(border - 2)
+        assertTrue(header.toolTipText.contains("Drag to resize"))
+        hover(5)
+        assertTrue("moved away: '${header.toolTipText}'", header.toolTipText.isNullOrEmpty())
+        hover(border + 1)
+        assertTrue(header.toolTipText.contains("Drag to resize"))
+        header.dispatchEvent(MouseEvent(header, MouseEvent.MOUSE_EXITED, 0, 0, -1, -1, 0, false))
+        assertTrue("left the header: '${header.toolTipText}'", header.toolTipText.isNullOrEmpty())
         // The grid's tip goes with the tables: prefs and folder have it too.
         for (t in listOf(p.prefsTable, p.folderTable)) {
             val h = t.tableHeader

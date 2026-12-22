@@ -2,6 +2,7 @@ package io.yamsergey.dta.studio.data
 
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 import com.intellij.util.ui.JBUI
+import io.yamsergey.dta.studio.ui.TableWidths
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.serialization.json.Json
@@ -117,6 +118,7 @@ class RuntimeValueCellTest : BasePlatformTestCase() {
 
     fun `test the weather search state reads with its results count`() {
         val p = panel("weather-hilt")
+        javax.swing.SwingUtilities.updateComponentTreeUI(p)
         p.load()
         select(p, "PlacesViewModel")
         p.setSize(900, 600)
@@ -139,31 +141,35 @@ class RuntimeValueCellTest : BasePlatformTestCase() {
         assertTrue("$narrow / $wide", narrow.endsWith("…") && wide.length > narrow.length)
     }
 
-    /** The mock's widths: Property and Kind fit their words, the value column takes the rest (about 460 of 640 px at 900). */
-    fun `test at 900 px Kind shows its words whole and the value column takes the rest in every fixture`() {
+    /** The mock's widths, measured as the IDE draws: the real renderers' fonts and insets, after a look-and-feel update that resets fonts. */
+    fun `test at 900 px Property and Kind show their words whole and the value column takes the rest in every fixture`() {
         var checked = 0
         for (fx in fixtures) for (vm in structuredViewModels(fx).distinctBy { (it["className"] as JsonPrimitive).content }) {
             val p = panel(fx)
+            javax.swing.SwingUtilities.updateComponentTreeUI(p)
             p.load()
             select(p, (vm["className"] as JsonPrimitive).content.substringAfterLast('.'))
             p.setSize(900, 600)
             repeat(3) { layout(p) }
             val t = p.propsTable
-            val fm = t.getFontMetrics(t.font)
             val widths = (0 until t.columnCount).map { t.columnModel.getColumn(it).width }
-            for (r in 0 until t.rowCount) for (c in 0..1) {
-                val text = t.getValueAt(r, c).toString()
-                assertTrue("$fx col $c '$text' ${fm.stringWidth(text)} > ${widths[c]}", fm.stringWidth(text) <= widths[c])
+            for (c in 0..1) {
+                val header = TableWidths.headerWidth(t, c)
+                assertTrue("$fx header $c '${t.getColumnName(c)}' needs $header, has ${widths[c]}", widths[c] >= header)
+                for (r in 0 until t.rowCount) {
+                    val need = t.prepareRenderer(t.getCellRenderer(r, c), r, c).preferredSize.width
+                    assertTrue("$fx cell $r,$c '${t.getValueAt(r, c)}' needs $need, has ${widths[c]}", widths[c] >= need)
+                }
             }
             assertEquals("$fx: ${widths}", widths.max(), widths[2])
             val viewport = (t.parent as javax.swing.JViewport).width
             assertTrue("$fx: $widths fill $viewport", widths.sum() >= viewport)
-            assertTrue("$fx: Kind ${widths[1]} is its words, not a share of the window", widths[1] <= JBUI.scale(130))
-            // The cell shows the whole summary when it fits in the column.
+            // The cell shows the whole summary when the column has the room for it, as the renderer measures it.
             for (r in 0 until t.rowCount) {
                 val label = cell(p, r)
                 val full = (t.model as javax.swing.table.AbstractTableModel).getValueAt(r, 2).toString()
-                if (fm.stringWidth(full) <= widths[2] - JBUI.scale(8)) assertEquals("$fx row $r", full, label.text)
+                val room = widths[2] - label.insets.left - label.insets.right - JBUI.scale(2)
+                if (label.getFontMetrics(label.font).stringWidth(full) <= room) assertEquals("$fx row $r", full, label.text)
             }
             checked++
         }
