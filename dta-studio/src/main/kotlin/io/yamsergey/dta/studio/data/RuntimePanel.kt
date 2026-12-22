@@ -40,6 +40,7 @@ import io.yamsergey.dta.studio.ui.monoFont
 import io.yamsergey.dta.studio.ui.adaptiveSplitter
 import io.yamsergey.dta.present.data.ThreadRows
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.json.JsonElement
@@ -377,10 +378,10 @@ class RuntimePanel(
     private data class Snapshot(val acts: Result<RuntimeActivities>, val nav: Result<NavigationState>, val vms: Result<ViewModelList>, val fns: Result<FunctionList>)
 
     private suspend fun read() = Snapshot(
-        runCatching { decode(RuntimeActivities.serializer(), call("runtime.activities", EMPTY_PARAMS)) },
-        runCatching { decode(NavigationState.serializer(), call("runtime.navigation", EMPTY_PARAMS)) },
-        runCatching { decode(ViewModelList.serializer(), call("runtime.viewmodels", EMPTY_PARAMS)) },
-        runCatching { decode(FunctionList.serializer(), call("runtime.functions", EMPTY_PARAMS)) },
+        attempt { decode(RuntimeActivities.serializer(), call("runtime.activities", EMPTY_PARAMS)) },
+        attempt { decode(NavigationState.serializer(), call("runtime.navigation", EMPTY_PARAMS)) },
+        attempt { decode(ViewModelList.serializer(), call("runtime.viewmodels", EMPTY_PARAMS)) },
+        attempt { decode(FunctionList.serializer(), call("runtime.functions", EMPTY_PARAMS)) },
     )
 
     private var reading: kotlinx.coroutines.Job? = null
@@ -403,7 +404,7 @@ class RuntimePanel(
         reading?.cancel()
         reading = scope.launch {
             if (settle) settle(::read, { show(it, reopenDi, keep) }, everyMs = SETTLE_EVERY_MS, maxReads = SETTLE_MAX_READS, same = { a, b -> a.toComparable() == b.toComparable() })
-            else show(read(), reopenDi, keep)
+            else show(read().also { kotlinx.coroutines.currentCoroutineContext().ensureActive() }, reopenDi, keep)
         }
     }
 
@@ -511,7 +512,7 @@ class RuntimePanel(
 
     private fun showActivities() {
         scope.launch {
-            val result = runCatching { decode(RuntimeActivities.serializer(), call("runtime.activities", EMPTY_PARAMS)) }
+            val result = attempt { decode(RuntimeActivities.serializer(), call("runtime.activities", EMPTY_PARAMS)) }
             ui.invoke(Runnable {
                 result.fold({ a ->
                     updateCounts(counts.copy(activities = a.activities.size))
@@ -529,7 +530,7 @@ class RuntimePanel(
     private fun showNavigation() {
         show(TEXT, Section.NAVIGATION)
         scope.launch {
-            val result = runCatching { decode(NavigationState.serializer(), call("runtime.navigation", EMPTY_PARAMS)) }
+            val result = attempt { decode(NavigationState.serializer(), call("runtime.navigation", EMPTY_PARAMS)) }
             ui.invoke(Runnable {
                 result.fold({ n ->
                     updateCounts(counts.copy(hosts = n.hosts.size))
@@ -543,7 +544,7 @@ class RuntimePanel(
     private fun showViewModels() {
         show(TEXT, Section.VIEWMODELS)
         scope.launch {
-            val result = runCatching { decode(ViewModelList.serializer(), call("runtime.viewmodels", EMPTY_PARAMS)) }
+            val result = attempt { decode(ViewModelList.serializer(), call("runtime.viewmodels", EMPTY_PARAMS)) }
             ui.invoke(Runnable {
                 result.fold({ l ->
                     updateCounts(counts.copy(viewModels = l.viewModels.size))
@@ -605,7 +606,7 @@ class RuntimePanel(
             val params = JsonObject(mapOf(
                 "part" to JsonPrimitive(request.part), "offset" to JsonPrimitive(request.offset), "limit" to JsonPrimitive(request.limit), "depth" to JsonPrimitive(PAGE_DEPTH),
             ))
-            val result = runCatching { kotlinx.coroutines.withTimeout(READ_TIMEOUT_MS) { decode(ViewModelPart.serializer(), call("runtime.viewmodel", params)) } }
+            val result = attempt { kotlinx.coroutines.withTimeout(READ_TIMEOUT_MS) { decode(ViewModelPart.serializer(), call("runtime.viewmodel", params)) } }
             ui.invoke(Runnable {
                 val at = paged.cuts.indexOfFirst { it.segments == segments }
                 if (at >= 0) result.fold(
@@ -626,7 +627,7 @@ class RuntimePanel(
 
     private fun reloadViewModels(selectId: String?, selectRow: String? = null) {
         scope.launch {
-            val list = runCatching { decode(ViewModelList.serializer(), call("runtime.viewmodels", EMPTY_PARAMS)) }.getOrNull()
+            val list = attempt { decode(ViewModelList.serializer(), call("runtime.viewmodels", EMPTY_PARAMS)) }.getOrNull()
             ui.invoke(Runnable { list?.viewModels?.firstOrNull { it.id == selectId }?.let { v -> val s = status.text; showViewModel(v, selectRow); status.text = s } })
         }
     }
@@ -634,7 +635,7 @@ class RuntimePanel(
     private fun showDi() {
         show(DI, Section.DI)
         scope.launch {
-            val result = runCatching { decode(DiReport.serializer(), call("runtime.di", EMPTY_PARAMS)) }
+            val result = attempt { decode(DiReport.serializer(), call("runtime.di", EMPTY_PARAMS)) }
             ui.invoke(Runnable {
                 result.fold({ r ->
                     diView.show(r)
@@ -649,7 +650,7 @@ class RuntimePanel(
     private fun showThreads() {
         show(THREADS, Section.THREADS)
         scope.launch {
-            val result = runCatching { decode(ThreadList.serializer(), call("runtime.threads", EMPTY_PARAMS)) }
+            val result = attempt { decode(ThreadList.serializer(), call("runtime.threads", EMPTY_PARAMS)) }
             ui.invoke(Runnable {
                 result.fold({ list ->
                     threadsView.show(ThreadRows(list), RuntimeText.threads(list))
@@ -677,7 +678,7 @@ class RuntimePanel(
         val args = Messages.showMultilineInputDialog(project, "Arguments, one name=value per line (optional):", "Invoke $id", "", null, null) ?: return
         val map = args.lines().filter { '=' in it }.associate { it.substringBefore('=').trim() to JsonPrimitive(it.substringAfter('=').trim()) }
         scope.launch {
-            val result = runCatching { decode(InvokeResult.serializer(), call("runtime.invoke", JsonObject(mapOf("id" to JsonPrimitive(id), "args" to JsonObject(map))))) }
+            val result = attempt { decode(InvokeResult.serializer(), call("runtime.invoke", JsonObject(mapOf("id" to JsonPrimitive(id), "args" to JsonObject(map))))) }
             ui.invoke(Runnable {
                 status.text = result.fold({ r -> r.error?.let { "$id threw $it" } ?: "$id → ${r.result}" }, { it.message ?: it.javaClass.simpleName })
             })
@@ -686,7 +687,7 @@ class RuntimePanel(
 
     private fun <T> showText(op: String, s: KSerializer<T>, render: (T) -> String, actions: List<Pair<String, () -> Unit>> = emptyList(), params: JsonObject = EMPTY_PARAMS) {
         scope.launch {
-            val result = runCatching { render(decode(s, call(op, params))) }
+            val result = attempt { render(decode(s, call(op, params))) }
             ui.invoke(Runnable { text(result.getOrElse { it.message ?: it.javaClass.simpleName }, actions) })
         }
     }
@@ -705,7 +706,7 @@ class RuntimePanel(
     private fun write(op: String, params: JsonObject, then: () -> Unit) {
         status.text = "Working…"
         scope.launch {
-            val result = runCatching { call(op, params) }
+            val result = attempt { call(op, params) }
             ui.invoke(Runnable {
                 result.fold({ r -> status.text = (r["change"] as? JsonPrimitive)?.content ?: "Done."; then() }, { status.text = it.message ?: it.javaClass.simpleName })
             })
@@ -715,6 +716,20 @@ class RuntimePanel(
     private fun <T> decode(s: KSerializer<T>, json: JsonObject): T = DtaJson.decodeFromJsonElement(s, json)
 
     companion object {
+        /**
+         * [block]'s result as a [Result]; an error and a timeout are failures, but a cancellation is not an answer: it goes on
+         * (a read that the next read cancelled stops, and never shows "was cancelled" as the app's error).
+         */
+        internal suspend fun <T> attempt(block: suspend () -> T): Result<T> = try {
+            Result.success(block())
+        } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+            Result.failure(e)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            Result.failure(e)
+        }
+
         /** D-122: how often and how many times a just-connected app is read while its answers still change. */
         private const val SETTLE_EVERY_MS = 700L
         private const val SETTLE_MAX_READS = 10

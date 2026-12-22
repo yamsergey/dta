@@ -16,6 +16,12 @@ class MonoTable(model: javax.swing.table.TableModel) : com.intellij.ui.table.JBT
     /** Feature 079: called as the table is laid out, to fit its columns to the window it now has (TableWidths). */
     var onLayout: (() -> Unit)? = null
 
+    // The IDE replaces a UI-resource font when the look and feel updates; a plain one stays the mono font.
+    override fun updateUI() {
+        super.updateUI()
+        font = monoFont().deriveFont(java.awt.Font.PLAIN)
+    }
+
     override fun doLayout() {
         onLayout?.invoke()
         super.doLayout()
