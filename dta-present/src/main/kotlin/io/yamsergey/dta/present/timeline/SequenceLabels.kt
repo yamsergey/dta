@@ -40,7 +40,10 @@ data class Label(
                 if (width(cut.text) <= room) return cut
             }
             base = base.copy(path = "…/" + segments.last())
+            if (width(base.text) > room) base = base.copy(path = "…")
         }
+        if (path.startsWith("/") && width(base.text) > room && base.path != "…") base = base.copy(path = "…")
+        if (width(base.text) <= room) return base
         if (path.isEmpty()) {
             // A response: the middle of the query goes, its start and end tell the queries apart.
             for (k in query.length - 1 downTo 2) {
@@ -48,9 +51,12 @@ data class Label(
                 val cut = base.copy(query = query.take(head) + "…" + query.takeLast(k - head))
                 if (width(cut.text) <= room) return cut
             }
-        } else {
-            for (n in query.length - 1 downTo 1) {
-                val cut = base.copy(query = query.take(n) + "…")
+        } else if (query.length > 1) {
+            // A request: the path went first; now the middle of the query, its head and tail stay.
+            val q = query.drop(1)
+            for (k in q.length - 1 downTo 2) {
+                val head = (k + 1) / 2
+                val cut = base.copy(query = "?" + q.take(head) + "…" + q.takeLast(k - head))
                 if (width(cut.text) <= room) return cut
             }
         }
@@ -77,7 +83,7 @@ class SequenceLabels(private val steps: List<SequenceStep>, private val zone: Zo
 
     fun label(step: SequenceStep): Label {
         if (step.url == null || step.eventId == null) return Label(SequenceText.label(step), "", "", "")
-        val marks = (if (step.linked) "⤷ " else "") + (if (step.script != null) "✎ " else "")
+        val marks = if (step.linked) "⤷ " else ""
         val judged = if (step.notJudged) SequenceText.NOT_JUDGED else ""
         if (!step.back) return Label(marks + "${step.method ?: "?"} ", step.path.orEmpty(), step.query?.let { "?$it" }.orEmpty(), judged)
         val others = answers[step.method to step.path].orEmpty().filter { it.entryId != step.entryId }
@@ -91,12 +97,16 @@ class SequenceLabels(private val steps: List<SequenceStep>, private val zone: Zo
         fun head(withMs: Boolean) = (if (step.linked) "⤷ " else "") + (if (withMs) step.label else brief ?: step.label)
         val label = if (differs) Label(head(true) + " · ", "", q!!, time + pencil + tail, brief = brief?.let { head(false) + " · " })
         else Label(head(true), "", "", time + pencil + tail, brief = brief?.let { head(false) })
-        // Too narrow for both: the time tells every response apart, the query only the ones with another query.
-        val alone = if (differs && time.isNotEmpty()) listOf(
-            Label(head(false) + time, "", "", pencil + tail),
-            Label(time.removePrefix(" · "), "", "", pencil + tail),
-            Label(head(false) + " · ", "", q!!, pencil + tail),
-        ) else emptyList()
+        // Too narrow for all of it: the time tells every response apart (whole or not at all), the query only those with another
+        // query, the status alone is the last word.
+        val alone = buildList {
+            if (time.isNotEmpty()) {
+                add(Label(head(false) + time, "", "", pencil + tail))
+                add(Label(time.removePrefix(" · "), "", "", pencil + tail))
+            }
+            if (differs) add(Label(head(false) + " · ", "", q!!, pencil + tail))
+            add(Label(head(false), "", "", pencil + tail))
+        }
         return label.copy(fallbacks = alone)
     }
 
