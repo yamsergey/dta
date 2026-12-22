@@ -286,7 +286,7 @@ class DataTableWidthsTest : BasePlatformTestCase() {
     }
 
     /** The mockup's hover on a column border: how to resize, and where Fit all columns is. The tip is a function of the pointer's point. */
-    fun `test the header's tip is a function of the point: at a border, none between borders and at the edges`() {
+    fun `test the header's tip is a function of the point, a border has it, between borders and at the edges there is none`() {
         fixture = "channel-fixture"
         val p = panel()
         size(p, 900)

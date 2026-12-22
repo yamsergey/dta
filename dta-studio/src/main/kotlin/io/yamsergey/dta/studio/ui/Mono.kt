@@ -16,6 +16,13 @@ class MonoTable(model: javax.swing.table.TableModel) : com.intellij.ui.table.JBT
     /** Feature 079: called as the table is laid out, to fit its columns to the window it now has (TableWidths). */
     var onLayout: (() -> Unit)? = null
 
+    /** Feature 079: the header's tip for the pointer's point (null: none). Asked at every move by the tooltip manager. */
+    var headerTip: ((java.awt.event.MouseEvent) -> String?)? = null
+
+    override fun createDefaultTableHeader(): javax.swing.table.JTableHeader = object : javax.swing.table.JTableHeader(columnModel) {
+        override fun getToolTipText(event: java.awt.event.MouseEvent): String? = headerTip?.let { it(event) } ?: super.getToolTipText(event)
+    }
+
     // The IDE replaces a UI-resource font when the look and feel updates; a plain one stays the mono font.
     override fun updateUI() {
         super.updateUI()
