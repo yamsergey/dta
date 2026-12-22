@@ -122,7 +122,7 @@ class RuntimeValueCellTest : BasePlatformTestCase() {
         p.setSize(900, 600)
         repeat(3) { layout(p) }
         val row = (0 until p.propsTable.rowCount).first { p.propsTable.getValueAt(it, 0).toString().endsWith("state") }
-        assertEquals("{4} error null · query \"v\" · results [8] · searching \"v\"", cell(p, row).text)
+        assertEquals("columns ${(0 until 3).map { p.propsTable.columnModel.getColumn(it).width }} of ${(p.propsTable.parent as javax.swing.JViewport).width}", "{4} error null · query \"v\" · results [8] · searching \"v\"", cell(p, row).text)
     }
 
     fun `test a wide state is cut to the column and widens with it`() {
@@ -163,7 +163,7 @@ class RuntimeValueCellTest : BasePlatformTestCase() {
             for (r in 0 until t.rowCount) {
                 val label = cell(p, r)
                 val full = (t.model as javax.swing.table.AbstractTableModel).getValueAt(r, 2).toString()
-                if (fm.stringWidth(full) <= widths[2] - JBUI.scale(12)) assertEquals("$fx row $r", full, label.text)
+                if (fm.stringWidth(full) <= widths[2] - JBUI.scale(8)) assertEquals("$fx row $r", full, label.text)
             }
             checked++
         }

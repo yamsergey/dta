@@ -100,7 +100,7 @@ class TableWidths(private val table: MonoTable, private val rows: () -> List<Lis
 
     companion object {
         /** The padding around a cell's text, in the width a column asks for. */
-        fun pad() = JBUI.scale(20)
+        fun pad() = JBUI.scale(14)
         fun min() = JBUI.scale(60)
         fun cap() = JBUI.scale(360)
     }
