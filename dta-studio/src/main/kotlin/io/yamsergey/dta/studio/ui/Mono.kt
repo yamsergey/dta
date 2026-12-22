@@ -19,7 +19,8 @@ class MonoTable(model: javax.swing.table.TableModel) : com.intellij.ui.table.JBT
     /** Feature 079: the header's tip for the pointer's point (null: none). Asked at every move by the tooltip manager. */
     var headerTip: ((java.awt.event.MouseEvent) -> String?)? = null
 
-    override fun createDefaultTableHeader(): javax.swing.table.JTableHeader = object : javax.swing.table.JTableHeader(columnModel) {
+    // JBTable's own header class (the IDE look: borders, hover, sort marks, expandable headers), with the tip for the point.
+    override fun createDefaultTableHeader(): javax.swing.table.JTableHeader = object : JBTableHeader() {
         override fun getToolTipText(event: java.awt.event.MouseEvent): String? = headerTip?.let { it(event) } ?: super.getToolTipText(event)
     }
 

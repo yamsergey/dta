@@ -322,4 +322,19 @@ class DataTableWidthsTest : BasePlatformTestCase() {
             }
         }
     }
+
+    /** The header keeps the IDE's own class and look: that of a JBTable's header. */
+    fun `test the tables' header is a JBTable header, as a plain JBTable has`() {
+        val p = panel()
+        size(p, 900)
+        val plain = JBTable(javax.swing.table.DefaultTableModel(arrayOf(arrayOf<Any>("a")), arrayOf<Any>("h")))
+        for (t in listOf(p.table, p.prefsTable, p.folderTable)) {
+            assertEquals("com.intellij.ui.table.JBTable\$JBTableHeader", plain.tableHeader.javaClass.name)
+            assertEquals("${t.tableHeader.javaClass}", plain.tableHeader.javaClass.name, t.tableHeader.javaClass.superclass.name)
+            assertEquals(plain.tableHeader.ui.javaClass, t.tableHeader.ui.javaClass)
+            assertEquals(plain.tableHeader.defaultRenderer.javaClass, t.tableHeader.defaultRenderer.javaClass)
+            assertEquals(plain.tableHeader.isOpaque, t.tableHeader.isOpaque)
+            assertEquals(plain.tableHeader.reorderingAllowed, t.tableHeader.reorderingAllowed)
+        }
+    }
 }
