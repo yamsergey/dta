@@ -1,6 +1,7 @@
 package io.yamsergey.dta.studio.data
 
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
+import com.intellij.util.ui.JBUI
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.serialization.json.Json
@@ -121,7 +122,7 @@ class RuntimeValueCellTest : BasePlatformTestCase() {
         p.setSize(900, 600)
         repeat(3) { layout(p) }
         val row = (0 until p.propsTable.rowCount).first { p.propsTable.getValueAt(it, 0).toString().endsWith("state") }
-        assertTrue(cell(p, row).text, cell(p, row).text.startsWith("{4} error null · query \"v\" · results [8]"))
+        assertEquals("{4} error null · query \"v\" · results [8] · searching \"v\"", cell(p, row).text)
     }
 
     fun `test a wide state is cut to the column and widens with it`() {
@@ -136,5 +137,36 @@ class RuntimeValueCellTest : BasePlatformTestCase() {
         repeat(3) { layout(p) }
         val wide = cell(p, row).text
         assertTrue("$narrow / $wide", narrow.endsWith("…") && wide.length > narrow.length)
+    }
+
+    /** The mock's widths: Property and Kind fit their words, the value column takes the rest (about 460 of 640 px at 900). */
+    fun `test at 900 px Kind shows its words whole and the value column takes the rest in every fixture`() {
+        var checked = 0
+        for (fx in fixtures) for (vm in structuredViewModels(fx).distinctBy { (it["className"] as JsonPrimitive).content }) {
+            val p = panel(fx)
+            p.load()
+            select(p, (vm["className"] as JsonPrimitive).content.substringAfterLast('.'))
+            p.setSize(900, 600)
+            repeat(3) { layout(p) }
+            val t = p.propsTable
+            val fm = t.getFontMetrics(t.font)
+            val widths = (0 until t.columnCount).map { t.columnModel.getColumn(it).width }
+            for (r in 0 until t.rowCount) for (c in 0..1) {
+                val text = t.getValueAt(r, c).toString()
+                assertTrue("$fx col $c '$text' ${fm.stringWidth(text)} > ${widths[c]}", fm.stringWidth(text) <= widths[c])
+            }
+            assertEquals("$fx: ${widths}", widths.max(), widths[2])
+            val viewport = (t.parent as javax.swing.JViewport).width
+            assertTrue("$fx: $widths fill $viewport", widths.sum() >= viewport)
+            assertTrue("$fx: Kind ${widths[1]} is its words, not a share of the window", widths[1] <= JBUI.scale(130))
+            // The cell shows the whole summary when it fits in the column.
+            for (r in 0 until t.rowCount) {
+                val label = cell(p, r)
+                val full = (t.model as javax.swing.table.AbstractTableModel).getValueAt(r, 2).toString()
+                if (fm.stringWidth(full) <= widths[2] - JBUI.scale(12)) assertEquals("$fx row $r", full, label.text)
+            }
+            checked++
+        }
+        assertTrue("view models checked: $checked", checked >= 5)
     }
 }
