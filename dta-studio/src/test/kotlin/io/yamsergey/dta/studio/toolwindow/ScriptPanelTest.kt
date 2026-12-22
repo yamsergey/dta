@@ -42,7 +42,14 @@ class ScriptPanelTest : BasePlatformTestCase() {
 
     private fun all(c: Component): List<Component> = listOf(c) + ((c as? Container)?.components?.flatMap(::all) ?: emptyList())
 
-    private fun texts(p: Component) = all(p).mapNotNull { (it as? JLabel)?.text ?: (it as? JButton)?.text }.filter { it.isNotEmpty() }
+    private fun texts(p: Component) = all(p).flatMap { c ->
+        when (c) {
+            is JLabel -> listOf(c.text)
+            is JButton -> listOf(c.text)
+            is javax.swing.JTable -> (0 until c.rowCount).flatMap { r -> (0 until c.columnCount).map { k -> c.getValueAt(r, k)?.toString() } }
+            else -> emptyList()
+        }
+    }.filterNotNull().filter { it.isNotEmpty() }
 
     private fun until(what: String, check: () -> Boolean) {
         val end = System.currentTimeMillis() + 10_000
@@ -96,8 +103,10 @@ class ScriptPanelTest : BasePlatformTestCase() {
 
     fun testNothingChangedYetIsOneLine() {
         val p = panel(ScriptStatus(active = true, id = "ab12cd34ef56", source = "a"), entries = 0)
-        until("empty") { "Nothing changed yet in this run." in texts(p) }
+        until("empty") { "none" in texts(p) }
         assertTrue(texts(p).none { it.startsWith("GET ") })
+        assertTrue(texts(p).toString(), texts(p).none { it.startsWith("Nothing changed") })
+        assertTrue("no table when nothing changed", all(p).none { it is javax.swing.JTable && it.name == "script-changes" })
     }
 
     fun testSourceIsCutAtTwentyLinesAndShowAllOpensTheRest() {
@@ -183,5 +192,27 @@ class ScriptPanelTest : BasePlatformTestCase() {
         assertEquals("no lines: only the padding and the scrollbar", com.intellij.util.ui.JBUI.scale(10) + com.intellij.util.ui.JBUI.scale(14), ScriptPanel.sourceHeight(0))
         assertTrue(ScriptPanel.sourceHeight(1) - ScriptPanel.sourceHeight(0) > 0)
         assertEquals(ScriptPanel.sourceHeight(2) - ScriptPanel.sourceHeight(1), ScriptPanel.sourceHeight(9) - ScriptPanel.sourceHeight(8))
+    }
+
+    fun testChangesAreABorderedTableWithAHeaderAndPlainText() {
+        val p = panel(ScriptStatus(active = true, id = "ab12cd34ef56", source = "a"), entries = 3)
+        until("table") { all(p).any { it is javax.swing.JTable && it.name == "script-changes" } }
+        val table = all(p).filterIsInstance<javax.swing.JTable>().single { it.name == "script-changes" }
+        assertEquals(listOf("Time", "Request", "Change"), (0 until table.columnCount).map { table.getColumnName(it) })
+        assertEquals(3, table.rowCount)
+        assertTrue("the header is drawn", table.tableHeader.parent != null)
+        val cell = table.prepareRenderer(table.getCellRenderer(0, 2), 0, 2) as JLabel
+        assertTrue(cell.text, cell.text.startsWith("✎ delay"))
+        assertEquals("plain text, not the script's magenta", table.foreground, cell.foreground)
+        assertTrue("a divider above the section", all(p).any { it.name == "script-divider" })
+    }
+
+    fun testShowAllLinesSitsInsideTheSourceFrame() {
+        val p = panel(ScriptStatus(active = true, id = "ab12cd34ef56", source = source))
+        until("link") { texts(p).any { it == "Show all 25 lines" } }
+        val link = all(p).filterIsInstance<ActionLink>().first { it.text == "Show all 25 lines" }
+        var parent: Component? = link
+        while (parent != null && parent.name != "script-source-frame") parent = parent.parent
+        assertNotNull("the link is inside the source frame", parent)
     }
 }
