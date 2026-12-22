@@ -5,6 +5,7 @@ import com.intellij.util.ui.JBUI
 import com.intellij.util.ui.UIUtil
 import io.yamsergey.dta.present.timeline.LaneTitles
 import io.yamsergey.dta.present.timeline.SequenceItem
+import io.yamsergey.dta.present.timeline.SequenceLabels
 import io.yamsergey.dta.present.timeline.SequenceText
 import io.yamsergey.dta.present.timeline.SequenceView
 import io.yamsergey.dta.protocol.timeline.SequenceFlow
@@ -46,6 +47,7 @@ class SequenceComponent(
     private var positions: Map<String, Double> = emptyMap()
     private var empty = ""
     private var hovered = -1
+    private var labels = SequenceLabels(emptyList())
 
     private val rowHeight get() = JBUI.scale(ROW_PX)
     private val gutter get() = JBUI.scale(GUTTER_PX)
@@ -82,10 +84,13 @@ class SequenceComponent(
         items = next.items
         names = next.flowNames
         positions = next.positions()
+        labels = SequenceLabels(next.page?.steps.orEmpty())
         hovered = -1
         revalidate()
         repaint()
     }
+
+    internal fun items(): List<SequenceItem> = items
 
     /** Where an item stands, to bring it into view. */
     fun rowBounds(i: Int) = Rectangle(0, i * rowHeight, width, rowHeight)
@@ -114,7 +119,7 @@ class SequenceComponent(
     }
 
     override fun getToolTipText(e: MouseEvent): String? = when (val item = items.getOrNull(rowAt(e.y))) {
-        is SequenceItem.Row -> SequenceText.hover(item.step, names) + if (item.step.entryId != null) "\n(click to open in Network)" else ""
+        is SequenceItem.Row -> SequenceText.hover(item.step, names, labels) + if (item.step.entryId != null) "\n(click to open in Network)" else ""
         is SequenceItem.Line -> SequenceText.flowTitle(item.flow) + flowMeta(item.flow) + "\nRows are in it by time, not by a proved cause."
         null -> null
     }?.let { "<html>" + it.replace("&", "&amp;").replace("<", "&lt;").replace("\n", "<br>") + "</html>" }
@@ -239,8 +244,22 @@ class SequenceComponent(
         val fm = g.fontMetrics
         val span = kotlin.math.abs(b - a)
         val left = minOf(a, b)
-        val label = fit(SequenceText.label(s), fm, span - JBUI.scale(4))
-        g.drawString(label, left + (span - fm.stringWidth(label)) / 2, line - JBUI.scale(3))
+        val label = labels.label(s).fit(span - JBUI.scale(4)) { fm.stringWidth(it) }
+        var x = left + (span - fm.stringWidth(label.text)) / 2
+        val y = line - JBUI.scale(3)
+        // The query stands out from the path (feature 079), as in Network.
+        for ((part, color) in listOf(label.prefix + label.path to g.color, label.query to QUERY, label.suffix to g.color)) {
+            g.color = color
+            g.drawString(part, x, y)
+            x += fm.stringWidth(part)
+        }
+    }
+
+    /** What an arrow row says at the current width, as drawn (the room is the arrow's span less its margin). */
+    internal fun arrowText(step: SequenceStep, fm: FontMetrics): String? {
+        val to = step.to ?: return null
+        val span = kotlin.math.abs(laneX(to) - laneX(step.from))
+        return labels.label(step).fit(span - JBUI.scale(4)) { fm.stringWidth(it) }.text
     }
 
     private fun fit(text: String, fm: FontMetrics, room: Int): String {
@@ -296,6 +315,7 @@ class SequenceComponent(
         val GRID = JBColor(Color(0xEBECF0), Color(0x393B40))
         val TAG = JBColor(Color(0xEBECF0), Color(0x393B40))
         val HOVER = JBColor(Color(0xF0F1F2), Color(0x2B2D30))
+        val QUERY = JBColor(Color(0x1750EB), Color(0x6C95E3))
         val HIT = JBColor(Color(0xFFF6D6), Color(0x3D3724))
         val FLOW = JBColor(Color(0xEDF3FF), Color(0x25324D))
     }

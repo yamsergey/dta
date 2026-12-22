@@ -28,8 +28,9 @@ object SequenceText {
     const val NOT_JUDGED = " · not judged"
 
     /** What a hover says: the label and the longer text, without repeating; a flow holds a row by its time only. */
-    fun hover(s: SequenceStep, flowNames: Map<String, String> = emptyMap()): String = (
-        listOfNotNull(label(s), s.detail?.takeIf { it != s.label }) + chainLines(s) +
+    fun hover(s: SequenceStep, flowNames: Map<String, String> = emptyMap(), labels: SequenceLabels? = null): String = (
+        (if (s.url != null && labels != null) labels.hover(s) + (s.detail?.split(" · ")?.filter { it.startsWith("after ") }.orEmpty())
+        else listOfNotNull(label(s), s.detail?.takeIf { it != s.label })) + chainLines(s) +
             s.flows.mapNotNull { flowNames[it] }.map { "In $it by time, not by a proved cause." }
         ).joinToString("\n")
 
@@ -79,11 +80,12 @@ object SequenceText {
         val notice = listOfNotNull(TimelineSavedText.notice(page.saved))
         if (page.total == 0 && page.beforeStart == 0) return listOf("Nothing recorded yet.") + flows + notice
         val lanes = page.lanes.associate { it.id to it.title }
+        val labels = SequenceLabels(page.steps)
         return listOf(counts(page)) + flows + page.steps.map { s ->
             val where = lanes[s.from].orEmpty().ifEmpty { s.from } + (s.to?.let { " → " + (lanes[it] ?: it) } ?: "")
             val inFlows = if (page.onlyFlow != null) emptyList() else s.flows.mapNotNull { names[it] }.map { "in $it" }
             val marks = (listOfNotNull("failed".takeIf { s.failed }, "hit".takeIf { s.hit }) + inFlows).joinToString(", ").ifEmpty { null }
-            "${seconds(s.wallMs, page.startWallMs)}  $where  ${label(s)}" + (marks?.let { "  ($it)" } ?: "")
+            "${seconds(s.wallMs, page.startWallMs)}  $where  ${labels.label(s).text}" + (marks?.let { "  ($it)" } ?: "")
         } + notice
     }
 }
