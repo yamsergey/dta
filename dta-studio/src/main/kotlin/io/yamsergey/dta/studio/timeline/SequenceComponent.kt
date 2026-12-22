@@ -92,6 +92,8 @@ class SequenceComponent(
 
     internal fun items(): List<SequenceItem> = items
 
+    internal fun lanes() = view.lanes
+
     /** Where an item stands, to bring it into view. */
     fun rowBounds(i: Int) = Rectangle(0, i * rowHeight, width, rowHeight)
 
@@ -210,9 +212,10 @@ class SequenceComponent(
     private fun note(g: Graphics2D, s: SequenceStep, y: Int, h: Int) {
         val fm = g.fontMetrics
         val pad = JBUI.scale(7)
-        val label = fit(SequenceText.label(s), fm, width - gutter - 2 * pad)
+        val (room, from) = noteRoom(s)
+        val label = fit(SequenceText.label(s), fm, room - 2 * pad)
         val w = fm.stringWidth(label) + 2 * pad
-        val x = (laneX(s.from) - w / 2).coerceIn(gutter, maxOf(gutter, width - w - JBUI.scale(2)))
+        val x = (laneX(s.from) - w / 2).coerceIn(from, maxOf(from, from + room - w))
         val top = y + JBUI.scale(2)
         val ph = h - JBUI.scale(4)
         g.color = TAG
@@ -248,11 +251,28 @@ class SequenceComponent(
         var x = left + (span - fm.stringWidth(label.text)) / 2
         val y = line - JBUI.scale(3)
         // The query stands out from the path (feature 079), as in Network.
-        for ((part, color) in listOf(label.prefix + label.path to g.color, label.query to QUERY, label.suffix to g.color)) {
+        for ((part, color) in listOf(label.prefix + label.path to g.color, label.query to (if (s.back) g.color else QUERY), label.suffix to g.color)) {
             g.color = color
             g.drawString(part, x, y)
             x += fm.stringWidth(part)
         }
+    }
+
+    /** A note's room: its lane's, from the midpoint with the lane on its left to the one on its right (feature 079: never over another lane or the time column). */
+    private fun noteRoom(s: SequenceStep): Pair<Int, Int> {
+        val rooms = LaneTitles.of(view.lanes.map { it.id }, width) { laneX(it) }
+        val r = rooms.firstOrNull { it.id == s.from } ?: return (width - gutter) to gutter
+        val from = maxOf(r.from, gutter)
+        return (r.to - from - JBUI.scale(2)).coerceAtLeast(0) to from
+    }
+
+    /** What a note says at the current width: its text cut with `…` to its lane, and its box's left edge and width. */
+    internal fun noteBox(step: SequenceStep, fm: FontMetrics): Triple<String, Int, Int> {
+        val pad = JBUI.scale(7)
+        val (room, from) = noteRoom(step)
+        val text = fit(SequenceText.label(step), fm, room - 2 * pad)
+        val w = fm.stringWidth(text) + 2 * pad
+        return Triple(text, (laneX(step.from) - w / 2).coerceIn(from, maxOf(from, from + room - w)), w)
     }
 
     /** What an arrow row says at the current width, as drawn (the room is the arrow's span less its margin). */
@@ -315,7 +335,8 @@ class SequenceComponent(
         val GRID = JBColor(Color(0xEBECF0), Color(0x393B40))
         val TAG = JBColor(Color(0xEBECF0), Color(0x393B40))
         val HOVER = JBColor(Color(0xF0F1F2), Color(0x2B2D30))
-        val QUERY = JBColor(Color(0x1750EB), Color(0x6C95E3))
+        /** The mock's `syn-string`: a request's query reads as a value, as in the editor. */
+        val QUERY = JBColor(Color(0x067D17), Color(0x6AAB73))
         val HIT = JBColor(Color(0xFFF6D6), Color(0x3D3724))
         val FLOW = JBColor(Color(0xEDF3FF), Color(0x25324D))
     }
