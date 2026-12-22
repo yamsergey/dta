@@ -132,11 +132,16 @@ class RuntimePanel(
             val r = rows ?: return this
             if (row >= r.rows.size) return this
             val fm = getFontMetrics(monoFont())
-            val room = table.columnModel.getColumn(column).width - JBUI.scale(12)
+            val room = table.columnModel.getColumn(column).width - insets.left - insets.right - JBUI.scale(2)
             text = r.summary(row, room) { fm.stringWidth(it) }
             toolTipText = r.tooltip(row).let { "<html><pre>" + it.replace("&", "&amp;").replace("<", "&lt;") + "</pre></html>" }
             return this
         }
+    }
+
+    /** Feature 079: Property and Kind fit their words, the value column takes the rest of the window (the mockup's widths). */
+    private val propsWidths = io.yamsergey.dta.studio.ui.TableWidths(propsTable) {
+        (0 until minOf(propsTable.rowCount, io.yamsergey.dta.present.data.ColumnWidths.MAX_ROWS)).map { r -> (0 until propsTable.columnCount).map { c -> propsTable.getValueAt(r, c).toString().replace('\n', ' ') } }
     }
 
     /** The selected property's value, readable and editable (feature 031); the whole ViewModel when none is chosen. */
@@ -568,6 +573,7 @@ class RuntimePanel(
         currentVm = vm
         rows = PropertyRows(vm).also { fresh -> adopt?.let(fresh::adopt); pagedByVm[vm.id] = fresh }
         propsModel.fireTableDataChanged()
+        propsWidths.apply("vm|${vm.id}")
         val row = rows!!.rows.indexOfFirst { it.label == select }
         if (row >= 0) propsTable.setRowSelectionInterval(row, row) else showValue()
         show(PROPS, Section.VIEWMODELS, vm.className.substringAfterLast('.'))

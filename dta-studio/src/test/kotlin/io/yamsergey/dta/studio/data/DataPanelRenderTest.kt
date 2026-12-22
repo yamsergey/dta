@@ -132,6 +132,19 @@ class DataPanelRenderTest : BasePlatformTestCase() {
         assertEquals(emptyList<Component>(), all(p).filter { (it is JButton && it.parent !is javax.swing.JComboBox<*>) || it is ActionLink })
     }
 
+    /** The title of the shown store and table is bold (the mockup), also after a theme or look-and-feel update, which replaces a UI-resource font. */
+    fun `test the title line is bold and stays bold when the UI updates`() {
+        val p = panel()
+        size(p, 900, 640)
+        p.load()
+        select(p, node(p, "notes"))
+        assertEquals("notes.db › notes", p.titleLine)
+        assertTrue(p.titleFont.isBold)
+        javax.swing.SwingUtilities.updateComponentTreeUI(p)
+        assertTrue("bold after the UI updated: ${p.titleFont}", p.titleFont.isBold)
+        assertFalse(p.titleFont is javax.swing.plaf.UIResource)
+    }
+
     fun `test tree rows have a count, the facts line has the numbers and the read time`() {
         val p = panel()
         size(p, 900, 640)

@@ -32,6 +32,11 @@ class TableWidths(private val table: MonoTable, private val rows: () -> List<Lis
         table.onLayout = { refit() }
         val header = table.tableHeader
         header.componentPopupMenu = JPopupMenu().apply { add(JMenuItem("Fit all columns").apply { addActionListener { fitAll() } }) }
+        // The mockup's hover on a border: how to resize it and where Fit all columns is. Elsewhere in the header: no tip.
+        header.toolTipText = ""
+        header.addMouseMotionListener(object : MouseAdapter() {
+            override fun mouseMoved(e: MouseEvent) { header.toolTipText = if (borderIndexAt(e.x) >= 0) BORDER_TIP else "" }
+        })
         header.addMouseListener(object : MouseAdapter() {
             override fun mouseClicked(e: MouseEvent) { if (e.clickCount == 2) fitBorderAt(e.x) }
         })
@@ -84,6 +89,15 @@ class TableWidths(private val table: MonoTable, private val rows: () -> List<Lis
     }
 
     /** A double-click on the border right of a column: that column as wide as its content, within the minimum and the cap. */
+    private fun borderIndexAt(x: Int): Int {
+        var edge = 0
+        for (c in 0 until table.columnCount) {
+            edge += table.columnModel.getColumn(c).width
+            if (kotlin.math.abs(edge - x) <= JBUI.scale(4)) return c
+        }
+        return -1
+    }
+
     private fun fitBorderAt(x: Int) {
         var edge = 0
         for (c in 0 until table.columnCount) {
@@ -99,8 +113,10 @@ class TableWidths(private val table: MonoTable, private val rows: () -> List<Lis
     }
 
     companion object {
+        const val BORDER_TIP = "<html>⇔ Drag to resize · double-click to fit<br><font color=gray>Right-click a header: Fit all columns</font></html>"
+
         /** The padding around a cell's text, in the width a column asks for. */
-        fun pad() = JBUI.scale(20)
+        fun pad() = JBUI.scale(14)
         fun min() = JBUI.scale(60)
         fun cap() = JBUI.scale(360)
     }
