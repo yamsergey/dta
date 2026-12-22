@@ -28,7 +28,8 @@ class FitLabel(private val asClass: Boolean = false, private val asResource: Boo
     private fun refit() {
         if (!(asClass || asResource || asMiddle || asTail) || full.isEmpty() || width <= 0) return
         val metrics = getFontMetrics(font)
-        val room = (width - insets.left - insets.right).coerceAtLeast(0)
+        // A tail-fit name keeps a few pixels back: Swing's own end ellipsis must never fire on top of the fit (079).
+        val room = (width - insets.left - insets.right - (if (asTail) 4 else 0)).coerceAtLeast(0)
         val fit = if (asTail) ClassNameFit.tail(full, { metrics.stringWidth(it) }, room) else if (asMiddle) ClassNameFit.middle(full, { metrics.stringWidth(it) }, room) else if (asResource) ClassNameFit.resource(full, { metrics.stringWidth(it) }, room) else ClassNameFit.fit(full, { metrics.stringWidth(it) }, room).text
         if (fit != text) super.setText(fit)
     }
