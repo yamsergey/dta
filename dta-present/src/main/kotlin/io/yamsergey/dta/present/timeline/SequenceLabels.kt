@@ -51,7 +51,7 @@ class SequenceLabels(private val steps: List<SequenceStep>, private val zone: Zo
         val others = answers[step.method to step.path].orEmpty().filter { it.entryId != step.entryId }
         val q = step.query
         val differs = q != null && others.any { it.query != q }
-        val same = q != null && others.any { it.query == q }
+        val same = others.any { it.query == q }
         val time = if (same) step.atMs?.let { " · " + CLOCK.withZone(zone).format(Instant.ofEpochMilli(it)) }.orEmpty() else ""
         return if (differs) Label("$marks${step.label} · ", "", q!!, time + judged) else Label(marks + step.label, "", "", time + judged)
     }

@@ -92,7 +92,7 @@ class SequenceLabelsTest {
     }
 
     @Test
-    fun `same path and the same query - the request's time tells them apart, no query - today's label`() {
+    fun `same path and the same query - the request's time tells them apart, also with no query on either`() {
         val a = step("200 · 20 ms", back = true, path = "/weather/places", query = "q=o", at = 1_700_000_001_234, status = 200, ms = 20, id = "a")
         val b = step("200 · 9 ms", back = true, path = "/weather/places", query = "q=o", at = 1_700_000_005_678, status = 200, ms = 9, id = "b")
         val labels = SequenceLabels(listOf(a, b), utc)
@@ -100,7 +100,10 @@ class SequenceLabelsTest {
         assertEquals("200 · 9 ms · 22:13:25.678", labels.label(b).text)
         val n1 = step("200 · 20 ms", back = true, path = "/weather/places", at = 1_700_000_001_234, status = 200, ms = 20, id = "c")
         val n2 = step("200 · 9 ms", back = true, path = "/weather/places", at = 1_700_000_005_678, status = 200, ms = 9, id = "d")
-        assertEquals("200 · 20 ms", SequenceLabels(listOf(n1, n2), utc).label(n1).text)
+        assertEquals("200 · 20 ms · 22:13:21.234", SequenceLabels(listOf(n1, n2), utc).label(n1).text, "no query on either: the time tells them apart")
+        assertEquals("200 · 9 ms · 22:13:25.678", SequenceLabels(listOf(n1, n2), utc).label(n2).text)
+        val req = step("GET /weather/places", path = "/weather/places", id = "c")
+        assertEquals("GET /weather/places", SequenceLabels(listOf(req, n1, n2), utc).label(req).text, "a request with no query reads as today")
         val lone = step("200 · 20 ms", back = true, path = "/weather/forecast", query = "q=1", at = 1_700_000_001_234, status = 200, ms = 20, id = "e")
         assertEquals("200 · 20 ms", SequenceLabels(listOf(lone), utc).label(lone).text, "one request to its path: nothing to tell apart")
     }
