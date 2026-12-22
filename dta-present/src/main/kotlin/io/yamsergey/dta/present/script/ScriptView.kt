@@ -74,7 +74,7 @@ data class ScriptView(
         /** The first [SHOWN] lines of [source]; [SourceHead.showAll] when lines are left out. */
         fun sourceHead(source: String): SourceHead {
             val lines = source.removeSuffix("\n").split('\n')
-            if (lines.size <= SHOWN) return SourceHead(source, null)
+            if (lines.size <= SHOWN) return SourceHead(source.removeSuffix("\n"), null)
             return SourceHead(lines.take(SHOWN).joinToString("\n"), "Show all ${lines.size} lines")
         }
 

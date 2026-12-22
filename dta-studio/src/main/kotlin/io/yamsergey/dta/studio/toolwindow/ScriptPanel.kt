@@ -286,7 +286,7 @@ class ScriptPanel(
         head.showAll?.let { label ->
             var link: ActionLink? = null
             link = ActionLink(label) {
-                editor.show(source, "js")
+                editor.show(source.removeSuffix("\n"), "js")
                 sourceShown = source
                 size(source)
                 link?.let(frame::remove)

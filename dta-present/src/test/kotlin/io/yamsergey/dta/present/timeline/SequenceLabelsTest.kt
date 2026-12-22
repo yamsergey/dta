@@ -70,7 +70,7 @@ class SequenceLabelsTest {
             for (s in steps) {
                 val text = labels.label(s).text
                 if (s.url == null) { assertEquals(SequenceText.label(s), text, "$fx ${s.label}"); continue }
-                if (!s.back) assertEquals((if (s.linked) "⤷ " else "") + (if (s.script != null) "✎ " else "") + "${s.method} ${s.path}" + (s.query?.let { "?$it" } ?: ""), text, fx)
+                if (!s.back) assertEquals((if (s.linked) "⤷ " else "") + "${s.method} ${s.path}" + (s.query?.let { "?$it" } ?: ""), text, fx)
             }
         }
     }
@@ -109,27 +109,51 @@ class SequenceLabelsTest {
     }
 
     @Test
-    fun `a scripted request starts with the pencil, a scripted response ends with it (as the mock), a linked request keeps its arrow`() {
+    fun `only a scripted response carries the pencil (as the mock), a linked request keeps its arrow`() {
         val req = step("GET /p", path = "/p", query = "x=1", script = "delayed (script 3f2a…)", linked = true)
         val res = step("200 · 5 ms", back = true, path = "/p", query = "x=1", status = 200, ms = 5, script = "delayed (script 3f2a…)", at = 1)
         val labels = SequenceLabels(listOf(req, res), utc)
-        assertEquals("⤷ ✎ GET /p?x=1", labels.label(req).text)
+        assertEquals("⤷ GET /p?x=1", labels.label(req).text)
         assertEquals("200 · 5 ms ✎", labels.label(res).text)
         val other = step("200 · 7 ms", back = true, path = "/p", query = "x=2", status = 200, ms = 7, at = 2, id = "z")
         assertEquals("200 · 5 ms · x=1 ✎", SequenceLabels(listOf(res, other), utc).label(res).text, "the query, then the pencil")
     }
 
     @Test
-    fun `a long request is cut from the path's left first, then the query's tail, never wider than the room`() {
+    fun `a long request is cut from the path's left first, down to an ellipsis alone, then the query's middle, never wider than the room`() {
         val s = step("x", path = "/api/v2/weather/forecast/places", query = "q=oslo&units=metric")
         val l = SequenceLabels(listOf(s), utc).label(s)
         assertEquals("GET /api/v2/weather/forecast/places?q=oslo&units=metric", l.text)
         assertEquals(l.text, l.fit(500, chars).text)
         val mid = l.fit(l.text.length * 7 - 7, chars)
         assertTrue(mid.text.contains("…/") && mid.text.endsWith("?q=oslo&units=metric"), mid.text)
-        val tight = l.fit("GET …/places?q=oslo&units=metric".length * 7 - 1, chars)
-        assertTrue(tight.path.startsWith("…/places") && tight.query.endsWith("…") && tight.query.startsWith("?q=osl"), tight.text)
+        assertEquals("GET …/places?q=oslo&units=metric", l.fit(chars("GET …/places?q=oslo&units=metric"), chars).text)
+        assertEquals("GET …?q=oslo&units=metric", l.fit(chars("GET …?q=oslo&units=metric"), chars).text, "the path goes down to an ellipsis alone")
+        val cut = l.fit(chars("GET …?q=oslo&units=metric") - 7, chars)
+        assertEquals("…", cut.path)
+        assertTrue(cut.query.startsWith("?q=o") && cut.query.endsWith("ric") && cut.query.contains("…"), "the query's head and tail stay: ${cut.text}")
+        val long = step("x", path = "/echo", query = "q=" + "0123456789".repeat(18))
+        val ll = SequenceLabels(listOf(long), utc).label(long)
+        for (room in listOf(420 / 3, 900 / 3, 300)) {
+            val f = ll.fit(room, chars)
+            assertEquals("…", f.path, f.text)
+            assertTrue(f.query.startsWith("?q=0") && f.query.endsWith("9") && f.query.contains("…"), f.text)
+            assertTrue(chars(f.text) <= room, f.text)
+        }
         for (room in 0..500 step 7) assertTrue(chars(l.fit(room, chars).text) <= room || l.fit(room, chars).text.isEmpty(), "room $room: ${l.fit(room, chars).text}")
+    }
+
+    @Test
+    fun `a response's time is whole or absent, the status goes before it is cut`() {
+        val a = step("200 · 6 ms", back = true, path = "/echo", query = "q=same", status = 200, ms = 6, at = 1_700_000_001_234, id = "a")
+        val b = step("200 · 11 ms", back = true, path = "/echo", query = "q=same", status = 200, ms = 11, at = 1_700_000_005_678, id = "b")
+        val labels = SequenceLabels(listOf(a, b), utc)
+        for (room in 0..chars(labels.label(a).text) step 7) {
+            val t = labels.label(a).fit(room, chars).text
+            assertTrue("22:13:21.234" in t || ":" !in t, "room $room: '$t' holds a cut time")
+            assertTrue(chars(t) <= room, "room $room: $t")
+        }
+        assertEquals("22:13:21.234", labels.label(a).fit(chars("22:13:21.234"), chars).text)
     }
 
     @Test
@@ -141,7 +165,7 @@ class SequenceLabelsTest {
                 for (room in 40..l.text.length * 7 step 9) {
                     val f = l.fit(room, chars)
                     assertTrue(f.text.isEmpty() || chars(f.text) <= room, "$fx room $room: ${f.text}")
-                    if (f.query != l.query) assertTrue(f.path.isEmpty() || f.path.startsWith("…/") || f.path == l.path, "$fx query cut before path: ${f.text}")
+                    if (f.query != l.query) assertTrue(f.path == "…" || f.path.isEmpty(), "$fx query cut before the path was down to an ellipsis: ${f.text}")
                 }
             }
         }

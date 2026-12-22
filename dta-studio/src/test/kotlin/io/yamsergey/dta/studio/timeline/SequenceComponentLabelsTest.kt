@@ -61,7 +61,7 @@ class SequenceComponentLabelsTest : BasePlatformTestCase() {
                 if (s.url != null) {
                     network++
                     val q = s.query
-                    if (q != null && !s.back && "?$q" !in text) assertTrue("$fx @$width query cut before the path was: $text", "…/" in text || text.endsWith("…"))
+                    if (q != null && !s.back && "?$q" !in text) assertTrue("$fx @$width query cut before the path was an ellipsis alone: $text", text.contains(" …?") || text.endsWith("…"))
                 }
             }
             assertTrue("$fx has arrows", rows.any { it.to != null })
