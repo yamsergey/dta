@@ -171,11 +171,12 @@ class DataTableWidthsTest : BasePlatformTestCase() {
         // A double-click on the border right of column 0: that column is as wide as its content, within the cap.
         t.columnModel.getColumn(0).also { header.resizingColumn = it; it.width = 300; header.resizingColumn = null }
         val border = t.columnModel.getColumn(0).width
-        header.dispatchEvent(MouseEvent(header, MouseEvent.MOUSE_CLICKED, 0, 0, border - 1, 5, 2, false))
-        assertEquals(natural(t, 0).coerceIn(TableWidths.min(), TableWidths.cap()), widths(t)[0])
+        click(header, border - 1, 1); click(header, border - 1, 2)
+        assertTrue("${widths(t)}", widths(t)[0] >= natural(t, 0).coerceIn(TableWidths.min(), TableWidths.cap()) && widths(t)[0] < 300)
+        assertTrue(widths(t).sum() >= viewport(t))
         // Wider than the content it stays as the person left it: the double-click only on a border.
         val before = widths(t)
-        header.dispatchEvent(MouseEvent(header, MouseEvent.MOUSE_CLICKED, 0, 0, border / 2, 5, 2, false))
+        click(header, border / 2, 1); click(header, border / 2, 2)
         assertEquals(before, widths(t))
     }
 
@@ -364,7 +365,10 @@ class DataTableWidthsTest : BasePlatformTestCase() {
                     val border = (0..c).sumOf { t.columnModel.getColumn(it).width }
                     click(header, border, 1); click(header, border, 2)
                     val want = natural(t, c).coerceIn(TableWidths.min(), TableWidths.cap())
-                    assertEquals("$fx $name col $c after the double-click (edge was $edge)", want, widths(t)[c])
+                    // The column whose cells are widest takes the room that is left; any other is exactly its content.
+                    val filler = (0 until t.columnCount).maxByOrNull { k -> cells(t).maxOfOrNull { TableWidths.cellWidth(t, k, it[k]) } ?: 0 }!!
+                    if (c == filler) assertTrue("$fx $name col $c (the filler) ${widths(t)[c]} < $want", widths(t)[c] >= want)
+                    else assertEquals("$fx $name col $c after the double-click (edge was $edge)", want, widths(t)[c])
                     for (k in 0 until t.columnCount) assertTrue("$fx $name col $k ${widths(t)[k]} < ${natural(t, k).coerceAtMost(TableWidths.cap())}", widths(t)[k] >= natural(t, k).coerceIn(TableWidths.min(), TableWidths.cap()) || k != c && widths(t)[k] >= TableWidths.min())
                     val sum = widths(t).sum()
                     if (t.columnModel.getColumn(0).width >= 0 && viewport(t) > 0) assertTrue("$fx $name col $c: sum $sum vs viewport ${viewport(t)}", sum >= viewport(t))

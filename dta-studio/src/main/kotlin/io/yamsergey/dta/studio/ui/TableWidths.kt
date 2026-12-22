@@ -35,9 +35,8 @@ class TableWidths(private val table: MonoTable, private val rows: () -> List<Lis
         // The mockup's hover on a border: how to resize it and where Fit all columns is. Elsewhere in the header: no tip.
         // The tip is a function of the point, asked at every move: a column border gets it, nowhere else does.
         table.headerTip = { e -> if (borderIndexAt(e.x) >= 0) BORDER_TIP else null }
-        header.addMouseListener(object : MouseAdapter() {
-            override fun mouseClicked(e: MouseEvent) { if (e.clickCount == 2) fitBorderAt(e.x) }
-        })
+        // A double-click on a border runs the header's pack: this fit stands in for it (one fit, at the real metrics).
+        table.columnPack = ::fitColumn
         table.columnModel.addColumnModelListener(object : TableColumnModelListener {
             override fun columnMarginChanged(e: ChangeEvent) { if (!applying && header.resizingColumn != null) person() }
             override fun columnAdded(e: TableColumnModelEvent) {}
@@ -94,18 +93,23 @@ class TableWidths(private val table: MonoTable, private val rows: () -> List<Lis
         return -1
     }
 
-    private fun fitBorderAt(x: Int) {
-        var edge = 0
-        for (c in 0 until table.columnCount) {
-            edge += table.columnModel.getColumn(c).width
-            if (kotlin.math.abs(edge - x) <= JBUI.scale(4)) {
-                val w = ColumnWidths.fit(listOf(table.getColumnName(c)), rows().map { listOf(it[c]) }, { cellWidth(table, c, it) }, min(), cap(), 0, header = { headerWidth(table, c) }).single()
-                applying = true
-                try { table.columnModel.getColumn(c).also { it.preferredWidth = w; it.width = w } } finally { applying = false }
-                person()
-                return
-            }
+    /**
+     * Column [c] as wide as its header and cells at the renderers' real metrics, within the minimum and the cap; the room that it
+     * leaves (or needs) goes to the column whose cells are widest, so the table still fills its window. The person's choice: kept.
+     */
+    private fun fitColumn(c: Int) {
+        if (c !in 0 until table.columnCount) return
+        val cells = rows()
+        val own = ColumnWidths.fit(listOf(table.getColumnName(c)), cells.map { listOf(it[c]) }, { cellWidth(table, c, it) }, min(), cap(), 0, header = { headerWidth(table, c) }).single()
+        val widths = (0 until table.columnCount).map { table.columnModel.getColumn(it).width }.toMutableList()
+        widths[c] = own
+        val spare = viewport() - widths.sum()
+        if (spare > 0) {
+            val widest = widths.indices.maxByOrNull { k -> cells.maxOfOrNull { cellWidth(table, k, it[k]) } ?: headerWidth(table, k) }!!
+            widths[widest] += spare
         }
+        set(widths)
+        person()
     }
 
     companion object {
