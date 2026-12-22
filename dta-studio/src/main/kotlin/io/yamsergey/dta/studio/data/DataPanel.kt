@@ -98,7 +98,9 @@ class DataPanel(
     private val right = JPanel(cards)
 
     private var card = DataCard.EMPTY
-    private val titleLabel = JBLabel(" ").apply { font = monoFont(style = java.awt.Font.BOLD) }
+    // A plain Font, not the UI resource the helper returns: a look-and-feel update replaces a resource font, and the title went regular.
+    private val titleLabel = JBLabel(" ").apply { font = monoFont(style = java.awt.Font.BOLD).deriveFont(java.awt.Font.BOLD) }
+    internal val titleFont: java.awt.Font get() = titleLabel.font
     private val factsLabel = JBLabel(" ").apply { foreground = JBColor.GRAY }
     /** The store and table the content shows, as "notes.db › notes" (what the combo shows too). */
     val titleLine: String get() = titleLabel.text.trim()
