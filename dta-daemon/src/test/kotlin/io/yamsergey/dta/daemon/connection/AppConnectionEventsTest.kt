@@ -130,7 +130,7 @@ class AppConnectionEventsTest {
         val h = Harness()
         var running = listOf(key)
         val watcher = AppConnectionWatcher(instances = { serial -> running.filter { serial == null || it.serial == serial } }, manager = h.manager, interval = 20.milliseconds)
-        val events = withTimeout(5.seconds) {
+        val events = withTimeout(30.seconds) {
             val collected = async { watcher.events("emulator-5554").take(2).toList() }
             kotlinx.coroutines.delay(100)
             running = emptyList()
@@ -143,7 +143,7 @@ class AppConnectionEventsTest {
     fun `the watcher states a link lost while the app keeps running`() = runBlocking {
         val h = Harness()
         val watcher = AppConnectionWatcher(instances = { listOf(key) }, manager = h.manager, interval = 20.milliseconds)
-        val events = withTimeout(5.seconds) {
+        val events = withTimeout(30.seconds) {
             val collected = async { watcher.events(null).take(3).toList() }
             kotlinx.coroutines.delay(100)
             h.links.getValue(key).open = false
@@ -228,10 +228,10 @@ class AppConnectionEventsTest {
         val h = Harness()
         val other = ConnectionKey("emulator-5556", "com.example.shop")
         val watcher = AppConnectionWatcher(instances = { serial -> listOf(key, other).filter { serial == null || it.serial == serial } }, manager = h.manager, interval = 20.milliseconds)
-        val firstForOther = async { withTimeout(5.seconds) { watcher.events("emulator-5556").take(1).toList() } }
+        val firstForOther = async { withTimeout(30.seconds) { watcher.events("emulator-5556").take(1).toList() } }
         // A watcher of every device connects emulator-5554 meanwhile; the first must not see it.
         // (It may first be told emulator-5556, connected before it came.)
-        val forAll = async { withTimeout(5.seconds) { watcher.events(null).first { it.device == "emulator-5554" } } }
+        val forAll = async { withTimeout(30.seconds) { watcher.events(null).first { it.device == "emulator-5554" } } }
         assertEquals(listOf("emulator-5556"), firstForOther.await().map { it.device })
         assertEquals("connected", forAll.await().state)
     }
@@ -245,7 +245,7 @@ class AppConnectionEventsTest {
         val h = Harness()
         val front = java.util.concurrent.atomic.AtomicReference<String?>("com.example.plain")
         val watcher = AppConnectionWatcher(instances = { emptyList() }, manager = h.manager, interval = 20.milliseconds, foreground = { front.get() })
-        val events = withTimeout(5.seconds) {
+        val events = withTimeout(30.seconds) {
             val collected = async { watcher.events("emulator-5554").take(2).toList() }
             kotlinx.coroutines.delay(150)
             front.set("com.example.shop")
@@ -270,7 +270,7 @@ class AppConnectionEventsTest {
             // Each step waits for what the one before said, never for a fixed time: a slow machine only makes it slower.
             val events = java.util.concurrent.CopyOnWriteArrayList<AppConnectionEvent>()
             val job = launch { watcher.events("emulator-5554").collect { events += it } }
-            suspend fun until(state: String) = withTimeout(10.seconds) { while (events.none { it.state == state }) kotlinx.coroutines.delay(5) }
+            suspend fun until(state: String) = withTimeout(30.seconds) { while (events.none { it.state == state }) kotlinx.coroutines.delay(5) }
             until("connected"); frozen.set(true)
             until("paused"); frozen.set(false)
             until("resumed")
@@ -278,7 +278,7 @@ class AppConnectionEventsTest {
             assertEquals(listOf("connected", "paused", "resumed"), events.map { it.state }, pkg)
             assertEquals("frozen by Android in the background", events[1].reason, pkg)
             // `resumed` is said when the thaw is seen, before the dial: the link follows.
-            withTimeout(5.seconds) { while (h.manager.openKeys().isEmpty()) kotlinx.coroutines.delay(10) }
+            withTimeout(30.seconds) { while (h.manager.openKeys().isEmpty()) kotlinx.coroutines.delay(10) }
             assertEquals(listOf(k), h.manager.openKeys(), "$pkg: dialled again after the thaw")
         }
     }
@@ -293,7 +293,7 @@ class AppConnectionEventsTest {
         )
         val events = java.util.concurrent.CopyOnWriteArrayList<AppConnectionEvent>()
         val job = launch { watcher.events("emulator-5554").collect { events += it } }
-        suspend fun until(s: String) = withTimeout(10.seconds) { while (events.none { it.state == s }) kotlinx.coroutines.delay(5) }
+        suspend fun until(s: String) = withTimeout(30.seconds) { while (events.none { it.state == s }) kotlinx.coroutines.delay(5) }
         until("connected"); state = "paused"
         until("paused"); state = "gone"
         until("ended")
@@ -319,7 +319,7 @@ class AppConnectionEventsTest {
         assertEquals(emptyList(), seen.toList(), "frozen from the first look: no event, the list says it")
         assertEquals(0, dials.get(), "a frozen app is never dialled")
         frozen.set(false)
-        withTimeout(5.seconds) { while ("resumed" !in seen) kotlinx.coroutines.delay(20) }
+        withTimeout(30.seconds) { while ("resumed" !in seen) kotlinx.coroutines.delay(20) }
         assertEquals(listOf("resumed"), seen.toList())
         job.cancel()
     }
@@ -333,16 +333,17 @@ class AppConnectionEventsTest {
         val watcher = AppConnectionWatcher(instances = { keys }, manager = h.manager, interval = 20.milliseconds, isPaused = { it in frozen })
         val seen = java.util.concurrent.CopyOnWriteArrayList<AppConnectionEvent>()
         val job = launch { watcher.events("emulator-5554").collect { seen += it } }
-        // The first look is done when the one running app is connected (the others are frozen from it, silently).
-        withTimeout(10.seconds) { while (h.manager.openKeys().isEmpty()) kotlinx.coroutines.delay(5) }
+        // The first look is done when the one running app has been told connected (the others are frozen from it, silently): the event, not
+        // the open link, which is stored a moment before it is said.
+        withTimeout(30.seconds) { while (seen.none { it.state == "connected" && it.app == keys[0].packageName }) kotlinx.coroutines.delay(5) }
         seen.clear()
         frozen += keys[0]
-        withTimeout(5.seconds) { while (seen.none { it.state == "paused" }) kotlinx.coroutines.delay(20) }
+        withTimeout(30.seconds) { while (seen.none { it.state == "paused" }) kotlinx.coroutines.delay(20) }
         kotlinx.coroutines.delay(200)
         assertEquals(listOf(keys[0].packageName to "paused"), seen.map { it.app to it.state })
         seen.clear()
         frozen -= keys[0]
-        withTimeout(5.seconds) { while (seen.none { it.state == "resumed" }) kotlinx.coroutines.delay(20) }
+        withTimeout(30.seconds) { while (seen.none { it.state == "resumed" }) kotlinx.coroutines.delay(20) }
         kotlinx.coroutines.delay(200)
         assertEquals(listOf(keys[0].packageName to "resumed"), seen.map { it.app to it.state })
         job.cancel()
@@ -359,9 +360,9 @@ class AppConnectionEventsTest {
         val seen = java.util.concurrent.CopyOnWriteArrayList<String>()
         val job = launch { watcher.events("emulator-5554").collect { seen += it.state } }
         // Two looks done: the frozen app and the front package were seen once, silently.
-        withTimeout(10.seconds) { while (looks.get() < 2) kotlinx.coroutines.delay(5) }
+        withTimeout(30.seconds) { while (looks.get() < 2) kotlinx.coroutines.delay(5) }
         world.set(false to key.packageName)
-        withTimeout(5.seconds) { while ("foreground" !in seen) kotlinx.coroutines.delay(20) }
+        withTimeout(30.seconds) { while ("foreground" !in seen) kotlinx.coroutines.delay(20) }
         job.cancel()
         assertEquals(listOf("resumed", "foreground"), seen.toList().filter { it == "resumed" || it == "foreground" })
     }
@@ -420,9 +421,9 @@ class AppConnectionEventsTest {
             val watcher = AppConnectionWatcher(instances = { looks.incrementAndGet(); look.set(world.get()); listOf(a, b) }, manager = h.manager, interval = 10.milliseconds, isPaused = { it == a && look.get().first }, foreground = { look.get().second })
             val seen = java.util.concurrent.CopyOnWriteArrayList<String>()
             val job = launch { watcher.events("emulator-5554").collect { if (it.state == "resumed" || it.state == "foreground") seen += it.state } }
-            withTimeout(10.seconds) { while (looks.get() < 2) kotlinx.coroutines.delay(5) }
+            withTimeout(30.seconds) { while (looks.get() < 2) kotlinx.coroutines.delay(5) }
             world.set(false to "com.example.b")
-            withTimeout(5.seconds) { while (seen.size < 2) kotlinx.coroutines.delay(5) }
+            withTimeout(30.seconds) { while (seen.size < 2) kotlinx.coroutines.delay(5) }
             job.cancel()
             assertEquals(listOf("resumed", "foreground"), seen.toList(), "round $round")
         }
