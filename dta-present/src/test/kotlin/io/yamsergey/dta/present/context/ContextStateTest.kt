@@ -197,6 +197,68 @@ class ContextStateTest {
         assertNotNull(io.yamsergey.dta.present.Tokens["live"])
     }
 
+    private val fixtures = listOf(
+        "io.yamsergey.dta.fixture.channel", "io.yamsergey.dta.fixture.plain", "io.yamsergey.dta.apps.weather.hilt",
+        "io.yamsergey.dta.apps.weather.metro", "io.yamsergey.dta.apps.broker.koin",
+    )
+
+    /** 079 US6, per fixture app: paused is its own state, amber, with a banner that is not "Run it again". */
+    @Test
+    fun `a paused app reads paused in background, narrow paused, in the caveat tone, with a banner without an action`() {
+        for (pkg in fixtures) {
+            val front = AppList("emulator-5554", pkg, listOf(AppInfo(pkg, true)))
+            val state = ready(ContextEvent.Apps(front), ContextEvent.AppConnection(AppConnectionEvent("emulator-5554", pkg, "connected")))
+                .reduce(ContextEvent.AppConnection(AppConnectionEvent("emulator-5554", pkg, "paused", "frozen by Android in the background")))
+            assertEquals(Connection.PAUSED, state.connection, pkg)
+            assertEquals(ConnectionLine("● paused in background", "caveat", "frozen by Android in the background", short = "● paused"), state.connectionLine, pkg)
+            val banner = state.banner!!
+            assertEquals(StatementKind.PAUSED, banner.kind, pkg)
+            assertEquals("$pkg is paused by Android in the background. It resumes by itself when you open the app; traffic captured so far stays here.", banner.text)
+            assertEquals("Paused by Android in the background. It resumes when you open the app; traffic so far stays here.", banner.short)
+            assertNull(banner.action)
+            assertTrue("Run it again" !in banner.text && "Run it again" !in banner.short!!)
+            // Thawed: connected again, no banner.
+            val back = state.reduce(ContextEvent.AppConnection(AppConnectionEvent("emulator-5554", pkg, "resumed")))
+            assertEquals(Connection.CONNECTED, back.connection, pkg)
+            assertNull(back.banner, pkg)
+            // Gone while paused: ended, as today.
+            val gone = state.reduce(ContextEvent.AppConnection(AppConnectionEvent("emulator-5554", pkg, "ended")))
+            assertEquals(Connection.ENDED, gone.connection, pkg)
+            assertEquals(StatementKind.PROCESS_ENDED, gone.banner!!.kind)
+        }
+    }
+
+    @Test
+    fun `an apps list that says an app is paused sets paused, and the states are kept for the combo`() {
+        for (pkg in fixtures) {
+            val list = AppList("emulator-5554", pkg, listOf(AppInfo(pkg, true, state = "paused"), AppInfo("com.example.shop", false)))
+            val state = ready(ContextEvent.Apps(list))
+            assertEquals(pkg, state.app)
+            assertEquals(Connection.PAUSED, state.connection, pkg)
+            assertEquals("paused", state.appMark(pkg))
+            assertNull(state.appMark("com.example.shop"))
+            // The same app listed running again (the resumed event was missed): no longer paused.
+            val running = state.reduce(ContextEvent.Apps(AppList("emulator-5554", pkg, listOf(AppInfo(pkg, true)))))
+            assertEquals(Connection.UNKNOWN, running.connection, pkg)
+            assertNull(running.appMark(pkg))
+        }
+    }
+
+    @Test
+    fun `paused and resumed events keep the combo marks of the app`() {
+        val a = ready(ContextEvent.AppConnection(AppConnectionEvent("emulator-5554", "com.example.shop", "paused")))
+        assertEquals("paused", a.appMark("com.example.shop"))
+        assertNull(a.reduce(ContextEvent.AppConnection(AppConnectionEvent("emulator-5554", "com.example.shop", "resumed"))).appMark("com.example.shop"))
+    }
+
+    @Test
+    fun `the empty state of a tab that needs the live app says paused, with what comes back`() {
+        assertEquals("The app is paused by Android in the background. Its screen and views come back when you open the app.", PausedTexts.title("screen and views"))
+        assertEquals("The app is paused by Android in the background. Its objects come back when you open the app.", PausedTexts.title("objects"))
+        assertEquals("The app is paused by Android in the background. Its data come back when you open the app.", PausedTexts.title("data"))
+        assertEquals("Network history stays readable meanwhile.", PausedTexts.hint)
+    }
+
     @Test
     fun `an app that connected before it was chosen reads connected once chosen`() {
         val other = "com.example.other"

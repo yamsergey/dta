@@ -32,6 +32,8 @@ enum class StatementKind(val word: String, val glyph: String, val ascii: String,
     FAILED("failed", "✕", "x", "status-server"),
     PENDING("pending", "…", "..", "ink-muted"),
     PROCESS_ENDED("process ended", "◼", "[]", "ink-muted"),
+    /** Feature 079: Android froze the app in the background; it resumes when it is opened (amber, no action). */
+    PAUSED("paused", "❚❚", "||", "caveat"),
     NOT_CAPTURED("not captured", "○", "o", "ink-muted"),
     /** Feature 061: traffic from a WebView page or a Custom Tab (word: webview / custom tab); the app's own has none. */
     SOURCE("source", "◍", "w", "ink-muted"),

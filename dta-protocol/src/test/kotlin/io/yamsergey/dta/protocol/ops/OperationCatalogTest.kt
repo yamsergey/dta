@@ -249,6 +249,10 @@ class OperationCatalogTest {
         assertTrue("app-request" in part && "app-response" in part && "mocked" in part, part)
         val list = agent("network_list").param("intervened")!!.description
         assertTrue("network script" in list, list)
+        listOf("network_list", "network_export").forEach { op ->
+            val p = agent(op).param("scriptId")
+            assertTrue(p != null && "script" in p.description, "$op takes scriptId")
+        }
     }
 
     /** 072 B3 (FR-004): every command and tool whose answer is redacted for agents says how to read a mask and that fingerprints are searched. */

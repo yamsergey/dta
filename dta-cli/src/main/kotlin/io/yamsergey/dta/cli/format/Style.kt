@@ -18,6 +18,7 @@ class Style(val color: Boolean, val unicode: Boolean) {
         STATUS_CLIENT("33"),
         STATUS_SERVER("31"),
         CAVEAT("33"),
+        LIVE("32"),
         INFERRED("90"),
         INTERVENED("95"),
         DANGER("31"),

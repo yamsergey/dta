@@ -47,6 +47,7 @@ import io.yamsergey.dta.studio.ui.StripAction
 import io.yamsergey.dta.studio.ui.TabIcons
 import io.yamsergey.dta.studio.ui.actionStrip
 import io.yamsergey.dta.studio.ui.MonoTable
+import io.yamsergey.dta.studio.ui.TableWidths
 import io.yamsergey.dta.studio.ui.monoFont
 import io.yamsergey.dta.studio.network.BodyEditor
 import io.yamsergey.dta.studio.network.BodyTree
@@ -120,13 +121,16 @@ class DataPanel(
     private val sql = JBTextArea(1, 60).apply { lineWrap = false; font = monoFont(); emptyText.text = "SQL — Ctrl+Enter runs it" }
     private var grid: RowGrid? = null
     private var gridStore: String? = null
+    private var gridTable: String? = null
     private var queryPage: QueryPage? = null
     private var consoleQuery: String? = null
     private val gridModel = object : AbstractTableModel() {
-        override fun getRowCount() = grid?.rowCount ?: queryPage?.rows?.size ?: 0
-        override fun getColumnCount() = grid?.columns?.size ?: queryPage?.columns?.size ?: 0
-        override fun getColumnName(column: Int) = grid?.columns?.get(column) ?: queryPage?.columns?.get(column) ?: ""
-        override fun getValueAt(row: Int, column: Int): Any = grid?.text(row, column) ?: DataText.cell(queryPage!!.rows[row][column])
+        // The last action wins: a custom query's result while there is one, else the open table's page.
+        private val shownGrid: RowGrid? get() = if (consoleQuery != null) null else grid
+        override fun getRowCount() = shownGrid?.rowCount ?: queryPage?.rows?.size ?: 0
+        override fun getColumnCount() = shownGrid?.columns?.size ?: queryPage?.columns?.size ?: 0
+        override fun getColumnName(column: Int) = shownGrid?.columns?.get(column) ?: queryPage?.columns?.get(column) ?: ""
+        override fun getValueAt(row: Int, column: Int): Any = shownGrid?.text(row, column) ?: DataText.cell(queryPage!!.rows[row][column])
         override fun isCellEditable(row: Int, column: Int) = consoleQuery == null && grid?.editable != null
         override fun setValueAt(value: Any?, row: Int, column: Int) {
             val g = grid ?: return
@@ -135,6 +139,7 @@ class DataPanel(
         }
     }
     val table = MonoTable(gridModel).apply { setSelectionMode(ListSelectionModel.SINGLE_SELECTION); autoResizeMode = JBTable.AUTO_RESIZE_OFF; emptyText.text = "No rows"; font = monoFont(); rowHeight = JBUI.scale(25) }
+    private val gridWidths = TableWidths(table) { texts(table) }
     private val pageLabel = JBLabel(" ").apply { foreground = JBColor.GRAY }
     private var pageTotal: Int? = null
     private var offset = 0
@@ -173,6 +178,11 @@ class DataPanel(
     }
 
     val folderTable = MonoTable(folderModel).apply { setSelectionMode(ListSelectionModel.SINGLE_SELECTION); font = monoFont(); rowHeight = JBUI.scale(25) }
+    private val prefsWidths = TableWidths(prefsTable) { texts(prefsTable) }
+    private val folderWidths = TableWidths(folderTable) { texts(folderTable) }
+
+    /** The cells a table shows as text, the first rows: what its columns are sized to (079). */
+    private fun texts(t: JBTable) = (0 until minOf(t.rowCount, io.yamsergey.dta.present.data.ColumnWidths.MAX_ROWS)).map { r -> (0 until t.columnCount).map { c -> t.getValueAt(r, c).toString().replace('\n', ' ') } }
     private var folderPath: String? = null
     private val fileContent = JPanel(BorderLayout())
     private val editor by lazy { BodyEditor(project) }
@@ -183,7 +193,7 @@ class DataPanel(
         stripAction(DataAction.READ, TabIcons.refresh) { reread() },
         stripAction(DataAction.RUN, TabIcons.run) { runConsole() },
         stripAction(DataAction.PREV, AllIcons.Actions.Back, enabled = { offset > 0 }) { offset = maxOf(0, offset - PAGE); reloadPage() },
-        stripAction(DataAction.NEXT, AllIcons.Actions.Forward, enabled = { pageTotal?.let { offset + PAGE < it } ?: false }) { offset += PAGE; reloadPage() },
+        stripAction(DataAction.NEXT, AllIcons.Actions.Forward, enabled = { pageTotal?.let { offset + PAGE < it } ?: false }) { nextPage() },
         com.intellij.openapi.actionSystem.Separator.getInstance(),
         stripAction(DataAction.ADD, TabIcons.plus) { add() },
         stripAction(DataAction.DELETE, TabIcons.minus) { remove() },
@@ -247,9 +257,12 @@ class DataPanel(
     }
 
     /** Rule 4 and 5: the tab has nothing to read (no DTA in the app): one phrase in place of everything; null brings the tab back. */
-    fun showUnavailable(reason: String?) {
+    fun showUnavailable(reason: String?, hint: String? = null) {
         val bodyShownBefore = !unavailable
         unavailable = reason != null
+        // 079: an app Android paused is the mascot with a second line (network history stays readable); no DTA is the one phrase.
+        unavailableState.mascot = reason != null && hint != null
+        unavailableState.hint = if (reason != null) hint.orEmpty() else ""
         unavailableState.text = reason.orEmpty()
         outer.show(shell, if (reason != null) "unavailable" else "body")
         // The strip was not updated while hidden: it would come back with the last card's actions.
@@ -468,6 +481,7 @@ class DataPanel(
         val table = schemas[store]?.objects?.firstOrNull { it.name == name } ?: return
         gridStore = store
         grid = RowGrid(table)
+        gridTable = name
         consoleQuery = null
         offset = 0
         sql.text = "SELECT * FROM ${SqlStatements.identifier(name)}"
@@ -478,18 +492,24 @@ class DataPanel(
         status.label.toolTipText = schemas[store]?.accessNote?.let { it.replaceFirstChar(Char::uppercase) + "." }
     }
 
+    internal fun nextPage() { offset += PAGE; reloadPage() }
+
     private fun reloadPage() {
         val store = gridStore ?: return
         val select = consoleQuery ?: grid?.select ?: return
         request("data.db.query", QueryPage.serializer(), obj("store" to store, "sql" to select, "offset" to offset, "limit" to PAGE)) { page ->
             if (consoleQuery == null) grid?.show(page) else queryPage = page
             gridModel.fireTableStructureChanged()
+            gridWidths.apply("$store|${if (consoleQuery == null) gridTable else "sql"}")
             pageLabel.text = if (page.rows.isEmpty()) "No rows" else "Rows ${page.offset + 1}–${page.offset + page.rows.size}" + (page.total?.let { " of $it" } ?: "")
             pageTotal = page.total
             factsLabel.text = DataCaptions.facts(gridModel.columnCount, page.rows.size, page.total?.toLong(), now())
             strip.updateActionsAsync()
         }
     }
+
+    /** Tests: runs [text] as if typed in the console. */
+    internal fun runSql(text: String) { sql.text = text; runConsole() }
 
     private fun runConsole() {
         val store = gridStore ?: return
@@ -498,6 +518,7 @@ class DataPanel(
             // The table's own page stays editable; any other query is a read-only result.
             val own = grid?.let { text.equals("SELECT * FROM ${SqlStatements.identifier(it.columns.let { _ -> currentTable() ?: "" })}", ignoreCase = true) } == true
             consoleQuery = if (own) null else text
+            if (!own) queryPage = null
             offset = 0
             reloadPage()
         } else {
@@ -535,6 +556,7 @@ class DataPanel(
         prefsStore = store
         prefs = PrefsGrid(content.entries)
         prefsModel.fireTableDataChanged()
+        prefsWidths.apply("prefs|$store")
         showCard(DataCard.PREFS, PREFS, storeName(store), DataCaptions.keys(content.entries.size, now()))
         pageLabel.text = ""
         status.text = "Double-click a value to edit it. ${content.accessNote.replaceFirstChar(Char::uppercase)}."
@@ -611,6 +633,7 @@ class DataPanel(
         folderPath = listing.path
         folderModel.listing = listing
         folderModel.fireTableDataChanged()
+        folderWidths.apply("folder|${listing.path}")
         showCard(DataCard.FOLDER, FOLDER, listing.path, DataCaptions.entries(listing.total.toInt(), now()))
         pageLabel.text = ""
         status.text = "Double-click an entry to open it."

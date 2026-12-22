@@ -2,6 +2,7 @@ package io.yamsergey.dta.present.context
 
 import io.yamsergey.dta.present.StatementKind
 import io.yamsergey.dta.protocol.ops.AppConnectionEvent
+import io.yamsergey.dta.protocol.ops.AppInfo
 import io.yamsergey.dta.protocol.ops.AppList
 import io.yamsergey.dta.protocol.ops.AppRule
 import io.yamsergey.dta.protocol.ops.DeviceInfo
@@ -9,12 +10,22 @@ import io.yamsergey.dta.protocol.ops.DeviceRule
 import io.yamsergey.dta.protocol.ops.SelectionStatement
 
 /** The app's link to the daemon, as the daemon last reported it (`app.connection`, `apps.list`). */
-enum class Connection { UNKNOWN, CONNECTED, LOST, REFUSED, ENDED, NO_DTA }
+enum class Connection { UNKNOWN, CONNECTED, LOST, REFUSED, ENDED, NO_DTA, PAUSED }
 
 enum class DaemonPhase { STARTING, CONNECTED, REPLACED, CONFLICT, FAILED }
 
 /** The connection as the context line shows it: a dot and a word in [token]'s colour, the reason as its tooltip. */
-data class ConnectionLine(val text: String, val token: String, val reason: String?)
+data class ConnectionLine(val text: String, val token: String, val reason: String?, /** 079: the text for a narrow window, before only the dot. */ val short: String? = null)
+
+/** 079: what a tab that needs the live app says while Android has the app paused in the background. */
+object PausedTexts {
+    /** [what]: what comes back (`screen and views`, `objects`, `data`). */
+    fun title(what: String) = "The app is paused by Android in the background. Its $what come back when you open the app."
+    const val hint = "Network history stays readable meanwhile."
+    const val REASON = "frozen by Android in the background"
+    fun banner(app: String) = "$app is paused by Android in the background. It resumes by itself when you open the app; traffic captured so far stays here."
+    const val BANNER_SHORT = "Paused by Android in the background. It resumes when you open the app; traffic so far stays here."
+}
 
 data class DaemonInfo(val phase: DaemonPhase = DaemonPhase.STARTING, val version: String? = null, val message: String? = null, val action: String? = null)
 
@@ -72,7 +83,12 @@ data class ContextState(
      * app without DTA — that the context does not follow away from an app with DTA.
      */
     val inFront: String? = null,
+    /** 079: the apps of the chosen device that Android paused, by package, as the last apps list and events told. */
+    val appStates: Map<String, String> = emptyMap(),
 ) {
+    /** The mark the app combo shows at the right of [pkg]: `paused`, or none. */
+    fun appMark(pkg: String): String? = if (appStates[pkg] == "paused") "paused" else null
+
     /** "<package> is in front of <app>", while one is. */
     val frontLine: String? get() = inFront?.let { f -> app?.let { "$f is in front of $it" } }
 
@@ -98,7 +114,12 @@ data class ContextState(
         is ContextEvent.AppConnection -> {
             val e = event.event
             // Remembered for every app: it may connect a moment before it becomes the chosen one (the foreground look lags).
-            val seen = copy(knownConnections = knownConnections + ((e.device to e.app) to e))
+            val marks = if (e.device != device) appStates else when (e.state) {
+                "paused" -> appStates + (e.app to "paused")
+                "resumed", "connected", "ended" -> appStates - e.app
+                else -> appStates
+            }
+            val seen = copy(knownConnections = knownConnections + ((e.device to e.app) to e), appStates = marks)
             if (e.device != device || e.app != app) seen else seen.copy(connection = connectionOf(e.state), connectionReason = e.reason)
         }
         is ContextEvent.Injection -> copy(injection = event.outcome, injectionReason = event.reason)
@@ -126,6 +147,7 @@ data class ContextState(
         val withDta = apps.apps.map { it.packageName }.toSet()
         val foreground = apps.foreground
         val front = foreground?.takeIf { it != app }
+        val states = apps.apps.filter { it.state == AppInfo.PAUSED }.associate { it.packageName to AppInfo.PAUSED }
         val next = when {
             appRule == AppRule.NAMED && app != null -> copy(inFront = front)
             // Feature 057: an app with DTA stays chosen while something without DTA is in front of it.
@@ -135,10 +157,13 @@ data class ContextState(
         }
         // D-210: an app the daemon has told a connection of is not "without DTA" while its new process (am start -S) is not listed yet.
         val hasDta = next.app != null && (next.app in withDta || (next.device to next.app) in knownConnections)
+        // 079: the list is the first word on an app Android froze before the plugin looked; a later list that has it running again clears it.
+        val listed = next.copy(appStates = states)
         return when {
-            next.app != null && !hasDta -> next.copy(connection = Connection.NO_DTA, connectionReason = null)
-            next.connection == Connection.NO_DTA -> next.copy(connection = Connection.UNKNOWN)
-            else -> next
+            listed.app != null && !hasDta -> listed.copy(connection = Connection.NO_DTA, connectionReason = null)
+            listed.app != null && states.containsKey(listed.app) -> listed.copy(connection = Connection.PAUSED, connectionReason = PausedTexts.REASON)
+            listed.connection == Connection.NO_DTA || listed.connection == Connection.PAUSED -> listed.copy(connection = Connection.UNKNOWN, connectionReason = null)
+            else -> listed
         }
     }
 
@@ -147,6 +172,7 @@ data class ContextState(
         device = device, deviceRule = deviceRule, app = app, appRule = appRule,
         connection = knownConnections[device to app]?.let { connectionOf(it.state) } ?: Connection.UNKNOWN,
         connectionReason = knownConnections[device to app]?.reason, generation = generation + 1,
+        appStates = if (device == this.device) appStates else emptyMap(),
     )
 
     /** Injection in one line (Daemon tab): on or off, and what the last build did. */
@@ -168,8 +194,9 @@ data class ContextState(
                 Connection.REFUSED -> "refused" to "status-server"
                 Connection.ENDED -> "ended" to "ink-muted"
                 Connection.NO_DTA -> "no DTA" to "caveat"
+                Connection.PAUSED -> "paused in background" to "caveat"
             }
-            return ConnectionLine("● $word", token, connectionReason)
+            return ConnectionLine("● $word", token, connectionReason, short = if (connection == Connection.PAUSED) "● paused" else null)
         }
 
     val banner: Banner?
@@ -204,6 +231,7 @@ data class ContextState(
                 StatementKind.DEGRADED,
                 "The connection to $app was lost: ${connectionReason ?: "no reason given"}. DTA reconnects when the app answers again.",
             )
+            connection == Connection.PAUSED -> Banner(StatementKind.PAUSED, PausedTexts.banner(app), short = PausedTexts.BANNER_SHORT)
             connection == Connection.ENDED -> Banner(StatementKind.PROCESS_ENDED, "$app ended. Run it again; traffic captured so far stays here.")
             else -> null
         }
@@ -223,6 +251,8 @@ data class ContextState(
         "lost" -> Connection.LOST
         "refused" -> Connection.REFUSED
         "ended" -> Connection.ENDED
+        "paused" -> Connection.PAUSED
+        "resumed" -> Connection.CONNECTED
         else -> Connection.UNKNOWN
     }
 }

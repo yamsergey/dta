@@ -3,6 +3,7 @@ package io.yamsergey.dta.present.data
 import io.yamsergey.dta.protocol.data.PropertyInfo
 import io.yamsergey.dta.protocol.data.ViewModelInfo
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -36,14 +37,24 @@ class RuntimeBrowserTest {
     }
 
     @Test
-    fun `the table shows a preview, objects and arrays with their size, cut at 80`() {
-        assertEquals("""{1} {"items":2}""", PropertyRows.preview(Json.parseToJsonElement("""{"items":2}""")))
-        assertEquals("[3] [1,2,3]", PropertyRows.preview(Json.parseToJsonElement("[1,2,3]")))
-        assertEquals("\"x\"", PropertyRows.preview(JsonPrimitive("x")))
-        val long = PropertyRows.preview(Json.parseToJsonElement("[" + (1..100).joinToString(",") + "]"))
-        assertEquals(80, long.length)
-        assertEquals('…', long.last())
-        assertEquals("""{1} {"items":2}""", PropertyRows(vm).rows[0].preview)
+    fun `the table summarises a value in one line, cut at the room of its column`() {
+        val rows = PropertyRows(vm)
+        assertEquals("{1} items 2", rows.preview(0))
+        assertEquals("\"x\"", rows.preview(1))
+        assertEquals("{1} items 2", rows.summary(0, 100) { it.length })
+        assertEquals("{1} it…", rows.summary(0, 7) { it.length })
+        assertEquals("{1} items 2", rows.rows[0].preview)
+    }
+
+    @Test
+    fun `the cell's tooltip is the pretty value, cut after 40 lines with the count`() {
+        val short = PropertyRows(vm)
+        assertEquals(short.pretty(0), short.tooltip(0))
+        val big = PropertyRows(ViewModelInfo("v9", "app.BigViewModel", properties = listOf(PropertyInfo("items", "stateflow", "List", JsonArray((1..100).map { JsonPrimitive(it) }), false, name = "items"))))
+        val lines = big.tooltip(0).lines()
+        assertEquals(41, lines.size)
+        assertEquals(big.pretty(0).lines().take(40), lines.take(40))
+        assertEquals("… ${big.pretty(0).lines().size - 40} more lines — shown below", lines.last())
     }
 
     @Test

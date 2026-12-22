@@ -1,5 +1,6 @@
 package io.yamsergey.dta.present
 
+import io.yamsergey.dta.present.StatementKind
 import io.yamsergey.dta.present.StatementKind.AUTO
 import io.yamsergey.dta.present.StatementKind.BINARY
 import io.yamsergey.dta.present.StatementKind.DECODED
@@ -37,7 +38,7 @@ class StatementsTest {
     @Test
     fun `kinds follow the statements table with its glyphs, ASCII forms and tokens`() {
         assertEquals(
-            listOf("fallback", "degraded", "reduced detail", "incomplete", "evicted", "auto", "inferred", "scripted", "injected", "redacted", "decoded", "binary", "failed", "pending", "process ended", "not captured", "source"),
+            listOf("fallback", "degraded", "reduced detail", "incomplete", "evicted", "auto", "inferred", "scripted", "injected", "redacted", "decoded", "binary", "failed", "pending", "process ended", "paused", "not captured", "source"),
             StatementKind.entries.map { it.word },
         )
         assertEquals("▲" to "!", FALLBACK.glyph to FALLBACK.ascii)
@@ -45,6 +46,8 @@ class StatementsTest {
         assertEquals("◌" to "?", AUTO.glyph to AUTO.ascii)
         assertEquals("✎" to "*", SCRIPTED.glyph to SCRIPTED.ascii)
         assertEquals("◼" to "[]", PROCESS_ENDED.glyph to PROCESS_ENDED.ascii)
+        assertEquals("❚❚" to "||", StatementKind.PAUSED.glyph to StatementKind.PAUSED.ascii)
+        assertEquals("caveat", StatementKind.PAUSED.token)
         assertEquals("caveat", REDUCED_DETAIL.token)
         assertEquals("inferred", AUTO.token)
         assertEquals("intervened", SCRIPTED.token)

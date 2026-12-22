@@ -1,5 +1,7 @@
 package io.yamsergey.dta.daemon.server
 
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import io.yamsergey.dta.daemon.network.proto.DerivedMappingWire
 import io.yamsergey.dta.daemon.network.proto.OriginKind
 import io.yamsergey.dta.daemon.network.proto.ProtoDiscovery
@@ -90,6 +92,8 @@ class OperationDispatcher(
     private val scratch: io.yamsergey.dta.client.DtaScratch = io.yamsergey.dta.client.DtaHome.resolve().scratch,
     /** 077 A4: each client's last capture; the server notes keys and drops them with their client. */
     val captures: io.yamsergey.dta.daemon.layout.ClientCaptures = io.yamsergey.dta.daemon.layout.ClientCaptures(),
+    /** 079: how often a live read in flight asks whether Android froze the app meanwhile. */
+    private val pausedPollMs: Long = 1_000,
 ) {
     /** What one handler sees: resolved target and validated params. */
     private class Call(val serial: String?, val pkg: String?, val params: JsonObject, val kind: ClientKind? = null, val redact: Boolean = false, val key: ClientKey? = null) {
@@ -363,6 +367,31 @@ class OperationDispatcher(
         },
     )
 
+    /**
+     * 079: a live read of the app (layout, runtime) that hangs because Android froze the app meanwhile ends at once with the paused
+     * sentence, not by the request timeout: while it runs the device scan is asked every [pausedPollMs].
+     */
+    private suspend fun <T> livePausedGuard(method: String, r: Selector.Resolution, read: suspend () -> T): T {
+        val serial = r.serial
+        val pkg = r.pkg
+        if (serial == null || pkg == null || !(method.startsWith("layout.") || method.startsWith("runtime.") || method.startsWith("data."))) return read()
+        return kotlinx.coroutines.coroutineScope {
+            val work = async { read() }
+            val froze = async {
+                while (!runCatching { ops.isPaused(serial, pkg) }.getOrDefault(false)) delay(pausedPollMs)
+                true
+            }
+            try {
+                kotlinx.coroutines.selects.select<T> {
+                    work.onAwait { it }
+                    froze.onAwait { throw io.yamsergey.dta.daemon.adb.AppPausedException(pkg) }
+                }
+            } finally {
+                work.cancel(); froze.cancel()
+            }
+        }
+    }
+
     /** Operation names this dispatcher serves (the server owns the rest: status, stop, watch). */
     val handled: Set<String> get() = handlers.keys
 
@@ -388,12 +417,15 @@ class OperationDispatcher(
         val redact = agents.redactsFor(client)
         val result = try {
             val call = Call(resolution.serial, resolution.pkg, own, client, redact, key ?: ClientKey.of(client, "direct", null))
-            shape(method, call, handler(call))
+            shape(method, call, livePausedGuard(method, resolution) { handler(call) })
         } catch (e: kotlinx.coroutines.CancellationException) {
             // D-114 (071 FR-008): a cancelled call is the server's to answer (CANCELLED); only a superseded view has its own code.
             throw if (e is io.yamsergey.dta.daemon.network.HostIndex.SupersededException) translate(e, resolution.pkg) else e
         } catch (e: Exception) {
-            throw translate(e, resolution.pkg)
+            // 079: a link closed by a freeze, or a read that timed out on a frozen app, is the app being paused.
+            val frozen = (e is io.yamsergey.dta.daemon.connection.ConnectionLostException || e is io.yamsergey.dta.daemon.connection.RequestTimeoutException) &&
+                resolution.serial != null && resolution.pkg != null && runCatching { ops.isPaused(resolution.serial, resolution.pkg) }.getOrDefault(false)
+            throw translate(if (frozen) io.yamsergey.dta.daemon.adb.AppPausedException(resolution.pkg!!) else e, resolution.pkg)
         }
         return Selected(resolution.statement, if (agent && method in REDACTING) statedForAgents(result, redact) else result)
     }
@@ -982,6 +1014,8 @@ class OperationDispatcher(
             unavailable("decoding", e.decoding.reason ?: "not decoded"),
         )
         is BinaryBodyException -> ClientException(ClientErrorCodes.NOT_AVAILABLE, e.message ?: "binary body", unavailable("text", "binary body"))
+        // 079: a paused app is not an app without DTA: the sentence says so, and that the copy still answers.
+        is io.yamsergey.dta.daemon.adb.AppPausedException -> ClientException(ClientErrorCodes.NOT_AVAILABLE, e.message!!, unavailable("connection", "paused"))
         is io.yamsergey.dta.daemon.adb.AppNotRunningException -> ClientException(
             ClientErrorCodes.NOT_AVAILABLE,
             "${e.message}; DTA works only in apps built with DTA inside.",

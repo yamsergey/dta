@@ -55,6 +55,8 @@ data class LayoutViewState(
     val hover: ScreenHit? = null,
     /** The last click on the picture: the nodes under it and which one is selected. */
     val pick: Pick? = null,
+    /** 079: Android froze the app in the background; nothing is captured, and the view shows the paused empty state. */
+    val paused: Boolean = false,
 ) {
     /** The selected node's outline on the picture. */
     val outline: Outline? get() = selected?.let { tree?.outline(it) }
@@ -97,20 +99,28 @@ class LayoutController(
     init {
         scope.launch {
             context.state
-                .map { Target(it.device, it.app, it.generation, context.client, it.connection == io.yamsergey.dta.present.context.Connection.NO_DTA) }
+                .map { Target(it.device, it.app, it.generation, context.client, it.connection == io.yamsergey.dta.present.context.Connection.NO_DTA, it.connection == io.yamsergey.dta.present.context.Connection.PAUSED) }
                 .distinctUntilChanged()
                 .collect { t ->
                     val moved = mutable.value.device != t.device || mutable.value.app != t.app
                     mutable.update {
-                        if (moved) LayoutViewState(device = t.device, app = t.app, hideContainers = it.hideContainers, refresh = it.refresh, hideNonMatching = it.hideNonMatching) else it
+                        (if (moved) LayoutViewState(device = t.device, app = t.app, hideContainers = it.hideContainers, refresh = it.refresh, hideNonMatching = it.hideNonMatching) else it)
+                            .let { s -> if (t.paused) s.copy(paused = true, loading = false, error = null) else s.copy(paused = false) }
                     }
+                    // 079: a capture under way when the app was frozen has nothing to answer: it is dropped, not shown as a failure.
+                    if (t.paused) { capture?.cancel(); scheduled?.cancel() }
                     stale = true
                     synchronized(policy) {
                         if (moved) policy.reset()
-                        policy.signal = if (t.noDta) RefreshPolicy.Signal.NO_DTA else if (policy.signal == RefreshPolicy.Signal.NO_DTA) RefreshPolicy.Signal.WAITING else policy.signal
+                        policy.signal = when {
+                            t.paused -> RefreshPolicy.Signal.PAUSED
+                            t.noDta -> RefreshPolicy.Signal.NO_DTA
+                            policy.signal == RefreshPolicy.Signal.NO_DTA || policy.signal == RefreshPolicy.Signal.PAUSED -> RefreshPolicy.Signal.WAITING
+                            else -> policy.signal
+                        }
                     }
                     watch(t)
-                    if (active) refresh("the app, device or connection changed (context generation ${t.generation})")
+                    if (active && !t.paused) refresh("the app, device or connection changed (context generation ${t.generation})")
                     reason()
                 }
         }
@@ -126,7 +136,7 @@ class LayoutController(
 
     private companion object { val LOG = com.intellij.openapi.diagnostic.Logger.getInstance(LayoutController::class.java) }
 
-    private data class Target(val device: String?, val app: String?, val generation: Int, val client: DaemonClient?, val noDta: Boolean)
+    private data class Target(val device: String?, val app: String?, val generation: Int, val client: DaemonClient?, val noDta: Boolean, val paused: Boolean = false)
 
     /** The view became visible ([on]) or hidden; showing it captures a stale screen. */
     fun setActive(on: Boolean) {
@@ -161,8 +171,9 @@ class LayoutController(
         val s = mutable.value
         val client = context.client
         val noDta = context.state.value.connection == io.yamsergey.dta.present.context.Connection.NO_DTA
+        val paused = context.state.value.connection == io.yamsergey.dta.present.context.Connection.PAUSED
         if (target != null) watching?.cancel()
-        if (!active || client == null || s.device == null || s.app == null || noDta) {
+        if (!active || client == null || s.device == null || s.app == null || noDta || paused) {
             watching?.cancel(); watching = null
             return
         }
@@ -228,6 +239,8 @@ class LayoutController(
         val client = context.client ?: return
         val s = mutable.value
         val device = s.device ?: return
+        // 079: Android froze the app: nothing to read until it is opened again (the view says so; no capture error).
+        if (s.paused) { LOG.info("layout capture skipped: the app is paused ($why)"); reason(); return }
         stale = false
         capture?.cancel()
         scheduled?.cancel()

@@ -47,6 +47,22 @@ class ContextControllerTest {
         controller.await { it.connection == Connection.ENDED }
     }
 
+    /** 079 US6: the daemon's `paused` and `resumed` reach the context; the app list with a paused app does too. */
+    @Test
+    fun `paused and resumed events move the connection, a paused app in the first list sets paused`() = runBlocking<Unit> {
+        daemon.ops.appInfos = listOf(io.yamsergey.dta.protocol.ops.AppInfo("com.example.shop", true, state = "paused"))
+        val controller = ContextController(session.state, scope).also { session.start() }
+        val first = controller.await { it.app != null }
+        assertEquals(Connection.PAUSED, first.connection, "the first apps list names the app paused")
+        assertEquals("paused", first.appMark("com.example.shop"))
+        withTimeout(5_000) { controller.watching.first { it } }
+        daemon.ops.appEventFlow.emit(AppConnectionEvent("emulator-5554", "com.example.shop", "resumed"))
+        controller.await { it.connection == Connection.CONNECTED }
+        daemon.ops.appEventFlow.emit(AppConnectionEvent("emulator-5554", "com.example.shop", "paused", "frozen by Android in the background"))
+        val again = controller.await { it.connection == Connection.PAUSED }
+        assertEquals("● paused in background", again.connectionLine!!.text)
+    }
+
     @Test
     fun `after the daemon is started again, the apps are watched on it again`() = runBlocking<Unit> {
         var current = TestDaemon()

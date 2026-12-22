@@ -109,7 +109,7 @@ class RuntimePanel(
         override fun getColumnName(column: Int) = listOf("Property", "Kind", "Value")[column]
         override fun getValueAt(row: Int, column: Int): Any = rows!!.rows[row].let { listOf((if (it.editable) "✎ " else "") + it.label, it.kind, rows!!.preview(row))[column] }
         // In the cell only a short scalar (its preview is the whole value); the rest in the viewer below (031).
-        override fun isCellEditable(row: Int, column: Int) = column == 2 && rows!!.rows[row].let { it.editable && !rows!!.structured(row) && it.preview == it.value }
+        override fun isCellEditable(row: Int, column: Int) = column == 2 && rows!!.inlineEditable(row)
         override fun setValueAt(value: Any?, row: Int, column: Int) {
             val (op, params) = runCatching { rows!!.edit(row, value?.toString() ?: "") }.getOrElse { status.text = it.message; return }
             val keep = rows!!.rows[row].label
@@ -122,7 +122,23 @@ class RuntimePanel(
         rowHeight = JBUI.scale(25)
         // The value preview gets the room; name and kind stay narrow.
         listOf(30, 12, 58).forEachIndexed { i, w -> columnModel.getColumn(i).preferredWidth = w * 10 }
+        // Feature 079 (D2): the value cell is a summary of the value as wide as its column; the tooltip is the pretty value.
+        columnModel.getColumn(2).cellRenderer = ValueCell()
     }
+    /** Feature 079 (D2): the Value column's cell: the row's summary cut to the column, the pretty value (40 lines) on hover. */
+    private inner class ValueCell : javax.swing.table.DefaultTableCellRenderer() {
+        override fun getTableCellRendererComponent(table: javax.swing.JTable, value: Any?, isSelected: Boolean, hasFocus: Boolean, row: Int, column: Int): java.awt.Component {
+            super.getTableCellRendererComponent(table, value, isSelected, hasFocus, row, column)
+            val r = rows ?: return this
+            if (row >= r.rows.size) return this
+            val fm = getFontMetrics(monoFont())
+            val room = table.columnModel.getColumn(column).width - JBUI.scale(12)
+            text = r.summary(row, room) { fm.stringWidth(it) }
+            toolTipText = r.tooltip(row).let { "<html><pre>" + it.replace("&", "&amp;").replace("<", "&lt;") + "</pre></html>" }
+            return this
+        }
+    }
+
     /** The selected property's value, readable and editable (feature 031); the whole ViewModel when none is chosen. */
     val valueView = JsonValueView(project)
     /** Threads grouped, in words, with the chosen one's stack (feature 032). */
@@ -253,9 +269,12 @@ class RuntimePanel(
     }
 
     /** Rule 4 and 5: the tab has nothing to read (no DTA in the app): one phrase in place of everything; null brings the tab back, and whoever shows the tab loads it (D-122). */
-    fun showUnavailable(reason: String?) {
+    fun showUnavailable(reason: String?, hint: String? = null) {
         val bodyShownBefore = !unavailable
         unavailable = reason != null
+        // 079: an app Android paused is the mascot with a second line (network history stays readable); no DTA is the one phrase.
+        unavailableState.mascot = reason != null && hint != null
+        unavailableState.hint = if (reason != null) hint.orEmpty() else ""
         unavailableState.text = reason.orEmpty()
         outer.show(shell, if (reason != null) "unavailable" else "body")
         // The strip was not updated while hidden: it would come back with the last card's actions.

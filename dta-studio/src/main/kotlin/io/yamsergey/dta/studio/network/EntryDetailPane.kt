@@ -315,36 +315,12 @@ class EntryDetailPane(
         section.headers.forEach { (name, value) -> field(name, value, mono = true) }
     }
 
-    private fun initiatorPage(detail: EntryDetail) = Page().apply {
-        val init = detail.initiator!!
-        line(JBLabel(init.header).apply { foreground = JBColor.GRAY })
-        init.missing?.let { line(JBLabel("No stack: $it").apply { foreground = DtaColors.of("caveat") }, top = 4) }
-        init.frames.forEach { f -> line(frame(f), top = 2) }
-        init.truncated?.let { line(JBLabel("$it more frames not captured").apply { foreground = JBColor.GRAY }, top = 4) }
-        end()
-    }
+    private var initiatorState = InitiatorState()
+    private var initiatorStateFor: String? = null
 
-    /**
-     * A frame that opens its source on click or Enter; compiler-generated glue has none and
-     * stays plain text. A frame in neither the project nor its libraries says so in place.
-     */
-    private fun frame(f: FrameLine): JComponent {
-        fun JComponent.styled() = apply {
-            font = com.intellij.util.ui.UIUtil.getFontWithFallback(editorFont(), if (f.first) Font.BOLD else Font.PLAIN, font.size)
-            foreground = if (f.app) JBColor.foreground() else JBColor.GRAY
-        }
-        if (FrameClassifier.generated(f.className, f.method)) return JBLabel(f.text).apply { setCopyable(true) }.styled()
-        val holder = JPanel(java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 0, 0)).apply { isOpaque = false }
-        val link = ActionLink(f.text).apply { styled(); toolTipText = "Open in the editor" }
-        link.addActionListener {
-            navigator.open(f.className, f.method, f.file, f.line, onMissing = {
-                holder.removeAll()
-                holder.add(JBLabel("${f.text} — not in this project or its libraries").apply { setCopyable(true) }.styled())
-                holder.revalidate()
-            })
-        }
-        holder.add(link)
-        return holder
+    private fun initiatorPage(detail: EntryDetail): Page {
+        if (shown != initiatorStateFor) { initiatorState = InitiatorState(); initiatorStateFor = shown }
+        return InitiatorPage(detail.initiator!!, navigator, initiatorState)
     }
 
     /**

@@ -144,7 +144,7 @@ class RuntimePanelRenderTest : BasePlatformTestCase() {
         select(p, "CartViewModel")
         assertEquals("All properties of CartViewModel", p.valueView.header)
         render(p, "runtime-viewmodel-whole")
-        assertEquals("{2} {\"items\":2,\"coupon\":null}", p.propsTable.getValueAt(0, 2))
+        assertEquals("{2} items 2 · coupon null", p.propsTable.getValueAt(0, 2))
         assertFalse(p.propsTable.model.isCellEditable(0, 2))
         assertTrue(p.propsTable.model.isCellEditable(1, 2))
         p.propsTable.setRowSelectionInterval(0, 0)
@@ -324,6 +324,21 @@ class RuntimePanelRenderTest : BasePlatformTestCase() {
         p.showUnavailable("No running app to read: this app has no DTA.")
         assertEquals("No running app to read: this app has no DTA.", p.unavailableState.text)
         assertFalse(p.bodyShown)
+        p.showUnavailable(null)
+        assertTrue(p.bodyShown)
+    }
+
+    /** 079 US6: a paused app is the paused empty state with the mascot, not an error, and the tab comes back when it is opened. */
+    fun `test a paused app is one empty state with the mascot and the network line`() {
+        val p = panel()
+        val paused = io.yamsergey.dta.present.context.ContextState(connection = io.yamsergey.dta.present.context.Connection.PAUSED, app = "com.example.shop")
+        p.showUnavailable(io.yamsergey.dta.studio.ui.Unavailable.reason(paused, "running app to read", comes = "objects"), io.yamsergey.dta.studio.ui.Unavailable.hint(paused))
+        assertEquals("The app is paused by Android in the background. Its objects come back when you open the app.", p.unavailableState.text)
+        assertEquals("Network history stays readable meanwhile.", p.unavailableState.hint)
+        assertTrue(p.unavailableState.mascotShown)
+        assertFalse(p.bodyShown)
+        p.showUnavailable("No running app to read: this app has no DTA.", null)
+        assertFalse("no mascot for no DTA", p.unavailableState.mascotShown)
         p.showUnavailable(null)
         assertTrue(p.bodyShown)
     }

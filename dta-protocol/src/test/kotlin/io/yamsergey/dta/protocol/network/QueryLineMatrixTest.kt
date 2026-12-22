@@ -54,6 +54,7 @@ class QueryLineMatrixTest {
         "url:socket" to listOf("e6", "e7", "e8"),
         "method:get" to listOf("e1", "e3", "e5"),
         "POST" to listOf("e2"),
+        "script:s1" to listOf("e5"),
         "status:200" to listOf("e1"),
         "status:4xx" to listOf("e2"),
         "status:5xx" to listOf("e5"),
@@ -99,6 +100,8 @@ class QueryLineMatrixTest {
     @Test
     fun `has, run, since and until`() {
         assertEquals(listOf("e5"), run("has:intervention"))
+        assertEquals(listOf("e5"), run("script:s1 run:current"))
+        assertEquals(emptyList(), run("script:s2 run:current"))
         assertEquals(ids - "e5", run("-has:intervention"))
         assertEquals(ids - "e9", run("run:current"))
         assertEquals(ids, run("run:all"))

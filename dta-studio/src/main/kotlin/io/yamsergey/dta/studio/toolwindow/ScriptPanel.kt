@@ -17,6 +17,7 @@ import com.intellij.util.ui.JBUI
 import io.yamsergey.dta.present.context.ContextState
 import io.yamsergey.dta.present.script.ScriptView
 import io.yamsergey.dta.studio.ContextController
+import io.yamsergey.dta.studio.network.ScriptNames
 import io.yamsergey.dta.studio.ui.DtaColors
 import io.yamsergey.dta.studio.ui.StatementMark
 import kotlinx.coroutines.CoroutineScope
@@ -40,10 +41,22 @@ class ScriptPanel(
     private val project: Project,
     private val controller: ContextController,
     private val scope: CoroutineScope,
+    /** Feature 079: sets the Network query to this line and shows the Network tab. */
+    private val showInNetwork: (String) -> Unit = {},
+    /** How often the tab reads again while it is visible (the cadence of the Network tab's script status). */
+    private val refreshMs: Long = 5_000,
 ) : JPanel(BorderLayout()) {
     private val status = JPanel(BorderLayout())
     private val error = JPanel(FlowLayout(FlowLayout.LEFT, JBUI.scale(6), 0))
-    private val log = JBTextArea().apply { isEditable = false; font = JBUI.Fonts.create(java.awt.Font.MONOSPACED, font.size) }
+    private val log = JBTextArea(8, 40).apply { isEditable = false; font = JBUI.Fonts.create(java.awt.Font.MONOSPACED, font.size) }
+    /** Feature 079: what the active script changed in this run, and its source. */
+    private val changes = JPanel(BorderLayout())
+    private val sourceBox = JPanel(BorderLayout())
+    private var current: ScriptView? = null
+    private var sourceShown = ""
+    private var sourceKeyShown: String? = null
+    private var changesKey: Triple<io.yamsergey.dta.present.script.Changes?, String?, String?>? = null
+    private var changesSeq = 0
     private val clear = JButton("Clear")
     private var since = 0L
     private var target: JsonObject? = null
@@ -53,15 +66,61 @@ class ScriptPanel(
         val fromEditor = JButton("Install Current Editor").apply { addActionListener { currentEditor() } }
         clear.addActionListener { run("network.script.clear") { refresh() } }
         val refresh = JButton("Refresh").apply { addActionListener { refresh() } }
-        val actions = JPanel(FlowLayout(FlowLayout.LEFT, JBUI.scale(6), 0)).apply { listOf(fromFile, fromEditor, clear, refresh).forEach(::add) }
+        // The four buttons need about 508 px: the row wraps when the tab is narrower (079).
+        val actions = JPanel(com.intellij.util.ui.WrapLayout(FlowLayout.LEFT, JBUI.scale(6), JBUI.scale(4))).apply { listOf(fromFile, fromEditor, clear, refresh).forEach(::add) }
         val top = JPanel(BorderLayout()).apply {
             border = JBUI.Borders.empty(8, 12)
             add(actions, BorderLayout.NORTH)
             add(status, BorderLayout.CENTER)
             add(error, BorderLayout.SOUTH)
         }
-        add(top, BorderLayout.NORTH)
-        add(JBScrollPane(log).apply { border = JBUI.Borders.customLine(JBColor.border(), 1, 0, 0, 0) }, BorderLayout.CENTER)
+        val column = Column().apply {
+            add(top, BorderLayout.NORTH)
+            add(JPanel().apply {
+                layout = javax.swing.BoxLayout(this, javax.swing.BoxLayout.Y_AXIS)
+                border = JBUI.Borders.empty(0, 12, 8, 12)
+                listOf(changes, sourceBox, JPanel(BorderLayout()).apply {
+                    border = JBUI.Borders.emptyTop(6)
+                    add(JBLabel("Log").apply { font = font.deriveFont(java.awt.Font.BOLD) }, BorderLayout.NORTH)
+                    add(JBScrollPane(log), BorderLayout.CENTER)
+                }).forEach { it.alignmentX = 0f; add(it) }
+            }, BorderLayout.CENTER)
+        }
+        add(JBScrollPane(column, javax.swing.ScrollPaneConstants.VERTICAL_SCROLLBAR_AS_NEEDED, javax.swing.ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER).apply { border = JBUI.Borders.empty() }, BorderLayout.CENTER)
+        addHierarchyListener { e -> if (e.changeFlags and java.awt.event.HierarchyEvent.SHOWING_CHANGED.toLong() != 0L) shownNow(isShowing) }
+    }
+
+    companion object {
+        /** The source box's height for [lines] lines: the lines, a little padding and room for a sideways scrollbar. */
+        fun sourceHeight(lines: Int): Int {
+            val scheme = com.intellij.openapi.editor.colors.EditorColorsManager.getInstance().globalScheme
+            return JBUI.scale((scheme.editorFontSize * scheme.lineSpacing * 1.35f).toInt()) * lines + JBUI.scale(10) + JBUI.scale(14)
+        }
+    }
+
+    private var ticker: kotlinx.coroutines.Job? = null
+
+    /** The tab is shown or hidden: shown, it reads at once and then every [refreshMs]; hidden, it reads nothing. */
+    internal fun shownNow(visible: Boolean) {
+        ticker?.cancel()
+        ticker = null
+        if (!visible) return
+        refresh()
+        ticker = scope.launch {
+            while (true) {
+                kotlinx.coroutines.delay(refreshMs)
+                withContext(Dispatchers.Main) { refresh() }
+            }
+        }
+    }
+
+    /** The scrolled column follows the viewport's width, so wide rows are cut by their cells, not scrolled. */
+    private class Column : JPanel(BorderLayout()), javax.swing.Scrollable {
+        override fun getPreferredScrollableViewportSize() = preferredSize
+        override fun getScrollableUnitIncrement(r: java.awt.Rectangle, o: Int, d: Int) = JBUI.scale(16)
+        override fun getScrollableBlockIncrement(r: java.awt.Rectangle, o: Int, d: Int) = if (o == javax.swing.SwingConstants.VERTICAL) r.height else r.width
+        override fun getScrollableTracksViewportWidth() = true
+        override fun getScrollableTracksViewportHeight() = false
     }
 
     /** The context changed (device, app, connection): show that app's script. */
@@ -105,7 +164,7 @@ class ScriptPanel(
         } else {
             form.addComponent(JBLabel(view.headline))
             view.handlers?.let { form.addLabeledComponent("Handlers", JBLabel(it)) }
-            view.counters?.let { form.addLabeledComponent("This run", JBLabel(it).apply { foreground = JBColor.GRAY }) }
+            view.counters?.let { form.addLabeledComponent("This run", JBLabel(it).apply { foreground = JBColor.GRAY; toolTipText = ScriptView.COUNTERS_TIP }) }
             view.statements.forEach { s ->
                 form.addComponent(JPanel(FlowLayout(FlowLayout.LEFT, JBUI.scale(6), 0)).apply { add(StatementMark(s)); add(JBLabel(s.detail)) })
             }
@@ -114,6 +173,110 @@ class ScriptPanel(
         status.add(form.panel, BorderLayout.CENTER)
         status.revalidate()
         status.repaint()
+        val sourceKey = view?.let { "${it.id}|${it.source}" }
+        if (sourceKey != sourceKeyShown) { sourceKeyShown = sourceKey; renderSource(view) }
+        loadChanges(view)
+    }
+
+    private fun heading(title: String, vararg right: javax.swing.JComponent) = JPanel(FlowLayout(FlowLayout.LEFT, JBUI.scale(12), 0)).apply {
+        border = JBUI.Borders.emptyTop(6)
+        add(JBLabel(title).apply { font = font.deriveFont(java.awt.Font.BOLD) })
+        right.forEach(::add)
+    }
+
+    /** "Changed in this run": the entries the active script changed, from `network.list` with the script's query. */
+    private fun loadChanges(view: ScriptView?) {
+        current = view
+        val seq = ++changesSeq
+        val client = controller.client
+        val params = view?.let { v -> target?.let { ScriptView.changesParams(v, it) } }
+        if (view == null || client == null || params == null) { showChanges(null, view, null); return }
+        scope.launch {
+            val page = runCatching { client.call("network.list", params).result.jsonObject }
+            withContext(Dispatchers.Main) { if (seq == changesSeq) showChanges(page.getOrNull()?.let { ScriptView.changes(it) }, view, page.exceptionOrNull()?.message) }
+        }
+    }
+
+    private fun showChanges(result: io.yamsergey.dta.present.script.Changes?, view: ScriptView?, problem: String?) {
+        // The same read again leaves the list as it is (no flicker every few seconds).
+        val key = Triple(result, problem, view?.changesQuery)
+        if (key == changesKey) return
+        changesKey = key
+        changes.removeAll()
+        if (view?.changesQuery == null) { changes.revalidate(); changes.repaint(); return }
+        val query = view.changesQuery!!
+        val head = heading("Changed in this run", *listOfNotNull(
+            result?.countText?.let { JBLabel(it).apply { foreground = JBColor.GRAY } },
+            result?.takeIf { it.rows.isNotEmpty() }?.let { ActionLink("Show in Network →") { showInNetwork(query) } },
+            result?.emptyText?.let { JBLabel("none").apply { foreground = JBColor.GRAY } },
+        ).toTypedArray())
+        changes.add(head, BorderLayout.NORTH)
+        when {
+            problem != null -> changes.add(JBLabel(problem).apply { foreground = DtaColors.of("status-server") }, BorderLayout.CENTER)
+            result == null -> Unit
+            result.rows.isEmpty() -> changes.add(JBLabel(result.emptyText ?: "").apply { foreground = JBColor.GRAY; border = JBUI.Borders.emptyTop(2) }, BorderLayout.CENTER)
+            else -> changes.add(rowsOf(result, query), BorderLayout.CENTER)
+        }
+        changes.revalidate()
+        changes.repaint()
+    }
+
+    private fun rowsOf(result: io.yamsergey.dta.present.script.Changes, query: String): JPanel = JPanel(java.awt.GridBagLayout()).apply {
+        border = JBUI.Borders.emptyTop(2)
+        fun cell(c: javax.swing.JComponent, x: Int, y: Int, weight: Double, span: Int = 1) = add(c, java.awt.GridBagConstraints().apply {
+            gridx = x; gridy = y; weightx = weight; gridwidth = span; fill = java.awt.GridBagConstraints.HORIZONTAL; anchor = java.awt.GridBagConstraints.WEST
+            insets = JBUI.insets(1, 0, 1, 12)
+        })
+        fun text(t: String, gray: Boolean = false) = JBLabel(t).apply { toolTipText = t; if (gray) foreground = JBColor.GRAY; minimumSize = java.awt.Dimension(JBUI.scale(40), preferredSize.height) }
+        result.rows.forEachIndexed { y, r ->
+            cell(text(r.time, gray = true), 0, y, 0.0)
+            cell(text(r.request), 1, y, 0.6)
+            cell(text(r.change).apply { foreground = DtaColors.of("intervened") }, 2, y, 0.4)
+        }
+        result.moreText?.let { cell(ActionLink(it) { showInNetwork(query) }, 0, result.rows.size, 1.0, span = 3) }
+    }
+
+    /** "Source": the script read-only, 20 lines, then "Show all N lines"; Open in Editor. */
+    private fun renderSource(view: ScriptView?) {
+        sourceBox.removeAll()
+        val source = view?.source
+        if (view == null || source == null) { sourceBox.revalidate(); sourceBox.repaint(); return }
+        val id = view.id
+        val open = ActionLink("Open in Editor") { openInEditor(id, source) }
+        sourceBox.add(heading("Source", JBLabel(view.sourceCaption ?: "").apply { foreground = JBColor.GRAY }, open), BorderLayout.NORTH)
+        val editor = io.yamsergey.dta.studio.network.BodyEditor(project)
+        val head = ScriptView.sourceHead(source)
+        editor.show(head.text, "js")
+        sourceShown = head.text
+        val body = JPanel(BorderLayout()).apply { border = JBUI.Borders.emptyTop(4); add(editor, BorderLayout.CENTER) }
+        fun size(text: String) {
+            val lines = text.removeSuffix("\n").split('\n').size
+            body.preferredSize = java.awt.Dimension(JBUI.scale(200), sourceHeight(lines))
+        }
+        size(head.text)
+        sourceBox.add(body, BorderLayout.CENTER)
+        head.showAll?.let { label ->
+            var link: ActionLink? = null
+            link = ActionLink(label) {
+                editor.show(source, "js")
+                sourceShown = source
+                size(source)
+                link?.let(sourceBox::remove)
+                sourceBox.revalidate(); sourceBox.repaint()
+            }.apply { border = JBUI.Borders.emptyTop(2) }
+            sourceBox.add(link, BorderLayout.SOUTH)
+        }
+        sourceBox.revalidate()
+        sourceBox.repaint()
+    }
+
+    /** The file the script was installed from here; else a read-only copy named `script <id>.js` (it came from the CLI or an agent). */
+    private fun openInEditor(id: String?, source: String) {
+        val remembered = ScriptNames.path(id)?.let { com.intellij.openapi.vfs.LocalFileSystem.getInstance().refreshAndFindFileByPath(it) }
+        if (remembered != null) { FileEditorManager.getInstance(project).openFile(remembered, true); return }
+        val type = com.intellij.openapi.fileTypes.FileTypeManager.getInstance().getFileTypeByExtension("js")
+        val copy = com.intellij.testFramework.LightVirtualFile("script ${id ?: "source"}.js", type, source).apply { isWritable = false }
+        FileEditorManager.getInstance(project).openFile(copy, true)
     }
 
     private fun chooseFile() {

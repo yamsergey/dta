@@ -118,6 +118,24 @@ class RefreshPolicyTest {
         assertFalse(p.line(0).second)
     }
 
+    /** 079 US6: while the app is paused by Android nothing is captured, Auto or not; the line says why. */
+    @Test
+    fun `a paused app stops Auto and is said`() {
+        val p = auto()
+        p.changed(1_000, listOf("windows"))
+        assertEquals(true, p.due(5_000) != null)
+        p.signal = RefreshPolicy.Signal.PAUSED
+        assertNull(p.due(5_000))
+        val (text, caveat) = p.line(5_000)
+        assertEquals("Auto is stopped while the app is paused by Android in the background; it follows the app again when you open it.", text)
+        assertTrue(caveat)
+        p.mode = RefreshPolicy.Mode.MANUAL
+        assertTrue(p.line(5_000).first.contains("paused by Android in the background"))
+        p.mode = RefreshPolicy.Mode.AUTO
+        p.signal = RefreshPolicy.Signal.WATCHING
+        assertEquals(true, p.due(5_000) != null, "when the app is open again the change is still owed")
+    }
+
     /** The Auto loop as the controller runs it: the signal arrives every [tickMs], a due capture runs [captureMs]; a fake clock. */
     private class Run(val p: RefreshPolicy, val tickMs: Long, val captureMs: Long) {
         val starts = mutableListOf<Long>()

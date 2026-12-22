@@ -178,7 +178,7 @@ private val PASSPHRASE = ParamSpec("passphrase", ParamType.STRING, "SQLCipher pa
 object Catalog {
     /** Feature 040: the query line, shared by network.list and network.search. */
     private val QUERY_LINE_HELP =
-        "Query line: key:value words filter — any entry: body: (text in any body, case ignored; body:/regex/ a pattern, also req:/…/ resp:/…/ — slashes group spaces, case ignored unless (?-i), body:\"/x/\" stays literal), url:, host:, kind:, source:app|webview|custom-tab, has:intervention, run:, since:5m, until:; " +
+        "Query line: key:value words filter — any entry: body: (text in any body, case ignored; body:/regex/ a pattern, also req:/…/ resp:/…/ — slashes group spaces, case ignored unless (?-i), body:\"/x/\" stays literal), url:, host:, kind:, source:app|webview|custom-tab, has:intervention, script:<id> (entries that script changed), run:, since:5m, until:; " +
         "HTTP: method:, status: (200, 4xx, failed, pending), header:name or header:name=text, req: / resp: (text in the request or response body), mime:json, duration:>1s, size:>100k; " +
         "WebSocket: dir:sent|received, frame:text|binary, type: and topic: (as the message format reads them), conn:<connection id>, status:open|closed|connecting|failed|1006, header: (handshake), size:; " +
         "redacted:#fingerprint (12 hex, as a mask shows it: [redacted len=N #fingerprint]) the entries where that value is masked — masked places only, in any app run; " +
@@ -238,6 +238,7 @@ object Catalog {
         ParamSpec("status", ParamType.STRING, "Exact code (200), class (4xx), failed or pending."),
         ParamSpec("kinds", ParamType.ENUM_LIST, "Entry kinds to include.", enumValues = listOf("http", "ws-connection", "ws-message")),
         ParamSpec("intervened", ParamType.BOOLEAN, "true: only entries the network script touched; false: only untouched ones."),
+        ParamSpec("scriptId", ParamType.STRING, "Only entries this network script changed (its id, as network.script.status gives it; a prefix is enough). With run:current in q: this run's."),
     )
 
     /** Feature 065: the timeline takes Network's opt-out; its saved filters hide network rows only. */
@@ -314,12 +315,12 @@ object Catalog {
             Scope.NONE, cliPathOverride = listOf("devices"),
         ),
         OperationSpec(
-            "apps.list", "List apps on the device that have DTA inside and are running, and which app is in the foreground.",
+            "apps.list", "List apps on the device that have DTA inside and are running or paused by Android in the background (state), and which app is in the foreground.",
             Scope.DEVICE, cliPathOverride = listOf("apps"),
         ),
         OperationSpec(
             "apps.watch",
-            "Follow apps with DTA connecting, losing their link, being refused or ending, until interrupted. Every device when none is given; the app option narrows it to one app.",
+            "Follow apps with DTA connecting, losing their link, being refused, paused by Android in the background, resumed or ending, until interrupted. Every device when none is given; the app option narrows it to one app.",
             Scope.DEVICE, streaming = true, cliOnly = true, cliPathOverride = listOf("apps", "watch"),
         ),
         OperationSpec(

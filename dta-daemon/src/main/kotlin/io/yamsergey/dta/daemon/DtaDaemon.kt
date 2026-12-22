@@ -251,16 +251,26 @@ class DtaDaemon(
         probe = { connection ->
             runCatching { connection.request("ping", null, 2.seconds) }.isSuccess
         },
+        frozen = { key -> discovery.listInstances(key.serial).any { it.packageName == key.packageName && it.paused } },
     )
 
     /** D-074: each app's sidekick socket as the watcher last saw it (its inode). */
     private val sidekickSockets = java.util.concurrent.ConcurrentHashMap<ConnectionKey, String>()
 
+    /** 079: the apps Android froze, as the watcher's last look saw them. */
+    private val pausedApps = java.util.concurrent.ConcurrentHashMap.newKeySet<ConnectionKey>()
+
     /** Keeps watched apps connected and says when that changes (feature 009, FR-017). */
     private val watcher = io.yamsergey.dta.daemon.connection.AppConnectionWatcher(
         instances = { serial ->
-            discovery.listInstances(serial).map { i -> ConnectionKey(i.serial, i.packageName).also { k -> i.socket?.let { s -> sidekickSockets[k] = s } } }
+            discovery.listInstances(serial).map { i ->
+                ConnectionKey(i.serial, i.packageName).also { k ->
+                    i.socket?.let { s -> sidekickSockets[k] = s }
+                    if (i.paused) pausedApps += k else pausedApps -= k
+                }
+            }
         },
+        isPaused = { it in pausedApps },
         manager = connections,
         socketOf = { sidekickSockets[it] },
         foreground = { foregroundDetector.foregroundPackage(it) },
@@ -286,6 +296,10 @@ class DtaDaemon(
         /** Feature 014: also the screen image and the windows on screen, around the tree. */
         screen: io.yamsergey.dta.daemon.layout.ScreenRequest? = null,
     ): LayoutCapture {
+        // 079: a frozen app answers nothing; the fallback would capture whatever is on screen as if it were the app.
+        if (pkg != null && runCatching { discovery.listInstances(serial) }.getOrNull()?.any { it.packageName == pkg && it.paused } == true) {
+            throw io.yamsergey.dta.daemon.adb.AppPausedException(pkg)
+        }
         val service = LayoutService(
             foregroundPackage = { foregroundDetector.foregroundPackage(it) },
             sidekickCapture = pkg?.let { p ->
@@ -659,11 +673,14 @@ class DtaDaemon(
         // Decision 2026-11-22: built from the redacted events and sockets, so its rows and its query line read the masked text.
         val (events, sockets, redaction) = if (redact) io.yamsergey.dta.protocol.timeline.TimelineRedaction.sequenceInput(recorded.events, recorded.sockets)
             else Triple(recorded.events, recorded.sockets, null)
-        return io.yamsergey.dta.daemon.timeline.SequenceBuilder().build(
+        val built = io.yamsergey.dta.daemon.timeline.SequenceBuilder().build(
             events, sockets, recorded.sources, limit, q, sinceMs, recorded.note,
             flows = flows.list(serial, pkg), only = only, flowsNote = flows.problem(serial, pkg),
             judgement = judgeTimeline(serial, pkg, q, ignoreSavedFilters), kinds = kinds, spans = spans,
-        ).copy(redaction = redaction)
+        )
+        // Feature 079: the network steps on the page get their query, status, time and script from their entries, read once.
+        val joined = io.yamsergey.dta.daemon.timeline.SequenceJoin.join(built, redact) { ids -> networkService(serial, pkg).entriesById(ids) }
+        return joined.page.copy(redaction = redaction?.let { it.copy(masked = it.masked + joined.masked) })
     }
 
     private class Recorded(
@@ -1015,9 +1032,16 @@ class DtaDaemon(
     /** Apps on [serial] with a running sidekick, and the foreground app. */
     fun apps(serial: String): AppList {
         val foreground = foregroundDetector.foregroundPackage(serial)
-        val withDta = discovery.listInstances().filter { it.serial == serial }.map { it.packageName }.distinct()
-        return AppList(serial, foreground, withDta.map { AppInfo(it, it == foreground, connections.lastError(ConnectionKey(serial, it))) })
+        val withDta = discovery.listInstances().filter { it.serial == serial }.distinctBy { it.packageName }
+        // 079: an app Android froze stays listed, as paused (it is not gone, and it is not running).
+        return AppList(serial, foreground, withDta.map { i ->
+            // A paused app says so by its state; an old connect error belongs to the app as it was.
+            AppInfo(i.packageName, i.packageName == foreground, if (i.paused) null else connections.lastError(ConnectionKey(serial, i.packageName)), if (i.paused) AppInfo.PAUSED else AppInfo.RUNNING)
+        })
     }
+
+    fun isPaused(serial: String, pkg: String): Boolean =
+        runCatching { discovery.listInstances(serial) }.getOrNull()?.any { it.packageName == pkg && it.paused } == true
 
     fun foregroundPackage(serial: String): String? = foregroundDetector.foregroundPackage(serial)
 

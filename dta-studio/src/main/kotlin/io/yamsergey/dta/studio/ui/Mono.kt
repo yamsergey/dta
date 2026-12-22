@@ -13,6 +13,14 @@ fun monoFont(size: Int = UIUtil.getLabelFont().size, style: Int = Font.PLAIN): F
  * set their own font per cell (seen in the robot IDE), so the font is set on every prepared renderer.
  */
 class MonoTable(model: javax.swing.table.TableModel) : com.intellij.ui.table.JBTable(model) {
+    /** Feature 079: called as the table is laid out, to fit its columns to the window it now has (TableWidths). */
+    var onLayout: (() -> Unit)? = null
+
+    override fun doLayout() {
+        onLayout?.invoke()
+        super.doLayout()
+    }
+
     override fun prepareRenderer(renderer: javax.swing.table.TableCellRenderer, row: Int, column: Int): java.awt.Component =
         super.prepareRenderer(renderer, row, column).also { it.font = monoFont() }
 }

@@ -212,11 +212,12 @@ class PagedValueTest {
         val info = PropertyInfo("byId", "stateflow", "HashMap", obj, false, name = "byId",
             omitted = listOf(OmittedItem(OmittedItem.ITEMS, count = 100, next = "200", part = "vm/byId", list = "byId")))
         val rows = PropertyRows(ViewModelInfo("vm", "x.C", properties = listOf(info)))
-        assertTrue(rows.preview(0).startsWith("[300] {\"k0\":0"), rows.preview(0))
+        assertTrue(rows.preview(0).startsWith("{300} k0 0 · k1 1"), rows.preview(0))
         rows.paged(0)!!.begin(0)
         rows.paged(0)!!.applied(0, ViewModelPart("vm/byId", "byId", "HashMap", "field", "{300}", value = JsonObject((200 until 300).associate { "k$it" to JsonPrimitive(it) }), offset = 200, total = 300))
-        assertTrue(rows.preview(0).startsWith("[300] {\"k0\":0"), rows.preview(0))
-        assertFalse("{200}" in rows.preview(0) || "{300}" in rows.preview(0), rows.preview(0))
+        assertTrue(rows.preview(0).startsWith("{300} k0 0 · k1 1"), rows.preview(0))
+        assertFalse("{200}" in rows.preview(0), rows.preview(0))
+        assertEquals(1, Regex("""\{300}""").findAll(rows.preview(0)).count(), rows.preview(0))
     }
 
     // D-300 V2 / V4: the true size of every cut list, for the tree to show; the whole listing follows the pages read.

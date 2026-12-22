@@ -31,6 +31,8 @@ class SidekickConnectionManager(
     private val clock: () -> Long = System::currentTimeMillis,
     /** D-069: where a new connect error is said (the daemon's log). */
     private val log: (String) -> Unit = { System.err.println(it) },
+    /** 079: whether Android froze the app's process; asked before a broken link is said `lost` (a freeze breaks it too). */
+    private val frozen: suspend (ConnectionKey) -> Boolean = { false },
 ) {
     private class Entry(val connection: AppConnection, val port: Int)
     /** A failed dial: when, why, how many in a row ([streak]) and on which socket of the app. */
@@ -43,7 +45,7 @@ class SidekickConnectionManager(
     private val lastErrors = ConcurrentHashMap<ConnectionKey, String>()
     private val changeFlow = MutableSharedFlow<AppConnectionEvent>(extraBufferCapacity = 256)
 
-    /** `connected`, `lost`, `refused`, `ended` — each published once per change of state. */
+    /** `connected`, `lost`, `refused`, `paused`, `resumed`, `ended` — each published once per change of state. */
     val changes: SharedFlow<AppConnectionEvent> = changeFlow.asSharedFlow()
 
     /**
@@ -54,6 +56,10 @@ class SidekickConnectionManager(
         entries[key]?.let { entry ->
             if (probe(entry.connection)) return entry.connection
             teardown(key, entry)
+            if (runCatching { frozen(key) }.getOrDefault(false)) {
+                change(key, "paused", PAUSED_REASON)
+                throw io.yamsergey.dta.daemon.adb.AppPausedException(key.packageName)
+            }
             change(key, "lost", "the app's sidekick stopped answering on its channel")
         }
 
@@ -84,7 +90,13 @@ class SidekickConnectionManager(
             entries[key] = Entry(connection, port)
             failures.remove(key)
             lastErrors.remove(key)
-            change(key, "connected", null)
+            // 079: the first dial after a pause is the same process coming back, not a new app.
+            // The watcher already said `resumed` when it saw the thaw (before the dial): then nothing more is said.
+            when (states[key]) {
+                "paused" -> change(key, "resumed", null)
+                "resumed" -> Unit
+                else -> change(key, "connected", null)
+            }
             connection
         } catch (e: Exception) {
             // No half-open state: a failed dial never leaves its forward behind.
@@ -110,7 +122,8 @@ class SidekickConnectionManager(
         val entry = entries[key] ?: return null
         if (probe(entry.connection)) return entry.connection
         teardown(key, entry)
-        change(key, "lost", "the app's sidekick stopped answering on its channel")
+        if (runCatching { frozen(key) }.getOrDefault(false)) change(key, "paused", PAUSED_REASON)
+        else change(key, "lost", "the app's sidekick stopped answering on its channel")
         null
     }
 
@@ -133,6 +146,25 @@ class SidekickConnectionManager(
         if (states.containsKey(key)) change(key, "ended", null)
         states.remove(key)
         Unit
+    }
+
+    /**
+     * 079: Android froze the app's process. Its link is released quietly; the run, the captures and the selections stay,
+     * and the apps that watch are told `paused` once. It is not dialled until it thaws ([connect] then says `resumed`).
+     */
+    suspend fun paused(key: ConnectionKey, announce: Boolean = true) = lockFor(key).withLock {
+        entries.remove(key)?.let { entry ->
+            runCatching { entry.connection.close() }
+            runCatching { forwardOps.remove(key.serial, entry.port) }
+        }
+        failures.remove(key)
+        lastErrors.remove(key)
+        if (announce) change(key, "paused", PAUSED_REASON) else states[key] = "paused"
+    }
+
+    /** 079: the app thawed: said at once, before it is dialled again (the dial then says nothing more). */
+    suspend fun resumed(key: ConnectionKey) = lockFor(key).withLock {
+        if (states[key] == "paused") change(key, "resumed", null)
     }
 
     /** D-069: why the last connect to [key] failed; null once connected, or never tried. */
@@ -168,6 +200,9 @@ class SidekickConnectionManager(
         runCatching { forwardOps.remove(key.serial, entry.port) }
     }
 
+    /** 079: an event that is not a state of a connection (`foreground`), in the same ordered stream as the states, so it never overtakes one. */
+    fun publish(event: AppConnectionEvent) { changeFlow.tryEmit(event) }
+
     private fun change(key: ConnectionKey, state: String, reason: String?) {
         if (states.put(key, state) == state) return
         changeFlow.tryEmit(AppConnectionEvent(key.serial, key.packageName, state, reason))
@@ -178,6 +213,7 @@ class SidekickConnectionManager(
 
     private companion object {
         const val MAX_BACKOFF_MS = 60_000L
+        const val PAUSED_REASON = "frozen by Android in the background"
     }
 
     private fun lockFor(key: ConnectionKey): Mutex = locks.computeIfAbsent(key) { Mutex() }

@@ -139,7 +139,14 @@ data class AppInfo(
     val foreground: Boolean,
     /** D-069: why the daemon's last connect to the app failed (none since it connected, or never tried). */
     val connectError: String? = null,
-)
+    /** 079: `running`, or `paused` when Android froze the process in the background (it resumes when the app is opened). */
+    @kotlinx.serialization.EncodeDefault val state: String = AppInfo.RUNNING,
+) {
+    companion object {
+        const val RUNNING = "running"
+        const val PAUSED = "paused"
+    }
+}
 
 @Serializable
 data class AppList(val device: String, val foreground: String? = null, val apps: List<AppInfo>)

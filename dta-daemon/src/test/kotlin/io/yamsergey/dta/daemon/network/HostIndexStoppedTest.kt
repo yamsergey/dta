@@ -19,6 +19,7 @@ import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
 
 /**
  * D-060 (071 edge "The app is not running"): with the app stopped, the current session is the last process run this
@@ -43,8 +44,10 @@ class HostIndexStoppedTest {
             responseBody = BodyInfo(BodyPart.RESPONSE, text.length.toLong(), completeness = Completeness.COMPLETE, contentType = "application/json", preview = text)))
     }
 
+    private var paused = false
     private var now = 7_000L
     private fun host(store: HostStore) = HostIndex(store, DeviceIdentity("dev1"), "io.example", clock = { now }) {
+        if (paused) throw io.yamsergey.dta.daemon.adb.AppPausedException("io.example")
         if (!running) throw AppNotRunningException("io.example is not running on dev1 — launch it first")
         app
     }
@@ -59,6 +62,44 @@ class HostIndexStoppedTest {
         host.list(NetworkQuery())
         running = false
         return store to host
+    }
+
+    /** 079 US6, FR-008: a paused app answers from the copy as a stopped one does, but its run did not end. */
+    @Test
+    fun `a list and a search with the app paused answer from the copy and the run is not ended`() = runBlocking<Unit> {
+        val (_, host) = stopped()
+        running = true
+        paused = true
+        val page = host.list(NetworkQuery())
+        assertEquals(listOf("r2:2", "r2:1"), page.entries.map { it.id })
+        assertEquals("r2", page.scope!!.run!!.runId)
+        assertEquals(null, page.scope!!.run!!.ended, "paused is not ended")
+        assertEquals(null, page.scope!!.run!!.endedMs)
+        val found = host.search(NetworkQuery(q = "token"))
+        assertEquals(listOf("r2:1"), found.entries.map { it.id })
+        assertEquals(null, found.scope!!.run!!.ended)
+        // The frozen app is gone later: now the run ends.
+        paused = false; running = false
+        host.appEnded(9_000)
+        assertEquals(RunEnd.PROCESS_ENDED, host.list(NetworkQuery()).scope!!.run!!.ended)
+    }
+
+    /** 079 D3: an app paused before this computer ever read it has no copy: an empty list that says what was searched, no error. */
+    @Test
+    fun `an app paused before it was ever read answers an empty list and an empty search, not an error`() = runBlocking<Unit> {
+        paused = true
+        val host = host(HostStore(dir).also { stores += it })
+        val page = host.list(NetworkQuery())
+        assertEquals(emptyList(), page.entries.map { it.id })
+        assertEquals(false, page.scope!!.archive)
+        assertEquals(0L, page.scope!!.entries)
+        assertEquals(null, page.scope!!.run?.ended)
+        val found = host.search(NetworkQuery(q = "token"))
+        assertEquals(emptyList(), found.entries.map { it.id })
+        assertTrue(found.scope != null)
+        // Not running (not paused) with nothing copied stays an error.
+        paused = false; running = false
+        assertFailsWith<AppNotRunningException> { host.list(NetworkQuery()) }
     }
 
     @Test

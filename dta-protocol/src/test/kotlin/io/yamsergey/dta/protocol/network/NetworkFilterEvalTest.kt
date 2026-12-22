@@ -145,6 +145,19 @@ class NetworkFilterEvalTest {
     }
 
     @Test
+    fun `script id keeps only entries that script changed`() {
+        val touched = ok.copy(id = "r2-1:9", intervention = InterventionRecord("s1", delayMs = 5))
+        val other = ok.copy(id = "r2-1:10", intervention = InterventionRecord("s2", delayMs = 5))
+        val e = NetworkFilterEval(NetworkFilter(scriptId = "s1"), "r2-1", { null }, bodyBytes = { _, _ -> null })
+        assertEquals(emptyList(), e.matches(touched))
+        assertNull(e.matches(other))
+        assertNull(e.matches(ok))
+        val both = NetworkFilterEval(NetworkFilter(scriptId = "s1", runs = RunScope.CURRENT), "r2-1", { null }, bodyBytes = { _, _ -> null })
+        assertEquals(emptyList(), both.matches(touched))
+        assertNull(both.matches(touched.copy(runId = "r1-1")))
+    }
+
+    @Test
     fun `body contains also searches the app-side body of a scripted entry`() {
         val scripted = ok.copy(id = "r2-1:8", appResponse = HttpResponseSnapshot(200, emptyList(), body(BodyPart.APP_RESPONSE)))
         val e = NetworkFilterEval(NetworkFilter(bodyContains = "patched"), "r2-1", { null }) { entry, part ->

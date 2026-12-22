@@ -46,6 +46,20 @@ data class SequenceStep(
     val chain: List<io.yamsergey.dta.protocol.layout.Frame>? = null,
     /** Feature 065: Network's saved filters could not judge it: its entry is no longer kept (shown). */
     val notJudged: Boolean = false,
+    /** Feature 079: a network step's pieces from its Network entry; null when the entry is no longer kept (then [label] is all there is). */
+    val method: String? = null,
+    val path: String? = null,
+    /** The request's query as the URL holds it (masked for agents, as Network masks it); null when the URL has none. */
+    val query: String? = null,
+    val url: String? = null,
+    val status: Int? = null,
+    val durationMs: Long? = null,
+    /** What the network script did to this exchange, in one sentence; null when it changed nothing. */
+    val script: String? = null,
+    /** A response step: the moment of its request (the step's own [wallMs] is the answer's). */
+    val atMs: Long? = null,
+    /** A response step: the response body's size in bytes, when known. */
+    val sizeBytes: Long? = null,
 )
 
 @Serializable
@@ -65,6 +79,8 @@ data class SequencePage(
     /** Times are told from here. */
     val startWallMs: Long = 0,
     val sources: List<SourceStatus> = emptyList(),
+    /** Feature 079: why requests show without their queries, status and script (the entries could not be read); null when they were. */
+    val queriesNote: String? = null,
     /** Why socket messages are missing or incomplete; null when they are all here. */
     val socketsNote: String? = null,
     /** Feature 049: oldest first; only the one asked for when [onlyFlow] is set. */

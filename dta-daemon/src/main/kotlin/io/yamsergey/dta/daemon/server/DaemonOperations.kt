@@ -34,6 +34,8 @@ import kotlinx.coroutines.flow.Flow
  */
 interface DaemonOperations {
     fun devices(): List<DeviceInfo>
+    /** 079: Android froze [pkg]'s process (what the device scan says); a live read of it can only wait. */
+    fun isPaused(serial: String, pkg: String): Boolean = false
     fun apps(serial: String): AppList
     /** App connection state changes on [serial], or every device when null (feature 009). */
     fun appEvents(serial: String?): Flow<AppConnectionEvent>
@@ -141,6 +143,7 @@ interface DaemonOperations {
 
 /** Adapts [DtaDaemon] (whose methods carry defaults) to [DaemonOperations]. */
 class LibraryOperations(private val daemon: DtaDaemon) : DaemonOperations {
+    override fun isPaused(serial: String, pkg: String) = daemon.isPaused(serial, pkg)
     override suspend fun timelineEvents(serial: String, pkg: String, since: String?, sinceMs: Long?, sources: Set<String>, kinds: Set<String>, limit: Int, ignoreSavedFilters: Boolean, spans: Boolean) =
         daemon.timelineEvents(serial, pkg, since, sinceMs, sources, kinds, limit, ignoreSavedFilters, spans)
     override fun timelineWatch(serial: String, pkg: String, history: Boolean, sources: Set<String>, kinds: Set<String>, ignoreSavedFilters: Boolean) =

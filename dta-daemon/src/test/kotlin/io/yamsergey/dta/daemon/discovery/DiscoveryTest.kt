@@ -1,6 +1,7 @@
 package io.yamsergey.dta.daemon.discovery
 
 import io.yamsergey.dta.daemon.adb.AdbExec
+import io.yamsergey.dta.daemon.FIXTURE_PACKAGES
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -88,11 +89,24 @@ class DiscoveryTest {
      * the next scan after it thaws lists it again.
      */
     @Test
-    fun `an app the system froze is not an instance`() {
+    fun `an app the system froze is listed as paused, the others are not`() {
         val frozen = PROC_NET_UNIX + "$FROZEN_MARK\n31784 io.yamsergey.dta.fixture.channel \n"
         val d = discovery(unixOutput = frozen)
-        assertEquals(listOf("com.example.other"), d.listInstances("emulator-5554").map { it.packageName })
-        assertEquals(listOf("com.example.other"), d.listInstances().map { it.packageName })
+        val expected = listOf("io.yamsergey.dta.fixture.channel" to true, "com.example.other" to false)
+        assertEquals(expected, d.listInstances("emulator-5554").map { it.packageName to it.paused })
+        assertEquals(expected, d.listInstances().map { it.packageName to it.paused })
+    }
+
+    /** 079 US6: every built fixture, frozen on its own and all together. */
+    @Test
+    fun `every fixture app frozen is paused, thawed is not`() {
+        for (pkg in FIXTURE_PACKAGES) {
+            val unix = "Num Inode Path\n0000: 00000002 00000000 00010000 0001 01 777 @dta_sidekick_$pkg\n"
+            val frozen = discovery(unixOutput = unix + "$FROZEN_MARK\n4242 $pkg \n").listInstances("emulator-5554")
+            assertEquals(listOf(pkg to true), frozen.map { it.packageName to it.paused }, pkg)
+            val thawed = discovery(unixOutput = unix + "$FROZEN_MARK\n").listInstances("emulator-5554")
+            assertEquals(listOf(pkg to false), thawed.map { it.packageName to it.paused }, pkg)
+        }
     }
 
     @Test
