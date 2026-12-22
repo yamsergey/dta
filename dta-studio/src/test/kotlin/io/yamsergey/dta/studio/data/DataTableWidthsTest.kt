@@ -337,4 +337,48 @@ class DataTableWidthsTest : BasePlatformTestCase() {
             assertEquals(plain.tableHeader.reorderingAllowed, t.tableHeader.reorderingAllowed)
         }
     }
+
+    private fun click(header: javax.swing.table.JTableHeader, x: Int, count: Int) {
+        val now = System.currentTimeMillis()
+        for (id in listOf(MouseEvent.MOUSE_PRESSED, MouseEvent.MOUSE_RELEASED, MouseEvent.MOUSE_CLICKED))
+            header.dispatchEvent(MouseEvent(header, id, now, MouseEvent.BUTTON1_DOWN_MASK, x, 5, count, false, MouseEvent.BUTTON1))
+    }
+
+    /** One fit runs on a double-click on a border (the header's own pack is not the one): never below the cells or header, no gap. */
+    fun `test a double-click on any border fits that column to its content at the real metrics and the last column still takes the rest`() {
+        var checked = 0
+        for (fx in fixtures) {
+            fixture = fx
+            val p = panel()
+            size(p, 900)
+            p.load()
+            for ((name, node) in stores(p).filter { (it.second.userObject as DataNode).kind != DataNodeKind.PREFS }) {
+                select(p, node)
+                size(p, 900)
+                val t = p.table
+                for (c in 0 until t.columnCount - 1) {
+                    val header = t.tableHeader
+                    val edge = (0..c).sumOf { t.columnModel.getColumn(it).width }
+                    // Make it wider than its content, then double-click: it goes back to its content.
+                    header.resizingColumn = t.columnModel.getColumn(c); t.columnModel.getColumn(c).width = t.columnModel.getColumn(c).width + 40; header.resizingColumn = null
+                    val border = (0..c).sumOf { t.columnModel.getColumn(it).width }
+                    click(header, border, 1); click(header, border, 2)
+                    val want = natural(t, c).coerceIn(TableWidths.min(), TableWidths.cap())
+                    assertEquals("$fx $name col $c after the double-click (edge was $edge)", want, widths(t)[c])
+                    for (k in 0 until t.columnCount) assertTrue("$fx $name col $k ${widths(t)[k]} < ${natural(t, k).coerceAtMost(TableWidths.cap())}", widths(t)[k] >= natural(t, k).coerceIn(TableWidths.min(), TableWidths.cap()) || k != c && widths(t)[k] >= TableWidths.min())
+                    val sum = widths(t).sum()
+                    if (t.columnModel.getColumn(0).width >= 0 && viewport(t) > 0) assertTrue("$fx $name col $c: sum $sum vs viewport ${viewport(t)}", sum >= viewport(t))
+                    assertEquals("$fx $name col $c: no gap on the right", maxOf(sum, viewport(t)), sum)
+                    checked++
+                }
+                // Fit all columns: the content widths and no gap.
+                val items = t.tableHeader.componentPopupMenu.components.filterIsInstance<JMenuItem>()
+                items.single().doClick()
+                assertEquals("$fx $name: fit all", expected(t), widths(t))
+                for (k in 0 until t.columnCount) assertTrue(widths(t)[k] >= natural(t, k).coerceIn(TableWidths.min(), TableWidths.cap()))
+                assertTrue(widths(t).sum() >= viewport(t))
+            }
+        }
+        assertTrue("borders checked: $checked", checked >= 10)
+    }
 }
