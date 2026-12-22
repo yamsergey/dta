@@ -22,11 +22,13 @@ class TailFitTest {
     }
 
     @Test
-    fun `below the last segment, the last segment is cut with an ellipsis, never empty`() {
-        assertEquals("hi…", ClassNameFit.tail("io.yamsergey.dta.apps.weather.hilt", measure, 3))
+    fun `below the last segment, the last segment is cut from its start, never from its end, never empty`() {
+        assertEquals("…lt", ClassNameFit.tail("io.yamsergey.dta.apps.weather.hilt", measure, 3))
+        assertEquals("…nnel", ClassNameFit.tail("io.yamsergey.dta.fixture.channel", measure, 5))
         for (p in pkgs) for (w in 1..40) {
             val t = ClassNameFit.tail(p, measure, w)
             assertTrue(t.isNotEmpty() && t.length <= maxOf(w, 1), "$p $w: $t")
+            assertTrue(!t.endsWith("…") || t == "…", "$p $w: never cut from the end: $t")
             if (w >= p.substringAfterLast('.').length + 1) assertTrue(t.endsWith(p.substringAfterLast('.')), "$p $w: the last segment stays whole: $t")
         }
     }

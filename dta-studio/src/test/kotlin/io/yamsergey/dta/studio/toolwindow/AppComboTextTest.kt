@@ -51,4 +51,17 @@ class AppComboTextTest : BasePlatformTestCase() {
             assertEquals("$pkg $window: the mark", "paused", bar.appMarkText())
         }
     }
+
+    /** The real header at 440 px leaves less than the window less 140; whatever the room, the package is cut from its start, never `chan…`. */
+    fun `test however little room, the combo never cuts the package from its end`() {
+        for (pkg in FIXTURE_PACKAGES) for (room in listOf(120, 160, 200, 240, 300)) {
+            val bar = ContextBar(context)
+            bar.show(stateOf(pkg))
+            bar.fit(room)
+            val shown = bar.appShownText()
+            assertTrue("$pkg room $room: '$shown' is not cut from its end", !shown.endsWith("…") || shown == "…")
+            assertTrue("$pkg room $room: '$shown' ends like the package", shown.isEmpty() || pkg.endsWith(shown.removePrefix("…")))
+            assertEquals("$pkg room $room: the mark stays", "paused", bar.appMarkText())
+        }
+    }
 }
