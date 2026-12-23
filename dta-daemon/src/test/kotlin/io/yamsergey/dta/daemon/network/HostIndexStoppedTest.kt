@@ -84,6 +84,17 @@ class HostIndexStoppedTest {
         assertEquals(RunEnd.PROCESS_ENDED, host.list(NetworkQuery()).scope!!.run!!.ended)
     }
 
+    /** 079 FR-008: an entry read (like a list) on a paused app answers from the copy; an id the copy lacks says the app is paused. */
+    @Test
+    fun `an entry with the app paused answers from the copy, live run and archive`() = runBlocking<Unit> {
+        val (_, host) = stopped()
+        running = true
+        paused = true
+        assertEquals("r2:1", host.entry("r2:1").entry.id)
+        assertEquals("r1:1", host.entry("r1:1").entry.id)
+        assertFailsWith<io.yamsergey.dta.daemon.adb.AppPausedException> { host.entry("r2:99") }
+    }
+
     /** 079 D3: an app paused before this computer ever read it has no copy: an empty list that says what was searched, no error. */
     @Test
     fun `an app paused before it was ever read answers an empty list and an empty search, not an error`() = runBlocking<Unit> {
