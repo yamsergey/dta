@@ -97,17 +97,14 @@ class EmptyStatePausedTest : BasePlatformTestCase() {
         val e = EmptyState()
         e.setSize(420, 600)
         e.dispatchEvent(java.awt.event.ComponentEvent(e, java.awt.event.ComponentEvent.COMPONENT_RESIZED))
-        e.validate()
-        assertTrue("laid out", e.isValid)
+        var asked = e.layoutRequests
         e.mascot = true
-        assertFalse("the mascot asks for a layout", e.isValid)
-        e.validate()
+        assertTrue("the mascot asks for a layout", e.layoutRequests > asked); asked = e.layoutRequests
         e.text = "The app is paused by Android in the background. Its objects come back when you open the app."
-        assertFalse("the text asks for a layout", e.isValid)
-        e.validate()
+        assertTrue("the text asks for a layout", e.layoutRequests > asked); asked = e.layoutRequests
         e.hint = "Network history stays readable meanwhile."
-        assertFalse("the hint asks for a layout", e.isValid)
-        e.validate()
+        assertTrue("the hint asks for a layout", e.layoutRequests > asked)
+        e.doLayout()
         val label = e.components.filterIsInstance<JLabel>().first { it.icon != null }
         assertTrue("the mascot's label ${label.bounds} holds its icon ${label.icon.iconHeight}", label.height >= label.icon.iconHeight)
     }
