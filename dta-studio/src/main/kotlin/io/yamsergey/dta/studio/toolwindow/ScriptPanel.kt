@@ -96,6 +96,9 @@ class ScriptPanel(
     }
 
     companion object {
+        /** The "This run" tooltip: its text wrapped at about 400 px (HTML reads a CSS px as a point: 96/72). */
+        fun counterTip(): String = "<html><body style='width: ${400 * 72 / 96}px'>${ScriptView.COUNTERS_TIP.replace("&", "&amp;").replace("<", "&lt;")}</body></html>"
+
         /** The source box's height for [lines] lines: the lines, a little padding and room for a sideways scrollbar. */
         fun sourceHeight(lines: Int): Int {
             val scheme = com.intellij.openapi.editor.colors.EditorColorsManager.getInstance().globalScheme
@@ -195,7 +198,7 @@ class ScriptPanel(
         } else {
             form.addComponent(JBLabel(view.headline))
             view.handlers?.let { form.addLabeledComponent("Handlers", JBLabel(it)) }
-            view.counters?.let { form.addLabeledComponent("This run", JBLabel(it).apply { foreground = JBColor.GRAY; toolTipText = ScriptView.COUNTERS_TIP }) }
+            view.counters?.let { form.addLabeledComponent("This run", JBLabel(it).apply { foreground = JBColor.GRAY; toolTipText = counterTip() }) }
             view.statements.forEach { s ->
                 form.addComponent(JPanel(FlowLayout(FlowLayout.LEFT, JBUI.scale(6), 0)).apply { add(StatementMark(s)); add(JBLabel(s.detail)) })
             }
