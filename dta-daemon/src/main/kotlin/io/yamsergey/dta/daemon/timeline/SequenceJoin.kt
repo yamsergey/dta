@@ -38,7 +38,10 @@ object SequenceJoin {
             val entry = step.takeIf { it.eventId != null }?.entryId?.let(entries::get) ?: return@map step
             piece(step, entry)
         }
-        return Joined(page.copy(steps = steps), masked)
+        // Not silent (constitution III): a request whose entry the copy no longer holds reads without its query, and the page says how many.
+        val missing = ids.count { it !in entries }
+        val note = if (missing == 0) null else "$missing of ${ids.size} requests show without their queries, status and script: their Network entries are no longer kept"
+        return Joined(page.copy(steps = steps, queriesNote = note), masked)
     }
 
     private fun piece(step: SequenceStep, entry: HttpEntry): SequenceStep {

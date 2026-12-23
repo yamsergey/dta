@@ -498,6 +498,7 @@ class TimelinePanel(
             s.error?.takeIf { page == null }?.let { "No sequence: $it" },
             s.sequenceError?.let { "The sequence could not be read: $it" },
             input?.let { "Taps may be missing: ${it.reason ?: it.state.name.lowercase()}" },
+            page?.queriesNote,
             page?.socketsNote,
             page?.flowsNote,
             s.flowError?.let { "The flow: $it" },

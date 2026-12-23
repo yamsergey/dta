@@ -206,4 +206,13 @@ class SequenceLabelsTest {
             assertTrue(fa.endsWith("22:13:21.234") || room < chars("200 · q=s…e · 22:13:21.234"), "the time stays: $fa")
         }
     }
+
+    @Test
+    fun `the text of a sequence states queriesNote beside the other notes`() {
+        val note = "requests show without their queries, status and script: their Network entries could not be read (history not copied)"
+        val page = SequencePage(steps = listOf(step("GET /p", path = "/p")), total = 1, lanes = emptyList(), queriesNote = note, socketsNote = "only the newest 5 socket messages are counted")
+        val lines = SequenceText.lines(page)
+        assertTrue(lines.first().contains(note) && lines.first().contains("only the newest 5 socket messages are counted"), lines.first())
+        assertEquals(1, SequenceText.counts(page).split(note).size - 1)
+    }
 }
