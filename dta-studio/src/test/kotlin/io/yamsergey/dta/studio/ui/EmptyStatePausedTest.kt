@@ -137,4 +137,28 @@ class EmptyStatePausedTest : BasePlatformTestCase() {
         val view = e.components.first { it.name == "mascot" }
         assertTrue("the mascot ${view.bounds} lies in a 40 px pane", java.awt.Rectangle(0, 0, 40, 600).contains(view.bounds))
     }
+
+    /** The 64 px mascot is the 96 px mascot scaled, not cropped: the box of its painted pixels is the 96 px box times 64/96, within 2 px on each side. */
+    fun `test the 64 px mascot has the painted box of the 96 px one scaled`() {
+        fun box(icon: javax.swing.Icon): IntArray {
+            val n = icon.iconWidth
+            val image = java.awt.image.BufferedImage(n, n, java.awt.image.BufferedImage.TYPE_INT_ARGB)
+            val g = image.createGraphics(); icon.paintIcon(null, g, 0, 0); g.dispose()
+            var x0 = n; var y0 = n; var x1 = -1; var y1 = -1
+            for (y in 0 until n) for (x in 0 until n) if ((image.getRGB(x, y) ushr 24) > 40) { x0 = minOf(x0, x); y0 = minOf(y0, y); x1 = maxOf(x1, x); y1 = maxOf(y1, y) }
+            return intArrayOf(x0, y0, x1, y1)
+        }
+        val big = com.intellij.openapi.util.IconLoader.getIcon("/icons/mascot.svg", EmptyState::class.java.classLoader)
+        assertEquals("the art's own size", 96, big.iconWidth)
+        val e = EmptyState("The app is paused.", mascot = true)
+        e.setSize(420, 600)
+        e.dispatchEvent(java.awt.event.ComponentEvent(e, java.awt.event.ComponentEvent.COMPONENT_RESIZED))
+        val small = e.mascotIcon!!
+        assertEquals(64, small.iconWidth)
+        val b = box(big); val s = box(small)
+        for (k in 0..3) {
+            val want = Math.round(b[k] * 64f / 96f)
+            assertTrue("edge $k: 96 px box ${b.toList()}, 64 px box ${s.toList()}", Math.abs(s[k] - want) <= 2)
+        }
+    }
 }
