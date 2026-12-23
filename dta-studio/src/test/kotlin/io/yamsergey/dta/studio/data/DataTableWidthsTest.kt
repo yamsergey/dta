@@ -51,7 +51,7 @@ class DataTableWidthsTest : BasePlatformTestCase() {
     private fun answer(op: String, params: JsonObject): JsonObject = when (op) {
         "data.list" -> canned(fixture, "list.json")!!
         "data.db.schema" -> canned(fixture, "${(params["store"] as JsonPrimitive).content.substringAfter(':')}.schema.json")!!
-        "data.db.query" -> if ((params["sql"] as JsonPrimitive).content.contains("COUNT", ignoreCase = true)) Json.parseToJsonElement(
+        "data.db.query" -> if ((params["sql"] as JsonPrimitive).content.contains("NOPE")) error("SQLITE_ERROR: no such table: NOPE") else if ((params["sql"] as JsonPrimitive).content.contains("COUNT", ignoreCase = true)) Json.parseToJsonElement(
             """{"store":"s","columns":["n","label"],"offset":0,"total":1,"rows":[[{"type":"integer","value":"3"},{"type":"text","value":"three rows"}]]}""").jsonObject else {
             val store = (params["store"] as JsonPrimitive).content.substringAfter(':')
             val table = Regex("""FROM "?([\w$]+)"?""").find((params["sql"] as JsonPrimitive).content)!!.groupValues[1]
@@ -384,5 +384,31 @@ class DataTableWidthsTest : BasePlatformTestCase() {
             }
         }
         assertTrue("borders checked: $checked", checked >= 10)
+    }
+
+    /** D-328: a query that worked does not leave the error of the one before under the result. */
+    fun `test a successful query clears the error of the failed one before it`() {
+        fixture = "weather-hilt"
+        val p = panel()
+        size(p, 900)
+        p.load()
+        select(p, stores(p).first { (it.second.userObject as DataNode).kind == DataNodeKind.TABLE }.second)
+        size(p, 900)
+        p.runSql("SELECT * FROM NOPE")
+        until("the error is said") { p.statusLine.contains("SQLITE_ERROR") }
+        p.runSql("SELECT COUNT(*) AS n, 'three rows' AS label FROM saved_places")
+        until("the result is shown") { headers(p.table) == listOf("n", "label") }
+        assertFalse("the old error stays: '${p.statusLine}'", p.statusLine.contains("SQLITE_ERROR"))
+        // A failed query and then the table's own page: the table's line again, not the error.
+        p.runSql("SELECT * FROM NOPE")
+        until("the error again") { p.statusLine.contains("SQLITE_ERROR") }
+        p.openTable("db:weather.db", (stores(p).first { (it.second.userObject as DataNode).kind == DataNodeKind.TABLE }.second.userObject as DataNode).table!!)
+        until("the table") { headers(p.table) != listOf("n", "label") && p.table.rowCount > 0 }
+        assertFalse("'${p.statusLine}'", p.statusLine.contains("SQLITE_ERROR"))
+    }
+
+    private fun until(what: String, check: () -> Boolean) {
+        val end = System.currentTimeMillis() + 5_000
+        while (!check()) { check(System.currentTimeMillis() < end) { "timed out: $what" }; com.intellij.util.ui.UIUtil.dispatchAllInvocationEvents(); Thread.sleep(20) }
     }
 }
