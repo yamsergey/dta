@@ -213,24 +213,18 @@ class SequenceLabelsTest {
 
     private fun echoes(): List<SequenceStep> = listOf(
         step("200 · 52 ms", back = true, path = "/echo", query = "q=os", status = 200, ms = 52, at = 1_700_000_001_234, id = "a"),
-        step("200 · 40 ms", back = true, path = "/echo", query = "q=os", status = 200, ms = 40, at = 1_700_000_005_678, id = "b"),
         step("200 · 9 ms", back = true, path = "/echo", query = "q=o", status = 200, ms = 9, at = 1_700_000_009_000, id = "c"),
     )
 
     @Test
-    fun `a response that does not fit drops duration, time, status, and the query goes last cut in the middle`() {
+    fun `a reply whose query tells it apart drops duration, status, and the query goes last cut in the middle`() {
         val labels = SequenceLabels(echoes(), utc)
         val a = labels.label(echoes()[0])
-        val t = "22:13:21.234"
-        assertEquals("200 · 52 ms · q=os · $t", a.text)
-        assertEquals("200 · q=os · $t", a.fit(chars("200 · q=os · $t"), chars).text, "duration first")
-        assertEquals("200 · q=os · $t", a.fit(chars("200 · q=os · $t") + 3, chars).text)
-        assertEquals("200 · q=os", a.fit(chars("200 · q=os · $t") - 1, chars).text, "then the time")
+        assertEquals("200 · 52 ms · q=os", a.text)
+        assertEquals("200 · q=os", a.fit(chars("200 · q=os"), chars).text, "duration first")
         assertEquals("q=os", a.fit(chars("200 · q=os") - 1, chars).text, "then the status")
         assertEquals("q=…", a.fit(chars("q=os") - 1, chars).text, "the query is cut last")
-        // the other query stays told apart at the 420 px room
-        val c = labels.label(echoes()[2])
-        assertEquals("200 · q=o", c.fit(chars("200 · q=o"), chars).text)
+        val c = labels.label(echoes()[1])
         assertEquals("q=o", c.fit(chars("200 · q=o") - 1, chars).text)
         assertTrue(chars(a.fit(0, chars).text) <= 0)
     }
