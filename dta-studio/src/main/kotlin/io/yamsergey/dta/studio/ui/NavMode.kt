@@ -14,7 +14,13 @@ object NavMode {
 
 /** Feature 075 rule 5: "no DTA" is the banner's statement; the tabs that need DTA show one short empty state. */
 object Unavailable {
-    /** Why a tab that reads [what] ("stores to read", "the running app") has nothing to show, or null when it has. */
+    /** What the Runtime tab reads: "No objects to read: ..." (2026-12-24). */
+    const val OBJECTS = "objects to read"
+
+    /** What the Data tab reads: "No stores to read: ...". */
+    const val STORES = "stores to read"
+
+    /** Why a tab that reads [what] ("stores to read", "objects to read") has nothing to show, or null when it has. */
     fun reason(state: ContextState, what: String, comes: String? = null): String? = when {
         state.connection == Connection.NO_DTA -> "No $what: this app has no DTA."
         // 079: an app Android paused is not an error: what the tab shows comes back when it is opened.
