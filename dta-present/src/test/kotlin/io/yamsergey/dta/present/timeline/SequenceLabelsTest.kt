@@ -199,13 +199,16 @@ class SequenceLabelsTest {
         assertEquals("200 · q=same · 22:13:21.234", noMs.text, "ms first")
         val tight = labels.label(c).fit(chars("200 · q=oth…er · ") , chars)
         assertTrue(tight.text.startsWith("q=") && tight.text.contains("…") && tight.text.endsWith("r") && chars(tight.text) <= chars("200 · q=oth…er · "), "the status went before the query was cut: ${tight.text}")
-        val full = chars("200 · q=same · 22:13:21.234")
+        val t = "22:13:21.234"
         for (room in 150..chars(l.text) step 7) {
             val fa = labels.label(a).fit(room, chars).text
             val fb = labels.label(b).fit(room, chars).text
-            if (room >= full) assertTrue(fa != fb && fa.endsWith("22:13:21.234"), "room $room: $fa / $fb")
-            else assertTrue("22:13:21" !in fa, "the time goes whole before the query is cut: $fa")
+            // the query does not tell a and b apart: the time does, and it goes last
+            if (room >= chars(t)) assertTrue(fa != fb && fa.endsWith(t), "room $room: $fa / $fb")
         }
+        assertEquals("200 · $t", l.fit(chars("200 · $t"), chars).text, "the query goes before the status")
+        assertEquals("200 · q=same · $t", l.fit(chars("200 · q=same · $t"), chars).text)
+        assertEquals(t, l.fit(chars("200 · $t") - 1, chars).text)
     }
 
     private fun echoes(): List<SequenceStep> = listOf(

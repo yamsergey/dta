@@ -69,11 +69,7 @@ class SequenceComponentLabelsTest : BasePlatformTestCase() {
         }
     }
 
-    /**
-     * T1: at 420 and 900 two responses to the same path that differ in query read differently; so do those that differ in
-     * request time only, at 900 and wherever the time is the distinguisher (no other query to the path). At 420 the time
-     * of a reply with a query goes before the query is cut (FR-002, user decision 2026-12-23).
-     */
+    /** T1: at 420 and 900 two responses to the same path that differ in query or request time read differently. */
     private fun distinct(width: Int) {
         for (fx in fixtures) {
             val c = component(fx, width)
@@ -81,7 +77,7 @@ class SequenceComponentLabelsTest : BasePlatformTestCase() {
             val responses = c.items().filterIsInstance<io.yamsergey.dta.present.timeline.SequenceItem.Row>().map { it.step }.filter { it.back && it.url != null }
             for ((key, group) in responses.groupBy { it.method to it.path }.filterValues { it.size > 1 }) {
                 val told = group.associateWith { c.arrowText(it, fm)!! }
-                for ((a, b) in group.flatMap { x -> group.filter { y -> y !== x && (x.query != y.query || (x.atMs != y.atMs && (width >= 900 || group.all { z -> z.query == x.query }))) }.map { x to it } }) {
+                for ((a, b) in group.flatMap { x -> group.filter { y -> y !== x && (x.query != y.query || x.atMs != y.atMs) }.map { x to it } }) {
                     assertTrue("$fx @$width $key: '${told[a]}' and '${told[b]}' read alike", told[a] != told[b])
                 }
             }
