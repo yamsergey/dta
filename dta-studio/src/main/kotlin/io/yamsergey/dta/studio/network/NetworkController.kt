@@ -108,7 +108,9 @@ class NetworkController(private val context: ContextController, private val scop
             val last = HashMap<Pair<String, String>, String>()
             context.appConnections.collect { e ->
                 val before = last.put(e.device to e.app, e.state)
-                if (e.state == "connected" && (before == "ended" || before == "lost")) appStarted(e.device, e.app)
+                // 079 (D-325): a thaw is the link back to the same run, as after a lost link: the daemon's feed of the paused link does not
+                // follow the app, so the tab asks again (the rows stay; a different run still says restarted).
+                if ((e.state == "connected" && (before == "ended" || before == "lost")) || e.state == "resumed") appStarted(e.device, e.app)
             }
         }
     }
