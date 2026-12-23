@@ -8,31 +8,27 @@ import java.time.format.DateTimeFormatter
 
 /**
  * A step's label in parts, so the query can be coloured and cut last: [text] is their concatenation.
- * [brief] is the prefix without its milliseconds, tried first when the room is short; [fallbacks] are
- * the shorter wordings that still tell the row apart, tried when cutting this one is not enough.
+ * [fallbacks] are the shorter wordings of a response, tried in order when the whole one does not fit; the last
+ * of them holds the query alone, which is cut in the middle only when no wording fits.
  */
 data class Label(
     val prefix: String,
     val path: String,
     val query: String,
     val suffix: String,
-    val brief: String? = null,
     val fallbacks: List<Label> = emptyList(),
 ) {
     val text: String get() = prefix + path + query + suffix
 
     /**
      * This label cut to [room] (as [width] measures). A request: the path from the left first (`…/places`), then the
-     * query's tail with `…`. A response: its milliseconds first, then the middle of its query; what tells it apart is kept.
+     * query's tail with `…`. A response: its [fallbacks] in order (duration, time, status go; what tells it apart stays
+     * last), then the middle of its query.
      */
     fun fit(room: Int, width: (String) -> Int): Label {
         if (width(text) <= room) return this
+        if (path.isEmpty() && (fallbacks.isNotEmpty() || query.isNotEmpty())) return fitResponse(room, width)
         var base = this
-        brief?.let { b ->
-            val cut = copy(prefix = b, brief = null)
-            if (width(cut.text) <= room) return cut
-            base = cut
-        }
         val segments = path.trim('/').split('/').filter { it.isNotEmpty() }
         if (path.startsWith("/") && segments.size > 1) {
             for (k in segments.size - 1 downTo 1) {
@@ -44,14 +40,7 @@ data class Label(
         }
         if (path.startsWith("/") && width(base.text) > room && base.path != "…") base = base.copy(path = "…")
         if (width(base.text) <= room) return base
-        if (path.isEmpty()) {
-            // A response: the middle of the query goes, its start and end tell the queries apart.
-            for (k in query.length - 1 downTo 2) {
-                val head = (k + 1) / 2
-                val cut = base.copy(query = query.take(head) + "…" + query.takeLast(k - head))
-                if (width(cut.text) <= room) return cut
-            }
-        } else if (query.length > 1) {
+        if (query.length > 1) {
             // A request: the path went first; now the middle of the query, its head and tail stay.
             val q = query.drop(1)
             for (k in q.length - 1 downTo 2) {
@@ -60,11 +49,30 @@ data class Label(
                 if (width(cut.text) <= room) return cut
             }
         }
-        for (f in fallbacks) {
-            val cut = f.fit(room, width)
-            if (width(cut.text) <= room && !cut.text.endsWith("…")) return cut
-        }
         val whole = base.text
+        for (n in whole.length - 1 downTo 1) {
+            val cut = Label(whole.take(n) + "…", "", "", "")
+            if (width(cut.text) <= room) return cut
+        }
+        return Label("", "", "", "")
+    }
+
+    private fun fitResponse(room: Int, width: (String) -> Int): Label {
+        val ladder = listOf(copy(fallbacks = emptyList())) + fallbacks
+        ladder.firstOrNull { width(it.text) <= room }?.let { return it }
+        val last = ladder.last()
+        if (last.query.isNotEmpty()) {
+            // The query goes last: its middle, then its first two characters and `…`.
+            val q = last.query
+            for (k in q.length - 1 downTo 3) {
+                val head = (k + 1) / 2
+                val cut = last.copy(query = q.take(head) + "…" + q.takeLast(k - head))
+                if (width(cut.text) <= room) return cut
+            }
+            val cut = last.copy(query = q.take(2) + "…")
+            if (width(cut.text) <= room) return cut
+        }
+        val whole = last.text
         for (n in whole.length - 1 downTo 1) {
             val cut = Label(whole.take(n) + "…", "", "", "")
             if (width(cut.text) <= room) return cut
@@ -93,21 +101,26 @@ class SequenceLabels(private val steps: List<SequenceStep>, private val zone: Zo
         val time = if (same) step.atMs?.let { " · " + CLOCK.withZone(zone).format(Instant.ofEpochMilli(it)) }.orEmpty() else ""
         val pencil = if (step.script != null) " ✎" else ""
         val tail = judged
-        val brief = if (step.status != null && step.durationMs != null) "${step.status}" else null
-        fun head(withMs: Boolean) = (if (step.linked) "⤷ " else "") + (if (withMs) step.label else brief ?: step.label)
-        val label = if (differs) Label(head(true) + " · ", "", q!!, time + pencil + tail, brief = brief?.let { head(false) + " · " })
-        else Label(head(true), "", "", time + pencil + tail, brief = brief?.let { head(false) })
-        // Too narrow for all of it: the time tells every response apart (whole or not at all), the query only those with another
-        // query, the status alone is the last word.
-        val alone = buildList {
-            if (time.isNotEmpty()) {
-                add(Label(head(false) + time, "", "", pencil + tail))
-                add(Label(time.removePrefix(" · "), "", "", pencil + tail))
+        val mark = if (step.linked) "⤷ " else ""
+        val status = if (step.status != null && step.durationMs != null) "$mark${step.status}" else null
+        val whole = if (differs) Label("$mark${step.label} · ", "", q!!, time + pencil + tail) else Label("$mark${step.label}", "", "", time + pencil + tail)
+        // Too narrow for all of it: the duration goes, then the time, then the status. What tells the reply apart goes last:
+        // its query (cut in the middle only when nothing shorter is left), else its time (whole or absent).
+        val ladder = buildList {
+            val st = status ?: return@buildList
+            if (differs) {
+                add(Label("$st · ", "", q!!, time + pencil + tail))
+                if (time.isNotEmpty()) add(Label("$st · ", "", q, pencil + tail))
+                add(Label(mark, "", q, pencil + tail))
+            } else {
+                if (time.isNotEmpty()) {
+                    add(Label(st + time, "", "", pencil + tail))
+                    add(Label(time.removePrefix(" · "), "", "", pencil + tail))
+                }
+                add(Label(st, "", "", pencil + tail))
             }
-            if (differs) add(Label(head(false) + " · ", "", q!!, pencil + tail))
-            add(Label(head(false), "", "", pencil + tail))
         }
-        return label.copy(fallbacks = alone)
+        return whole.copy(fallbacks = ladder)
     }
 
     /** The lines of a network step's hover: the full URL, status, time, size, what the script did; none for another step. */
