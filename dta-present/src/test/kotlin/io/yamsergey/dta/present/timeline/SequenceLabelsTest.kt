@@ -199,11 +199,60 @@ class SequenceLabelsTest {
         assertEquals("200 · q=same · 22:13:21.234", noMs.text, "ms first")
         val tight = labels.label(c).fit(chars("200 · q=oth…er · ") , chars)
         assertTrue(tight.text.startsWith("200 · q=") && tight.text.contains("…") && tight.text.endsWith("r"), tight.text)
+        val full = chars("200 · q=same · 22:13:21.234")
         for (room in 150..chars(l.text) step 7) {
             val fa = labels.label(a).fit(room, chars).text
             val fb = labels.label(b).fit(room, chars).text
-            if (room >= chars("200 · q=s…e · 22:13:21.234")) assertTrue(fa != fb, "room $room: $fa / $fb")
-            assertTrue(fa.endsWith("22:13:21.234") || room < chars("200 · q=s…e · 22:13:21.234"), "the time stays: $fa")
+            if (room >= full) assertTrue(fa != fb && fa.endsWith("22:13:21.234"), "room $room: $fa / $fb")
+            else assertTrue("22:13:21" !in fa, "the time goes whole before the query is cut: $fa")
+        }
+    }
+
+    private fun echoes(): List<SequenceStep> = listOf(
+        step("200 · 52 ms", back = true, path = "/echo", query = "q=os", status = 200, ms = 52, at = 1_700_000_001_234, id = "a"),
+        step("200 · 40 ms", back = true, path = "/echo", query = "q=os", status = 200, ms = 40, at = 1_700_000_005_678, id = "b"),
+        step("200 · 9 ms", back = true, path = "/echo", query = "q=o", status = 200, ms = 9, at = 1_700_000_009_000, id = "c"),
+    )
+
+    @Test
+    fun `a response that does not fit drops duration, time, status, and the query goes last cut in the middle`() {
+        val labels = SequenceLabels(echoes(), utc)
+        val a = labels.label(echoes()[0])
+        val t = "22:13:21.234"
+        assertEquals("200 · 52 ms · q=os · $t", a.text)
+        assertEquals("200 · q=os · $t", a.fit(chars("200 · q=os · $t"), chars).text, "duration first")
+        assertEquals("200 · q=os · $t", a.fit(chars("200 · q=os · $t") + 3, chars).text)
+        assertEquals("200 · q=os", a.fit(chars("200 · q=os · $t") - 1, chars).text, "then the time")
+        assertEquals("q=os", a.fit(chars("200 · q=os") - 1, chars).text, "then the status")
+        assertEquals("q=…", a.fit(chars("q=os") - 1, chars).text, "the query is cut last")
+        // the other query stays told apart at the 420 px room
+        val c = labels.label(echoes()[2])
+        assertEquals("200 · q=o", c.fit(chars("200 · q=o · $t") - 1, chars).text)
+        assertTrue(chars(a.fit(0, chars).text) <= 0)
+    }
+
+    @Test
+    fun `the pencil stays after a shortened reply label`() {
+        val steps = echoes().map { if (it.entryId == "a") it.copy(script = "delayed") else it }
+        val a = SequenceLabels(steps, utc).label(steps[0])
+        assertEquals("200 · q=os ✎", a.fit(chars("200 · q=os ✎"), chars).text)
+        assertEquals("q=os ✎", a.fit(chars("200 · q=os ✎") - 1, chars).text)
+        assertEquals("q=… ✎", a.fit(chars("q=os ✎") - 1, chars).text)
+    }
+
+    @Test
+    fun `a reply with no query keeps its time as the distinguisher, the status goes before it`() {
+        val a = step("200 · 6 ms", back = true, path = "/echo", status = 200, ms = 6, at = 1_700_000_001_234, id = "a")
+        val b = step("200 · 11 ms", back = true, path = "/echo", status = 200, ms = 11, at = 1_700_000_005_678, id = "b")
+        val l = SequenceLabels(listOf(a, b), utc).label(a)
+        val t = "22:13:21.234"
+        assertEquals("200 · 6 ms · $t", l.text)
+        assertEquals("200 · $t", l.fit(chars("200 · $t"), chars).text, "duration first")
+        assertEquals(t, l.fit(chars("200 · $t") - 1, chars).text, "then the status; the time is last")
+        for (room in 0..chars(l.text) step 7) {
+            val f = l.fit(room, chars).text
+            assertTrue(t in f || ":" !in f, "room $room: '$f' holds a cut time")
+            assertTrue(chars(f) <= room, "room $room: $f")
         }
     }
 
