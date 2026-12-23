@@ -820,12 +820,15 @@ class NetworkController(private val context: ContextController, private val scop
         findStream?.let { findStream = null; it.stop() }
         val previous = mutable.value
         val sameApp = previous.device == target.device && previous.app == target.app
+        // D-326: "the run before" and its asks belong to the app they were noted for; another app starts none.
+        if (!sameApp) { restartFrom = null; restartAsks.set(0) }
         mutable.update {
             it.copy(
                 device = target.device, app = target.app, watching = false, error = null,
                 list = if (sameApp) it.list else LiveList(), statements = if (sameApp) it.statements else emptyList(),
                 saved = if (sameApp) it.saved else SavedFilters(), savedApplied = if (sameApp) it.savedApplied else null,
                 script = if (sameApp) it.script else null,
+                restart = if (sameApp) it.restart else null,
             )
         }
         val client = target.client ?: run {
