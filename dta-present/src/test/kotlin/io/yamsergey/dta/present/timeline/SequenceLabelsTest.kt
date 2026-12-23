@@ -198,7 +198,7 @@ class SequenceLabelsTest {
         val noMs = l.fit(chars("200 · q=same · 22:13:21.234"), chars)
         assertEquals("200 · q=same · 22:13:21.234", noMs.text, "ms first")
         val tight = labels.label(c).fit(chars("200 · q=oth…er · ") , chars)
-        assertTrue(tight.text.startsWith("200 · q=") && tight.text.contains("…") && tight.text.endsWith("r"), tight.text)
+        assertTrue(tight.text.startsWith("q=") && tight.text.contains("…") && tight.text.endsWith("r") && chars(tight.text) <= chars("200 · q=oth…er · "), "the status went before the query was cut: ${tight.text}")
         val full = chars("200 · q=same · 22:13:21.234")
         for (room in 150..chars(l.text) step 7) {
             val fa = labels.label(a).fit(room, chars).text
@@ -227,7 +227,8 @@ class SequenceLabelsTest {
         assertEquals("q=…", a.fit(chars("q=os") - 1, chars).text, "the query is cut last")
         // the other query stays told apart at the 420 px room
         val c = labels.label(echoes()[2])
-        assertEquals("200 · q=o", c.fit(chars("200 · q=o · $t") - 1, chars).text)
+        assertEquals("200 · q=o", c.fit(chars("200 · q=o"), chars).text)
+        assertEquals("q=o", c.fit(chars("200 · q=o") - 1, chars).text)
         assertTrue(chars(a.fit(0, chars).text) <= 0)
     }
 
