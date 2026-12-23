@@ -32,7 +32,7 @@ class EmptyStatePausedTest : BasePlatformTestCase() {
             e.hint = "Network history stays readable meanwhile."
             lay(e, w)
             for (c in e.components) assertTrue("$w: ${c.bounds}", c.x >= 0 && c.x + c.width <= w && c.preferredSize.width <= w)
-            val icon = e.components.first { (it.name == "mascot" || (it as? JLabel)?.icon != null) }
+            val icon = e.components.first { it.name == "mascot" }
             val text = e.components.first { it is JLabel && it.text.contains("paused") }
             assertTrue("$w: mascot above text", icon.y + icon.height <= text.y)
         }
@@ -60,7 +60,7 @@ class EmptyStatePausedTest : BasePlatformTestCase() {
             e.hint = "Network history stays readable meanwhile."
             e.setSize(440, h)
             e.dispatchEvent(java.awt.event.ComponentEvent(e, java.awt.event.ComponentEvent.COMPONENT_RESIZED))
-            val label = e.components.first { (it.name == "mascot" || (it as? JLabel)?.icon != null) }
+            val label = e.components.first { it.name == "mascot" }
             assertTrue("$h: shown", e.mascotShown)
             assertTrue("$h: label ${label.bounds} holds the icon ${e.mascotIcon!!.iconWidth}x${e.mascotIcon!!.iconHeight}", label.height >= e.mascotIcon!!.iconHeight && label.width >= e.mascotIcon!!.iconWidth && label.y >= 0)
         }
@@ -105,7 +105,7 @@ class EmptyStatePausedTest : BasePlatformTestCase() {
         e.hint = "Network history stays readable meanwhile."
         assertTrue("the hint asks for a layout", e.layoutRequests > asked)
         e.doLayout()
-        val label = e.components.first { (it.name == "mascot" || (it as? JLabel)?.icon != null) }
+        val label = e.components.first { it.name == "mascot" }
         assertTrue("the mascot's label ${label.bounds} holds its icon ${e.mascotIcon!!.iconHeight}", label.height >= e.mascotIcon!!.iconHeight)
     }
 
@@ -117,7 +117,7 @@ class EmptyStatePausedTest : BasePlatformTestCase() {
         e.dispatchEvent(java.awt.event.ComponentEvent(e, java.awt.event.ComponentEvent.COMPONENT_RESIZED))
         e.doLayout()
         val icon = e.mascotIcon!!
-        val view = e.components.first { (it.name == "mascot" || (it as? JLabel)?.icon != null) }
+        val view = e.components.first { it.name == "mascot" }
         assertTrue("the mascot ${view.bounds} lies in the pane", java.awt.Rectangle(0, 0, 420, 600).contains(view.bounds))
         assertTrue("the mascot ${view.bounds} has the icon's full size ${icon.iconWidth}x${icon.iconHeight}", view.width >= icon.iconWidth && view.height >= icon.iconHeight)
         val image = java.awt.image.BufferedImage(420, 600, java.awt.image.BufferedImage.TYPE_INT_ARGB)
@@ -134,7 +134,7 @@ class EmptyStatePausedTest : BasePlatformTestCase() {
         e.setSize(40, 600)
         e.dispatchEvent(java.awt.event.ComponentEvent(e, java.awt.event.ComponentEvent.COMPONENT_RESIZED))
         e.doLayout()
-        val view = e.components.first { (it.name == "mascot" || (it as? JLabel)?.icon != null) }
+        val view = e.components.first { it.name == "mascot" }
         assertTrue("the mascot ${view.bounds} lies in a 40 px pane", java.awt.Rectangle(0, 0, 40, 600).contains(view.bounds))
     }
 }
