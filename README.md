@@ -44,7 +44,7 @@ dta network watch                            # follow it live
 
 ```kotlin
 dependencies {
-    debugImplementation("io.github.yamsergey:dta-sidekick:1.0.0")
+    debugImplementation("io.github.yamsergey:dta-sidekick:1.0.1")
 }
 ```
 
@@ -69,7 +69,7 @@ Answers to agents are bounded and say what they left out and how to get it.
 1.0 is a rewrite. Nothing of 0.9 works with it:
 
 - update the plugin, the CLI and the sidekick together;
-- if your project declares `dta-sidekick`, change it to `1.0.0`;
+- if your project declares `dta-sidekick`, change it to `1.0.1`;
 - copy your agent's configuration again from the Agents tab, or reinstall the Claude Code plugin;
 - network history kept by 0.9 is not read.
 
