@@ -95,6 +95,15 @@ class HostIndexStoppedTest {
         assertFailsWith<io.yamsergey.dta.daemon.adb.AppPausedException> { host.entry("r2:99") }
     }
 
+    /** 071 "The app is not running": an entry read of a stopped app answers from the copy, live run and archive. */
+    @Test
+    fun `an entry with the app stopped answers from the copy, live run and archive`() = runBlocking<Unit> {
+        val (_, host) = stopped()
+        assertEquals("r2:1", host.entry("r2:1").entry.id)
+        assertEquals("r1:1", host.entry("r1:1").entry.id)
+        assertFailsWith<AppNotRunningException> { host.entry("r2:99") }
+    }
+
     /** 079 D3: an app paused before this computer ever read it has no copy: an empty list that says what was searched, no error. */
     @Test
     fun `an app paused before it was ever read answers an empty list and an empty search, not an error`() = runBlocking<Unit> {
