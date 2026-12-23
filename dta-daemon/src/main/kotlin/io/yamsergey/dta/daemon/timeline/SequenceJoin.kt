@@ -19,6 +19,9 @@ object SequenceJoin {
     /** [page] with its steps joined; [masked]: what the redactor masked, for the page's redaction note. */
     class Joined(val page: SequencePage, val masked: List<MaskedLocation>)
 
+    /** The one sentence of the note (048, from 079); [reason] is the read's error, or `no longer kept` for entries the copy does not hold. */
+    private fun note(reason: String) = "requests show without their queries, status and script: their Network entries could not be read ($reason)"
+
     /** The network steps of [page] (events with an entry), by entry id. */
     fun ids(page: SequencePage): Set<String> = page.steps.filter { it.eventId != null && it.entryId != null }.mapTo(LinkedHashSet()) { it.entryId!! }
 
@@ -26,7 +29,7 @@ object SequenceJoin {
         val ids = ids(page)
         if (ids.isEmpty()) return Joined(page, emptyList())
         val found = try { read(ids) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
-            return Joined(page.copy(queriesNote = "requests show without their queries, status and script: their Network entries could not be read (${e.message ?: e.javaClass.simpleName})"), emptyList())
+            return Joined(page.copy(queriesNote = note(e.message ?: e.javaClass.simpleName)), emptyList())
         }
         val masked = ArrayList<MaskedLocation>()
         val entries = HashMap<String, HttpEntry>()
@@ -38,9 +41,9 @@ object SequenceJoin {
             val entry = step.takeIf { it.eventId != null }?.entryId?.let(entries::get) ?: return@map step
             piece(step, entry)
         }
-        // Not silent (constitution III): a request whose entry the copy no longer holds reads without its query, and the page says how many.
+        // Not silent (constitution III): a request whose entry the copy no longer holds reads without its query, and the page says so.
         val missing = ids.count { it !in entries }
-        val note = if (missing == 0) null else "$missing of ${ids.size} requests show without their queries, status and script: their Network entries are no longer kept"
+        val note = if (missing == 0) null else note("no longer kept")
         return Joined(page.copy(steps = steps, queriesNote = note), masked)
     }
 

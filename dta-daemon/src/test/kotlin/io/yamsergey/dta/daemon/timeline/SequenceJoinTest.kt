@@ -154,7 +154,7 @@ class SequenceJoinTest {
     @Test
     fun `steps whose entry is no longer kept are counted in the note, none missing means no note`() {
         val joined = join().page
-        assertEquals("1 of 7 requests show without their queries, status and script: their Network entries are no longer kept", joined.queriesNote)
+        assertEquals("requests show without their queries, status and script: their Network entries could not be read (no longer kept)", joined.queriesNote)
         val all = runBlocking { SequenceJoin.join(page(), false) { ids -> ids.mapNotNull { entries[it] ?: entry(it, 7_000, "https://api.example.test/gone") }.associateBy { it.id } } }
         assertNull(all.page.queriesNote)
     }
