@@ -813,7 +813,17 @@ class HostIndex(
             if (epoch?.let { store.entry(it.id, id) } != null) return liveView(epoch?.id, context ?: emptyContext()).entry(id) to null
         }
         val (archivedEpoch, _) = store.findArchived(device.key, packageName, id) ?: run {
-            if (app == null) connection() // the app is gone and the archive has nothing: say why the app cannot answer
+            // 079 FR-008: a paused app answers an entry from the copy as a list does (its live run is the copy's current one).
+            if (app == null) {
+                val paused = runCatching { connection() }.exceptionOrNull() as? io.yamsergey.dta.daemon.adb.AppPausedException
+                if (paused != null) {
+                    val live = epoch ?: store.liveEpoch(device.key, packageName) ?: throw paused
+                    if (store.entry(live.id, id) == null) throw paused
+                    val ctx = context ?: store.runs(live.id).firstOrNull()?.let { emptyContext().copy(runId = it.runId) } ?: throw paused
+                    return liveView(live.id, ctx).entry(id) to null
+                }
+                connection() // the app is gone and the archive has nothing: say why the app cannot answer
+            }
             // D-009: subscribed, a record the app wrote may still be on its way in a batch; the app answers for it.
             if (app != null && feedSub != null) return null to app
             return liveView(epoch?.id, context ?: emptyContext()).entry(id) to null
