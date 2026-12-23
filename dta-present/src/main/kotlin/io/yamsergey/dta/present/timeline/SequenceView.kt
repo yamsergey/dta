@@ -70,6 +70,7 @@ object SequenceText {
         page.steps.size.takeIf { it < page.matched }?.let { "the newest $it here" },
         page.beforeStart.takeIf { it > 0 }?.let { "$it before the start left out" },
         page.hits.takeIf { it > 0 }?.let { "$it hits" },
+        page.queriesNote,
         page.socketsNote,
         page.flowsNote,
     ).joinToString(" · ")
