@@ -399,7 +399,7 @@ class DataTableWidthsTest : BasePlatformTestCase() {
         p.runSql("SELECT COUNT(*) AS n, 'three rows' AS label FROM saved_places")
         until("the result is shown") { headers(p.table) == listOf("n", "label") }
         assertFalse("the old error stays: '${p.statusLine}'", p.statusLine.contains("SQLITE_ERROR"))
-        assertEquals("the SQL box shows its start, not a scrolled line", 0, p.sqlCaret)
+        assertEquals("a console result has no line of its own: nothing is said", "", p.statusLine)
         // A failed query and then the table's own page: the table's line again, not the error.
         p.runSql("SELECT * FROM NOPE")
         until("the error again") { p.statusLine.contains("SQLITE_ERROR") }

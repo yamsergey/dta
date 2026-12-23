@@ -504,7 +504,8 @@ class DataPanel(
             if (consoleQuery == null) grid?.show(page) else queryPage = page
             gridModel.fireTableStructureChanged()
             // D-328: what shows now is said, not the failure of the query before it.
-            if (consoleQuery != null) { status.text = QUERY_HINT; failed = false }
+            // A console result has no line of its own: the failure goes, nothing takes its place.
+            if (consoleQuery != null) { if (failed) status.text = ""; failed = false }
             else if (failed) { status.text = TABLE_HINT(grid); failed = false }
             gridWidths.apply("$store|${if (consoleQuery == null) gridTable else "sql"}")
             pageLabel.text = if (page.rows.isEmpty()) "No rows" else "Rows ${page.offset + 1}–${page.offset + page.rows.size}" + (page.total?.let { " of $it" } ?: "")
@@ -515,16 +516,12 @@ class DataPanel(
     }
 
     /** Tests: runs [text] as if typed in the console. */
-    internal fun runSql(text: String) { sql.text = text; sql.caretPosition = sql.document.length; runConsole() }
+    internal fun runSql(text: String) { sql.text = text; runConsole() }
 
-    /** Tests: where the SQL box's caret is (a long line scrolls the box to it). */
-    internal val sqlCaret: Int get() = sql.caretPosition
 
     private fun runConsole() {
         val store = gridStore ?: return
         val text = sql.text.trim().takeIf { it.isNotEmpty() } ?: return
-        // The box shows its start again: a long line left it scrolled with the first letter cut off (D-328).
-        sql.caretPosition = 0
         if (SqlStatements.kind(text) == SqlKind.QUERY) {
             // The table's own page stays editable; any other query is a read-only result.
             val own = grid?.let { text.equals("SELECT * FROM ${SqlStatements.identifier(it.columns.let { _ -> currentTable() ?: "" })}", ignoreCase = true) } == true
@@ -725,7 +722,6 @@ class DataPanel(
         private const val PROTO = "proto"
         private const val FOLDER = "folder"
         private const val FILE = "file"
-        private const val QUERY_HINT = "A query's result is read-only. Open a table to edit its rows."
         private val TABLE_HINT: (RowGrid?) -> String = { g -> g?.readOnlyReason?.replaceFirstChar(Char::uppercase)?.plus(".") ?: "Double-click a cell to change it (an UPDATE in the app's database)." }
         private val LOADING = DataNode(DataNodeKind.GROUP, "Loading…")
     }
