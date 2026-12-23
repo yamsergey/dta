@@ -315,12 +315,14 @@ class EntryDetailPane(
         section.headers.forEach { (name, value) -> field(name, value, mono = true) }
     }
 
-    private var initiatorState = InitiatorState()
-    private var initiatorStateFor: String? = null
+    /** What the person opened in each entry's Initiator, kept for the entries they come back to (the last [INITIATOR_STATES]). */
+    private val initiatorStates = object : LinkedHashMap<String, InitiatorState>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, InitiatorState>) = size > INITIATOR_STATES
+    }
 
     private fun initiatorPage(detail: EntryDetail): Page {
-        if (shown != initiatorStateFor) { initiatorState = InitiatorState(); initiatorStateFor = shown }
-        return InitiatorPage(detail.initiator!!, navigator, initiatorState)
+        val state = initiatorStates.getOrPut(shown ?: "") { InitiatorState() }
+        return InitiatorPage(detail.initiator!!, navigator, state)
     }
 
     /**
@@ -414,6 +416,7 @@ class EntryDetailPane(
     private companion object {
         const val SELECT = "Select an entry to see its headers, bodies and initiator."
         const val FOLLOW_MS = 700L
+        const val INITIATOR_STATES = 64
         private val MASCOT by lazy { com.intellij.openapi.util.IconLoader.getIcon("/icons/mascot.svg", EntryDetailPane::class.java.classLoader) }
     }
 }
