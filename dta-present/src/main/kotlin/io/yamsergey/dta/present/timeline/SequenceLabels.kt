@@ -104,15 +104,17 @@ class SequenceLabels(private val steps: List<SequenceStep>, private val zone: Zo
         val mark = if (step.linked) "⤷ " else ""
         val status = if (step.status != null && step.durationMs != null) "$mark${step.status}" else null
         val whole = if (differs) Label("$mark${step.label} · ", "", q!!, time + pencil + tail) else Label("$mark${step.label}", "", "", time + pencil + tail)
-        // Too narrow for all of it: the duration goes, then the time, then the status. What tells the reply apart goes last:
-        // its query (cut in the middle only when nothing shorter is left), else its time (whole or absent).
+        // Too narrow for all of it: the duration goes first. What tells the reply apart stays last: its query when no other
+        // request to the path has the same one (then the status and the time go first, the query is cut in the middle only
+        // when nothing shorter is left), else its time, whole or absent (then the query goes before the status).
         val ladder = buildList {
             val st = status ?: return@buildList
-            if (differs) {
+            if (differs && !same) {
                 add(Label("$st · ", "", q!!, time + pencil + tail))
                 if (time.isNotEmpty()) add(Label("$st · ", "", q, pencil + tail))
                 add(Label(mark, "", q, pencil + tail))
             } else {
+                if (differs) add(Label("$st · ", "", q!!, time + pencil + tail))
                 if (time.isNotEmpty()) {
                     add(Label(st + time, "", "", pencil + tail))
                     add(Label(time.removePrefix(" · "), "", "", pencil + tail))
