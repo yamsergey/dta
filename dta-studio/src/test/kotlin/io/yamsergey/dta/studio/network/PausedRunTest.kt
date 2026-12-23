@@ -41,6 +41,26 @@ class PausedRunTest {
         return s
     }
 
+    /**
+     * D-325: the daemon's live feed of the app's old link does not follow the app across a pause. After the thaw the tab asks the daemon
+     * again (the same run: the rows stay, no restart banner) and shows what it lists now, also when no live event came.
+     */
+    @Test
+    fun `after the thaw the list follows the daemon even when no live event came`() = runBlocking<Unit> {
+        session.start()
+        await { it.list.rows.size == 3 }
+        withTimeout(5_000) { context.watching.first { it } }
+        daemon.ops.appEventFlow.emit(AppConnectionEvent("emulator-5554", "com.example.shop", "paused"))
+        delay(300)
+        // While paused or just after the thaw the app took two more requests; the feed told the tab nothing.
+        daemon.ops.listed = { daemon.ops.entries + http(4) + http(5) }
+        daemon.ops.listScope = daemon.ops.listScope!!.copy(entries = 5, run = daemon.ops.listScope!!.run!!.copy(entries = 5))
+        daemon.ops.appEventFlow.emit(AppConnectionEvent("emulator-5554", "com.example.shop", "resumed"))
+        val followed = await { it.list.rows.size == 5 }
+        assertNull(followed.restart, "the same run: no restart banner")
+        assertEquals(5L, followed.scope!!.run!!.entries)
+    }
+
     private fun http(n: Int) = HttpEntry("r1-1:$n", "r1-1", 1_700_000_000_000 + n * 1000L, "okhttp3", method = "GET", url = "https://api.example.com/v1/n/$n", state = HttpState.COMPLETE, status = 200)
 
     @Test
@@ -58,7 +78,7 @@ class PausedRunTest {
         val after = await { it.list.rows.size == 3 }
         assertEquals(before.list.rows.map { it.id }, after.list.rows.map { it.id }, "the rows before the pause stay")
         assertNull(after.restart, "no 'the app restarted' banner")
-        assertEquals(asked, daemon.ops.queries.size, "no new query: the list was not started over")
+        assertTrue(daemon.ops.queries.size > asked, "the list is asked again after the thaw (D-325: the daemon's feed of the paused link is gone), without starting over")
         // The feed resumes from where it was: a new entry arrives live.
         daemon.ops.events.emit(NetworkEntryEvent(http(4), EntryChange.CREATED))
         val grown = await { it.list.rows.size == 4 }
