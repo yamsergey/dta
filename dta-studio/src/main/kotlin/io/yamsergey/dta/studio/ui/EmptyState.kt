@@ -75,7 +75,7 @@ class EmptyState(text: String = "", mascot: Boolean = false) : JPanel(GridBagLay
         // The mascot goes when the pane has no room for it and the text: nothing is clipped (079).
         val fits = height <= 0 || height >= size + JBUI.scale(12) + label.preferredSize.height + (if (hint.isNotEmpty()) JBUI.scale(6) + hintLabel.preferredSize.height else 0)
         mascotLabel.isVisible = mascot && fits
-        mascotLabel.icon = if (mascot && fits) IconUtil.toSize(MASCOT, size, size) else null
+        mascotLabel.icon = if (mascot && fits) scaledTo(MASCOT, size) else null
         // The panels set the mascot, text and hint of a pane that is laid out already: ask for a new layout, or the labels keep their old
         // bounds and clip the mascot (D-329).
         layoutRequests++
@@ -99,7 +99,7 @@ class EmptyState(text: String = "", mascot: Boolean = false) : JPanel(GridBagLay
             } else {
                 // Bounds smaller than the image (a layout that is behind): scale to fit, never cut.
                 val side = minOf(width, height).coerceAtLeast(1)
-                val scaled = IconUtil.toSize(i, side, side)
+                val scaled = scaledTo(i, side)
                 scaled.paintIcon(this, g, (width - side) / 2, (height - side) / 2)
             }
         }
@@ -108,6 +108,9 @@ class EmptyState(text: String = "", mascot: Boolean = false) : JPanel(GridBagLay
     private fun escape(s: String) = s.replace("&", "&amp;").replace("<", "&lt;")
 
     private companion object {
+        /** The icon scaled to [side] px as a whole: IconUtil.toSize crops an SVG whose view box differs from its size. */
+        fun scaledTo(icon: Icon, side: Int): Icon = IconUtil.scale(icon, null, side.toFloat() / icon.iconWidth)
+
         val MASCOT: Icon by lazy { IconLoader.getIcon("/icons/mascot.svg", EmptyState::class.java.classLoader) }
     }
 }

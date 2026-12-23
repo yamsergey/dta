@@ -24,10 +24,17 @@ class NavModeTest : TestCase() {
 
     fun `test a paused app says paused and what comes back, with the line about network history`() {
         val paused = io.yamsergey.dta.present.context.ContextState(connection = io.yamsergey.dta.present.context.Connection.PAUSED, app = "com.example.shop")
-        assertEquals("The app is paused by Android in the background. Its objects come back when you open the app.", Unavailable.reason(paused, "running app to read", comes = "objects"))
+        assertEquals("The app is paused by Android in the background. Its objects come back when you open the app.", Unavailable.reason(paused, Unavailable.OBJECTS, comes = "objects"))
         assertEquals("The app is paused by Android in the background. Its data come back when you open the app.", Unavailable.reason(paused, "stores to read", comes = "data"))
         assertEquals("Network history stays readable meanwhile.", Unavailable.hint(paused))
         assertNull(Unavailable.hint(paused.copy(connection = io.yamsergey.dta.present.context.Connection.CONNECTED)))
         assertNull(Unavailable.reason(paused.copy(connection = io.yamsergey.dta.present.context.Connection.CONNECTED), "stores to read", comes = "data"))
+    }
+
+    /** 2026-12-24: the Runtime sentence says "No objects to read: ..."; Data keeps "No stores to read: ...". */
+    fun `test the runtime sentence names the objects, the data sentence the stores`() {
+        val none = io.yamsergey.dta.present.context.ContextState(device = "d", app = "a", connection = io.yamsergey.dta.present.context.Connection.NO_DTA)
+        assertEquals("No objects to read: this app has no DTA.", Unavailable.reason(none, Unavailable.OBJECTS))
+        assertEquals("No stores to read: this app has no DTA.", Unavailable.reason(none, Unavailable.STORES))
     }
 }

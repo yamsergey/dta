@@ -321,8 +321,8 @@ class RuntimePanelRenderTest : BasePlatformTestCase() {
 
     fun `test no DTA is one empty state in place of the tab`() {
         val p = panel()
-        p.showUnavailable("No running app to read: this app has no DTA.")
-        assertEquals("No running app to read: this app has no DTA.", p.unavailableState.text)
+        p.showUnavailable("No objects to read: this app has no DTA.")
+        assertEquals("No objects to read: this app has no DTA.", p.unavailableState.text)
         assertFalse(p.bodyShown)
         p.showUnavailable(null)
         assertTrue(p.bodyShown)
@@ -332,12 +332,12 @@ class RuntimePanelRenderTest : BasePlatformTestCase() {
     fun `test a paused app is one empty state with the mascot and the network line`() {
         val p = panel()
         val paused = io.yamsergey.dta.present.context.ContextState(connection = io.yamsergey.dta.present.context.Connection.PAUSED, app = "com.example.shop")
-        p.showUnavailable(io.yamsergey.dta.studio.ui.Unavailable.reason(paused, "running app to read", comes = "objects"), io.yamsergey.dta.studio.ui.Unavailable.hint(paused))
+        p.showUnavailable(io.yamsergey.dta.studio.ui.Unavailable.reason(paused, io.yamsergey.dta.studio.ui.Unavailable.OBJECTS, comes = "objects"), io.yamsergey.dta.studio.ui.Unavailable.hint(paused))
         assertEquals("The app is paused by Android in the background. Its objects come back when you open the app.", p.unavailableState.text)
         assertEquals("Network history stays readable meanwhile.", p.unavailableState.hint)
         assertTrue(p.unavailableState.mascotShown)
         assertFalse(p.bodyShown)
-        p.showUnavailable("No running app to read: this app has no DTA.", null)
+        p.showUnavailable("No objects to read: this app has no DTA.", null)
         assertFalse("no mascot for no DTA", p.unavailableState.mascotShown)
         p.showUnavailable(null)
         assertTrue(p.bodyShown)
@@ -403,7 +403,7 @@ class RuntimePanelRenderTest : BasePlatformTestCase() {
         val p = panel()
         size(p, 900, 640)
         p.load()
-        p.showUnavailable("No running app to read: this app has no DTA.")
+        p.showUnavailable("No objects to read: this app has no DTA.")
         assertFalse(p.bodyShown)
         val before = calls.size
         p.showUnavailable(null)
