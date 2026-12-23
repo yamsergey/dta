@@ -88,4 +88,23 @@ class PausedRunTest {
         daemon.ops.appEventFlow.emit(AppConnectionEvent("emulator-5554", "com.example.shop", "connected"))
         withTimeout(5_000) { while (daemon.ops.queries.size == asked) delay(20) }
     }
+
+    /**
+     * D-326: the restart banner belongs to the app whose run restarted. After a link came back (lost then connected, or a thaw) the tab keeps
+     * "the run before" for a few asks; choosing another app must not carry it over and name the other app's run as the restart.
+     */
+    @Test
+    fun `an app switch does not carry the first app's restart banner to the second`() = runBlocking<Unit> {
+        daemon.ops.appInfos = listOf(io.yamsergey.dta.protocol.ops.AppInfo("com.example.shop", true), io.yamsergey.dta.protocol.ops.AppInfo("com.example.plain", false))
+        session.start()
+        await { it.list.rows.size == 3 }
+        withTimeout(5_000) { context.watching.first { it } }
+        for (state in listOf("lost", "connected")) daemon.ops.appEventFlow.emit(AppConnectionEvent("emulator-5554", "com.example.shop", state))
+        delay(300)
+        // The second app's own run, not the one before the first app's link came back.
+        daemon.ops.listScope = io.yamsergey.dta.protocol.network.HistoryScope(false, 3, io.yamsergey.dta.protocol.network.ScopeRun("r9-9", 3, startedMs = 1_700_000_900_000))
+        context.chooseApp("com.example.plain")
+        val switched = await { it.app == "com.example.plain" && it.scope?.run?.runId == "r9-9" }
+        assertNull(switched.restart, "no restart banner of the other app: ${switched.restart}")
+    }
 }
