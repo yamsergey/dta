@@ -67,7 +67,7 @@ class ScriptPanel(
         clear.addActionListener { run("network.script.clear") { refresh() } }
         val refresh = JButton("Refresh").apply { addActionListener { refresh() } }
         // The four buttons need about 508 px: the row wraps when the tab is narrower (079).
-        val actions = JPanel(com.intellij.util.ui.WrapLayout(FlowLayout.LEFT, JBUI.scale(6), JBUI.scale(4))).apply { listOf(fromFile, fromEditor, clear, refresh).forEach(::add) }
+        val actions = WrappedRow(JBUI.scale(6), JBUI.scale(4)).apply { listOf(fromFile, fromEditor, clear, refresh).forEach(::add) }
         val top = JPanel(BorderLayout()).apply {
             border = JBUI.Borders.empty(4, 12, 2, 12)
             add(actions, BorderLayout.NORTH)
@@ -117,6 +117,32 @@ class ScriptPanel(
                 withContext(Dispatchers.Main) { refresh() }
             }
         }
+    }
+
+    /**
+     * The button row. Its height comes from the width the scrolled column gives it now, not from the width it had at the last layout:
+     * the column asks for it before it lays the row out, so a wrap that came with a resize would cover the lines under it (079).
+     */
+    private class WrappedRow(private val hgap: Int, private val vgap: Int) : JPanel(com.intellij.util.ui.WrapLayout(FlowLayout.LEFT, hgap, vgap)) {
+        override fun getPreferredSize(): java.awt.Dimension {
+            val column = javax.swing.SwingUtilities.getAncestorOfClass(Column::class.java, this)
+            // The row sits in the top box (12 px each side): the room is the column's width less those.
+            val room = (column?.width ?: 0) - JBUI.scale(24)
+            val kids = components.filter { it.isVisible }
+            if (room <= 0 || kids.isEmpty()) return super.getPreferredSize()
+            // As FlowLayout lays it out: a gap before each button and at the ends, a vertical gap above, between and below the rows.
+            val inner = room - insets.left - insets.right - hgap
+            var x = 0; var rowH = 0; var height = vgap
+            for (k in kids) {
+                val d = k.preferredSize
+                if (x > 0 && x + d.width > inner) { height += rowH + vgap; x = 0; rowH = 0 }
+                x += d.width + hgap; rowH = maxOf(rowH, d.height)
+            }
+            height += rowH + vgap
+            return java.awt.Dimension(room, height + insets.top + insets.bottom)
+        }
+
+        override fun getMinimumSize() = java.awt.Dimension(0, preferredSize.height)
     }
 
     /** The scrolled column follows the viewport's width, so wide rows are cut by their cells, not scrolled. */
