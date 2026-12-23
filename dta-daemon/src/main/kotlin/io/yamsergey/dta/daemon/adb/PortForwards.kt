@@ -2,6 +2,7 @@ package io.yamsergey.dta.daemon.adb
 
 import io.yamsergey.dta.daemon.discovery.ConnectionKey
 import io.yamsergey.dta.daemon.discovery.DeviceScan
+import io.yamsergey.dta.daemon.discovery.PackageUids
 
 open class AppNotRunningException(message: String) : Exception(message)
 
@@ -26,8 +27,10 @@ class PortForwards(
     private val runAdb: (List<String>) -> AdbExec.Result,
     private val clock: () -> Long,
     private val sleep: (Long) -> Unit,
+    private val uids: PackageUids = PackageUids(runAdb),
 ) {
     constructor(runAdb: (List<String>) -> AdbExec.Result) : this(runAdb, System::currentTimeMillis, Thread::sleep)
+    constructor(runAdb: (List<String>) -> AdbExec.Result, uids: PackageUids) : this(runAdb, System::currentTimeMillis, Thread::sleep, uids)
 
     /** Pre-flights the socket, then forwards tcp:0 and returns the allocated port. */
     fun forward(key: ConnectionKey): Int {
@@ -39,7 +42,7 @@ class PortForwards(
             }
             val seen = DeviceScan.of(scan.stdout)
             // Android froze the cached app: its socket stays and nothing answers, so a dial only times out.
-            if ("@$socketName" in seen.unix && key.packageName in seen.frozen) {
+            if ("@$socketName" in seen.unix && key.packageName in uids.frozenPackages(key.serial, seen, listOf(key.packageName))) {
                 throw AppPausedException(key.packageName)
             }
             return "@$socketName" in seen.unix

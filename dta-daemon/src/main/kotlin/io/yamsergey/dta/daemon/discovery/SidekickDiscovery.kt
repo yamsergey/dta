@@ -25,7 +25,10 @@ data class ConnectionKey(val serial: String, val packageName: String)
  */
 class SidekickDiscovery(
     private val runAdb: (List<String>) -> AdbExec.Result,
+    private val uids: PackageUids,
 ) {
+    constructor(runAdb: (List<String>) -> AdbExec.Result) : this(runAdb, PackageUids(runAdb))
+
     /** The socket's inode (the field before its path, D-074) and the package. */
     private val socketPattern = Regex("""(?:(\d+)\s+)?@dta_sidekick_([A-Za-z0-9._]+)""")
 
@@ -67,17 +70,18 @@ class SidekickDiscovery(
     }
 
     /**
-     * The socket table, then [FROZEN_MARK], then the processes Android froze (cgroup freezer: cached apps in the
-     * background), one `pid cmdline` per line. Listing the frozen ones costs no second call, and a device
-     * without the freezer's files just prints nothing after the mark.
+     * The socket table, then [FROZEN_MARK], then the cgroup files of the processes Android froze (cached apps in
+     * the background). No process is read. A device without the freezer's files prints nothing after the mark.
      */
     private fun scan(serial: String): AdbExec.Result = runAdb(listOf("-s", serial, "shell", DeviceScan.SCRIPT))
 
     /** A frozen process keeps its listening socket but answers nothing: it is listed as [SidekickInstance.paused] until it thaws. */
     private fun instancesIn(serial: String, output: String): List<SidekickInstance> {
         val scan = DeviceScan.of(output)
-        return socketPattern.findAll(scan.unix)
-            .map { SidekickInstance(serial, it.groupValues[2], it.groupValues[1].ifEmpty { null }, paused = it.groupValues[2] in scan.frozen) }
+        val sockets = socketPattern.findAll(scan.unix).toList()
+        val frozen = uids.frozenPackages(serial, scan, sockets.map { it.groupValues[2] })
+        return sockets
+            .map { SidekickInstance(serial, it.groupValues[2], it.groupValues[1].ifEmpty { null }, paused = it.groupValues[2] in frozen) }
             .distinctBy { it.packageName }
             .toList()
     }
@@ -89,30 +93,66 @@ class SidekickDiscovery(
 }
 
 /**
- * One adb shell answer: the socket table ([unix]), then [FROZEN_MARK], then the processes Android froze (cgroup
- * freezer: cached apps in the background), one `pid cmdline` per line. A device without the freezer's files
- * prints nothing after the mark, so [frozen] is empty.
+ * One adb shell answer: the socket table ([unix]), then [FROZEN_MARK], then the cgroup file of every process Android
+ * froze (cgroup freezer: cached apps in the background), `/sys/fs/cgroup/apps/uid_<uid>/pid_<pid>/cgroup.freeze`.
+ * The names carry the uid, so no process is read: reading `/proc/<pid>/cmdline` of a frozen process can hang. A
+ * device without the freezer's files prints nothing after the mark, so [frozenUids] is empty.
  */
-class DeviceScan(val unix: String, val frozen: Set<String>) {
+class DeviceScan(val unix: String, val frozenUids: Set<Int>) {
     companion object {
         const val FROZEN_MARK = "--dta-frozen--"
 
         val SCRIPT = """
             cat /proc/net/unix
             echo $FROZEN_MARK
-            for f in ${'$'}(grep -l 1 /sys/fs/cgroup/apps/uid_*/pid_*/cgroup.freeze 2>/dev/null); do
-              p=${'$'}{f%/cgroup.freeze}; p=${'$'}{p##*pid_}
-              echo "${'$'}p ${'$'}(tr '\0' ' ' </proc/${'$'}p/cmdline 2>/dev/null)"
-            done
+            grep -l 1 /sys/fs/cgroup/apps/uid_*/pid_*/cgroup.freeze 2>/dev/null
+            true
         """.trimIndent()
+
+        private val cgroupLine = Regex("""/uid_(\d+)/pid_\d+/cgroup\.freeze""")
 
         fun of(output: String): DeviceScan {
             val mark = output.indexOf(FROZEN_MARK)
             if (mark < 0) return DeviceScan(output, emptySet())
             val frozen = output.substring(mark + FROZEN_MARK.length).lineSequence()
-                .mapNotNull { it.trim().split(Regex("\\s+"), 3).getOrNull(1)?.trim('\u0000') }
+                .mapNotNull { cgroupLine.find(it)?.groupValues?.get(1)?.toIntOrNull() }
                 .toSet()
             return DeviceScan(output.substring(0, mark), frozen)
         }
+    }
+}
+
+/**
+ * Which packages are frozen, without touching an app process: the scan names frozen uids, the package manager maps
+ * packages to uids (`cmd package list packages -U`). The map is kept per device and asked again only when a socket
+ * names a package it does not have, and then at most every [REFRESH_PAUSE_MS] (an app of another user is never in it).
+ */
+class PackageUids(
+    private val runAdb: (List<String>) -> AdbExec.Result,
+    private val clock: () -> Long = System::currentTimeMillis,
+) {
+    private val maps = java.util.concurrent.ConcurrentHashMap<String, Map<String, Int>>()
+    private val asked = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+    /** The packages of [packages] whose uid [scan] says is frozen. No frozen uid, no call. */
+    fun frozenPackages(serial: String, scan: DeviceScan, packages: Collection<String>): Set<String> {
+        if (scan.frozenUids.isEmpty() || packages.isEmpty()) return emptySet()
+        var map = maps[serial].orEmpty()
+        val last = asked[serial]
+        if (packages.any { it !in map } && (last == null || clock() - last >= REFRESH_PAUSE_MS)) {
+            asked[serial] = clock()
+            val r = runCatching { runAdb(listOf("-s", serial, "shell", "cmd", "package", "list", "packages", "-U")) }.getOrNull()
+            if (r != null && r.exitCode == 0) parse(r.stdout).takeIf { it.isNotEmpty() }?.let { map = it; maps[serial] = it }
+        }
+        return packages.filter { map[it] in scan.frozenUids }.toSet()
+    }
+
+    companion object {
+        const val REFRESH_PAUSE_MS = 5_000L
+        private val line = Regex("""^package:(\S+)\s+uid:(\d+)""")
+
+        fun parse(output: String): Map<String, Int> =
+            output.lineSequence().mapNotNull { line.find(it.trim()) }
+                .associate { it.groupValues[1] to it.groupValues[2].toInt() }
     }
 }
