@@ -204,6 +204,17 @@ class ScriptPanelTest : BasePlatformTestCase() {
         }
     }
 
+    /** 2026-12-24: the "This run" tooltip wraps at about 400 px (it was one 837 px line, wider than the panel); its text stays. */
+    fun testTheCounterTooltipWrapsAtAbout400Px() {
+        val tip = ScriptPanel.counterTip()
+        val width = javax.swing.JToolTip().apply { tipText = tip }.preferredSize.width
+        assertTrue("the tooltip is $width px wide", width <= 420)
+        val text = javax.swing.text.html.HTMLEditorKit().let { kit ->
+            val doc = kit.createDefaultDocument(); kit.read(java.io.StringReader(tip), doc, 0); doc.getText(0, doc.length).trim()
+        }
+        assertEquals(io.yamsergey.dta.present.script.ScriptView.COUNTERS_TIP, text)
+    }
+
     private fun layoutAll(c: Component) { c.doLayout(); (c as? Container)?.components?.forEach(::layoutAll) }
 
     /** S2: the source viewer scrolls sideways: room for its scrollbar under the lines. */
