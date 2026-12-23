@@ -180,6 +180,30 @@ class ScriptPanelTest : BasePlatformTestCase() {
         }
     }
 
+    /** 420 px: the wrapped button row must not cover the status lines; they stay visible below the buttons, whatever the wrap. */
+    fun testTheStatusLinesStayBelowTheWrappedButtonsAt420() {
+        val p = panel(ScriptStatus(active = true, id = "ab12cd34ef56", source = "a", handlers = listOf(ScriptHandler.RESPONSE), invocations = 4, changes = 3))
+        until("status") { texts(p).any { it.startsWith("This run") || it.contains("calls") } }
+        p.setSize(900, 800)
+        repeat(4) { layoutAll(p) }
+        // As in the window: a resize lays out once, with the sizes the panels had before (the preferred heights cached at the old width).
+        for (width in listOf(420, 900, 420, 520)) {
+            p.setSize(width, 800)
+            layoutAll(p)
+            fun inP(c: Component) = javax.swing.SwingUtilities.convertRectangle(c.parent, c.bounds, p)
+            val names = listOf("Install from File…", "Install Current Editor", "Clear", "Refresh")
+            val buttons = all(p).filterIsInstance<JButton>().filter { it.text in names }.map { it.text to inP(it) }
+            val lines = all(p).filterIsInstance<JLabel>().filter { l -> l.text.orEmpty().let { it.startsWith("Script ") || it.contains("calls") } }
+            assertTrue("$width: status lines found: ${texts(p)}", lines.size >= 2)
+            val visible = java.awt.Rectangle(0, 0, width, 800)
+            for (l in lines) {
+                val r = inP(l)
+                assertTrue("$width: '${l.text}' $r is inside the visible area", visible.contains(r))
+                for ((name, b) in buttons) assertFalse("$width: '${l.text}' $r overlaps $name $b", r.intersects(b))
+            }
+        }
+    }
+
     private fun layoutAll(c: Component) { c.doLayout(); (c as? Container)?.components?.forEach(::layoutAll) }
 
     /** S2: the source viewer scrolls sideways: room for its scrollbar under the lines. */
