@@ -65,4 +65,47 @@ class EmptyStatePausedTest : BasePlatformTestCase() {
             assertTrue("$h: label ${label.bounds} holds the icon ${label.icon.iconWidth}x${label.icon.iconHeight}", label.height >= label.icon.iconHeight && label.width >= label.icon.iconWidth && label.y >= 0)
         }
     }
+
+    /** D-329: the mascot painted at the narrow size (64 px) is the whole mascot, scaled: its art reaches both the top and the bottom of its box, as at 88 px. */
+    fun `test the mascot is painted whole at 64 and 88 px`() {
+        for ((width, size) in listOf(420 to 64, 900 to 88)) {
+            val e = EmptyState("The app is paused by Android in the background. Its objects come back when you open the app.", mascot = true)
+            e.setSize(width, 600)
+            e.dispatchEvent(java.awt.event.ComponentEvent(e, java.awt.event.ComponentEvent.COMPONENT_RESIZED))
+            val icon = e.mascotIcon!!
+            val box = com.intellij.util.ui.JBUI.scale(size)
+            assertEquals("$width: the icon's own size", box, icon.iconWidth)
+            val image = java.awt.image.BufferedImage(box, box, java.awt.image.BufferedImage.TYPE_INT_ARGB)
+            val g = image.createGraphics()
+            icon.paintIcon(e, g, 0, 0)
+            g.dispose()
+            var top = -1; var bottom = -1
+            for (y in 0 until box) {
+                val any = (0 until box).any { x -> (image.getRGB(x, y) ushr 24) > 40 }
+                if (any) { if (top < 0) top = y; bottom = y }
+            }
+            assertTrue("$width: art reaches the top (first painted row $top of $box)", top in 0..box / 6)
+            assertTrue("$width: art reaches the bottom (last painted row $bottom of $box)", bottom >= box - box / 6)
+        }
+    }
+
+    /**
+     * D-329: the panels set the mascot, the text and the hint of a pane that is laid out already (the card shows at 420 px with a size
+     * it had before). A change must ask for a new layout, or the label keeps the size it had and clips the mascot at its top and bottom.
+     */
+    fun `test changing the mascot, the text or the hint of a laid out pane asks for a new layout`() {
+        val e = EmptyState()
+        e.setSize(420, 600)
+        e.dispatchEvent(java.awt.event.ComponentEvent(e, java.awt.event.ComponentEvent.COMPONENT_RESIZED))
+        var asked = e.layoutRequests
+        e.mascot = true
+        assertTrue("the mascot asks for a layout", e.layoutRequests > asked); asked = e.layoutRequests
+        e.text = "The app is paused by Android in the background. Its objects come back when you open the app."
+        assertTrue("the text asks for a layout", e.layoutRequests > asked); asked = e.layoutRequests
+        e.hint = "Network history stays readable meanwhile."
+        assertTrue("the hint asks for a layout", e.layoutRequests > asked)
+        e.doLayout()
+        val label = e.components.filterIsInstance<JLabel>().first { it.icon != null }
+        assertTrue("the mascot's label ${label.bounds} holds its icon ${label.icon.iconHeight}", label.height >= label.icon.iconHeight)
+    }
 }

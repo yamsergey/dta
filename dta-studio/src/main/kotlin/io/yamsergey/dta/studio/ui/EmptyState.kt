@@ -43,6 +43,10 @@ class EmptyState(text: String = "", mascot: Boolean = false) : JPanel(GridBagLay
             render()
         }
 
+    /** How many times a change asked for a new layout (a component without a peer cannot say it is invalid). */
+    internal var layoutRequests = 0
+        private set
+
     val mascotShown: Boolean get() = mascotLabel.isVisible
     val mascotIcon: Icon? get() = mascotLabel.icon
 
@@ -71,6 +75,10 @@ class EmptyState(text: String = "", mascot: Boolean = false) : JPanel(GridBagLay
         val fits = height <= 0 || height >= size + JBUI.scale(12) + label.preferredSize.height + (if (hint.isNotEmpty()) JBUI.scale(6) + hintLabel.preferredSize.height else 0)
         mascotLabel.isVisible = mascot && fits
         mascotLabel.icon = if (mascot && fits) IconUtil.toSize(MASCOT, size, size) else null
+        // The panels set the mascot, text and hint of a pane that is laid out already: ask for a new layout, or the labels keep their old
+        // bounds and clip the mascot (D-329).
+        layoutRequests++
+        invalidate(); revalidate(); repaint()
     }
 
     private fun escape(s: String) = s.replace("&", "&amp;").replace("<", "&lt;")
