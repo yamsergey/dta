@@ -104,6 +104,20 @@ class HostIndexStoppedTest {
         assertFailsWith<AppNotRunningException> { host.entry("r2:99") }
     }
 
+    /** An entry read on a paused app (hit and miss) leaves the list and search answered from the copy, the run not ended. */
+    @Test
+    fun `a list after entry reads on a paused app still answers from the copy and the run is not ended`() = runBlocking<Unit> {
+        val (_, host) = stopped()
+        running = true
+        paused = true
+        assertEquals("r2:1", host.entry("r2:1").entry.id)
+        assertFailsWith<io.yamsergey.dta.daemon.adb.AppPausedException> { host.entry("r2:99") }
+        val page = host.list(NetworkQuery())
+        assertEquals(listOf("r2:2", "r2:1"), page.entries.map { it.id })
+        assertEquals(null, page.scope!!.run!!.ended)
+        assertEquals(listOf("r2:1"), host.search(NetworkQuery(q = "token")).entries.map { it.id })
+    }
+
     /** 079 D3: an app paused before this computer ever read it has no copy: an empty list that says what was searched, no error. */
     @Test
     fun `an app paused before it was ever read answers an empty list and an empty search, not an error`() = runBlocking<Unit> {
