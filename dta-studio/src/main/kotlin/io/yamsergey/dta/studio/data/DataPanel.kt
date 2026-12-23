@@ -489,7 +489,8 @@ class DataPanel(
         sql.text = "SELECT * FROM ${SqlStatements.identifier(name)}"
         showCard(DataCard.TABLE, TABLE, "${storeName(store)} › $name", "")
         reloadPage()
-        status.text = grid!!.readOnlyReason?.replaceFirstChar(Char::uppercase)?.plus(".") ?: "Double-click a cell to change it (an UPDATE in the app's database)."
+        status.text = TABLE_HINT(grid)
+        failed = false
         // How DTA reaches the store is the line's tooltip: the line itself stays short at a narrow width.
         status.label.toolTipText = schemas[store]?.accessNote?.let { it.replaceFirstChar(Char::uppercase) + "." }
     }
@@ -502,6 +503,10 @@ class DataPanel(
         request("data.db.query", QueryPage.serializer(), obj("store" to store, "sql" to select, "offset" to offset, "limit" to PAGE)) { page ->
             if (consoleQuery == null) grid?.show(page) else queryPage = page
             gridModel.fireTableStructureChanged()
+            // D-328: what shows now is said, not the failure of the query before it.
+            // A console result has no line of its own: the failure goes, nothing takes its place.
+            if (consoleQuery != null) { if (failed) status.text = ""; failed = false }
+            else if (failed) { status.text = TABLE_HINT(grid); failed = false }
             gridWidths.apply("$store|${if (consoleQuery == null) gridTable else "sql"}")
             pageLabel.text = if (page.rows.isEmpty()) "No rows" else "Rows ${page.offset + 1}–${page.offset + page.rows.size}" + (page.total?.let { " of $it" } ?: "")
             pageTotal = page.total
@@ -512,6 +517,7 @@ class DataPanel(
 
     /** Tests: runs [text] as if typed in the console. */
     internal fun runSql(text: String) { sql.text = text; runConsole() }
+
 
     private fun runConsole() {
         val store = gridStore ?: return
@@ -547,7 +553,7 @@ class DataPanel(
                     status.text = ((w?.get("change") as? JsonPrimitive)?.content ?: "Done") +
                         (((r["exec"] as? JsonObject)?.get("invalidated") as? JsonPrimitive)?.content?.toIntOrNull()?.takeIf { it > 0 }?.let { " · Room told, the app's screens follow" } ?: "")
                     then()
-                }, { status.text = it.message ?: it.javaClass.simpleName })
+                }, { failed = true; status.text = it.message ?: it.javaClass.simpleName })
             })
         }
     }
@@ -691,15 +697,18 @@ class DataPanel(
                 result.fold({ r ->
                     status.text = (r["change"] as? JsonPrimitive)?.content?.let { c -> "${(r["store"] as? JsonPrimitive)?.content}: $c" + if ((r["access"] as? JsonPrimitive)?.content == "file") " (written to the file; the app reads it on next open)" else "" } ?: "Done."
                     then()
-                }, { status.text = it.message ?: it.javaClass.simpleName })
+                }, { failed = true; status.text = it.message ?: it.javaClass.simpleName })
             })
         }
     }
 
+    /** True while the statement line holds a failure: a later success says what it shows now, not the old failure. */
+    private var failed = false
+
     private fun <T> request(op: String, s: KSerializer<T>, params: JsonObject, show: (T) -> Unit) {
         scope.launch {
             val result = runCatching { DtaJson.decodeFromJsonElement(s, call(op, params)) }
-            ui.invoke(Runnable { result.fold(show) { status.text = it.message ?: it.javaClass.simpleName } })
+            ui.invoke(Runnable { result.fold(show) { failed = true; status.text = it.message ?: it.javaClass.simpleName } })
         }
     }
 
@@ -713,6 +722,7 @@ class DataPanel(
         private const val PROTO = "proto"
         private const val FOLDER = "folder"
         private const val FILE = "file"
+        private val TABLE_HINT: (RowGrid?) -> String = { g -> g?.readOnlyReason?.replaceFirstChar(Char::uppercase)?.plus(".") ?: "Double-click a cell to change it (an UPDATE in the app's database)." }
         private val LOADING = DataNode(DataNodeKind.GROUP, "Loading…")
     }
 }

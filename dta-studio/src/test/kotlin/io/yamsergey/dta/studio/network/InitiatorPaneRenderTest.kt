@@ -145,6 +145,28 @@ class InitiatorPaneRenderTest : BasePlatformTestCase() {
         page("r1-1:1").toggleShowAll()
         assertTrue(page("r1-1:1").foldLabels().isEmpty())
         assertEquals(folds, page("r1-1:2").foldLabels().size)
+        // D-327: back to the first entry (:1, then :2, then :1): its Show all is still on, and :2 still has its own state.
+        assertTrue("an entry selected again keeps its Show all", page("r1-1:1").foldLabels().isEmpty())
+        page("r1-1:2").toggleShowAll()
+        assertTrue(page("r1-1:1").foldLabels().isEmpty())
+        assertTrue(page("r1-1:2").foldLabels().isEmpty())
+        assertEquals(folds, page("r1-1:3").foldLabels().size)
+    }
+
+    fun `test the states kept are bounded`() {
+        val (_, result) = entries.first { (_, r) -> EntryDetail.of(r).initiator!!.frames.size > 40 }
+        val pane = EntryDetailPane(project, scope)
+        fun page(id: String): InitiatorPage {
+            pane.showLoaded(id, result)
+            val tabs = all(pane).filterIsInstance<JBTabbedPane>().single()
+            tabs.selectedIndex = (0 until tabs.tabCount).first { tabs.getTitleAt(it) == "Initiator" }
+            pane.setSize(290, 700)
+            repeat(3) { layout(pane) }
+            return all(pane).filterIsInstance<InitiatorPage>().single()
+        }
+        page("e0").toggleShowAll()
+        for (i in 1..100) page("e$i")
+        assertTrue("the oldest is forgotten, memory stays bounded", page("e0").foldLabels().isNotEmpty())
     }
 
     /** V1: the method of a frame is never cut: the class shrinks, then the name wraps. */
