@@ -121,4 +121,28 @@ class ArchiveQueryTest {
         assertTrue(host.list(NetworkQuery()).entries.size == 1)
         assertFailsWith<io.yamsergey.dta.daemon.store.LiveEpochException> { store.delete(DeleteTarget.Epoch(store.liveEpoch("dev1", "io.example")!!.id)) }
     }
+
+    /** 079 (D-319): `script:<id>` is a filter like the rest: the archive answers it for earlier runs, and without the archive the answer is the current run's alone. */
+    @Test
+    fun `the script filter finds an earlier run's changed entries in the archive, and the live list does not widen by itself`() = runBlocking<Unit> {
+        val app = FakeJournalApp()
+        val store = HostStore(dir).also { stores += it }
+        val host = HostIndex(store, DeviceIdentity("dev1"), "io.example") { app }
+        app.runId = "r1-1"
+        repeat(3) { n ->
+            app.record(HttpEntry("r1-1:$n", "r1-1", n.toLong(), "okhttp3", method = "GET", url = "https://api/echo?q=b$n", state = HttpState.COMPLETE, status = 200,
+                intervention = io.yamsergey.dta.protocol.network.InterventionRecord("3f2a9c01d4be", delayMs = 50)))
+        }
+        app.record(HttpEntry("r1-1:9", "r1-1", 9, "okhttp3", method = "GET", url = "https://api/plain", state = HttpState.COMPLETE, status = 200))
+        host.list(NetworkQuery())
+        app.reset("j2", "cleared")
+        app.runId = "r2-1"
+        app.record(HttpEntry("r2-1:1", "r2-1", 1, "okhttp3", method = "GET", url = "https://api/text", state = HttpState.COMPLETE, status = 200))
+        host.list(NetworkQuery())
+        val filter = NetworkFilter(scriptId = "3f2a")
+        assertEquals(emptyList(), host.list(NetworkQuery(filter = filter)).entries.map { it.id }, "the live run changed none")
+        assertEquals(emptyList(), host.list(NetworkQuery(filter = filter.copy(runs = io.yamsergey.dta.protocol.network.RunScope.ALL))).entries.map { it.id }, "run:all alone widens nothing (071)")
+        assertEquals(setOf("r1-1:0", "r1-1:1", "r1-1:2"), host.list(NetworkQuery(archiveScope = ArchiveScope(all = true), filter = filter)).entries.map { it.id }.toSet())
+        assertEquals(setOf("r1-1:0", "r1-1:1", "r1-1:2"), host.list(NetworkQuery(archiveScope = ArchiveScope(all = true), q = "script:3f2a")).entries.map { it.id }.toSet(), "the query line too")
+    }
 }
