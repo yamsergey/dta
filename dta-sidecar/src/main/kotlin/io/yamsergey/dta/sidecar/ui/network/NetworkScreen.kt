@@ -37,7 +37,7 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
     private val ui = Ui(context)
     private val main = Handler(Looper.getMainLooper())
     private val twoPane = Frame.twoPane(widthDp)
-    val model = NetworkListModel(session.network)
+    val model = NetworkListModel(session.network, post = { task -> session.worker.execute(task) })
 
     val view: View
     private val list = ListView(context)

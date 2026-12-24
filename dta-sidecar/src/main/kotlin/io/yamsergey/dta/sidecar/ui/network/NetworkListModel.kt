@@ -27,6 +27,8 @@ class NetworkListModel(
     private val api: NetworkApi,
     private val pageSize: Int = PAGE,
     private val zone: TimeZone = TimeZone.getDefault(),
+    /** Runs a task later on the thread that makes the model's calls. A feed event arrives on the connection's reader thread, which is the one that delivers the answer a blocked call waits for: it must not wait for the model. */
+    private val post: (() -> Unit) -> Unit = { it() },
 ) {
     /** One-tap filters; each is one word of the query line. */
     enum class Chip(val label: String, val word: String) {
@@ -174,8 +176,8 @@ class NetworkListModel(
         if (!live) return
         feed = try {
             api.openFeed(object : FeedListener {
-                override fun onBatch(batch: FeedBatch) = this@NetworkListModel.onFeed(batch.records)
-                override fun onEnded(ended: FeedEnded) = this@NetworkListModel.feedEnded()
+                override fun onBatch(batch: FeedBatch) = post { this@NetworkListModel.onFeed(batch.records) }
+                override fun onEnded(ended: FeedEnded) = post { this@NetworkListModel.feedEnded() }
             })
         } catch (e: Exception) {
             state = state.copy(error = failure("follow the app", e))
