@@ -44,9 +44,19 @@ class TimelineOffPanelTest : BasePlatformTestCase() {
         val p = TimelineOffPanel { asked++ }
         val button = all(p).filterIsInstance<AbstractButton>().single()
         assertEquals(TimelineOffText.BUTTON, button.text)
-        assertEquals(true, button.getClientProperty("DefaultButton"))
         button.doClick()
         assertEquals(1, asked)
+    }
+
+    fun `test Turn On is the default button of the window it is in`() {
+        val p = TimelineOffPanel {}
+        val frame = javax.swing.JFrame()
+        try {
+            frame.contentPane.add(p)
+            frame.pack()
+            p.addNotify()
+            assertEquals(TimelineOffText.BUTTON, frame.rootPane.defaultButton?.text)
+        } finally { frame.dispose() }
     }
 
     fun `test nothing is clipped at 900 and at 420 px`() {
