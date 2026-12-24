@@ -51,15 +51,17 @@ class ManifestTest {
         assertNotNull(alias.attr("icon"))
         val actions = (0 until alias.getElementsByTagName("action").length).map { (alias.getElementsByTagName("action").item(it) as Element).attr("name") }
         assertTrue("android.intent.action.MAIN" in actions)
-        val meta = (0 until alias.getElementsByTagName("meta-data").length).map { alias.getElementsByTagName("meta-data").item(it) as Element }
-        assertTrue(meta.any { it.attr("name") == "android.app.shortcuts" && it.attr("resource") == "@xml/dta_sidecar_shortcuts" })
+        val intentFilters = alias.getElementsByTagName("intent-filter").length
+        assertTrue(intentFilters >= 2, "the OPEN action the shortcuts use is answered by the alias")
+        assertEquals(0, alias.getElementsByTagName("meta-data").length, "static XML shortcuts are rejected by Android (extra tags without a target package); they are published as dynamic ones")
     }
 
     @Test
-    fun `the shortcuts are Network, Data, Capture screen and Rules`() {
-        val xml = DocumentBuilderFactory.newInstance().apply { isNamespaceAware = true }.newDocumentBuilder().parse(File(res, "xml/dta_sidecar_shortcuts.xml"))
-        val ids = (0 until xml.getElementsByTagName("shortcut").length).map { (xml.getElementsByTagName("shortcut").item(it) as Element).getAttributeNS(ns, "shortcutId") }
-        assertEquals(listOf("network", "data", "capture", "rules"), ids)
+    fun `the shortcuts are Network, Data, Capture screen and Rules, each opening its screen`() {
+        assertEquals(listOf("network", "data", "capture", "rules"), SidecarShortcuts.all.map { it.id })
+        assertEquals(listOf("network", "data", "capture", "rules"), SidecarShortcuts.all.map { it.screen })
+        SidecarShortcuts.all.forEach { assertEquals("io.yamsergey.dta.sidecar.OPEN", SidecarShortcuts.intent("com.example.app", it).action) }
+        assertEquals("com.example.app", SidecarShortcuts.intent("com.example.app", SidecarShortcuts.all[0]).`package`)
     }
 
     @Test
