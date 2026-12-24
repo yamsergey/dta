@@ -108,8 +108,11 @@ class EmptyState(text: String = "", mascot: Boolean = false) : JPanel(GridBagLay
     private fun escape(s: String) = s.replace("&", "&amp;").replace("<", "&lt;")
 
     private companion object {
+        /** mascot.svg's own size (its width/height attributes). The loaded icon can report 1 px before it is first painted (headless CI), so the factor never reads it. */
+        const val MASCOT_PX = 96
+
         /** The icon scaled to [side] px as a whole: IconUtil.toSize crops an SVG whose view box differs from its size. */
-        fun scaledTo(icon: Icon, side: Int): Icon = IconUtil.scale(icon, null, side.toFloat() / icon.iconWidth)
+        fun scaledTo(icon: Icon, side: Int): Icon = IconUtil.scale(icon, null, side.toFloat() / MASCOT_PX)
 
         val MASCOT: Icon by lazy { IconLoader.getIcon("/icons/mascot.svg", EmptyState::class.java.classLoader) }
     }

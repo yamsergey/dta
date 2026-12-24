@@ -148,7 +148,8 @@ class EmptyStatePausedTest : BasePlatformTestCase() {
             for (y in 0 until n) for (x in 0 until n) if ((image.getRGB(x, y) ushr 24) > 40) { x0 = minOf(x0, x); y0 = minOf(y0, y); x1 = maxOf(x1, x); y1 = maxOf(y1, y) }
             return intArrayOf(x0, y0, x1, y1)
         }
-        val big = com.intellij.openapi.util.IconLoader.getIcon("/icons/mascot.svg", EmptyState::class.java.classLoader)
+        // scaled by 1: the loaded icon itself can report 1 px before its first paint (headless CI); a scaled copy reports the art's size
+        val big = com.intellij.util.IconUtil.scale(com.intellij.openapi.util.IconLoader.getIcon("/icons/mascot.svg", EmptyState::class.java.classLoader), null, 1f)
         assertEquals("the art's own size", 96, big.iconWidth)
         val e = EmptyState("The app is paused.", mascot = true)
         e.setSize(420, 600)
