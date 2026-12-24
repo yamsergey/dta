@@ -1,0 +1,91 @@
+package io.yamsergey.dta.sidecar
+
+import org.w3c.dom.Element
+import java.io.File
+import javax.xml.parsers.DocumentBuilderFactory
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
+
+/**
+ * The sidecar is a guest (feature 081, FR guest rules): its UI runs in its own process, it holds no service and asks
+ * for no permission, and every component of it is off below Android 9 and in builds that do not turn it on.
+ * Read from the library's merged manifest and its resources.
+ */
+class ManifestTest {
+    private val ns = "http://schemas.android.com/apk/res/android"
+    private val manifest: Element = DocumentBuilderFactory.newInstance().apply { isNamespaceAware = true }
+        .newDocumentBuilder().parse(File(System.getProperty("dta.sidecar.manifest"))).documentElement
+    private val res = File(System.getProperty("dta.sidecar.res"))
+
+    private fun Element.attr(name: String): String? = getAttributeNS(ns, name).takeIf { it.isNotEmpty() }
+    private fun all(tag: String): List<Element> = (0 until manifest.getElementsByTagName(tag).length).map { manifest.getElementsByTagName(tag).item(it) as Element }
+
+    /** The components this module declares (the sidekick's are in the merged manifest too). */
+    private fun ours(tag: String) = all(tag).filter { it.attr("name").orEmpty().startsWith("io.yamsergey.dta.sidecar.") }
+
+    @Test
+    fun `no service and no permission`() {
+        assertTrue(all("service").isEmpty(), "a service would hold the app: ${all("service").map { it.attr("name") }}")
+        assertTrue(all("uses-permission").isEmpty() && all("uses-permission-sdk-23").isEmpty(), "permissions asked: ${all("uses-permission").map { it.attr("name") }}")
+    }
+
+    @Test
+    fun `the interface lives in its own process and task`() {
+        val activities = ours("activity")
+        assertTrue(activities.isNotEmpty(), "the sidecar declares its activity")
+        activities.forEach { a ->
+            assertEquals(":dta", a.attr("process"), "${a.attr("name")} runs in :dta")
+            assertTrue(!a.attr("taskAffinity").isNullOrBlank(), "${a.attr("name")} has its own task affinity")
+            assertEquals("false", a.attr("exported"), "${a.attr("name")} is reached through the launcher alias only")
+        }
+    }
+
+    @Test
+    fun `the launcher alias opens it and offers the shortcuts`() {
+        val alias = ours("activity-alias").single()
+        assertTrue(alias.attr("targetActivity").orEmpty().startsWith("io.yamsergey.dta.sidecar."))
+        assertEquals("true", alias.attr("exported"))
+        assertTrue(alias.attr("label").orEmpty().startsWith("@string/"), "the label is a resource the app can override with its own name")
+        assertNotNull(alias.attr("icon"))
+        val actions = (0 until alias.getElementsByTagName("action").length).map { (alias.getElementsByTagName("action").item(it) as Element).attr("name") }
+        assertTrue("android.intent.action.MAIN" in actions)
+        val meta = (0 until alias.getElementsByTagName("meta-data").length).map { alias.getElementsByTagName("meta-data").item(it) as Element }
+        assertTrue(meta.any { it.attr("name") == "android.app.shortcuts" && it.attr("resource") == "@xml/dta_sidecar_shortcuts" })
+    }
+
+    @Test
+    fun `the shortcuts are Network, Data, Capture screen and Rules`() {
+        val xml = DocumentBuilderFactory.newInstance().apply { isNamespaceAware = true }.newDocumentBuilder().parse(File(res, "xml/dta_sidecar_shortcuts.xml"))
+        val ids = (0 until xml.getElementsByTagName("shortcut").length).map { (xml.getElementsByTagName("shortcut").item(it) as Element).getAttributeNS(ns, "shortcutId") }
+        assertEquals(listOf("network", "data", "capture", "rules"), ids)
+    }
+
+    @Test
+    fun `the bridge is in the app's own process and reached by no other app`() {
+        val provider = ours("provider").single()
+        val receiver = ours("receiver").single()
+        listOf(provider, receiver).forEach { c ->
+            assertEquals("false", c.attr("exported"), "${c.attr("name")} is not exported")
+            assertEquals(null, c.attr("process"), "${c.attr("name")} runs in the app's main process")
+        }
+    }
+
+    @Test
+    fun `every component is gated by the enable flag`() {
+        val components = listOf("activity", "activity-alias", "provider", "receiver").flatMap(::ours)
+        assertTrue(components.size >= 4)
+        components.forEach { assertEquals("@bool/dta_sidecar_enabled", it.attr("enabled"), "${it.attr("name")} is gated") }
+    }
+
+    @Test
+    fun `the flag is true only from Android 9`() {
+        fun flag(dir: String) = File(res, "$dir/bools.xml").takeIf { it.exists() }?.readText()?.let { Regex("""<bool name="dta_sidecar_enabled">(\w+)</bool>""").find(it)?.groupValues?.get(1) }
+        assertEquals("false", flag("values"))
+        assertEquals("true", flag("values-v28"))
+        val others = res.listFiles().orEmpty().filter { it.name.startsWith("values") && it.name != "values" && it.name != "values-v28" }
+            .filter { flag(it.name) != null }
+        assertTrue(others.isEmpty(), "the flag is set in no other qualifier: $others")
+    }
+}
