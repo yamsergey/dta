@@ -222,7 +222,8 @@ class DtaDaemon(
             }
         }
     }
-    private val forwards = PortForwards(runAdb)
+    private val packageUids = io.yamsergey.dta.daemon.discovery.PackageUids(runAdb)
+    private val forwards = PortForwards(runAdb, packageUids)
 
     init {
         // FR-011: forwards leaked by a previous run are cleaned at startup.
@@ -233,7 +234,7 @@ class DtaDaemon(
     /** Re-runs the leaked-forward cleanup; returns how many were removed. */
     fun startupSweep(): Int = forwards.startupSweep()
 
-    val discovery = SidekickDiscovery(runAdb)
+    val discovery = SidekickDiscovery(runAdb, packageUids)
 
     val connections = SidekickConnectionManager(
         forwardOps = ForwardOps(

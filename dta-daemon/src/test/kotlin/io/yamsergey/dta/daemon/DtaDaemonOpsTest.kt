@@ -50,7 +50,11 @@ class DtaDaemonOpsTest {
         for (pkg in FIXTURE_PACKAGES) {
             val table = unix + "\n0000000000000000: 00000002 00000000 00010000 0001 01 12400 @dta_sidekick_$pkg"
             val adb: (List<String>) -> AdbExec.Result = { args ->
-                if (args.any { "/proc/net/unix" in it }) AdbExec.Result(0, table + "\n${io.yamsergey.dta.daemon.discovery.SidekickDiscovery.FROZEN_MARK}\n777 $pkg \n", "") else fake(args)
+                when {
+                    args.any { "/proc/net/unix" in it } -> AdbExec.Result(0, table + "\n${io.yamsergey.dta.daemon.discovery.SidekickDiscovery.FROZEN_MARK}\n/sys/fs/cgroup/apps/uid_10777/pid_777/cgroup.freeze\n", "")
+                    "packages" in args -> AdbExec.Result(0, "package:$pkg uid:10777\npackage:com.example.shop uid:10001\n", "")
+                    else -> fake(args)
+                }
             }
             val apps = daemon(adb).apps("emulator-5554")
             assertEquals(
@@ -69,7 +73,11 @@ class DtaDaemonOpsTest {
             val seen = mutableListOf<List<String>>()
             val adb: (List<String>) -> AdbExec.Result = { args ->
                 seen += args
-                if (args.any { "/proc/net/unix" in it }) AdbExec.Result(0, table + "\n${io.yamsergey.dta.daemon.discovery.SidekickDiscovery.FROZEN_MARK}\n777 $pkg \n", "") else fake(args)
+                when {
+                    args.any { "/proc/net/unix" in it } -> AdbExec.Result(0, table + "\n${io.yamsergey.dta.daemon.discovery.SidekickDiscovery.FROZEN_MARK}\n/sys/fs/cgroup/apps/uid_10777/pid_777/cgroup.freeze\n", "")
+                    "packages" in args -> AdbExec.Result(0, "package:$pkg uid:10777\npackage:com.example.shop uid:10001\n", "")
+                    else -> fake(args)
+                }
             }
             val e = assertFailsWith<io.yamsergey.dta.daemon.adb.AppPausedException> { runBlocking { daemon(adb).layout("emulator-5554", pkg) } }
             assertEquals(pkg, e.app)

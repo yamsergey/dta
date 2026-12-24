@@ -18,6 +18,8 @@ class PortForwardsTest {
         val commands = mutableListOf<List<String>>()
         var procNetUnix: String = PROC_NET_UNIX_WITH_FIXTURE
         var forwardStdout: String = "37543\n"
+        /** `cmd package list packages -U`. */
+        var packageUids: String = ""
         var pidof: String = ""
         /** `cat /proc/uptime /proc/<pid>/stat`: empty when the process's age cannot be read. */
         var uptimeAndStat: String = ""
@@ -33,6 +35,7 @@ class PortForwardsTest {
                     scans++
                     AdbExec.Result(0, if (bindsAtScan in 1..scans) PROC_NET_UNIX_WITH_FIXTURE else procNetUnix, "")
                 }
+                "packages" in args -> AdbExec.Result(0, packageUids, "")
                 args.contains("pidof") -> AdbExec.Result(if (pidof.isBlank()) 1 else 0, pidof, "")
                 args.contains("forward") && !args.contains("--remove") && !args.contains("--list") ->
                     AdbExec.Result(0, forwardStdout, "")
@@ -68,7 +71,8 @@ class PortForwardsTest {
     @Test
     fun `forward says an app the system froze is paused, without forwarding`() {
         val fake = FakeAdb()
-        fake.procNetUnix = PROC_NET_UNIX_WITH_FIXTURE + "${io.yamsergey.dta.daemon.discovery.SidekickDiscovery.FROZEN_MARK}\n31784 io.yamsergey.dta.fixture.channel \n"
+        fake.procNetUnix = PROC_NET_UNIX_WITH_FIXTURE + "${io.yamsergey.dta.daemon.discovery.SidekickDiscovery.FROZEN_MARK}\n/sys/fs/cgroup/apps/uid_10231/pid_31784/cgroup.freeze\n"
+        fake.packageUids = "package:io.yamsergey.dta.fixture.channel uid:10231\n"
         val forwards = PortForwards { fake.run(it) }
 
         val e = assertFailsWith<AppNotRunningException> { forwards.forward(key) }
