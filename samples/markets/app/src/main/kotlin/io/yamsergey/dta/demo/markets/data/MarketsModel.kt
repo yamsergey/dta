@@ -86,10 +86,12 @@ class MarketsModel(context: Context) {
   }
 
   fun loadChart(symbol: String, range: Range) {
-    val pair = pairs.state.value.data?.firstOrNull { it.symbol == symbol } ?: return
+    val altname = pairs.state.value.data?.firstOrNull { it.symbol == symbol }?.altname
+      ?: symbol.replace("/", "").replace("BTC", "XBT").replace("DOGE", "XDG")
+    if (chartFor.value?.first != symbol) chart.clear()
     chartFor.value = symbol to range
     val since = range.sinceMs(System.currentTimeMillis()) / 1000
-    chart.load("/0/public/OHLC?pair=${pair.altname}&interval=${range.intervalMinutes}&since=$since")
+    chart.load("/0/public/OHLC?pair=$altname&interval=${range.intervalMinutes}&since=$since")
   }
 
   /** The exchange's tickers by symbol (the answer is keyed by the exchange's own names). */

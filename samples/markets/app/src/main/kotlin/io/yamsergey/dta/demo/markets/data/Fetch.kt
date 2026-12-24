@@ -79,6 +79,12 @@ class Loader<T>(
     job = scope.launch { run(pathQuery) }
   }
 
+  /** Forget the data (another pair opened): nothing of the old one stays on screen. */
+  fun clear() {
+    job?.cancel()
+    state.value = Fetch()
+  }
+
   /** Try again, with the same request. */
   fun retry() {
     lastPath?.let(::load)
