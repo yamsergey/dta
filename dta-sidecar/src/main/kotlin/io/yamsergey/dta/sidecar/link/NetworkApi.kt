@@ -142,7 +142,7 @@ class LinkNetworkApi(
 
     companion object {
         /** A live app answers a list in milliseconds; none in this time means Android froze it. */
-        private const val CALL_MS = 8_000L
+        private const val CALL_MS = 15_000L
         private const val BODY_MS = 20_000L
         /** A journal position past any segment: the feed starts with the next record written. */
         const val FROM_NOW = "${Int.MAX_VALUE}:0"
