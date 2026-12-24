@@ -214,35 +214,39 @@ footer .sp { margin-left: auto; }
 <section id="see">
   <div class="wrap">
     <h2>See it work</h2>
-    <p class="sec-lead">Three clips from one real bug: a profile screen that fails after a device
-      restore. Nothing here is staged output — it is an agent driving a running emulator through DTA,
-      at the speed it actually happened.</p>
+    <p class="sec-lead">Three clips from one real bug: typing &ldquo;osl&rdquo; into a weather app's
+      search shows the places for &ldquo;o&rdquo;. Nothing here is staged output &mdash; Android Studio
+      and an agent working on a running emulator through DTA 1.0.1. Cuts only skip waiting (a Runtime
+      read, a Gradle build); the rest runs at the speed it happened.</p>
 
     <figure class="clip">
       <div class="clip-head"><span class="step">investigate</span>
-        <span class="what">a hypothesis from the source, confirmed on the device</span></div>
-      <video src="assets/clips/demo1-token.mp4" poster="assets/clips/demo1-token.jpg"
+        <span class="what">in Android Studio: the older answer landed last</span></div>
+      <video src="assets/clips/race-studio.mp4" poster="assets/clips/race-studio.jpg"
              controls muted playsinline preload="none"></video>
-      <figcaption>The agent reads the stored token off the running app instead of guessing about it —
-        and finds it is the one restored from a backup, not the one the server issued.</figcaption>
+      <figcaption>Three searches go out for one word. Network shows the answer to <code>?q=o</code>
+        arriving last and the code that sent it, the Timeline puts it after <code>?q=osl</code>, and the
+        ViewModel holds query &ldquo;osl&rdquo; with the seven results for &ldquo;o&rdquo;.</figcaption>
     </figure>
 
     <figure class="clip">
       <div class="clip-head"><span class="step">reproduce</span>
-        <span class="what">make the failure happen on demand</span></div>
-      <video src="assets/clips/demo5-reproduce.mp4" poster="assets/clips/demo5-reproduce.jpg"
+        <span class="what">your agent makes the slow network happen</span></div>
+      <video src="assets/clips/race-reproduce.mp4" poster="assets/clips/race-reproduce.jpg"
              controls muted playsinline preload="none"></video>
-      <figcaption>A mock rule on <code>/userinfo</code> turns an intermittent, restore-only bug into
-        something that breaks every time you ask it to — which is what makes it fixable.</figcaption>
+      <figcaption>One line from the user. The agent reads the search code, installs a script that
+        delays the short queries, types &ldquo;osl&rdquo; and reads the ViewModel and the requests: the
+        field says &ldquo;osl&rdquo;, the list holds the answer for &ldquo;o&rdquo;.</figcaption>
     </figure>
 
     <figure class="clip">
       <div class="clip-head"><span class="step">validate</span>
-        <span class="what">and find the fix is only half done</span></div>
-      <video src="assets/clips/demo6-validate.mp4" poster="assets/clips/demo6-validate.jpg"
+        <span class="what">rebuild, and check under the same delay</span></div>
+      <video src="assets/clips/race-validate.mp4" poster="assets/clips/race-validate.jpg"
              controls muted playsinline preload="none"></video>
-      <figcaption>The interesting half. Forcing the 401 again shows the screen now recovers — and that
-        the session is still not being cleared. A fix that looked finished, caught by checking.</figcaption>
+      <figcaption>After the fix (a new search cancels the old one) the agent rebuilds, sets the same
+        delay and types again: only Oslo, the older requests show as cancelled. It removes its script
+        and points out the same bug in the app's other variant.</figcaption>
     </figure>
   </div>
 </section>
