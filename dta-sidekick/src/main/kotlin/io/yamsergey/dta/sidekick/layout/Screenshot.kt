@@ -116,11 +116,13 @@ class Screenshot(
     @android.annotation.SuppressLint("NewApi") // the plan refuses below API 26 before any PixelCopy type is touched
     private fun prepare(): Prepared {
         val roots = viewCapture.discoverRoots()
-        val infos = roots.map { ScreenshotPlan.RootInfo(titleOf(it), isSecure(it), activityOf(it)?.window?.decorView === it) }
+        val activities = activities()
+        fun windowOf(root: View): Window? = activities.firstOrNull { it.window?.decorView === root }?.window ?: activityOf(root)?.window?.takeIf { it.decorView === root }
+        val infos = roots.map { ScreenshotPlan.RootInfo(titleOf(it), isSecure(it), windowOf(it) != null) }
         val plan = ScreenshotPlan.decide(api, infos)
         if (plan !is ScreenshotPlan.Take) return Prepared(plan, null, null, 0, 0)
         val root = roots[plan.baseIndex]
-        val window = activityOf(root)!!.window
+        val window = windowOf(root)!!
         val where = IntArray(2).also { root.getLocationOnScreen(it) }
         val bitmap = Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)
         return Prepared(plan, window, bitmap, where[0], where[1])
@@ -162,6 +164,17 @@ class Screenshot(
 
     private fun titleOf(root: View): String =
         ((root.layoutParams as? WindowManager.LayoutParams)?.title?.toString()?.takeIf { it.isNotBlank() }) ?: root.javaClass.simpleName
+
+    /** The app's live activities (the activity thread's records): a window's decor view does not lead back to its activity on newer Android (its context is a DecorContext). */
+    @Suppress("UNCHECKED_CAST")
+    private fun activities(): List<Activity> = try {
+        val thread = Class.forName("android.app.ActivityThread")
+        val current = thread.getMethod("currentActivityThread").invoke(null)
+        val records = thread.getDeclaredField("mActivities").apply { isAccessible = true }.get(current) as? Map<Any, Any>
+        records?.values?.mapNotNull { record -> record.javaClass.getDeclaredField("activity").apply { isAccessible = true }.get(record) as? Activity } ?: emptyList()
+    } catch (_: Throwable) {
+        emptyList()
+    }
 
     private fun activityOf(view: View): Activity? {
         var context: Context? = view.context
