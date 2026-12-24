@@ -30,7 +30,7 @@ class NetworkListModel(
 ) {
     /** One-tap filters; each is one word of the query line. */
     enum class Chip(val label: String, val word: String) {
-        ERRORS("Errors", "status:5xx"),
+        ERRORS("Errors", "status:error"),
         SLOW("Slow", "duration:>1s"),
         WEBSOCKET("WebSocket", "kind:ws-connection"),
         CHANGED("Changed", "has:intervention"),

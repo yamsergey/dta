@@ -373,12 +373,14 @@ class NetworkFilterEval(
         "open" -> entry.state == WsState.OPEN
         "closed" -> entry.state == WsState.CLOSED
         "failed" -> entry.state == WsState.FAILED
+        "error" -> entry.state == WsState.FAILED || entry.closeCode == 1006
         "connecting", "pending" -> entry.state == WsState.CONNECTING
         else -> status.length == 4 && entry.closeCode == status.toIntOrNull()
     }
 
     private fun statusMatches(entry: HttpEntry, status: String): Boolean = when {
         status == "failed" -> entry.state == HttpState.FAILED
+        status == "error" -> entry.state == HttpState.FAILED || (entry.status ?: 0) >= 400
         status == "pending" -> entry.state == HttpState.PENDING
         status.endsWith("xx") -> entry.status?.let { it / 100 == status[0].digitToInt() } == true
         else -> status.length == 3 && status.toIntOrNull()?.let { entry.status == it } == true

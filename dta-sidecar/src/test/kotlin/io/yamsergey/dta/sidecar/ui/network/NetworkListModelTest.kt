@@ -148,8 +148,8 @@ class NetworkListModelTest {
     fun `search passes the query line unchanged`() {
         val api = FakeNetworkApi(newestFirst(2))
         val m = model(api)
-        m.setSearch("status:5xx host:example.org  oslo")
-        assertEquals("status:5xx host:example.org  oslo", api.queries.last().q)
+        m.setSearch("status:error host:example.org  oslo")
+        assertEquals("status:error host:example.org  oslo", api.queries.last().q)
     }
 
     @Test
@@ -157,14 +157,14 @@ class NetworkListModelTest {
         val api = FakeNetworkApi(newestFirst(2))
         val m = model(api)
         m.toggle(NetworkListModel.Chip.ERRORS)
-        assertEquals("status:5xx", api.queries.last().q)
+        assertEquals("status:error", api.queries.last().q)
         m.toggle(NetworkListModel.Chip.SLOW)
-        assertEquals("status:5xx duration:>1s", api.queries.last().q)
+        assertEquals("status:error duration:>1s", api.queries.last().q)
         m.toggle(NetworkListModel.Chip.WEBSOCKET)
         m.toggle(NetworkListModel.Chip.CHANGED)
-        assertEquals("status:5xx duration:>1s kind:ws-connection has:intervention", api.queries.last().q)
+        assertEquals("status:error duration:>1s kind:ws-connection has:intervention", api.queries.last().q)
         m.setSearch("oslo")
-        assertEquals("status:5xx duration:>1s kind:ws-connection has:intervention oslo", api.queries.last().q)
+        assertEquals("status:error duration:>1s kind:ws-connection has:intervention oslo", api.queries.last().q)
         m.toggle(NetworkListModel.Chip.ERRORS)
         assertEquals("duration:>1s kind:ws-connection has:intervention oslo", api.queries.last().q)
         assertEquals(setOf(NetworkListModel.Chip.SLOW, NetworkListModel.Chip.WEBSOCKET, NetworkListModel.Chip.CHANGED), m.state.chips)
@@ -179,7 +179,7 @@ class NetworkListModelTest {
         m.setSearch("status:banana")
         assertEquals(calls, api.queries.size)
         assertTrue(m.state.problem!!.contains("status"), m.state.problem)
-        m.setSearch("status:5xx")
+        m.setSearch("status:error")
         assertNull(m.state.problem)
     }
 
@@ -241,12 +241,12 @@ class NetworkListModelTest {
     fun `with a search the live record asks the sidekick again instead of guessing`() {
         val api = FakeNetworkApi(newestFirst(2))
         val m = model(api)
-        m.setSearch("status:5xx")
+        m.setSearch("status:error")
         m.startLive()
         val before = api.queries.size
         api.emit(http(3, status = 503))
         assertEquals(before + 1, api.queries.size)
-        assertEquals("status:5xx", api.queries.last().q)
+        assertEquals("status:error", api.queries.last().q)
     }
 
     @Test

@@ -143,7 +143,7 @@ data class QueryLineModel(val text: String = "", private val nowMs: () -> Long =
             return if (value.isEmpty()) listOf(Suggestion("$n$key:/", from, "a /regex/ pattern, case ignored: /\"id\":\\s*\\d+/ (end it with /)")) else emptyList()
         }
         val values = when (key) {
-            "status" -> listOf("2xx", "3xx", "4xx", "5xx", "failed", "pending") + seen.statuses.sorted() + listOf("open", "closed", "connecting", "1000", "1006")
+            "status" -> listOf("2xx", "3xx", "4xx", "5xx", "failed", "error", "pending") + seen.statuses.sorted() + listOf("open", "closed", "connecting", "1000", "1006")
             "dir" -> listOf("sent", "received")
             "frame" -> listOf("text", "binary")
             "mime" -> listOf("json", "html", "xml", "protobuf", "text/plain", "image")

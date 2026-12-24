@@ -137,6 +137,6 @@ class QueryLineTest {
         assertEquals(NetworkFilter(status = "error"), p.filter)
         assertEquals(emptyList(), p.problems)
         assertEquals("status:error oslo", QueryLine.render(p))
-        NetworkQuery.parse(kotlinx.serialization.json.buildJsonObject { put("filter", kotlinx.serialization.json.buildJsonObject { put("status", "error") }) })
+        NetworkQuery.parse(kotlinx.serialization.json.buildJsonObject { put("filter", kotlinx.serialization.json.buildJsonObject { put("status", kotlinx.serialization.json.JsonPrimitive("error")) }) })
     }
 }
