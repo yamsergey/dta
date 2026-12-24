@@ -7,7 +7,7 @@ import java.io.InputStream
 import java.io.OutputStream
 
 /**
- * One server-side WebSocket session over a pair of streams. Transport-agnostic
+ * One WebSocket session over a pair of streams. Transport-agnostic
  * on purpose (constitution IV): production feeds it LocalSocket streams; tests
  * feed it byte arrays or TCP sockets.
  */
@@ -17,6 +17,8 @@ class WebSocketConnection(
     private val listener: Listener,
     private val maxPayloadBytes: Long = MAX_FRAME_PAYLOAD_BYTES,
     private val authorize: (Map<String, String>) -> Boolean = { true },
+    /** True: the client half (feature 081): dials the handshake, masks what it writes, accepts unmasked frames. */
+    private val clientMode: Boolean = false,
 ) {
     interface Listener {
         fun onOpen(connection: WebSocketConnection) {}
@@ -26,7 +28,7 @@ class WebSocketConnection(
         fun onFailure(connection: WebSocketConnection, error: Throwable) {}
     }
 
-    private val writer = FrameWriter(output)
+    private val writer = FrameWriter(output, mask = clientMode)
 
     @Volatile
     private var closeSent = false
@@ -35,7 +37,8 @@ class WebSocketConnection(
      * Run on the thread that owns this connection. */
     fun run() {
         try {
-            if (!WebSocketHandshake.perform(input, output, authorize)) return
+            if (clientMode) WebSocketClientHandshake.perform(input, output)
+            else if (!WebSocketHandshake.perform(input, output, authorize)) return
         } catch (e: IOException) {
             listener.onFailure(this, e)
             return
@@ -55,7 +58,7 @@ class WebSocketConnection(
     }
 
     private fun readLoop() {
-        val reader = FrameReader(input, maxPayloadBytes)
+        val reader = FrameReader(input, maxPayloadBytes, fromClient = !clientMode)
         var messageOpcode = -1
         var messageBuffer = ByteArrayOutputStream()
 

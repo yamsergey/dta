@@ -3,7 +3,6 @@ package io.yamsergey.dta.protocol.wire
 import java.io.InputStream
 import java.io.OutputStream
 import java.security.MessageDigest
-import java.util.Base64
 
 /**
  * Server half of the RFC 6455 opening handshake.
@@ -66,7 +65,7 @@ object WebSocketHandshake {
     fun acceptKeyFor(key: String): String {
         val digest = MessageDigest.getInstance("SHA-1")
             .digest((key + GUID).toByteArray(Charsets.ISO_8859_1))
-        return Base64.getEncoder().encodeToString(digest)
+        return Base64.encode(digest)
     }
 
     /** Reads up to and including the blank-line terminator; null on EOF/overflow. */
