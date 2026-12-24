@@ -12,6 +12,9 @@ typealias ScriptLogSink = (level: ScriptLogLevel, handler: ScriptHandler?, messa
  * injector of the process.
  */
 interface ScriptHost {
+    /** Cuts [connectionId] the way a network failure does (`conn.close()`); throws with the plain reason when it cannot. */
+    fun close(connectionId: String)
+
     /** Starts a push; throws with the plain reason when it cannot start. [onFailure] hears a later failure. */
     fun push(connectionId: String, text: String?, bytes: ByteArray?, scriptId: String, handler: ScriptHandler?, delayMs: Long, onFailure: (String) -> Unit)
 
@@ -93,4 +96,14 @@ data class ScriptResult<out T>(
     val error: String? = null,
     /** The script's own words for what it did (`description()`). */
     val description: String? = null,
+    /** Connections the script asked to cut with `conn.close()` during a message handler; the adapter cuts them after recording. */
+    val closes: List<String> = emptyList(),
+    /** One entry per script of the chain that ran (protocol 4); the chain's result carries them, a single call's does not. */
+    val parts: List<ScriptPart> = emptyList(),
 )
+
+/** Which script of the list: what an intervention record and the counters name. */
+data class ScriptRef(val id: String, val name: String, val origin: io.yamsergey.dta.protocol.network.ScriptOrigin)
+
+/** One script's share of a chain's result. */
+data class ScriptPart(val script: ScriptRef, val handler: ScriptHandler, val result: ScriptResult<*>)

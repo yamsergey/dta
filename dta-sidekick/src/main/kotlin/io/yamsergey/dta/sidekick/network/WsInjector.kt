@@ -100,6 +100,22 @@ class WsInjector(private val recorder: PushRecorder, private val scheduler: Task
         return future
     }
 
+    /**
+     * Cuts [connectionId] the way a network failure does (a script's `conn.close()`): the app's client reports an
+     * abnormal close. Throws [PushException] with the plain reason when it cannot.
+     */
+    fun cut(connectionId: String) {
+        val socket = live[connectionId] ?: throw PushException("DTA did not see the socket of connection $connectionId open, so it cannot cut it")
+        if (!socket.delivery.alive()) throw PushException(collected(connectionId))
+        val done = try {
+            socket.delivery.cut()
+        } catch (t: Throwable) {
+            val cause = (t as? java.lang.reflect.InvocationTargetException)?.targetException ?: t
+            throw PushException("connection $connectionId could not be cut: ${cause.javaClass.simpleName}: ${cause.message}")
+        }
+        if (!done) throw PushException("this WebSocket library offers DTA no way to cut connection $connectionId")
+    }
+
     /** The reading thread's flush point (research R2): never waits for DTA's thread. */
     fun flush(connectionId: String) {
         val socket = live[connectionId] ?: return

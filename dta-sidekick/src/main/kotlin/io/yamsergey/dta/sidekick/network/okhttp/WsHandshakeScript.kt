@@ -8,7 +8,7 @@ import okhttp3.Call
  * and may change it (another URL, headers). The connection entry is created before that,
  * with the app's URL. Once the handshake is through (or has failed), the connection takes what
  * the script did, as an HTTP entry shows it: the URL it actually connected to, what the app
- * asked for in `appRequest`, and what the script did in `intervention`.
+ * asked for in `appRequest`, and what the script did in `interventions`.
  */
 internal object WsHandshakeScript {
 
@@ -23,7 +23,7 @@ internal object WsHandshakeScript {
             connectionId,
             url = note.sentUrl?.let(OkHttpWebSocketCapture::wsUrl),
             appRequest = note.appRequest?.let { it.copy(url = OkHttpWebSocketCapture.wsUrl(it.url)) },
-            record = note.record,
+            records = note.records,
         )
     }
 }

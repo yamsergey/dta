@@ -73,13 +73,13 @@ class NetworkCapabilityTest {
 
     @Test
     fun `an active script is part of the capability`() {
-        val status = NetworkCapability.status(null, emptyList(), bounds, script = io.yamsergey.dta.protocol.network.ScriptSummary("abc", 5))
-        assertEquals("abc", status.script!!.id)
+        val status = NetworkCapability.status(null, emptyList(), bounds, script = io.yamsergey.dta.protocol.network.ScriptSummary(1, 1, ids = listOf("abc")))
+        assertEquals(listOf("abc"), status.script!!.ids)
     }
 
     @Test
     fun `a script that cannot apply degrades the capability`() {
-        val status = NetworkCapability.status(null, emptyList(), bounds, script = io.yamsergey.dta.protocol.network.ScriptSummary("abc", 5, unavailable = "no longer compiles"))
+        val status = NetworkCapability.status(null, emptyList(), bounds, script = io.yamsergey.dta.protocol.network.ScriptSummary(1, 1, unavailable = listOf("network script abc is not applied, so traffic passes unchanged: no longer compiles")))
         assertEquals(Status.DEGRADED, status.status)
         assertTrue("no longer compiles" in status.reason!!)
     }
@@ -155,7 +155,7 @@ class NetworkCapabilityTest {
         assertEquals("network scripts and pushed WebSocket messages do not reach its CIO engine traffic", ktor.reason)
         assertEquals(Status.AVAILABLE, plain.status)
 
-        val scripted = NetworkCapability.status(null, listOf(cio), bounds, script = io.yamsergey.dta.protocol.network.ScriptSummary("abc", 1))
+        val scripted = NetworkCapability.status(null, listOf(cio), bounds, script = io.yamsergey.dta.protocol.network.ScriptSummary(1, 1, ids = listOf("abc")))
         assertEquals(Status.DEGRADED, scripted.status)
         assertTrue("network script abc is not applied to ktor-client (CIO engine) traffic" in scripted.reason!!, scripted.reason)
     }

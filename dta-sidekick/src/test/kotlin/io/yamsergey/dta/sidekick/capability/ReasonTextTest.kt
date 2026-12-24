@@ -67,7 +67,7 @@ class ReasonTextTest {
         add(NetworkCapability.status(hooksOff[1], listOf(lib(ok)), bounds).reason!!)
         add(NetworkCapability.status(hooksOff[1], listOf(lib(ok)), bounds).libraries!!.single().reason!!)
         add(NetworkCapability.status(null, listOf(lib(ok, absent)), bounds).reason!!)
-        add(NetworkCapability.status(null, emptyList(), bounds, ScriptSummary("abc", 1, unavailable = Reasons.scriptHooksOff(hooksOff[1]))).reason!!)
+        add(NetworkCapability.status(null, emptyList(), bounds, ScriptSummary(1, 1, unavailable = listOf(Reasons.scriptNotApplied("abc", Reasons.scriptHooksOff(hooksOff[1]))))).reason!!)
     }
 
     private val raw = listOf(

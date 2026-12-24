@@ -131,6 +131,14 @@ internal object OkHttpWebSocketCapture {
         private val ref = WeakReference(socket)
         override fun alive() = ref.get() != null
         override fun ping() = false
+
+        /** `WebSocket.cancel()`: the socket is closed at once without a close frame; the app's listener gets `onFailure`. */
+        override fun cut(): Boolean {
+            val socket = ref.get() ?: return false
+            HookDispatcher.unguarded { socket.javaClass.getMethod("cancel").invoke(socket) }
+            return true
+        }
+
         override fun deliver(message: PushMessage) {
             val socket = ref.get() ?: throw IllegalStateException("the socket was collected")
             HookDispatcher.unguarded {

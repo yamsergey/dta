@@ -76,8 +76,8 @@ class WsHandshakeScriptTest {
         val e = entry(id)
         assertEquals("ws://${moved.hostName}:${moved.port}/ws", e.url)
         assertEquals("ws://${original.hostName}:${original.port}/ws", e.appRequest?.url)
-        assertEquals(listOf(ChangedField.URL), e.intervention?.changed)
-        assertEquals("moved", e.intervention?.description)
+        assertEquals(listOf(ChangedField.URL), e.interventions.firstOrNull()?.changed)
+        assertEquals("moved", e.interventions.firstOrNull()?.description)
         assertEquals(1, moved.requestCount)
         assertEquals(0, original.requestCount)
     }
@@ -91,7 +91,7 @@ class WsHandshakeScriptTest {
         val e = entry(id)
         assertEquals("ws://${original.hostName}:${original.port}/ws", e.url)
         assertNull(e.appRequest)
-        assertNull(e.intervention)
+        assertEquals(emptyList(), e.interventions)
     }
 
     @Test
@@ -99,7 +99,7 @@ class WsHandshakeScriptTest {
         scripts.install("""function onRequest(req) { return drop(); }""")
         val (id, socket) = connect()
         socket.cancel()
-        assertTrue(assertNotNull(entry(id).intervention).dropped)
+        assertTrue(entry(id).interventions.single().dropped)
     }
 
     @Test

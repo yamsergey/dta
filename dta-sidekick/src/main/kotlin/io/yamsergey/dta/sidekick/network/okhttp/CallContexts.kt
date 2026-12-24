@@ -34,7 +34,7 @@ internal class CallContexts {
 
 /** The script's record on a WebSocket handshake, and the request the app built when the script changed it. */
 internal class HandshakeNote(
-    val record: io.yamsergey.dta.protocol.network.InterventionRecord,
+    val records: List<io.yamsergey.dta.protocol.network.InterventionRecord>,
     /** The handshake as sent (where it connected), when the script changed it. */
     val sentUrl: String?,
     val appRequest: io.yamsergey.dta.protocol.network.HttpRequestSnapshot?,

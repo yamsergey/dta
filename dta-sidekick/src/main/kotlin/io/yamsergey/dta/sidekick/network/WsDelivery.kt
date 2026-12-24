@@ -28,6 +28,9 @@ interface WsDelivery {
     /** Calls the library's own receive method; throws what the library or the app's listener throws. */
     fun deliver(message: PushMessage)
 
+    /** Cuts the connection the way a network failure does: the app's client reports an abnormal close. False when the library offers no way. */
+    fun cut(): Boolean = false
+
     /** Sends a ping so a frame arrives on the reading thread; false when the library offers no safe way. */
     fun ping(): Boolean
 }

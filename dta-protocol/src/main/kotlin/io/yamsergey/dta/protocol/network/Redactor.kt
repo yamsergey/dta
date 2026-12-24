@@ -249,7 +249,7 @@ object Redactor {
         }
         fun hdrs(list: List<Header>?, name: String) = list?.let { headers(it, "$at $name").also { (_, m) -> masked += m }.first }
         fun said(value: String?, name: String) = value?.let { text(it, "$at $name").also { (_, m) -> masked += m }.first }
-        fun script(record: InterventionRecord?) = record?.copy(error = said(record.error, "script error"), description = said(record.description, "script description"))
+        fun script(records: List<InterventionRecord>) = records.map { record -> record.copy(error = said(record.error, "script error"), description = said(record.description, "script description")) }
 
         val redacted = when (entry) {
             is HttpEntry -> {
@@ -258,7 +258,7 @@ object Redactor {
                 entry.copy(
                     url = u,
                     failure = said(entry.failure, "failure"),
-                    intervention = script(entry.intervention),
+                    interventions = script(entry.interventions),
                     requestHeaders = hdrs(entry.requestHeaders, "request"),
                     responseHeaders = hdrs(entry.responseHeaders, "response"),
                     requestBody = preview(entry.requestBody, "request"),
@@ -282,7 +282,7 @@ object Redactor {
                     handshakeHeaders = hdrs(entry.handshakeHeaders, "handshake"),
                     failure = said(entry.failure, "failure"),
                     closeReason = said(entry.closeReason, "close reason"),
-                    intervention = script(entry.intervention),
+                    interventions = script(entry.interventions),
                     appRequest = entry.appRequest?.let { a ->
                         val (au, am) = url(a.url, "$at app-request")
                         masked += am
@@ -295,7 +295,7 @@ object Redactor {
                 appPayload = preview(entry.appPayload, "app-payload"),
                 // The socket's URL a message carries (feature 025) is the connection's, masked alike.
                 url = entry.url?.let { u -> url(u, at).also { (_, m) -> masked += m }.first },
-                intervention = script(entry.intervention),
+                interventions = script(entry.interventions),
             )
             // Feature 012: the same rules over a link's URI, its query and its extras.
             is LinkEntry -> {

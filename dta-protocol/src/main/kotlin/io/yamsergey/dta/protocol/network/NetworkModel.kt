@@ -175,8 +175,8 @@ sealed interface NetworkEntry {
     val library: String
     /** Null only on incoming WebSocket messages. */
     val initiator: Initiator?
-    /** What the network script did to this entry (feature 005); null when untouched. */
-    val intervention: InterventionRecord?
+    /** What each network script did to this entry (feature 005, protocol 4: one record per script that acted, in list order); empty when untouched. */
+    val interventions: List<InterventionRecord>
 
     /** List form: everything but headers. */
     fun summary(): NetworkEntry
@@ -203,7 +203,7 @@ data class HttpEntry(
     val responseBody: BodyInfo? = null,
     /** h2, http/1.1 when known. */
     val protocol: String? = null,
-    override val intervention: InterventionRecord? = null,
+    override val interventions: List<InterventionRecord> = emptyList(),
     /** The request as the app built it, when the script changed it; the fields above are the wire view. */
     val appRequest: HttpRequestSnapshot? = null,
     /** The response as delivered to the app, when the script changed it. */
@@ -235,7 +235,7 @@ data class WsConnectionEntry(
     val handshakeHeaders: List<Header>? = null,
     /** Sent + received. */
     val messageCount: Int = 0,
-    override val intervention: InterventionRecord? = null,
+    override val interventions: List<InterventionRecord> = emptyList(),
     /** The handshake request as the app built it, when the script changed it ([url] is where it connected, as for [HttpEntry]). */
     val appRequest: HttpRequestSnapshot? = null,
 ) : NetworkEntry {
@@ -255,7 +255,7 @@ data class WsMessageEntry(
     val opcode: MessageOpcode,
     /** What went on (or came off) the wire. */
     val payload: BodyInfo,
-    override val intervention: InterventionRecord? = null,
+    override val interventions: List<InterventionRecord> = emptyList(),
     /** What the app sent or received, when the script changed it. */
     val appPayload: BodyInfo? = null,
     /** The connection's URL, so a message names its socket without the connection entry. */
@@ -356,7 +356,7 @@ data class LinkEntry(
 ) : NetworkEntry {
     override val library: String get() = "intent"
     override val initiator: Initiator? get() = null
-    override val intervention: InterventionRecord? get() = null
+    override val interventions: List<InterventionRecord> get() = emptyList()
     override fun summary() = this
 }
 
@@ -423,6 +423,10 @@ enum class ChangedField {
 @Serializable
 data class InterventionRecord(
     val scriptId: String,
+    /** The script's name at the time (protocol 4). */
+    val scriptName: String? = null,
+    /** True when the script is a rule (origin `rule`): `script:rules` matches it. */
+    val rule: Boolean = false,
     /** Handlers that ran and changed something or had an effect. */
     val handlers: List<ScriptHandler> = emptyList(),
     val changed: List<ChangedField> = emptyList(),
@@ -435,6 +439,8 @@ data class InterventionRecord(
     val mocked: Boolean = false,
     /** The app saw a failure (HTTP) or the message was not delivered (WebSocket). */
     val dropped: Boolean = false,
+    /** The script cut the WebSocket connection the way a network failure does (`conn.close()`). */
+    val closedConnection: Boolean = false,
     /** A handler error; the traffic passed unchanged. */
     val error: String? = null,
     /** What happened, in the script's own words (`description()`); handlers' words joined by "; ". */

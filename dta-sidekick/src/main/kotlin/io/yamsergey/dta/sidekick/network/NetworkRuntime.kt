@@ -43,7 +43,7 @@ object NetworkRuntime {
     var injector: WsInjector? = null
         private set
 
-    /** The one network script of this process (feature 005). */
+    /** The network scripts of this process, in run order (feature 005, protocol 4). */
     val scripts = ScriptRuntime()
 
     @Volatile
@@ -105,14 +105,10 @@ object NetworkRuntime {
      * in the device log at every start (constitution v1.4.0, FR-019).
      */
     private fun restoreScript() {
-        val stored = scriptStore.load() ?: return
+        val stored = scriptStore.load()
+        if (stored.isEmpty()) return
         scripts.restore(stored, hooksUnavailable = if (HookAttach.attached) null else HookAttach.reason)
-        val summary = scripts.summary() ?: return
-        if (summary.unavailable == null) {
-            Log.w(TAG, "network script ${summary.id} active since ${io.yamsergey.dta.sidekick.util.IsoTime.format(summary.installedAtMs)}; it changes this app's network traffic; remove it with network_script_clear")
-        } else {
-            Log.w(TAG, "network script ${summary.id} is installed but NOT applied: ${summary.unavailable}")
-        }
+        scripts.startLines().forEach { Log.w(TAG, it) }
     }
 
     /** Libraries the active script cannot reach (the Ktor client on CIO). */

@@ -18,6 +18,7 @@ class ScriptTimerTest {
         override fun push(connectionId: String, text: String?, bytes: ByteArray?, scriptId: String, handler: ScriptHandler?, delayMs: Long, onFailure: (String) -> Unit) {
             pushes += text to handler
         }
+        override fun close(connectionId: String) = Unit
         override fun connections() = listOf(ScriptConnection("ws://h", "nv-websocket", "r1-1:3"))
     }
 

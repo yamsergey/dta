@@ -206,7 +206,7 @@ class RedactorTest {
         val http = HttpEntry(
             id = "e1", runId = "r", timeMs = 1, library = "urlconnection", method = "GET", url = "https://h/p?page=2&access_token=SECRET-Q",
             state = HttpState.FAILED, failure = "java.io.FileNotFoundException: https://h/p?page=2&access_token=SECRET-Q",
-            intervention = InterventionRecord("s1", error = "TypeError at https://h/p?api_key=SECRET-E", description = "rewrote https://h/p?session=SECRET-D"),
+            interventions = listOf(InterventionRecord("s1", error = "TypeError at https://h/p?api_key=SECRET-E", description = "rewrote https://h/p?session=SECRET-D")),
         )
         val (r, info) = Redactor.entry(http)
         assertFalse("SECRET" in r.toString(), r.toString())

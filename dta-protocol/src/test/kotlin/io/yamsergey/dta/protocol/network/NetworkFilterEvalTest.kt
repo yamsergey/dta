@@ -135,7 +135,7 @@ class NetworkFilterEvalTest {
 
     @Test
     fun `intervened keeps only entries the script touched, or only untouched ones`() {
-        val touched = ok.copy(id = "r2-1:9", intervention = InterventionRecord("s", delayMs = 5))
+        val touched = ok.copy(id = "r2-1:9", interventions = listOf(InterventionRecord("s", delayMs = 5)))
         val e = NetworkFilterEval(NetworkFilter(intervened = true), "r2-1", { null }, bodyBytes = { _, _ -> null })
         assertEquals(listOf(MatchLocation.URL).size - 1, e.matches(touched)!!.size)
         assertNull(e.matches(ok))
@@ -146,8 +146,8 @@ class NetworkFilterEvalTest {
 
     @Test
     fun `script id keeps only entries that script changed`() {
-        val touched = ok.copy(id = "r2-1:9", intervention = InterventionRecord("s1", delayMs = 5))
-        val other = ok.copy(id = "r2-1:10", intervention = InterventionRecord("s2", delayMs = 5))
+        val touched = ok.copy(id = "r2-1:9", interventions = listOf(InterventionRecord("s1", delayMs = 5)))
+        val other = ok.copy(id = "r2-1:10", interventions = listOf(InterventionRecord("s2", delayMs = 5)))
         val e = NetworkFilterEval(NetworkFilter(scriptId = "s1"), "r2-1", { null }, bodyBytes = { _, _ -> null })
         assertEquals(emptyList(), e.matches(touched))
         assertNull(e.matches(other))
@@ -155,6 +155,19 @@ class NetworkFilterEvalTest {
         val both = NetworkFilterEval(NetworkFilter(scriptId = "s1", runs = RunScope.CURRENT), "r2-1", { null }, bodyBytes = { _, _ -> null })
         assertEquals(emptyList(), both.matches(touched))
         assertNull(both.matches(touched.copy(runId = "r1-1")))
+    }
+
+    @Test
+    fun `script rules keeps entries any rule changed, and script id matches any of an entry's scripts`() {
+        val byRule = ok.copy(id = "r2-1:9", interventions = listOf(InterventionRecord("s1", delayMs = 5), InterventionRecord("r1", rule = true, delayMs = 5)))
+        val byUser = ok.copy(id = "r2-1:10", interventions = listOf(InterventionRecord("s1", delayMs = 5)))
+        val rules = NetworkFilterEval(NetworkFilter(scriptId = QueryLine.RULES), "r2-1", { null }, bodyBytes = { _, _ -> null })
+        assertEquals(emptyList(), rules.matches(byRule))
+        assertNull(rules.matches(byUser))
+        assertNull(rules.matches(ok))
+        assertEquals(NetworkFilter(scriptId = "rules"), QueryLine.parse("script:rules").filter)
+        val second = NetworkFilterEval(NetworkFilter(scriptId = "r1"), "r2-1", { null }, bodyBytes = { _, _ -> null })
+        assertEquals(emptyList(), second.matches(byRule), "the entry carries two records; the second script's id matches")
     }
 
     @Test

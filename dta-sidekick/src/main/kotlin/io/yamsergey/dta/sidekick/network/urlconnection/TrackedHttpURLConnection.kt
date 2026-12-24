@@ -6,7 +6,7 @@ import io.yamsergey.dta.protocol.network.Initiator
 import io.yamsergey.dta.protocol.network.NetworkLibraries
 import io.yamsergey.dta.protocol.network.ScriptHandler
 import io.yamsergey.dta.sidekick.network.NetworkRecorder
-import io.yamsergey.dta.sidekick.network.script.ActiveScript
+import io.yamsergey.dta.sidekick.network.script.ScriptChain
 import io.yamsergey.dta.sidekick.network.script.BodySource
 import io.yamsergey.dta.sidekick.network.script.Effect
 import io.yamsergey.dta.sidekick.network.script.InterventionDiff
@@ -44,7 +44,7 @@ internal class TrackedHttpURLConnection(
     @Volatile
     private var target: HttpURLConnection = delegate
     private val tracker = UrlConnectionTracker({ target }, recorder, initiator)
-    private val script: ActiveScript? by lazy { scripts.current() }
+    private val script: ScriptChain? by lazy { scripts.current() }
 
     private var committed = false
     private var failure: IOException? = null
@@ -61,8 +61,8 @@ internal class TrackedHttpURLConnection(
             }
     }
 
-    private val requestScripted get() = script?.let { ScriptHandler.REQUEST in it.script.handlers } == true
-    private val responseScriptedHandler get() = script?.let { ScriptHandler.RESPONSE in it.script.handlers } == true
+    private val requestScripted get() = script?.let { ScriptHandler.REQUEST in it.handlers } == true
+    private val responseScriptedHandler get() = script?.let { ScriptHandler.RESPONSE in it.handlers } == true
 
     // ---- commit: the script decides about the request ----------------------------------
 
@@ -98,24 +98,24 @@ internal class TrackedHttpURLConnection(
         val originalHeaders = requestHeaders(original)
         val originalBody = buffered?.toByteArray()
         val contentType = original.getRequestProperty("Content-Type")
-        val result = active.script.onRequest(
+        val result = active.onRequest(
             ScriptRequest(
                 original.url.toString(), original.requestMethod, originalHeaders, NetworkLibraries.URLCONNECTION, null,
                 originalBody?.let { b -> BodySource(contentType, contentType != null && BodyCodec.isBinary(contentType, b.copyOf(minOf(b.size, 512)))) { b } },
             ),
         )
-        val record = InterventionDiff.record(active.id, ScriptHandler.REQUEST, result)
+        val records = InterventionDiff.records(ScriptHandler.REQUEST, result)
         when (val effect = result.effect) {
             Effect.Drop -> {
-                val reason = "dropped by DTA network script ${active.id}"
-                val id = recorder.httpDropped(NetworkLibraries.URLCONNECTION, original.requestMethod, original.url.toString(), originalHeaders, null, reason, record!!)
+                val reason = "dropped by DTA network script ${result.parts.lastOrNull()?.script?.id ?: active.ids.first()}"
+                val id = recorder.httpDropped(NetworkLibraries.URLCONNECTION, original.requestMethod, original.url.toString(), originalHeaders, null, reason, records)
                 scripts.account(ScriptHandler.REQUEST, result, id)
                 throw IOException(reason)
             }
             is Effect.Mock -> {
                 val r = effect.response
                 val id = recorder.httpMocked(NetworkLibraries.URLCONNECTION, original.requestMethod, original.url.toString(), originalHeaders, null,
-                    r.status, r.headers, r.body, record!!)
+                    r.status, r.headers, r.body, records)
                 scripts.account(ScriptHandler.REQUEST, result, id)
                 served = Served(r.status, "Scripted by DTA", r.headers, ByteArrayInputStream(r.body))
                 return
@@ -136,7 +136,7 @@ internal class TrackedHttpURLConnection(
                 writeBuffered(originalBody)
             }
         }
-        tracker.id?.let { id -> record?.let { recorder.recordIntervention(id, it) } }
+        tracker.id?.let { id -> recorder.recordIntervention(id, records) }
         scripts.account(ScriptHandler.REQUEST, result, tracker.id)
     }
 
@@ -179,15 +179,15 @@ internal class TrackedHttpURLConnection(
             val headers = target.headerFields.flatMap { (name, values) -> if (name == null) emptyList() else values.map { Header(name, it) } }
             val contentType = target.contentType
             var consumed: ByteArray? = null
-            val result = active.script.onResponse(
+            val result = active.onResponse(
                 ScriptResponse(code, headers, BodySource(contentType, contentType != null && BodyCodec.isBinary(contentType, ByteArray(0))) {
                     rawBody()?.use { it.readBytes() }?.also { consumed = it } ?: ByteArray(0)
                 }),
                 ScriptRequest(target.url.toString(), target.requestMethod, emptyList(), NetworkLibraries.URLCONNECTION, tracker.id, null),
             )
-            val record = InterventionDiff.record(active.id, ScriptHandler.RESPONSE, result)
+            val records = InterventionDiff.records(ScriptHandler.RESPONSE, result)
             when (val effect = result.effect) {
-                Effect.Drop -> failure = IOException("response dropped by DTA network script ${active.id}")
+                Effect.Drop -> failure = IOException("response dropped by DTA network script ${result.parts.lastOrNull()?.script?.id ?: active.ids.first()}")
                 is Effect.Change -> {
                     val c = effect.change
                     val body = c.body ?: consumed ?: rawBody()?.use { it.readBytes() } ?: ByteArray(0)
@@ -204,7 +204,7 @@ internal class TrackedHttpURLConnection(
                     Served(code, target.responseMessage, headers, rawBody()?.let { ThrottleInputStream(it, rate) })
                 }
             }
-            tracker.id?.let { id -> record?.let { recorder.recordIntervention(id, it) } }
+            tracker.id?.let { id -> recorder.recordIntervention(id, records) }
             scripts.account(ScriptHandler.RESPONSE, result, tracker.id)
         } catch (_: IOException) {
             // The delegate failed: the app sees the same failure on its own call below.

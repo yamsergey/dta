@@ -97,8 +97,12 @@ class NetworkFilterEval(
     private fun match(entry: NetworkEntry): List<MatchLocation>? {
         val locations = mutableListOf<MatchLocation>()
         filter.kinds?.let { if (kindOf(entry) !in it) return null }
-        filter.intervened?.let { wanted -> if ((entry.intervention != null) != wanted) return null }
-        filter.scriptId?.let { id -> if (entry.intervention?.scriptId?.startsWith(id, ignoreCase = true) != true) return null }
+        filter.intervened?.let { wanted -> if (entry.interventions.isNotEmpty() != wanted) return null }
+        filter.scriptId?.let { id ->
+            val hit = if (id.equals(QueryLine.RULES, ignoreCase = true)) entry.interventions.any { it.rule }
+            else entry.interventions.any { it.scriptId.startsWith(id, ignoreCase = true) }
+            if (!hit) return null
+        }
         filter.source?.let { if (sourceOf(entry) != it) return null }
         if (filter.runs == RunScope.CURRENT && entry.runId != liveRunId) return null
         filter.sinceMs?.let { if (entry.timeMs < it) return null }

@@ -28,13 +28,13 @@ internal class WsScripting(private val recorder: NetworkRecorder, private val sc
         val active = scripts.current()
         val handler = if (direction == Direction.OUT) ScriptHandler.WS_SEND else ScriptHandler.WS_RECEIVE
         val connection = recorder.connection(connectionId)
-        if (active == null || handler !in active.script.handlers || connection == null) {
+        if (active == null || handler !in active.handlers || connection == null) {
             recorder.wsMessage(connectionId, direction, opcode, payload, initiator)
             return Decision()
         }
         val message = if (opcode == MessageOpcode.TEXT) ScriptMessage(text, null, false) else ScriptMessage(null, payload, true)
         val scriptConnection = ScriptConnection(connection.url, connection.library, connectionId)
-        val result = if (direction == Direction.OUT) active.script.onWsSend(message, scriptConnection) else active.script.onWsReceive(message, scriptConnection)
+        val result = if (direction == Direction.OUT) active.onWsSend(message, scriptConnection) else active.onWsReceive(message, scriptConnection)
         val effect = result.effect
         val decision = when (effect) {
             Effect.Drop -> Decision(dropped = true)
@@ -52,9 +52,17 @@ internal class WsScripting(private val recorder: NetworkRecorder, private val sc
         val id = recorder.wsMessage(connectionId, direction, opcode, wire, initiator)
         if (id != null) {
             if (changed != null) recorder.wsAppPayload(id, if (direction == Direction.OUT) payload else changed)
-            InterventionDiff.record(active.id, handler, result)?.let { recorder.recordIntervention(id, it) }
+            recorder.recordIntervention(id, InterventionDiff.records(handler, result))
         }
         scripts.account(handler, result, id)
+        // `conn.close()`: the intervention is recorded; now the connection is cut the way a network failure would.
+        for (target in result.closes) {
+            try {
+                scripts.host?.close(target)
+            } catch (e: Exception) {
+                scripts.log(io.yamsergey.dta.protocol.network.ScriptLogLevel.ERROR, handler, id, "close of $target failed: ${e.message ?: e}", result.parts.firstOrNull { it.result.closes.isNotEmpty() }?.script?.id)
+            }
+        }
         return decision
     }
 }

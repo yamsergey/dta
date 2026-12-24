@@ -131,6 +131,13 @@ internal object JavaWebSocketCapture {
 
         override fun alive() = ref.get() != null
 
+        /** `closeConnection(1006, …)`: no close frame, the app's `onClose` reports code 1006. */
+        override fun cut(): Boolean {
+            val client = ref.get() ?: return false
+            HookDispatcher.unguarded { client.javaClass.getMethod("closeConnection", Int::class.javaPrimitiveType, String::class.java).invoke(client, 1006, "connection cut by a DTA script") }
+            return true
+        }
+
         override fun ping(): Boolean {
             val client = ref.get() ?: return false
             client.javaClass.getMethod("sendPing").invoke(client)

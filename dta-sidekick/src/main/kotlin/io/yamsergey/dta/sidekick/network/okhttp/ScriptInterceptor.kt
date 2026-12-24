@@ -9,7 +9,6 @@ import io.yamsergey.dta.protocol.network.NetworkLibraries
 import io.yamsergey.dta.protocol.network.ScriptHandler
 import io.yamsergey.dta.sidekick.network.Initiators
 import io.yamsergey.dta.sidekick.network.NetworkRecorder
-import io.yamsergey.dta.sidekick.network.script.ActiveScript
 import io.yamsergey.dta.sidekick.network.script.BodySource
 import io.yamsergey.dta.sidekick.network.script.Effect
 import io.yamsergey.dta.sidekick.network.script.InterventionDiff
@@ -17,6 +16,7 @@ import io.yamsergey.dta.sidekick.network.script.RequestChange
 import io.yamsergey.dta.sidekick.network.script.ResponseChange
 import io.yamsergey.dta.sidekick.network.script.ScriptRequest
 import io.yamsergey.dta.sidekick.network.script.ScriptResponse
+import io.yamsergey.dta.sidekick.network.script.ScriptChain
 import io.yamsergey.dta.sidekick.network.script.ScriptResult
 import io.yamsergey.dta.sidekick.network.script.ScriptRuntime
 import io.yamsergey.dta.sidekick.network.script.ThrottleInputStream
@@ -61,23 +61,23 @@ internal class ScriptInterceptor(
         var request = original
         var requestResult: ScriptResult<RequestChange>? = null
 
-        if (active != null && ScriptHandler.REQUEST in active.script.handlers) {
-            val result = active.script.onRequest(scriptRequest(original))
+        if (active != null && ScriptHandler.REQUEST in active.handlers) {
+            val result = active.onRequest(scriptRequest(original))
             requestResult = result
-            val record = InterventionDiff.record(active.id, ScriptHandler.REQUEST, result)
+            val records = InterventionDiff.records(ScriptHandler.REQUEST, result)
             when (val effect = result.effect) {
                 Effect.Drop -> {
-                    val reason = "dropped by DTA network script ${active.id}"
+                    val reason = "dropped by DTA network script ${result.parts.lastOrNull()?.script?.id ?: active.ids.first()}"
                     val id = recorder.httpDropped(NetworkLibraries.OKHTTP3, original.method, original.url.toString(), headers(original.headers),
-                        initiators.forCall(chain.call(), InitiatorSite.CALL), reason, record!!)
-                    noteHandshake(chain.call(), original, original, record)
+                        initiators.forCall(chain.call(), InitiatorSite.CALL), reason, records)
+                    noteHandshake(chain.call(), original, original, records)
                     scripts.account(ScriptHandler.REQUEST, result, id)
                     throw IOException(reason)
                 }
                 is Effect.Mock -> {
                     val r = effect.response
                     val id = recorder.httpMocked(NetworkLibraries.OKHTTP3, original.method, original.url.toString(), headers(original.headers),
-                        initiators.forCall(chain.call(), InitiatorSite.CALL), r.status, r.headers, r.body, record!!)
+                        initiators.forCall(chain.call(), InitiatorSite.CALL), r.status, r.headers, r.body, records)
                     scripts.account(ScriptHandler.REQUEST, result, id)
                     return mockResponse(original, r.status, r.headers, r.body)
                 }
@@ -99,14 +99,14 @@ internal class ScriptInterceptor(
 
         var delivered = response
         var responseResult: ScriptResult<ResponseChange>? = null
-        if (active != null && ScriptHandler.RESPONSE in active.script.handlers) {
-            val result = active.script.onResponse(scriptResponse(response), scriptRequest(request))
+        if (active != null && ScriptHandler.RESPONSE in active.handlers) {
+            val result = active.onResponse(scriptResponse(response), scriptRequest(request))
             responseResult = result
             when (val effect = result.effect) {
                 Effect.Drop -> {
                     response.close()
                     finish(active, chain, original, request, requestResult, result, null)
-                    throw IOException("response dropped by DTA network script ${active.id}")
+                    throw IOException("response dropped by DTA network script ${result.parts.lastOrNull()?.script?.id ?: active.ids.first()}")
                 }
                 is Effect.Change -> delivered = applyResponse(response, effect.change) ?: run {
                     responseResult = result.copy(effect = Effect.None, error = "onResponse: the change could not be applied to the response")
@@ -122,7 +122,7 @@ internal class ScriptInterceptor(
 
     /** Attaches what the script did to every network entry of the call (FR-016/017). */
     private fun finish(
-        active: ActiveScript?,
+        active: ScriptChain?,
         chain: Interceptor.Chain,
         original: Request,
         sent: Request,
@@ -135,12 +135,13 @@ internal class ScriptInterceptor(
             val ids = contexts.entries(chain.call())
             requestResult?.let { scripts.account(ScriptHandler.REQUEST, it, ids.firstOrNull()) }
             responseResult?.let { scripts.account(ScriptHandler.RESPONSE, it, ids.lastOrNull()) }
-            val record: InterventionRecord = InterventionDiff.merge(
-                requestResult?.let { InterventionDiff.record(active.id, ScriptHandler.REQUEST, it) },
-                responseResult?.let { InterventionDiff.record(active.id, ScriptHandler.RESPONSE, it) },
-            ) ?: return
-            noteHandshake(chain.call(), original, sent, record)
-            for (id in ids) recordOn(id, record)
+            val records: List<InterventionRecord> = InterventionDiff.merge(
+                requestResult?.let { InterventionDiff.records(ScriptHandler.REQUEST, it) } ?: emptyList(),
+                responseResult?.let { InterventionDiff.records(ScriptHandler.RESPONSE, it) } ?: emptyList(),
+            )
+            if (records.isEmpty()) return
+            noteHandshake(chain.call(), original, sent, records)
+            for (id in ids) recordOn(id, records)
             if (sent !== original) {
                 for (id in ids) {
                     recorder.httpAppRequest(id, original.url.toString(), original.method, headers(original.headers),
@@ -158,17 +159,17 @@ internal class ScriptInterceptor(
     }
 
     /** A WebSocket handshake has no HTTP entry (no network interceptor runs for it): keep what the script did for its connection entry. */
-    private fun noteHandshake(call: okhttp3.Call, original: Request, sent: Request, record: InterventionRecord) {
+    private fun noteHandshake(call: okhttp3.Call, original: Request, sent: Request, records: List<InterventionRecord>) {
         if (!original.header("Upgrade").equals("websocket", ignoreCase = true)) return
         val changed = sent !== original
         contexts.handshakeScripted(call, HandshakeNote(
-            record,
+            records,
             sentUrl = sent.url.toString().takeIf { changed },
             appRequest = if (changed) HttpRequestSnapshot(original.url.toString(), original.method, headers(original.headers)) else null,
         ))
     }
 
-    private fun recordOn(id: String, record: InterventionRecord) = recorder.recordIntervention(id, record)
+    private fun recordOn(id: String, records: List<InterventionRecord>) = recorder.recordIntervention(id, records)
 
     /** Records a call that failed before the network layer; else names the app's error on the last attempt (FR-006). */
     private fun failedBeforeNetwork(chain: Interceptor.Chain, request: Request, error: IOException) {

@@ -110,8 +110,8 @@ object NetworkCapability {
         val uncovered = libraries.filter { !it.present || (it.unsupported != null && !it.degrades) }.map { it.name }.toSet()
         val problems = statuses.filter { it.name !in uncovered && it.status != CapabilityStatus.Status.AVAILABLE }
             .map { "${it.name}: ${it.reason}" } +
-            listOfNotNull(script?.unavailable?.let { Reasons.scriptNotApplied(script.id, it) }) +
-            (if (script != null && script.unavailable == null) scriptGaps(libraries).map { "network script ${script.id} is ${it}" } else emptyList())
+            (script?.unavailable ?: emptyList()) +
+            (if (script != null && script.ids.isNotEmpty()) scriptGaps(libraries).map { if (script.ids.size == 1) "network script ${script.ids.single()} is $it" else "network scripts ${script.ids.joinToString(", ")} are $it" } else emptyList())
         val (status, reason) = when {
             attachFailure != null -> CapabilityStatus.Status.UNAVAILABLE to Reasons.offBecauseHooks(Reasons.NO_TRAFFIC, attachFailure)
             problems.isNotEmpty() -> CapabilityStatus.Status.DEGRADED to problems.joinToString("; ")

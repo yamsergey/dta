@@ -22,7 +22,7 @@ class QueryLineMatrixTest {
     private val cdn = HttpEntry("e3", run, 300, "okhttp3", method = "GET", url = "https://cdn.example.test/img/a.png", state = HttpState.FAILED, failure = "timeout")
     private val sub = HttpEntry("e4", run, 400, "okhttp3", method = "PUT", url = "https://eu.cdn.example.test:8443/up", state = HttpState.PENDING)
     private val web = HttpEntry("e5", run, 450, NetworkLibraries.WEBVIEW, method = "GET", url = "https://web.example.test/page", state = HttpState.COMPLETE, status = 503, durationMs = 40,
-        intervention = InterventionRecord("s1"))
+        interventions = listOf(InterventionRecord("s1")))
     private val socket = WsConnectionEntry("e6", run, 500, "okhttp3-ws", url = "wss://push.example.test/socket", state = WsState.CLOSED, closeCode = 1006,
         handshakeHeaders = listOf(Header("Sec-WebSocket-Protocol", "v2")))
     private val sent = WsMessageEntry("e7", run, 600, "okhttp3-ws", connectionId = socket.id, direction = Direction.OUT, opcode = MessageOpcode.TEXT,

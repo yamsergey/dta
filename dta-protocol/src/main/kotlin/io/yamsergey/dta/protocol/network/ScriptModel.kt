@@ -1,29 +1,54 @@
 package io.yamsergey.dta.protocol.network
 
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
-/** Result of `network_script_set` and `network_script_status` (feature 005). */
+/** Who made a script (protocol 4): a person or agent (`user`), or the sidecar's rule editor (`rule`). */
 @Serializable
-data class ScriptStatus(
-    val active: Boolean,
-    /** First 12 hex chars of the source's SHA-256. */
-    val id: String? = null,
-    val installedAtMs: Long? = null,
+enum class ScriptOrigin {
+    @SerialName("user") USER,
+    @SerialName("rule") RULE,
+}
+
+/** One script of the list: result of `network_script_set`, `_enable` and `_status`, element of `network_script_list`. */
+@OptIn(ExperimentalSerializationApi::class)
+@Serializable
+data class ScriptInfo(
+    /** Stable random id (12 hex), assigned on first set. */
+    val id: String,
+    val name: String,
+    @EncodeDefault val origin: ScriptOrigin = ScriptOrigin.USER,
+    /** Disabled scripts stay listed and persisted and do not run. */
+    @EncodeDefault val enabled: Boolean = true,
+    @EncodeDefault val installedAtMs: Long = 0,
     /** False when the script will not survive a restart. */
-    val persisted: Boolean? = null,
-    /** Status only. */
-    val source: String? = null,
+    @EncodeDefault val persisted: Boolean = false,
     val handlers: List<ScriptHandler> = emptyList(),
-    /** Counters of this process run. */
-    val invocations: Long = 0,
-    val changes: Long = 0,
-    val errors: Long = 0,
+    /** Counters of this process run, per script. "Hits" = [changes]. */
+    @EncodeDefault val invocations: Long = 0,
+    @EncodeDefault val changes: Long = 0,
+    @EncodeDefault val errors: Long = 0,
     /** Why the script cannot apply. */
     val unavailable: String? = null,
-    /** Libraries in the app whose traffic the script cannot reach, one statement each (an active script only). */
+    /** Libraries in the app whose traffic the script cannot reach, one statement each (an enabled script only). */
     val notApplied: List<String> = emptyList(),
+    /** `network_script_status` only. */
+    val source: String? = null,
 )
+
+/** Result of `network_script_list`: the scripts in the order they run, and that order as ids. */
+@Serializable
+data class ScriptList(val scripts: List<ScriptInfo> = emptyList(), val order: List<String> = emptyList())
+
+/** Event `network.script.changed`, pushed to every session after any change to the list. */
+@Serializable
+data class ScriptsChanged(val scripts: List<ScriptInfo> = emptyList())
+
+object ScriptEvents {
+    const val CHANGED = "network.script.changed"
+}
 
 @Serializable
 enum class ScriptLogLevel {
@@ -40,6 +65,8 @@ data class ScriptLogLine(
     val handler: ScriptHandler? = null,
     val entryId: String? = null,
     val message: String,
+    /** The script that wrote the line (protocol 4); null for lines of the runtime itself. */
+    val scriptId: String? = null,
 )
 
 /** Result of `network_script_logs`. */
@@ -52,14 +79,20 @@ data class ScriptLogPage(
     val skipped: Long = 0,
 )
 
-/** The `script` field of the `network` capability. */
+/** The `script` field of the `network` capability: the scripts listed, the enabled ones that apply, and one sentence per script that cannot apply. */
 @Serializable
 data class ScriptSummary(
-    val id: String,
-    val installedAtMs: Long,
-    val unavailable: String? = null,
+    val count: Int,
+    val enabled: Int,
+    /** Ids of the enabled scripts that apply. */
+    val ids: List<String> = emptyList(),
+    val unavailable: List<String> = emptyList(),
 )
 
-/** Result of `network_script_clear`. */
+/** Result of `network_script_remove`. */
 @Serializable
-data class ScriptClearResult(val cleared: Boolean)
+data class ScriptRemoveResult(val removed: Boolean)
+
+/** Result of `network_script_clear`: how many scripts were removed (all, or all of one origin). */
+@Serializable
+data class ScriptClearResult(val removed: Int)

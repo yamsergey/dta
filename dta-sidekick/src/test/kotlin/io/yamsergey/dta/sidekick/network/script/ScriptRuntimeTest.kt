@@ -19,85 +19,93 @@ class ScriptRuntimeTest {
     @Test
     fun `nothing is active until a script is installed`() {
         assertNull(runtime.current())
-        assertEquals(false, runtime.status().active)
+        assertEquals(emptyList(), runtime.list().scripts)
     }
 
     @Test
     fun `install makes a script current, with id, time and handlers`() {
-        val status = runtime.install("function onRequest(r) { return drop(); }")
+        val info = runtime.install("function onRequest(r) { return drop(); }", name = "drop all")
         val active = runtime.current()!!
-        assertEquals(12, active.id.length)
-        assertEquals(active.id, status.id)
-        assertEquals(listOf(ScriptHandler.REQUEST), status.handlers)
-        assertEquals(true, status.active)
-        assertTrue(status.installedAtMs!! >= 1_000)
+        assertEquals(12, info.id.length)
+        assertEquals(listOf(info.id), active.ids)
+        assertEquals(listOf(ScriptHandler.REQUEST), info.handlers)
+        assertEquals("drop all", info.name)
+        assertEquals(true, info.enabled)
+        assertTrue(info.installedAtMs >= 1_000)
     }
 
     @Test
-    fun `the id depends only on the source`() {
+    fun `the id is a random id, not a hash of the source`() {
         val a = runtime.install("function onRequest(r) {}").id
-        val b = ScriptRuntime(clock = { 9 }).install("function onRequest(r) {}").id
-        assertEquals(a, b)
-        assertNotEquals(a, runtime.install("function onRequest(r) { }").id)
+        val b = runtime.install("function onRequest(r) {}").id
+        assertNotEquals(a, b)
+        assertTrue(Regex("[0-9a-f]{12}").matches(a), a)
     }
 
     @Test
     fun `an invalid script keeps the previous one`() {
-        runtime.install("function onRequest(r) { return drop(); }")
+        val id = runtime.install("function onRequest(r) { return drop(); }").id
         val before = runtime.current()
-        assertFailsWith<ScriptCompileException> { runtime.install("function (") }
+        assertFailsWith<ScriptCompileException> { runtime.install("function (", id = id) }
         assertEquals(before, runtime.current())
+        assertEquals(listOf(id), runtime.order())
     }
 
     @Test
     fun `a call in flight keeps the script it started with`() {
-        runtime.install("function onRequest(r) { return drop(); }")
+        val id = runtime.install("function onRequest(r) { return drop(); }").id
         val captured = runtime.current()!!
-        runtime.install("function onRequest(r) {}")
-        assertEquals(Effect.Drop, captured.script.onRequest(request).effect)
-        assertEquals(Effect.None, runtime.current()!!.script.onRequest(request).effect)
+        runtime.install("function onRequest(r) {}", id = id)
+        assertEquals(Effect.Drop, captured.onRequest(request).effect)
+        assertEquals(Effect.None, runtime.current()!!.onRequest(request).effect)
     }
 
     @Test
     fun `clear deactivates`() {
         runtime.install("function onRequest(r) {}")
-        assertEquals(true, runtime.clear())
+        assertEquals(1, runtime.clear())
         assertNull(runtime.current())
-        assertEquals(false, runtime.clear())
+        assertEquals(0, runtime.clear())
     }
+
+    private fun parts(id: String, vararg results: ScriptResult<*>) =
+        ScriptResult<Any>(Effect.None, parts = results.map { ScriptPart(ScriptRef(id, "n", io.yamsergey.dta.protocol.network.ScriptOrigin.USER), ScriptHandler.REQUEST, it) })
 
     @Test
     fun `accounting counts invocations, changes and errors and logs errors with the entry`() {
-        runtime.install("function onRequest(r) {}")
-        runtime.account(ScriptHandler.REQUEST, ScriptResult<Any>(Effect.None), "r1-1:1")
-        runtime.account(ScriptHandler.REQUEST, ScriptResult<Any>(Effect.Drop), "r1-1:2")
-        runtime.account(ScriptHandler.REQUEST, ScriptResult<Any>(Effect.None, delayMs = 5), "r1-1:3")
-        runtime.account(ScriptHandler.REQUEST, ScriptResult<Any>(Effect.None, error = "onRequest: boom"), "r1-1:4")
-        val status = runtime.status()
-        assertEquals(4, status.invocations)
-        assertEquals(2, status.changes, "a drop and a delay are changes")
-        assertEquals(1, status.errors)
+        val id = runtime.install("function onRequest(r) {}").id
+        runtime.account(ScriptHandler.REQUEST, parts(id, ScriptResult<Any>(Effect.None)), "r1-1:1")
+        runtime.account(ScriptHandler.REQUEST, parts(id, ScriptResult<Any>(Effect.Drop)), "r1-1:2")
+        runtime.account(ScriptHandler.REQUEST, parts(id, ScriptResult<Any>(Effect.None, delayMs = 5)), "r1-1:3")
+        runtime.account(ScriptHandler.REQUEST, parts(id, ScriptResult<Any>(Effect.None, error = "onRequest: boom")), "r1-1:4")
+        val info = runtime.info(id)!!
+        assertEquals(4, info.invocations)
+        assertEquals(2, info.changes, "a drop and a delay are changes")
+        assertEquals(1, info.errors)
         val error = runtime.logs(0).lines.single { it.level == ScriptLogLevel.ERROR }
         assertEquals("r1-1:4", error.entryId)
+        assertEquals(id, error.scriptId)
         assertEquals(ScriptHandler.REQUEST, error.handler)
         assertTrue("boom" in error.message)
     }
 
     @Test
     fun `a description of a call that changed nothing goes to the log with the entry, not lost`() {
-        runtime.install("function onRequest(r) {}")
-        runtime.account(ScriptHandler.REQUEST, ScriptResult<Any>(Effect.None, description = "looked at auth"), "r1-1:7")
+        val id = runtime.install("function onRequest(r) {}").id
+        runtime.account(ScriptHandler.REQUEST, parts(id, ScriptResult<Any>(Effect.None, description = "looked at auth")), "r1-1:7")
         val line = runtime.logs(0).lines.single()
         assertEquals("r1-1:7", line.entryId)
         assertEquals("looked at auth (nothing changed)", line.message)
-        assertEquals(0, runtime.status().changes)
+        assertEquals(0, runtime.info(id)!!.changes)
     }
 
     @Test
     fun `script log lines reach the runtime log`() {
-        runtime.install("function onRequest(r) { log('hello', r.url); }")
-        runtime.current()!!.script.onRequest(request)
-        assertEquals("hello http://h/a", runtime.logs(0).lines.single().message)
+        val id = runtime.install("function onRequest(r) { log('hello', r.url); }").id
+        runtime.current()!!.onRequest(request)
+        val line = runtime.logs(0).lines.single()
+        assertEquals("hello http://h/a", line.message)
+        assertEquals(id, line.scriptId)
     }
 
     @Test
@@ -115,34 +123,39 @@ class ScriptRuntimeTest {
 
     @Test
     fun `status shows the source`() {
-        runtime.install("function onRequest(r) {}")
-        assertEquals("function onRequest(r) {}", runtime.status().source)
+        val id = runtime.install("function onRequest(r) {}").id
+        assertEquals("function onRequest(r) {}", runtime.info(id)!!.source)
+        assertNull(runtime.list().scripts.single().source, "the list leaves sources out")
     }
+
+    private fun stored(source: String, id: String = "abc", time: Long = 7, enabled: Boolean = true) =
+        StoredScript(id, "n", io.yamsergey.dta.protocol.network.ScriptOrigin.USER, enabled, source, time)
 
     @Test
     fun `restoring a persisted script activates it with its original install time`() {
-        runtime.restore(StoredScript("function onRequest(r) {}", installedAtMs = 7), hooksUnavailable = null)
-        val active = runtime.current()!!
-        assertEquals(7, active.installedAtMs)
-        assertEquals(true, active.persisted)
-        assertEquals(active.id, runtime.summary()!!.id)
-        assertNull(runtime.summary()!!.unavailable)
+        runtime.restore(listOf(stored("function onRequest(r) {}")), hooksUnavailable = null)
+        val info = runtime.info("abc")!!
+        assertEquals(7, info.installedAtMs)
+        assertEquals(true, info.persisted)
+        assertEquals(listOf("abc"), runtime.current()!!.ids)
+        assertEquals(emptyList(), runtime.summary()!!.unavailable)
     }
 
     @Test
     fun `a persisted script that no longer compiles is reported, not dropped silently`() {
-        runtime.restore(StoredScript("function (", installedAtMs = 7), hooksUnavailable = null)
+        runtime.restore(listOf(stored("function (")), hooksUnavailable = null)
         assertNull(runtime.current())
         val summary = runtime.summary()!!
-        assertEquals(ScriptRuntime.idOf("function ("), summary.id)
-        assertTrue("no longer compiles" in summary.unavailable!!, summary.unavailable)
+        assertTrue("no longer compiles" in summary.unavailable.single(), summary.unavailable.toString())
+        assertTrue("abc" in summary.unavailable.single())
         assertEquals(listOf(io.yamsergey.dta.protocol.layout.DegradationCodes.NETWORK_SCRIPT_UNAVAILABLE), runtime.degradations())
     }
 
     @Test
     fun `a persisted script cannot apply without hooks, and says why`() {
-        runtime.restore(StoredScript("function onRequest(r) {}", 7), hooksUnavailable = "requires API 28+")
-        assertTrue("API 28" in runtime.summary()!!.unavailable!!)
+        runtime.restore(listOf(stored("function onRequest(r) {}")), hooksUnavailable = "requires API 28+")
+        assertTrue("API 28" in runtime.summary()!!.unavailable.single())
+        assertTrue("API 28" in runtime.info("abc")!!.unavailable!!)
     }
 
     /** Feature 020: a script's timers live as long as it is the installed one. */
@@ -150,14 +163,14 @@ class ScriptRuntimeTest {
     fun `timers stop when the script is replaced or cleared, and their errors are counted and logged`() {
         val scheduler = io.yamsergey.dta.sidekick.util.ManualScheduler()
         val timed = ScriptRuntime(clock = { now }, timers = scheduler)
-        timed.install("""every(100, function () { log("a"); });""")
+        val id = timed.install("""every(100, function () { log("a"); });""").id
         scheduler.advance(250)
         assertEquals(listOf("a", "a"), timed.logs(0).lines.map { it.message })
-        timed.install("""every(100, function () { throw new Error("b"); });""")
+        timed.install("""every(100, function () { throw new Error("b"); });""", id = id)
         scheduler.advance(100)
         assertEquals(listOf("a", "a", "timer: Error: b (line 1)"), timed.logs(0).lines.map { it.message }, "the first script's timer stopped")
         assertEquals(ScriptHandler.TIMER, timed.logs(0).lines.last().handler)
-        assertEquals(1, timed.status().errors)
+        assertEquals(1, timed.info(id)!!.errors)
         timed.clear()
         scheduler.advance(1000)
         assertEquals(3, timed.logs(0).lines.size)

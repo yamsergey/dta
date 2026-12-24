@@ -36,6 +36,7 @@ object ScriptEngine {
     /** [host] reaches the app's WebSocket connections (feature 020); null where there are none. */
     fun compile(
         source: String,
+        id: String = "script",
         host: () -> ScriptHost? = { null },
         scheduler: io.yamsergey.dta.sidekick.util.TaskScheduler? = null,
         log: ScriptLogSink,
@@ -43,7 +44,7 @@ object ScriptEngine {
         val cx = enter()
         try {
             val scope = cx.initStandardObjects()
-            val globals = ScriptGlobals(log, host, ScriptRuntime.idOf(source), scheduler)
+            val globals = ScriptGlobals(log, host, id, scheduler)
             globals.install(scope)
             val script = try {
                 cx.compileString(source, NAME, 1, null)
@@ -82,6 +83,8 @@ internal class CallState(val handler: ScriptHandler) {
     var delayNanos = 0L
     var throttle: Long? = null
     val description = mutableListOf<String>()
+    /** Connections `conn.close()` named inside a message handler: cut by the adapter once the message is recorded. */
+    val closes = mutableListOf<String>()
 }
 
 /** `sleep`, `throttle`, `description`, `log`, `state`, `respond`, `drop`, `push`, `connections`, `every`, `after`, `cancel`. */
@@ -210,6 +213,28 @@ internal class ScriptGlobals(
         ScriptableObject.putProperty(obj, "library", connection.library)
         ScriptableObject.putProperty(obj, "id", connection.id)
         fn(obj, "push") { args -> push(connection.id ?: "", args.getOrNull(0), args.getOrNull(1)) }
+        fn(obj, "close") { close(connection.id ?: "") }
+    }
+
+    /**
+     * `conn.close()`: in a message handler the cut waits for the adapter (the intervention is recorded first);
+     * anywhere else (a timer, another connection from `connections()`) it happens now. Returns whether it was asked.
+     */
+    private fun close(connectionId: String): Boolean {
+        val call = current.get()
+        if (call != null && (call.handler == ScriptHandler.WS_SEND || call.handler == ScriptHandler.WS_RECEIVE)) {
+            if (connectionId !in call.closes) call.closes += connectionId
+            return true
+        }
+        val handler = call?.handler
+        val host = host() ?: return false.also { log(ScriptLogLevel.ERROR, handler, "close of $connectionId failed: WebSocket connections are not available in this app (DTA's network capture is not running)") }
+        return try {
+            host.close(connectionId)
+            true
+        } catch (e: Exception) {
+            log(ScriptLogLevel.ERROR, handler, "close of $connectionId failed: ${e.message ?: e}")
+            false
+        }
     }
 
     /**
@@ -342,6 +367,7 @@ class CompiledScript internal constructor(
             throttleBytesPerSecond = if (error != null) null else state.throttle,
             error = error?.let { "${names[handler]}: $it" },
             description = ScriptGlobals.shortDescription(state.description.joinToString("; ")),
+            closes = if (error != null) emptyList() else state.closes.toList(),
         )
     }
 

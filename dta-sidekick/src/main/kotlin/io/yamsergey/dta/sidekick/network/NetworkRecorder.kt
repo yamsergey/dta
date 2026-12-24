@@ -146,10 +146,10 @@ class NetworkRecorder(
     }
 
     /** The HTTP exchange the handshake went through (a script changed it): the connection is where it connected, with what the app asked for and what the script did, once. */
-    fun wsScripted(id: String, url: String?, appRequest: HttpRequestSnapshot?, record: InterventionRecord?) = guard {
+    fun wsScripted(id: String, url: String?, appRequest: HttpRequestSnapshot?, records: List<InterventionRecord>) = guard {
         updateWs(id) {
-            if (it.appRequest != null || it.intervention != null) it
-            else it.copy(url = url ?: it.url, appRequest = appRequest, intervention = record)
+            if (it.appRequest != null || it.interventions.isNotEmpty()) it
+            else it.copy(url = url ?: it.url, appRequest = appRequest, interventions = records)
         }
     }
 
@@ -254,16 +254,17 @@ class NetworkRecorder(
 
     // ---- interventions (feature 005) ----------------------------------------------------
 
-    /** Merges what the script did into an entry of any kind. */
-    fun recordIntervention(id: String, record: InterventionRecord) = guard {
+    /** Merges what the scripts did (one record per script) into an entry of any kind. */
+    fun recordIntervention(id: String, records: List<InterventionRecord>) = guard {
+        if (records.isEmpty()) return@guard
         synchronized(lock) {
             val current = store.get(id) ?: return@guard
-            val merged = InterventionDiff.merge(current.intervention, record)
+            val merged = InterventionDiff.merge(current.interventions, records)
             put(
                 when (current) {
-                    is HttpEntry -> current.copy(intervention = merged)
-                    is WsConnectionEntry -> current.copy(intervention = merged)
-                    is WsMessageEntry -> current.copy(intervention = merged)
+                    is HttpEntry -> current.copy(interventions = merged)
+                    is WsConnectionEntry -> current.copy(interventions = merged)
+                    is WsMessageEntry -> current.copy(interventions = merged)
                     // Scripts act on network traffic only.
                     is io.yamsergey.dta.protocol.network.LinkEntry -> return@guard
                 },
@@ -294,7 +295,7 @@ class NetworkRecorder(
     /** A request the script answered itself: nothing went on the wire. */
     fun httpMocked(
         library: String, method: String, url: String, headers: List<Header>, initiator: Initiator?,
-        status: Int, responseHeaders: List<Header>, body: ByteArray, record: InterventionRecord,
+        status: Int, responseHeaders: List<Header>, body: ByteArray, records: List<InterventionRecord>,
     ): String {
         val id = store.nextId()
         guard {
@@ -303,7 +304,7 @@ class NetworkRecorder(
             put(
                 HttpEntry(
                     id, store.runId, clock(), library, initiator, method, url, HttpState.COMPLETE, status = status, durationMs = 0,
-                    requestHeaders = headers, responseHeaders = responseHeaders, responseBody = info, intervention = record,
+                    requestHeaders = headers, responseHeaders = responseHeaders, responseBody = info, interventions = records,
                 ),
             )
         }
@@ -313,14 +314,14 @@ class NetworkRecorder(
     /** A request the script dropped: the app saw a failure, nothing went on the wire. */
     fun httpDropped(
         library: String, method: String, url: String, headers: List<Header>, initiator: Initiator?,
-        failure: String, record: InterventionRecord,
+        failure: String, records: List<InterventionRecord>,
     ): String {
         val id = store.nextId()
         guard {
             put(
                 HttpEntry(
                     id, store.runId, clock(), library, initiator, method, url, HttpState.FAILED, failure = failure, durationMs = 0,
-                    requestHeaders = headers, intervention = record,
+                    requestHeaders = headers, interventions = records,
                 ),
             )
         }

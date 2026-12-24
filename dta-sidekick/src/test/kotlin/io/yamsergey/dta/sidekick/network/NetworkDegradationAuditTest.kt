@@ -155,23 +155,23 @@ class NetworkDegradationAuditTest {
     @Test
     fun `a persisted active script raises no script code`() {
         val runtime = io.yamsergey.dta.sidekick.network.script.ScriptRuntime()
-        runtime.install("function onRequest(r) {}")
-        runtime.markPersisted(true)
+        val id = runtime.install("function onRequest(r) {}").id
+        runtime.markPersisted(id, true)
         assertEquals(emptyList(), withScripts(runtime))
     }
 
     @Test
     fun `script-not-persisted comes from a script storage could not keep`() {
         val runtime = io.yamsergey.dta.sidekick.network.script.ScriptRuntime()
-        runtime.install("function onRequest(r) {}")
-        runtime.markPersisted(false)
+        val id = runtime.install("function onRequest(r) {}").id
+        runtime.markPersisted(id, false)
         assertTrue(DegradationCodes.NETWORK_SCRIPT_NOT_PERSISTED in withScripts(runtime))
     }
 
     @Test
     fun `script-unavailable comes from a persisted script that cannot apply`() {
         val runtime = io.yamsergey.dta.sidekick.network.script.ScriptRuntime()
-        runtime.restore(io.yamsergey.dta.sidekick.network.script.StoredScript("function (", 1), hooksUnavailable = null)
+        runtime.restore(listOf(io.yamsergey.dta.sidekick.network.script.StoredScript("x", "n", io.yamsergey.dta.protocol.network.ScriptOrigin.USER, true, "function (", 1)), hooksUnavailable = null)
         assertTrue(DegradationCodes.NETWORK_SCRIPT_UNAVAILABLE in withScripts(runtime))
     }
 }

@@ -76,7 +76,7 @@ class NetworkSearch(
             is WsConnectionEntry -> { free(entry.failure); free(entry.closeReason) }
             else -> Unit
         }
-        entry.intervention?.let { free(it.error); free(it.description) }
+        entry.interventions.forEach { free(it.error); free(it.description) }
     }
 
     /** Feature 041: bodies the host has no copy of yet, searched by their preview. */

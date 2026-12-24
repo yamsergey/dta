@@ -338,15 +338,15 @@ class NetworkRecorderTest {
     // ---- feature 005: interventions ----
 
     private val record = io.yamsergey.dta.protocol.network.InterventionRecord(
-        "s1", listOf(io.yamsergey.dta.protocol.network.ScriptHandler.REQUEST), listOf(io.yamsergey.dta.protocol.network.ChangedField.HEADERS), delayMs = 5,
+        "s1", handlers = listOf(io.yamsergey.dta.protocol.network.ScriptHandler.REQUEST), changed = listOf(io.yamsergey.dta.protocol.network.ChangedField.HEADERS), delayMs = 5,
     )
 
     @Test
     fun `an intervention record merges into the entry`() {
         val id = recorder.httpStarted("okhttp3", "GET", "http://h/a", emptyList(), initiator)
-        recorder.recordIntervention(id, record)
-        recorder.recordIntervention(id, record.copy(handlers = listOf(io.yamsergey.dta.protocol.network.ScriptHandler.RESPONSE), changed = emptyList(), delayMs = 7))
-        val merged = (entry(id) as HttpEntry).intervention!!
+        recorder.recordIntervention(id, listOf(record))
+        recorder.recordIntervention(id, listOf(record.copy(handlers = listOf(io.yamsergey.dta.protocol.network.ScriptHandler.RESPONSE), changed = emptyList(), delayMs = 7)))
+        val merged = (entry(id) as HttpEntry).interventions.single()
         assertEquals(12, merged.delayMs)
         assertEquals(2, merged.handlers.size)
     }
@@ -376,18 +376,18 @@ class NetworkRecorderTest {
 
     @Test
     fun `mocked and dropped exchanges are entries of their own`() {
-        val mocked = recorder.httpMocked("okhttp3", "GET", "http://h/m", emptyList(), initiator, 503, listOf(Header("Retry-After", "5")), "down".toByteArray(), record.copy(mocked = true))
+        val mocked = recorder.httpMocked("okhttp3", "GET", "http://h/m", emptyList(), initiator, 503, listOf(Header("Retry-After", "5")), "down".toByteArray(), listOf(record.copy(mocked = true)))
         val m = entry(mocked) as HttpEntry
         assertEquals(HttpState.COMPLETE, m.state)
         assertEquals(503, m.status)
-        assertEquals(true, m.intervention!!.mocked)
+        assertEquals(true, m.interventions.single().mocked)
         assertContentEquals("down".toByteArray(), store.openBody(mocked, BodyPart.RESPONSE)!!.readBytes())
 
-        val dropped = recorder.httpDropped("okhttp3", "GET", "http://h/d", emptyList(), initiator, "dropped by DTA network script s1", record.copy(dropped = true))
+        val dropped = recorder.httpDropped("okhttp3", "GET", "http://h/d", emptyList(), initiator, "dropped by DTA network script s1", listOf(record.copy(dropped = true)))
         val d = entry(dropped) as HttpEntry
         assertEquals(HttpState.FAILED, d.state)
         assertTrue("s1" in d.failure!!)
-        assertEquals(true, d.intervention!!.dropped)
+        assertEquals(true, d.interventions.single().dropped)
     }
 
     @Test

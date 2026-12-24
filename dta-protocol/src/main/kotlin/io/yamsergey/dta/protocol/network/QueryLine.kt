@@ -43,6 +43,9 @@ data class ParsedQuery(
  * `http` / `ws` are filters too, everything else is a search word or a "quoted phrase".
  */
 object QueryLine {
+    /** `script:rules`: entries any rule script changed (protocol 4). */
+    const val RULES = "rules"
+
     /** Feature 051: a filter key as suggestions show it: what it matches and which kinds of entries it applies to. */
     data class KeyInfo(val name: String, val hint: String, val kinds: Set<EntryKind>)
 
@@ -69,8 +72,8 @@ object QueryLine {
         KeyInfo("conn", "one socket connection and its messages, by id", setOf(EntryKind.WS_CONNECTION, EntryKind.WS_MESSAGE)),
         KeyInfo("kind", "http, ws, ws-connection, ws-message", ALL),
         KeyInfo("source", "app, webview (the app's WebView pages) or custom-tab", ALL),
-        KeyInfo("has", "intervention: entries the network script changed", ALL),
-        KeyInfo("script", "entries one network script changed: script:<id> (its id is on the Script tab)", ALL),
+        KeyInfo("has", "intervention: entries a network script changed", ALL),
+        KeyInfo("script", "entries a network script changed: script:<id> (its id is on the Script tab), or script:rules for any rule", ALL),
         KeyInfo("run", "current or all app runs (this session only)", ALL),
         KeyInfo("since", "newer than: 5m, 2h, 1d (this session only)", ALL),
         KeyInfo("until", "older than: 5m, 2h, 1d (this session only)", ALL),

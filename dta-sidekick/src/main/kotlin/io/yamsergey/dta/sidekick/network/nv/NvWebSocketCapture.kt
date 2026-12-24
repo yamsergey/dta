@@ -157,6 +157,16 @@ internal object NvWebSocketCapture {
 
         override fun alive() = ref.get() != null
 
+        /** Closes the underlying `java.net.Socket`: no close frame; the app's listener sees the disconnect and an error. */
+        override fun cut(): Boolean {
+            val socket = ref.get() ?: return false
+            HookDispatcher.unguarded {
+                val raw = socket.javaClass.getMethod("getSocket").invoke(socket) as? java.net.Socket ?: return@unguarded
+                raw.close()
+            }
+            return true
+        }
+
         override fun ping(): Boolean {
             sendPing.invoke(ref.get() ?: return false)
             return true

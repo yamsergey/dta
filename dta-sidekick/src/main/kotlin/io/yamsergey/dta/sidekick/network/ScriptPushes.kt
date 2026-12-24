@@ -16,6 +16,14 @@ internal class ScriptPushes(private val injector: WsInjector) : ScriptHost {
         }
     }
 
+    override fun close(connectionId: String) {
+        try {
+            injector.cut(connectionId)
+        } catch (e: PushException) {
+            throw IllegalStateException(e.message)
+        }
+    }
+
     override fun connections(): List<ScriptConnection> =
         injector.openConnections().map { ScriptConnection(it.url, it.library, it.id) }
 }

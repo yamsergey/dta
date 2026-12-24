@@ -1,176 +1,306 @@
 package io.yamsergey.dta.sidekick.network.script
 
 import io.yamsergey.dta.protocol.network.ScriptHandler
+import io.yamsergey.dta.protocol.network.ScriptInfo
+import io.yamsergey.dta.protocol.network.ScriptList
 import io.yamsergey.dta.protocol.network.ScriptLogLevel
 import io.yamsergey.dta.protocol.network.ScriptLogLine
 import io.yamsergey.dta.protocol.network.ScriptLogPage
-import io.yamsergey.dta.protocol.network.ScriptStatus
-import java.security.MessageDigest
+import io.yamsergey.dta.protocol.network.ScriptOrigin
+import io.yamsergey.dta.protocol.network.ScriptSummary
+import java.security.SecureRandom
 import java.util.concurrent.atomic.AtomicLong
 
-/** The installed script. Adapters capture it at the start of a call (FR-015). */
-class ActiveScript internal constructor(
+/**
+ * One script of the list (protocol 4): its source, whether it runs, its counters of this
+ * process run and — while enabled — its compiled form. Replacing a script (same id) makes a
+ * new entry, so only that script's counters start again.
+ */
+class ScriptEntry internal constructor(
     val id: String,
+    val name: String,
+    val origin: ScriptOrigin,
     val source: String,
     val installedAtMs: Long,
-    val script: CompiledScript,
 ) {
+    val ref = ScriptRef(id, name, origin)
+
+    @Volatile
+    var enabled: Boolean = true
+        internal set
+
+    @Volatile
+    internal var compiled: CompiledScript? = null
+
+    /** Handlers the script defines, known from its last compile (also while disabled). */
+    @Volatile
+    var handlers: List<ScriptHandler> = emptyList()
+        internal set
+
     /** False when the script will not survive a restart (storage unavailable). */
     @Volatile
     var persisted: Boolean = false
         internal set
+
+    /** Why the script cannot apply (hooks unavailable, persisted script no longer compiles). */
+    @Volatile
+    var unavailable: String? = null
+        internal set
+
+    internal val invocations = AtomicLong()
+    internal val changes = AtomicLong()
+    internal val errors = AtomicLong()
+
+    internal fun info(withSource: Boolean) = ScriptInfo(
+        id = id, name = name, origin = origin, enabled = enabled, installedAtMs = installedAtMs, persisted = persisted,
+        handlers = handlers, invocations = invocations.get(), changes = changes.get(), errors = errors.get(),
+        unavailable = unavailable, source = if (withSource) source else null,
+    )
 }
 
 /**
- * Owner of the one network script of this process (constitution II: one lifecycle):
- * install/replace, clear, counters and the script log. With no script, [current] is a
- * single volatile read — the whole cost of intervention on the network path (FR-024).
+ * Owner of the network scripts of this process (constitution II: one lifecycle): the list in
+ * run order, add/replace/enable/remove/clear, per-script counters and the script log. With no
+ * enabled script, [current] is a single volatile read — the whole cost of intervention on the
+ * network path (FR-024).
  */
 class ScriptRuntime(
     private val clock: () -> Long = System::currentTimeMillis,
     private val logCapacity: Int = 1000,
-    /** Runs the script's timers (feature 020); its thread starts with the first timer. */
+    /** Runs the scripts' timers (feature 020); its thread starts with the first timer. */
     private val timers: io.yamsergey.dta.sidekick.util.TaskScheduler = io.yamsergey.dta.sidekick.util.ThreadScheduler("dta-script-timers"),
 ) {
-    @Volatile
-    private var active: ActiveScript? = null
+    private val entries = ArrayList<ScriptEntry>()
 
-    /** Where the script's pushes go (feature 020): set once the process's WebSocket capture runs. */
+    @Volatile
+    private var chain: ScriptChain? = null
+
+    @Volatile
+    private var byId: Map<String, ScriptEntry> = emptyMap()
+
+    /** Where the scripts' pushes go (feature 020): set once the process's WebSocket capture runs. */
     @Volatile
     var host: ScriptHost? = null
 
-    /** Why a script cannot apply (hooks unavailable, persisted script no longer compiles). */
-    @Volatile
-    var unavailable: String? = null
-
-    private val invocations = AtomicLong()
-    private val changes = AtomicLong()
-    private val errors = AtomicLong()
-
     private val lines = ArrayDeque<ScriptLogLine>()
     private var nextSeq = 0L
+    private val random = SecureRandom()
 
-    fun current(): ActiveScript? = active
-
-    /** Compiles and activates [source]; an invalid script throws and leaves the current one. */
-    @Synchronized
-    fun install(source: String, installedAtMs: Long = clock()): ScriptStatus {
-        val compiled = ScriptEngine.compile(source, host = { host }, scheduler = timers) { level, handler, message ->
-            // Timer and push failures arrive here, not through account(): count them as errors.
-            if (level == ScriptLogLevel.ERROR) errors.incrementAndGet()
-            log(level, handler, null, message)
-        }
-        active?.script?.close()
-        active = ActiveScript(idOf(source), source, installedAtMs, compiled)
-        unavailable = null
-        invocations.set(0)
-        changes.set(0)
-        errors.set(0)
-        return status(withSource = false)
-    }
-
-    @Synchronized
-    fun clear(): Boolean {
-        val had = active != null
-        active?.script?.close()
-        active = null
-        unavailable = null
-        unappliedId = null
-        return had
-    }
-
-    /** Id of a persisted script that could not be applied (see [unavailable]). */
-    @Volatile
-    private var unappliedId: String? = null
+    /** The enabled scripts as one chain, or null when none runs. Adapters capture it at the start of a call (FR-015). */
+    fun current(): ScriptChain? = chain
 
     /**
-     * Process start (FR-004): re-activates the persisted script before any traffic. A script
-     * that cannot apply — no hooks, or it no longer compiles — is reported (FR-023).
+     * Compiles [source] and adds it to the list, or replaces the script with [id] in place (its counters start again).
+     * An invalid script throws and leaves the list as it was. A disabled script is compiled to be checked, then kept idle.
      */
     @Synchronized
-    fun restore(stored: StoredScript, hooksUnavailable: String?) {
-        if (hooksUnavailable != null) {
-            unappliedId = idOf(stored.source)
-            unavailable = io.yamsergey.dta.sidekick.capability.Reasons.scriptHooksOff(hooksUnavailable)
-            return
+    fun install(
+        source: String,
+        id: String? = null,
+        name: String = "script",
+        origin: ScriptOrigin = ScriptOrigin.USER,
+        enabled: Boolean = true,
+        installedAtMs: Long = clock(),
+    ): ScriptInfo {
+        val scriptId = id ?: newId()
+        val entry = ScriptEntry(scriptId, name, origin, source, installedAtMs)
+        compile(entry)
+        entry.enabled = enabled
+        if (!enabled) entry.release()
+        val at = entries.indexOfFirst { it.id == scriptId }
+        if (at >= 0) {
+            entries[at].release()
+            entries[at] = entry
+        } else {
+            entries += entry
         }
-        try {
-            install(stored.source, stored.installedAtMs)
-            markPersisted(true)
-            unappliedId = null
-        } catch (e: ScriptCompileException) {
-            unappliedId = idOf(stored.source)
-            unavailable = io.yamsergey.dta.sidekick.capability.Reasons.scriptDoesNotCompile(e.message)
+        publish()
+        return entry.info(withSource = false)
+    }
+
+    private fun compile(entry: ScriptEntry) {
+        val compiled = ScriptEngine.compile(entry.source, entry.id, host = { host }, scheduler = timers) { level, handler, message ->
+            // Timer and push failures arrive here, not through account(): count them as errors.
+            if (level == ScriptLogLevel.ERROR) entry.errors.incrementAndGet()
+            log(level, handler, null, message, entry.id)
+        }
+        entry.compiled = compiled
+        entry.handlers = ScriptHandler.entries.filter { it in compiled.handlers }
+    }
+
+    /** Turns a script on or off; null for an unknown id. Turning on compiles it afresh (its timers start); turning off stops them. */
+    @Synchronized
+    fun setEnabled(id: String, on: Boolean): ScriptInfo? {
+        val entry = entries.firstOrNull { it.id == id } ?: return null
+        if (entry.enabled == on) return entry.info(withSource = false)
+        if (on) {
+            if (entry.unavailable == null) compile(entry)
+            entry.enabled = true
+        } else {
+            entry.enabled = false
+            entry.release()
+        }
+        publish()
+        return entry.info(withSource = false)
+    }
+
+    @Synchronized
+    fun remove(id: String): Boolean {
+        val at = entries.indexOfFirst { it.id == id }
+        if (at < 0) return false
+        entries.removeAt(at).release()
+        publish()
+        return true
+    }
+
+    /** Removes every script, or every script of [origin]; how many went. */
+    @Synchronized
+    fun clear(origin: ScriptOrigin? = null): Int {
+        val gone = entries.filter { origin == null || it.origin == origin }
+        gone.forEach { it.release() }
+        entries.removeAll(gone.toSet())
+        if (gone.isNotEmpty()) publish()
+        return gone.size
+    }
+
+    /** Rebuilds the chain and the id map from the list; called with the lock held after any change. */
+    private fun publish() {
+        val running = entries.filter { it.enabled && it.compiled != null && it.unavailable == null }
+        chain = if (running.isEmpty()) null else ScriptChain(running.toList())
+        byId = entries.associateBy { it.id }
+    }
+
+    /**
+     * Process start (FR-004): re-activates the persisted scripts, in their order, before any traffic.
+     * A script that cannot apply — no hooks, or it no longer compiles — stays listed with the reason (FR-023).
+     */
+    @Synchronized
+    fun restore(stored: List<StoredScript>, hooksUnavailable: String?) {
+        for (s in stored) {
+            val entry = ScriptEntry(s.id, s.name, s.origin, s.source, s.installedAtMs)
+            entry.enabled = s.enabled
+            entry.persisted = true
+            if (hooksUnavailable != null) {
+                entry.unavailable = io.yamsergey.dta.sidekick.capability.Reasons.scriptHooksOff(hooksUnavailable)
+            } else {
+                try {
+                    compile(entry)
+                    if (!s.enabled) entry.release()
+                } catch (e: ScriptCompileException) {
+                    entry.unavailable = io.yamsergey.dta.sidekick.capability.Reasons.scriptDoesNotCompile(e.message)
+                }
+            }
+            entries.removeAll { it.id == entry.id }
+            entries += entry
+        }
+        publish()
+    }
+
+    /**
+     * Device log lines for every app start, one per enabled script (constitution v1.4.0, FR-019); a script that
+     * cannot apply says so instead.
+     */
+    fun startLines(): List<String> = synchronized(this) {
+        entries.filter { it.enabled }.map {
+            val reason = it.unavailable
+            if (reason == null) {
+                "network script ${it.id} \"${it.name}\" (${originName(it.origin)}) active since ${io.yamsergey.dta.sidekick.util.IsoTime.format(it.installedAtMs)}; it changes this app's network traffic; remove it with network_script_remove"
+            } else {
+                "network script ${it.id} \"${it.name}\" (${originName(it.origin)}) is installed but NOT applied: $reason"
+            }
         }
     }
 
-    /** The capability's `script`: the active one, or a persisted one that could not apply. */
-    fun summary(): io.yamsergey.dta.protocol.network.ScriptSummary? {
-        active?.let { return io.yamsergey.dta.protocol.network.ScriptSummary(it.id, it.installedAtMs, unavailable) }
-        val id = unappliedId ?: return null
-        return io.yamsergey.dta.protocol.network.ScriptSummary(id, 0, unavailable)
+    private fun originName(origin: ScriptOrigin) = if (origin == ScriptOrigin.RULE) "rule" else "user"
+
+    /** The capability's `script`: how many scripts are listed, which run, and which cannot apply. */
+    @Synchronized
+    fun summary(): ScriptSummary? {
+        if (entries.isEmpty()) return null
+        return ScriptSummary(
+            count = entries.size,
+            enabled = entries.count { it.enabled },
+            ids = entries.filter { it.enabled && it.unavailable == null }.map { it.id },
+            unavailable = entries.filter { it.enabled && it.unavailable != null }.map { io.yamsergey.dta.sidekick.capability.Reasons.scriptNotApplied(it.id, it.unavailable!!) },
+        )
     }
 
-    fun markPersisted(persisted: Boolean) {
-        active?.persisted = persisted
+    @Synchronized
+    fun markPersisted(id: String, persisted: Boolean) {
+        entries.firstOrNull { it.id == id }?.persisted = persisted
     }
 
-    /** Network degradation codes that apply because of the script (contract §5). */
+    @Synchronized
+    fun markAllPersisted(persisted: Boolean) {
+        entries.forEach { it.persisted = persisted }
+    }
+
+    /** Network degradation codes that apply because of the scripts (contract §5). */
+    @Synchronized
     fun degradations(): List<String> = buildList {
-        if (unavailable != null) add(io.yamsergey.dta.protocol.layout.DegradationCodes.NETWORK_SCRIPT_UNAVAILABLE)
-        active?.let { if (!it.persisted) add(io.yamsergey.dta.protocol.layout.DegradationCodes.NETWORK_SCRIPT_NOT_PERSISTED) }
+        if (entries.any { it.enabled && it.unavailable != null }) add(io.yamsergey.dta.protocol.layout.DegradationCodes.NETWORK_SCRIPT_UNAVAILABLE)
+        if (entries.any { it.enabled && it.unavailable == null && !it.persisted }) add(io.yamsergey.dta.protocol.layout.DegradationCodes.NETWORK_SCRIPT_NOT_PERSISTED)
     }
 
-    /** Counts one handler call; errors go to the log with the entry they concern. */
+    /** Counts one chain call per script that ran; errors go to the log with the entry they concern. */
     fun account(handler: ScriptHandler, result: ScriptResult<*>, entryId: String?) {
-        invocations.incrementAndGet()
-        if (result.error != null) {
-            errors.incrementAndGet()
-            log(ScriptLogLevel.ERROR, handler, entryId, result.error)
-        } else if (result.effect != Effect.None || result.delayMs > 0 || result.throttleBytesPerSecond != null) {
-            changes.incrementAndGet()
-        } else if (result.description != null) {
-            // Nothing on the entry to carry it: the words go to the log, with the entry they concern.
-            log(ScriptLogLevel.LOG, handler, entryId, "${result.description} (nothing changed)")
+        for (part in result.parts) {
+            val entry = byId[part.script.id] ?: continue
+            val r = part.result
+            entry.invocations.incrementAndGet()
+            if (r.error != null) {
+                entry.errors.incrementAndGet()
+                log(ScriptLogLevel.ERROR, handler, entryId, r.error, entry.id)
+            } else if (r.effect != Effect.None || r.delayMs > 0 || r.throttleBytesPerSecond != null || r.closes.isNotEmpty()) {
+                entry.changes.incrementAndGet()
+            } else if (r.description != null) {
+                // Nothing on the entry to carry it: the words go to the log, with the entry they concern.
+                log(ScriptLogLevel.LOG, handler, entryId, "${r.description} (nothing changed)", entry.id)
+            }
         }
     }
 
-    fun log(level: ScriptLogLevel, handler: ScriptHandler?, entryId: String?, message: String) {
+    fun log(level: ScriptLogLevel, handler: ScriptHandler?, entryId: String?, message: String, scriptId: String? = null) {
         synchronized(lines) {
-            lines.addLast(ScriptLogLine(nextSeq++, clock(), level, handler, entryId, message))
+            lines.addLast(ScriptLogLine(nextSeq++, clock(), level, handler, entryId, message, scriptId))
             while (lines.size > logCapacity) lines.removeFirst()
         }
     }
 
-    /** Lines with `seq >= since`; [ScriptLogPage.skipped] counts those the ring already dropped. */
-    fun logs(since: Long): ScriptLogPage = synchronized(lines) {
+    /** Lines with `seq >= since` (of one script when [id] is given); [ScriptLogPage.skipped] counts those the ring already dropped. */
+    fun logs(since: Long, id: String? = null): ScriptLogPage = synchronized(lines) {
         val first = lines.firstOrNull()?.seq ?: nextSeq
         ScriptLogPage(
-            lines = lines.filter { it.seq >= since },
+            lines = lines.filter { it.seq >= since && (id == null || it.scriptId == id) },
             next = nextSeq,
             skipped = (first - since).coerceAtLeast(0),
         )
     }
 
-    fun status(withSource: Boolean = true): ScriptStatus {
-        val script = active ?: return ScriptStatus(active = false, unavailable = unavailable)
-        return ScriptStatus(
-            active = true,
-            id = script.id,
-            installedAtMs = script.installedAtMs,
-            persisted = script.persisted,
-            unavailable = unavailable,
-            source = if (withSource) script.source else null,
-            handlers = ScriptHandler.entries.filter { it in script.script.handlers },
-            invocations = invocations.get(),
-            changes = changes.get(),
-            errors = errors.get(),
-        )
+    /** The list in run order. */
+    @Synchronized
+    fun list(): ScriptList = ScriptList(entries.map { it.info(withSource = false) }, entries.map { it.id })
+
+    /** One script with its source; null for an unknown id. */
+    @Synchronized
+    fun info(id: String, withSource: Boolean = true): ScriptInfo? = entries.firstOrNull { it.id == id }?.info(withSource)
+
+    /** Ids in run order (for the store's index). */
+    @Synchronized
+    fun order(): List<String> = entries.map { it.id }
+
+    @Synchronized
+    fun stored(id: String): StoredScript? = entries.firstOrNull { it.id == id }?.let { StoredScript(it.id, it.name, it.origin, it.enabled, it.source, it.installedAtMs) }
+
+    private fun newId(): String {
+        while (true) {
+            val id = ByteArray(6).also { random.nextBytes(it) }.joinToString("") { "%02x".format(it) }
+            if (entries.none { it.id == id }) return id
+        }
     }
 
-    companion object {
-        fun idOf(source: String): String =
-            MessageDigest.getInstance("SHA-256").digest(source.toByteArray(Charsets.UTF_8))
-                .joinToString("") { "%02x".format(it) }.take(12)
+    private fun ScriptEntry.release() {
+        compiled?.close()
+        compiled = null
     }
 }

@@ -14,6 +14,7 @@ class ScriptPushTest {
     private data class Push(val connectionId: String, val text: String?, val bytes: ByteArray?, val scriptId: String, val handler: ScriptHandler?, val delayMs: Long)
 
     private val pushes = mutableListOf<Push>()
+    private val closed = mutableListOf<String>()
     private val failLater = mutableMapOf<String, (String) -> Unit>()
     private var refuse: String? = null
     private val host = object : ScriptHost {
@@ -22,12 +23,13 @@ class ScriptPushTest {
             pushes += Push(connectionId, text, bytes, scriptId, handler, delayMs)
             failLater[connectionId] = onFailure
         }
+        override fun close(connectionId: String) { closed += connectionId }
         override fun connections() = listOf(ScriptConnection("ws://h/a", "okhttp3-ws", "r1-1:5"), ScriptConnection("wss://h/b", "nv-websocket", "r1-1:8"))
     }
     private val logs = mutableListOf<Triple<ScriptLogLevel, ScriptHandler?, String>>()
 
     private fun compile(source: String) =
-        ScriptEngine.compile(source, host = { host }) { level, handler, message -> logs += Triple(level, handler, message) }
+        ScriptEngine.compile(source, "s1", host = { host }) { level, handler, message -> logs += Triple(level, handler, message) }
 
     private val conn = ScriptConnection("ws://h/a", "okhttp3-ws", "r1-1:5")
 
@@ -38,7 +40,7 @@ class ScriptPushTest {
         val result = script.onWsSend(ScriptMessage.text("sub:42"), conn)
         assertNull(result.error)
         val push = pushes.single()
-        assertEquals(Push("r1-1:5", "snapshot:42", null, ScriptRuntime.idOf(source), ScriptHandler.WS_SEND, 200), push)
+        assertEquals(Push("r1-1:5", "snapshot:42", null, "s1", ScriptHandler.WS_SEND, 200), push)
     }
 
     @Test
