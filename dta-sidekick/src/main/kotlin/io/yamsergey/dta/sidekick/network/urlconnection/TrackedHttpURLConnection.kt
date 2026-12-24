@@ -6,6 +6,7 @@ import io.yamsergey.dta.protocol.network.Initiator
 import io.yamsergey.dta.protocol.network.NetworkLibraries
 import io.yamsergey.dta.protocol.network.ScriptHandler
 import io.yamsergey.dta.sidekick.network.NetworkRecorder
+import io.yamsergey.dta.sidekick.network.script.CallAbort
 import io.yamsergey.dta.sidekick.network.script.ScriptChain
 import io.yamsergey.dta.sidekick.network.script.BodySource
 import io.yamsergey.dta.sidekick.network.script.Effect
@@ -98,13 +99,26 @@ internal class TrackedHttpURLConnection(
         val originalHeaders = requestHeaders(original)
         val originalBody = buffered?.toByteArray()
         val contentType = original.getRequestProperty("Content-Type")
-        val result = active.onRequest(
-            ScriptRequest(
-                original.url.toString(), original.requestMethod, originalHeaders, NetworkLibraries.URLCONNECTION, null,
-                originalBody?.let { b -> BodySource(contentType, contentType != null && BodyCodec.isBinary(contentType, b.copyOf(minOf(b.size, 512)))) { b } },
-            ),
-        )
+        // The connection's own timeout (connect, else read) has not started on the socket while a script holds the call, so it
+        // is measured here: a held call stops waiting when it would have timed out, and ends as the timeout the app expects.
+        val limitMs = listOf(original.connectTimeout, original.readTimeout).filter { it > 0 }.minOrNull()
+        val heldSince = System.nanoTime()
+        fun timedOut() = limitMs != null && (System.nanoTime() - heldSince) / 1_000_000 >= limitMs
+        val result = CallAbort.around(::timedOut) {
+            active.onRequest(
+                ScriptRequest(
+                    original.url.toString(), original.requestMethod, originalHeaders, NetworkLibraries.URLCONNECTION, null,
+                    originalBody?.let { b -> BodySource(contentType, contentType != null && BodyCodec.isBinary(contentType, b.copyOf(minOf(b.size, 512)))) { b } },
+                ),
+            )
+        }
         val records = InterventionDiff.records(ScriptHandler.REQUEST, result)
+        if (timedOut() && result.effect == Effect.Drop) {
+            val reason = "no answer in ${limitMs}ms: the call was held by DTA network script ${result.parts.lastOrNull()?.script?.id ?: active.ids.first()}"
+            val id = recorder.httpDropped(NetworkLibraries.URLCONNECTION, original.requestMethod, original.url.toString(), originalHeaders, null, reason, records)
+            scripts.account(ScriptHandler.REQUEST, result, id)
+            throw java.net.SocketTimeoutException(reason)
+        }
         when (val effect = result.effect) {
             Effect.Drop -> {
                 val reason = "dropped by DTA network script ${result.parts.lastOrNull()?.script?.id ?: active.ids.first()}"
