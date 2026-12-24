@@ -302,6 +302,7 @@ class SidekickLinkTest {
         val l = link(a.opener(), recorded = { recorded })
         l.connect()
         assertEquals(LinkState.RUNNING, l.status.state)
+        a.answers = false // frozen: it answers no new connection either
         val failure = assertFailsWith<NotRunningException> { l.call("hang", timeoutMs = 150) }
         assertEquals(LinkState.PAUSED, failure.status.state)
         assertEquals(LinkState.PAUSED, l.status.state)
@@ -315,6 +316,19 @@ class SidekickLinkTest {
     }
 
     @Test
+    fun `a slow answer from an app that still says hello is not a freeze`() {
+        val a = app()
+        a.registry.register("slow") { Thread.sleep(800); JsonPrimitive("late") }
+        processes += pkg
+        val l = link(a.opener(), helloTimeoutMs = 400)
+        l.connect()
+        val busy = assertFailsWith<AppBusyException> { l.call("slow", timeoutMs = 150) }
+        assertTrue(busy.message!!.contains("still running"), busy.message)
+        assertEquals(LinkState.RUNNING, l.status.state, "a new connection got hello: the app is alive")
+        assertEquals("empty", (l.call("echo").result as JsonPrimitive).content, "and it is called again at once")
+    }
+
+    @Test
     fun `a paused link is tried again while a screen is shown and running again when the app answers`() {
         val a = app()
         a.registry.register("hang") { Thread.sleep(1_500); JsonPrimitive("late") }
@@ -322,9 +336,11 @@ class SidekickLinkTest {
         val l = link(a.opener())
         l.connect()
         l.screenShown()
+        a.answers = false
         assertFailsWith<NotRunningException> { l.call("hang", timeoutMs = 150) }
         assertEquals(LinkState.PAUSED, l.status.state)
         assertTrue(clock.pending.isNotEmpty(), "a retry is queued while the screen is shown")
+        a.answers = true
         clock.advance(5_000)
         assertEquals(LinkState.RUNNING, l.status.state)
         assertEquals("empty", (l.call("echo").result as JsonPrimitive).content)
