@@ -93,8 +93,9 @@ class LinkNetworkApi(
     }
 
     /**
-     * Opens the app's feed from the end of its journal: the journal is read to its end first (the feed starts after a
-     * position), then `network_feed_open` from there; records written in between come in the feed's first batch.
+     * Opens the app's feed from now on (`network_identity`, then `network_feed_open` past the end of the journal): the
+     * records the app writes from here on. The caller reads the list again once this returns, which covers what was
+     * written between its own read and the feed opening.
      */
     override fun openFeed(listener: FeedListener): AutoCloseable? {
         val lock = Any()
@@ -113,33 +114,23 @@ class LinkNetworkApi(
             }
         }
         try {
-            repeat(MAX_ANCHORS) {
-                val identity = DtaJson.decodeFromJsonElement(JournalIdentityResult.serializer(), call("network_identity", null, CALL_MS).result)
-                if (!identity.persisted) { registration.close(); return null }
-                var after = "0:0"
-                while (true) {
-                    val page = DtaJson.decodeFromJsonElement(JournalPageResult.serializer(), call("network_journal", buildJsonObject {
-                        put("after", after); put("limit", ANCHOR_PAGE)
-                    }, BODY_MS).result)
-                    after = page.next
-                    if (page.end) break
+            val identity = DtaJson.decodeFromJsonElement(JournalIdentityResult.serializer(), call("network_identity", null, CALL_MS).result)
+            if (!identity.persisted) { registration.close(); return null }
+            // From now on: a position past the end of the journal. Reading the app's whole history to find its end kept it busy
+            // for seconds; what was written before this call is read by the list (and again by the caller once the feed is open).
+            val opened = DtaJson.decodeFromJsonElement(FeedOpenResult.serializer(),
+                call("network_feed_open", DtaJson.encodeToJsonElement(FeedOpenParams.serializer(), FeedOpenParams(identity.journalId, FROM_NOW)) as JsonObject, CALL_MS).result)
+            val id = opened.subscription
+            if (id != null) {
+                synchronized(lock) {
+                    subscription = id
+                    early.filter { it.subscription == id }.forEach(listener::onBatch)
+                    early.clear()
                 }
-                val opened = DtaJson.decodeFromJsonElement(FeedOpenResult.serializer(),
-                    call("network_feed_open", DtaJson.encodeToJsonElement(FeedOpenParams.serializer(), FeedOpenParams(identity.journalId, after)) as JsonObject, CALL_MS).result)
-                val id = opened.subscription
-                if (id != null) {
-                    synchronized(lock) {
-                        subscription = id
-                        early.filter { it.subscription == id }.forEach(listener::onBatch)
-                        early.clear()
-                    }
-                    return AutoCloseable {
-                        registration.close()
-                        runCatching { call("network_feed_close", buildJsonObject { put("subscription", id) }, 5_000) }
-                    }
+                return AutoCloseable {
+                    registration.close()
+                    runCatching { call("network_feed_close", buildJsonObject { put("subscription", id) }, 5_000) }
                 }
-                // Behind or a new journal: read again; still reading its earlier runs, or no journal: no feed for now.
-                if (opened.refused == FeedOpenResult.READING || opened.refused == FeedOpenResult.NOT_PERSISTED) { registration.close(); return null }
             }
         } catch (e: Exception) {
             registration.close()
@@ -153,8 +144,8 @@ class LinkNetworkApi(
         /** A live app answers a list in milliseconds; none in this time means Android froze it. */
         private const val CALL_MS = 8_000L
         private const val BODY_MS = 20_000L
-        private const val MAX_ANCHORS = 3
-        private const val ANCHOR_PAGE = 5_000
+        /** A journal position past any segment: the feed starts with the next record written. */
+        const val FROM_NOW = "${Int.MAX_VALUE}:0"
 
         fun wire(part: BodyPart): String = (DtaJson.encodeToJsonElement(BodyPart.serializer(), part) as JsonPrimitive).content
     }

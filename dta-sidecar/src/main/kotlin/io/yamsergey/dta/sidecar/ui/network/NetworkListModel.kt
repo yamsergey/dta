@@ -157,6 +157,8 @@ class NetworkListModel(
     fun startLive() {
         live = true
         openFeed()
+        // The feed starts from now: what was written between the list's read and the feed opening comes with this read.
+        if (feed != null) refresh()
     }
 
     @Synchronized

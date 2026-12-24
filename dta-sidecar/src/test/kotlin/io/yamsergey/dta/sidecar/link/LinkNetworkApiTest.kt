@@ -58,7 +58,7 @@ class LinkNetworkApiTest {
     private fun batch(subscription: String, vararg n: Int) = Event(FeedBatch.EVENT, 1, DtaJson.encodeToJsonElement(FeedBatch.serializer(), FeedBatch(subscription, "j1", "a", "b", n.map(::entry))))
 
     @Test
-    fun `the feed opens from now: no history is read first`() {
+    fun `the feed opens from now and no history is read first`() {
         val feed = api.openFeed(listener)
         assertNotNull(feed)
         assertEquals(listOf("network_identity", "network_feed_open"), calls.map { it.first }, "no network_journal page is asked for")
