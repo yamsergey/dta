@@ -220,6 +220,19 @@ class SidekickLinkTest {
     }
 
     @Test
+    fun `a retry of a paused or stopped app does not flash connecting`() {
+        val a = app().also { it.answers = false }
+        processes += pkg
+        val l = link(a.opener(), helloTimeoutMs = 100)
+        l.screenShown()
+        assertEquals(listOf(LinkState.CONNECTING, LinkState.PAUSED), seen)
+        clock.advance(5_000)
+        clock.advance(5_000)
+        assertEquals(listOf(LinkState.CONNECTING, LinkState.PAUSED), seen.filterIndexed { i, s -> i < 2 || s != LinkState.PAUSED }.take(2), "the first attempt says connecting")
+        assertTrue(seen.drop(2).none { it == LinkState.CONNECTING }, "retries keep the state they had: $seen")
+    }
+
+    @Test
     fun `an app that starts while the screen is shown is found by the next retry`() {
         val a = app()
         val l = link(a.opener())
