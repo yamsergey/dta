@@ -160,10 +160,11 @@ class NetworkStore(
     private val segmentLineCounts = java.util.concurrent.ConcurrentHashMap<Int, Int>()
 
     /** Feature 068: who gets each record once it is on disk, and those written but not flushed yet (under [writeLock]). */
-    private var liveListener: ((NetworkEntry, String, Long) -> Unit)? = null
+    /** Feature 081 (A3): every live subscriber; guarded by [writeLock]. */
+    private class Live(val listener: (NetworkEntry, String, Long) -> Unit, val ended: () -> Unit)
+    private val lives = ArrayList<Live>()
     private val unflushed = ArrayList<Triple<NetworkEntry, String, Long>>()
     private var unflushedSinceMs = 0L
-    private var liveEnded: (() -> Unit)? = null
     /** Highest segment index ever used; indices never repeat, so file order is time order. */
     private var lastSegmentIndex = 0
     /** Per segment: the newest entry id recorded in it (all older ones are older). */
@@ -778,9 +779,9 @@ class NetworkStore(
             queue.clear()
             // Feature 068: a live subscriber's journal is gone; it is told, and nothing more comes.
             unflushed.clear()
-            liveListener = null
-            liveEnded?.let { runCatching { it() } }
-            liveEnded = null
+            val ending = ArrayList(lives)
+            lives.clear()
+            ending.forEach { runCatching { it.ended() } }
             runCatching { segmentWriter?.close() }
             segmentWriter = null
             segment = null
@@ -809,7 +810,10 @@ class NetworkStore(
     }
 
     /** What [startLive] gives: the records written after the position, and the position after them. */
-    class LiveStart(val records: List<NetworkEntry>, val to: String)
+    class LiveStart(val records: List<NetworkEntry>, val to: String, val handle: LiveHandle)
+
+    /** One registered live listener; [stopLive] takes it back. */
+    class LiveHandle internal constructor(internal val live: Any)
 
     /**
      * Feature 068 (research R1): the journal read from [after] and kept open. Under the writer lock,
@@ -821,19 +825,25 @@ class NetworkStore(
     fun startLive(after: String, limit: Int, onEnd: () -> Unit = {}, listener: (NetworkEntry, String, Long) -> Unit): LiveStart? {
         if (!persisted || !awaitLoaded(FLUSH_WAIT_MS)) return null
         synchronized(writeLock) {
+            // What others have not been given yet goes to them first: the page read below holds it already.
+            flushWriter()
             val page = journal(after, limit)
             if (!page.end) return null
-            unflushed.clear()
-            liveListener = listener
-            liveEnded = onEnd
-            return LiveStart(page.records, page.next)
+            val live = Live(listener, onEnd)
+            lives += live
+            return LiveStart(page.records, page.next, LiveHandle(live))
         }
     }
 
-    /** Stops [startLive]'s listener. */
+    /** Stops one [startLive] listener. */
+    fun stopLive(handle: LiveHandle) = synchronized(writeLock) {
+        lives.remove(handle.live)
+        if (lives.isEmpty()) unflushed.clear()
+    }
+
+    /** Stops every [startLive] listener. */
     fun stopLive() = synchronized(writeLock) {
-        liveListener = null
-        liveEnded = null
+        lives.clear()
         unflushed.clear()
     }
 
@@ -841,10 +851,10 @@ class NetworkStore(
     private fun flushWriter() {
         runCatching { segmentWriter?.flush() }
         if (unflushed.isEmpty()) return
-        val listener = liveListener
+        val listeners = ArrayList(lives)
         val out = ArrayList(unflushed)
         unflushed.clear()
-        if (listener != null) for ((entry, at, takenMs) in out) runCatching { listener(entry, at, takenMs) }
+        for (live in listeners) for ((entry, at, takenMs) in out) runCatching { live.listener(entry, at, takenMs) }
     }
 
     private fun flushQueued() = synchronized(writeLock) {
@@ -1149,7 +1159,7 @@ class NetworkStore(
             segmentBytes += bytes
             segmentLines++
             segmentLineCounts.merge(lastSegmentIndex, 1, Int::plus)
-            if (liveListener != null) {
+            if (lives.isNotEmpty()) {
                 if (unflushed.isEmpty()) unflushedSinceMs = clock()
                 unflushed += Triple(record.entry, "${segmentIndex(segment!!)}:$segmentLines", takenMs)
             }

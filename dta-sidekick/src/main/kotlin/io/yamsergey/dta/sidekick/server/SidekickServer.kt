@@ -110,7 +110,9 @@ object SidekickServer {
             // Diagnostic: proves JVMTI entry/exit hooks on app and boot classes (feature 004).
             register("hook_selftest") { HookSelfTest.run() }
             NetworkRuntime.store?.let { store ->
-                NetworkMethods(store, { NetworkRuntime.scripts.degradations() }, { name, data -> sessions.publish(name, data) }) { NetworkRuntime.capability() }.install(this)
+                NetworkMethods(store, { NetworkRuntime.scripts.degradations() }, { session, name, data -> sessions.publishTo(session, name, data) }) { NetworkRuntime.capability() }
+                    .also { methods -> sessions.onSessionClosed { methods.sessionClosed(it) } }
+                    .install(this)
             }
             NetworkScriptMethods(NetworkRuntime.scripts, NetworkRuntime.scriptStore, notReached = { NetworkRuntime.scriptGaps() }) {
                 if (io.yamsergey.dta.sidekick.hooks.HookAttach.attached) null else io.yamsergey.dta.sidekick.hooks.HookAttach.reason
@@ -164,6 +166,7 @@ object SidekickServer {
                 ServerSessionConnectionListener(identity, registry) { session ->
                     hubHandle = sessions.add(object : SessionHub.Sink {
                         override val helloCompleted: Boolean get() = session.helloCompleted
+                        override val sessionId: Long get() = session.sessionId
                         override fun send(name: String, data: kotlinx.serialization.json.JsonElement?) {
                             session.sendEvent(name, data)
                         }
