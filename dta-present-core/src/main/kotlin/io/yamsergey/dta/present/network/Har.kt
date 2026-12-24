@@ -1,4 +1,4 @@
-package io.yamsergey.dta.daemon.network
+package io.yamsergey.dta.present.network
 
 import io.yamsergey.dta.protocol.network.Direction
 import io.yamsergey.dta.protocol.network.Header
@@ -13,8 +13,7 @@ import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import java.net.URI
-import java.net.URLDecoder
-import java.time.Instant
+import io.yamsergey.dta.present.Clock
 
 /**
  * HAR 1.2 (feature 026), as browsers' developer tools and proxies import it. WebSocket traffic
@@ -158,7 +157,25 @@ object Har {
         }
     }
 
-    private fun decode(s: String) = runCatching { URLDecoder.decode(s, Charsets.UTF_8) }.getOrDefault(s)
+    /** Form-style percent decoding as `URLDecoder` does it ('+' is a space); malformed escapes keep the text as it was. */
+    private fun decode(s: String): String {
+        if ('%' !in s && '+' !in s) return s
+        val out = java.io.ByteArrayOutputStream(s.length)
+        var i = 0
+        while (i < s.length) {
+            val c = s[i]
+            when {
+                c == '+' -> { out.write(' '.code); i++ }
+                c == '%' -> {
+                    val hex = if (i + 2 < s.length) s.substring(i + 1, i + 3) else return s
+                    val v = hex.toIntOrNull(16)?.takeIf { hex[0] != '+' && hex[0] != '-' } ?: return s
+                    out.write(v); i += 3
+                }
+                else -> { val cp = s.codePointAt(i); out.write(String(Character.toChars(cp)).toByteArray(Charsets.UTF_8)); i += Character.charCount(cp) }
+            }
+        }
+        return String(out.toByteArray(), Charsets.UTF_8)
+    }
 
     private fun httpVersion(protocol: String?): String = when (protocol?.lowercase()) {
         null, "" -> "HTTP/1.1"
@@ -167,6 +184,6 @@ object Har {
         else -> protocol.uppercase()
     }
 
-    private fun iso(ms: Long) = Instant.ofEpochMilli(ms).toString()
+    private fun iso(ms: Long) = Clock.iso(ms)
 
 }

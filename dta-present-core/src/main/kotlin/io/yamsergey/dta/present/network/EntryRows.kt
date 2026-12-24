@@ -9,9 +9,8 @@ import io.yamsergey.dta.present.StatementKind
 import io.yamsergey.dta.present.Statements
 import io.yamsergey.dta.present.Units
 import kotlinx.serialization.json.JsonObject
-import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
+import io.yamsergey.dta.present.Clock
+import java.util.TimeZone
 
 /** What a row is, with its glyph and kind token (information.md: kind glyph). */
 enum class EntryKind(val glyph: String, val ascii: String, val token: String, val label: String, val description: String) {
@@ -53,9 +52,8 @@ data class EntryRow(
 
 object EntryRows {
     private val OUTCOMES = setOf(StatementKind.FAILED, StatementKind.PENDING, StatementKind.PROCESS_ENDED)
-    private val TIME = DateTimeFormatter.ofPattern("HH:mm:ss.SSS")
 
-    fun of(entry: JsonObject, zone: ZoneId = ZoneId.systemDefault()): EntryRow {
+    fun of(entry: JsonObject, zone: TimeZone = TimeZone.getDefault()): EntryRow {
         val statements = Statements.forEntry(entry)
         val ending = statements.firstOrNull { it.kind in OUTCOMES }
         val type = entry.str("type")
@@ -96,7 +94,7 @@ object EntryRows {
             size = size,
             scripted = statements.firstOrNull { it.kind == StatementKind.SCRIPTED },
             id = entry.str("id") ?: "",
-            time = entry.long("timeMs")?.let { TIME.withZone(zone).format(Instant.ofEpochMilli(it)) } ?: "",
+            time = entry.long("timeMs")?.let { Clock.time(it, zone) } ?: "",
             kind = kind,
             verb = when (type) {
                 "http" -> entry.str("method") ?: "?"
@@ -140,7 +138,7 @@ fun envelopeOf(o: JsonObject?): Envelope? = o?.let { runCatching { lenient.decod
 fun oneLineOf(text: String): String = oneLine(text)
 
 /** [text]'s lines trimmed and joined by a space, blank ones dropped: what a one-line list cell can show of a multi-line message. */
-internal fun oneLine(text: String): String = text.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.joinToString(" ")
+fun oneLine(text: String): String = text.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.joinToString(" ")
 
 /**
  * Feature 038: replies paired with what they answer — a message with an id answers the latest

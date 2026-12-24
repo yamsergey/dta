@@ -36,32 +36,6 @@ class DataTreesTest {
     }
 
     @Test
-    fun `XML becomes elements with attributes and text, XPath-like paths`() {
-        val root = DataTrees.xml("""<feed lang="en"><entry id="1"><title>One</title></entry><entry id="2"><title>Two</title></entry></feed>""")!!
-        assertEquals(NodeKind.ELEMENT, root.kind)
-        assertEquals("feed", root.key)
-        assertEquals("/feed", root.path)
-        assertEquals(listOf("@lang", "entry", "entry"), root.children.map { it.key })
-        assertEquals("\"en\"", root.children[0].value)
-        val second = root.children[2]
-        assertEquals("/feed/entry[2]", second.path)
-        assertEquals("/feed/entry[2]/@id", second.children[0].path)
-        assertEquals("/feed/entry[2]/title", second.children[1].path)
-        // An element with only text shows the text as its value.
-        assertEquals("\"Two\"", second.children[1].value)
-        assertEquals("<2>", second.summary)
-        assertNull(DataTrees.xml("<!DOCTYPE a><a/>"))
-    }
-
-    @Test
-    fun `a form becomes an object of its fields`() {
-        val root = DataTrees.form("a=1&b=two+words&a=3")!!
-        assertEquals(listOf("a", "b", "a"), root.children.map { it.key })
-        assertEquals("\"two words\"", root.children[1].value)
-        assertEquals("$.b", root.children[1].path)
-    }
-
-    @Test
     fun `JSON Lines becomes one top-level node per line`() {
         val tree = DataTrees.jsonLines("{\"a\":1}\n{\"b\":{\"c\":true}}")!!
         assertEquals(NodeKind.ARRAY, tree.kind)
@@ -74,6 +48,5 @@ class DataTreesTest {
     fun `nothing to show for text that is not the format`() {
         assertNull(DataTrees.json("{oops"))
         assertNull(DataTrees.json("42"))
-        assertNull(DataTrees.xml("<a>"))
     }
 }

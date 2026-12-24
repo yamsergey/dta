@@ -30,3 +30,6 @@ dependencies {
 tasks.test {
     useJUnitPlatform()
 }
+
+// The moved tests read the canned answers dta-present's tests share (one copy, not two).
+sourceSets.test { resources.srcDir(rootProject.file("dta-present/src/test/resources")) }

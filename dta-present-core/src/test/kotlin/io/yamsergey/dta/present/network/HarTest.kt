@@ -1,4 +1,4 @@
-package io.yamsergey.dta.daemon.network
+package io.yamsergey.dta.present.network
 
 import io.yamsergey.dta.protocol.network.BodyInfo
 import io.yamsergey.dta.protocol.network.BodyPart

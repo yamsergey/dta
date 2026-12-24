@@ -15,7 +15,7 @@ import kotlin.test.assertTrue
 class EntryViewsTest {
     private fun canned(name: String): JsonObject = Json.parseToJsonElement(javaClass.getResource("/canned/$name.json")!!.readText()).jsonObject
     private val list = canned("network-list")["entries"]!!.jsonArray.map { it.jsonObject }
-    private fun row(i: Int) = EntryRows.of(list[i], ZoneOffset.UTC)
+    private fun row(i: Int) = EntryRows.of(list[i], java.util.TimeZone.getTimeZone(ZoneOffset.UTC))
 
     @Test
     fun `an HTTP row reads time, kind, method, host and path, status, timing and size`() {

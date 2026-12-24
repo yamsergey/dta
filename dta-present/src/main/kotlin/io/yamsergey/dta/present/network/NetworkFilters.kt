@@ -11,13 +11,6 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
-/** The view's kind switch: one `kinds` filter value each. */
-enum class KindChoice(val label: String, val kinds: List<String>) {
-    ALL("All", emptyList()),
-    HTTP("HTTP", listOf("http")),
-    WEBSOCKET("WebSocket", listOf("ws-connection", "ws-message")),
-}
-
 /** A filter shown as a removable chip. */
 data class Chip(val name: String, val label: String)
 

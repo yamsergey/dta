@@ -19,6 +19,7 @@ kotlin {
 
 dependencies {
     api(project(":dta-protocol"))
+    api(project(":dta-present-core"))
     api(libs.kotlinx.serialization.json)
 
     testImplementation(kotlin("test"))

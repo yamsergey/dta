@@ -176,7 +176,7 @@ object Statements {
             held == "copy-behind" -> "this computer is still copying ${coverage.long("bodiesPending") ?: "its"} bodies"
             coverage.str("trimHeld") == "no-archive" -> "no DTA client has archived it yet"
             coverage.str("trimHeld") == "stale-archive" -> "nothing archived since " + (coverage.long("lastArchivedMs")?.let {
-                java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm").withZone(java.time.ZoneId.systemDefault()).format(java.time.Instant.ofEpochMilli(it))
+                Clock.dateTime(it)
             } ?: "a while")
             coverage.str("trimHeld") == "unarchived" -> "what is over the budget is not archived yet"
             else -> "it is being archived and trimmed"

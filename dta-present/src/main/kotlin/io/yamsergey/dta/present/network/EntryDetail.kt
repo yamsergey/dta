@@ -107,7 +107,7 @@ data class EntryDetail(
                     }
                     else -> add(Field("Message", "${e.str("direction")} ${e.str("opcode")}"))
                 }
-                add(Field("Started", EntryRows.of(e, zone).time))
+                add(Field("Started", EntryRows.of(e, java.util.TimeZone.getTimeZone(zone)).time))
                 if (type == "ws-connection") {
                     socketEnd(e, zone)?.let { (at, after) -> add(Field("Ended", "$at · $after")) }
                     add(Field("Messages", socketMessages(e, detail)))
@@ -140,7 +140,7 @@ data class EntryDetail(
                     truncated = init.long("truncatedFrames")?.toInt(),
                 )
             }
-            val messages = detail.arr("messages").map { EntryRows.of(it.o, zone) }
+            val messages = detail.arr("messages").map { EntryRows.of(it.o, java.util.TimeZone.getTimeZone(zone)) }
             return EntryDetail(
                 summary = summary,
                 statements = Statements.forEntryDetail(detail),

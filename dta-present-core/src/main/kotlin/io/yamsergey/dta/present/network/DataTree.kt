@@ -41,7 +41,7 @@ class DataNode(
     override fun toString() = "$key ${value ?: summary}"
 }
 
-/** Builds [DataNode] trees from JSON, XML and form bodies; null when the text is not one. */
+/** Builds [DataNode] trees from JSON and JSON Lines bodies; null when the text is not one. XML and forms: `MarkupTrees` (dta-present). */
 object DataTrees {
     const val PREVIEW = 120
     private val SIMPLE_KEY = Regex("[A-Za-z_$][A-Za-z0-9_$]*")
@@ -55,8 +55,21 @@ object DataTrees {
 
     /** JSON Lines (024): a root array with one element per line. */
     fun jsonLines(text: String): DataNode? {
-        val documents = BodyFormats.jsonLines(text) ?: return null
-        return json("$", kotlinx.serialization.json.JsonArray(documents), "$")
+        val documents = documents(text) ?: return null
+        return json("$", JsonArray(documents), "$")
+    }
+
+    /**
+     * The documents of JSON Lines text: two or more non-blank lines, each a JSON object or array;
+     * null otherwise (one line is plain JSON; any other line keeps the body text).
+     */
+    fun documents(text: String): List<JsonElement>? {
+        val lines = text.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()
+        if (lines.size < 2) return null
+        return lines.map { line ->
+            if (line[0] != '{' && line[0] != '[') return null
+            runCatching { Json.parseToJsonElement(line) }.getOrNull() ?: return null
+        }
     }
 
     private fun json(key: String, e: JsonElement, path: String): DataNode = when (e) {
@@ -70,38 +83,10 @@ object DataTrees {
         }
     }
 
-    private fun member(path: String, key: String) =
+    fun member(path: String, key: String) =
         if (SIMPLE_KEY.matches(key)) "$path.$key" else "$path[\"${key.replace("\\", "\\\\").replace("\"", "\\\"")}\"]"
 
-    fun xml(text: String): DataNode? {
-        val root = BodyFormats.parseXml(text) ?: return null
-        return element(root, "/${root.name}")
-    }
-
-    private fun element(e: XmlElement, path: String): DataNode {
-        val children = ArrayList<DataNode>()
-        e.attributes.forEach { (k, v) -> children += DataNode("@$k", NodeKind.ATTRIBUTE, quote(v), emptyList(), "$path/@$k", v) }
-        val counts = e.children.groupingBy { it.name }.eachCount()
-        val seen = HashMap<String, Int>()
-        e.children.forEach { child ->
-            val n = seen.merge(child.name, 1, Int::plus)!!
-            val step = if (counts.getValue(child.name) > 1) "${child.name}[$n]" else child.name
-            children += element(child, "$path/$step")
-        }
-        val value = if (e.text.isNotEmpty()) quote(e.text) else null
-        if (e.text.isNotEmpty() && e.children.isNotEmpty()) children += DataNode("#text", NodeKind.STRING, value, emptyList(), "$path/text()", e.text)
-        val copy = if (e.children.isEmpty() && e.attributes.isEmpty()) e.text else BodyFormats.prettyXmlOf(e)
-        return DataNode(e.name, NodeKind.ELEMENT, if (e.children.isEmpty()) value else null, children, path, copy)
-    }
-
-    fun form(text: String): DataNode? {
-        val fields = BodyFormats.formFields(text)
-        if (fields.isEmpty()) return null
-        val children = fields.map { (k, v) -> DataNode(k, NodeKind.STRING, quote(v), emptyList(), member("$", k), v) }
-        return DataNode("$", NodeKind.OBJECT, null, children, "$", text)
-    }
-
-    private fun quote(s: String): String {
+    fun quote(s: String): String {
         val cut = if (s.length > PREVIEW) s.take(PREVIEW) + "…" else s
         return "\"" + cut.replace("\n", "⏎") + "\""
     }

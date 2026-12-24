@@ -10,6 +10,7 @@ import io.yamsergey.dta.present.network.long
 import io.yamsergey.dta.present.network.o
 import io.yamsergey.dta.present.network.obj
 import io.yamsergey.dta.present.network.str
+import io.yamsergey.dta.present.core.rules.RuleScripts
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -41,57 +42,15 @@ data class LogRow(val text: String, val error: Boolean)
 /** A page of the script log; [next] continues it, [lost] states lines the ring buffer dropped. */
 data class ScriptLog(val lines: List<LogRow>, val next: Long, val lost: Statement?)
 
-/** A rule's target and action, read back from its `// dta-rule {json}` header line (the sidecar's rule editor writes it). */
+/** A rule's target and action as a row says them, read from its `// dta-rule {json}` header ([RuleScripts] reads and writes it). */
 data class RuleLine(val target: String, val action: String, val duration: String?) {
     /** "GET /weather/places → delay 1.5 s · until turned off". */
     val text: String get() = "$target → $action" + (duration?.let { " · $it" } ?: "")
 
     companion object {
-        private val HEADER = Regex("""^\s*//\s*dta-rule\s+(\{.*\})\s*$""")
-
         /** The rule a script's source describes; null when it has no valid header (it is then a user script's look). */
-        fun of(source: String?): RuleLine? {
-            val line = source?.lineSequence()?.firstOrNull { it.isNotBlank() } ?: return null
-            val json = HEADER.find(line)?.groupValues?.get(1) ?: return null
-            return try {
-                val o = Json.parseToJsonElement(json).jsonObject
-                val target = o.obj("target") ?: return null
-                val action = o.obj("action") ?: return null
-                RuleLine(target(target), action(action), when (o.str("duration")) {
-                    "nextRequest" -> "next request"
-                    "untilOff" -> "until turned off"
-                    else -> null
-                })
-            } catch (_: Exception) {
-                null
-            }
-        }
-
-        private fun target(t: JsonObject): String {
-            val value = t.str("value").orEmpty()
-            val where = value.substringAfter("://", value).let { u -> if (u.startsWith("/")) u else "/" + u.substringAfter('/', "") }
-            return when (t.str("kind")) {
-                "host" -> "host " + value.substringAfter("://", value).substringBefore('/')
-                "pathAnyQuery" -> listOfNotNull(t.str("method"), where.substringBefore('?')).joinToString(" ")
-                else -> listOfNotNull(t.str("method"), where).joinToString(" ")
-            }
-        }
-
-        private fun seconds(ms: Long): String = if (ms % 1000 == 0L) "${ms / 1000} s" else "${ms / 100 / 10.0} s"
-
-        private fun action(a: JsonObject): String {
-            val ms = a.long("ms")
-            return when (val kind = a.str("kind")) {
-                "delay" -> "delay " + (ms?.let(::seconds) ?: "")
-                "slow" -> "slow network " + (a.long("bytesPerSecond")?.let { "${it / 1024} KB/s" } ?: "")
-                "error" -> "error " + (a.long("status") ?: "")
-                "fail" -> if (a.str("mode") == "timeout") "timeout" + (ms?.let { " after ${seconds(it)}" } ?: "") else "connection dropped"
-                "offline" -> "offline"
-                "delayMessages" -> "messages delayed " + (ms?.let(::seconds) ?: "")
-                "pauseStream" -> "stream paused " + (ms?.let(::seconds) ?: "")
-                "dropConnection" -> "connection dropped"
-                else -> kind ?: "rule"
-            }.trim()
+        fun of(source: String?): RuleLine? = RuleScripts.parse(source)?.let {
+            RuleLine(RuleScripts.targetText(it.target), RuleScripts.actionText(it.action), RuleScripts.durationText(it.duration))
         }
     }
 }
@@ -170,7 +129,7 @@ data class ScriptView(
                     entryId = e.str("id").orEmpty(),
                     time = e.long("timeMs")?.let { STAMP.format(Instant.ofEpochMilli(it).atZone(zone)) }.orEmpty(),
                     // The word the Network list shows: the method of an HTTP exchange, WS for a connection.
-                    request = listOf(EntryRows.of(e, zone).label, where).joinToString(" "),
+                    request = listOf(EntryRows.of(e, java.util.TimeZone.getTimeZone(zone)).label, where).joinToString(" "),
                     change = "✎ " + change.trimEnd('.'),
                 )
             }

@@ -43,18 +43,8 @@ object BodyFormats {
         }
     }
 
-    /**
-     * The documents of JSON Lines text: two or more non-blank lines, each a JSON object or array;
-     * null otherwise (one line is plain JSON; any other line keeps the body text).
-     */
-    fun jsonLines(text: String): List<kotlinx.serialization.json.JsonElement>? {
-        val lines = text.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()
-        if (lines.size < 2) return null
-        return lines.map { line ->
-            if (line[0] != '{' && line[0] != '[') return null
-            runCatching { Json.parseToJsonElement(line) }.getOrNull() ?: return null
-        }
-    }
+    /** The documents of JSON Lines text; null when it is not (see [DataTrees.documents]). */
+    fun jsonLines(text: String): List<kotlinx.serialization.json.JsonElement>? = DataTrees.documents(text)
 
     /** Re-indented XML, attributes in their order; null when it does not parse or declares a DOCTYPE (never resolved). */
     fun prettyXml(text: String): String? = parseXml(text)?.let(::prettyXmlOf)

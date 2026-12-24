@@ -104,8 +104,8 @@ data class BodyView(
                 when (format) {
                     BodyFormat.JSON -> DataTrees.json(it)
                     BodyFormat.JSON_LINES -> DataTrees.jsonLines(it)
-                    BodyFormat.XML -> DataTrees.xml(it)
-                    BodyFormat.FORM -> DataTrees.form(it)
+                    BodyFormat.XML -> MarkupTrees.xml(it)
+                    BodyFormat.FORM -> MarkupTrees.form(it)
                     else -> null
                 }
             }
@@ -133,18 +133,6 @@ data class BodyView(
             val headerLine = shownEnvelope?.let { "$line · ${it.format} ${it.label()}".trimEnd() + (it.note?.let { n -> " · $n" } ?: "") } ?: line
             return BodyView(BodyHeader(headerLine, Statements.forBody(result)), content, modes.first(), modes, if (payloadTree != null) BodyFormat.JSON else format, tree, shownEnvelope?.takeIf { payloadTree != null })
         }
-    }
-}
-
-/** Re-indents JSON text; null when it is not JSON (then it stays raw). */
-object PrettyJson {
-    private val pretty = Json { prettyPrint = true; prettyPrintIndent = "  " }
-
-    fun format(text: String): String? {
-        // Only documents: a bare word would otherwise parse as a literal.
-        val start = text.trimStart().firstOrNull()
-        if (start != '{' && start != '[') return null
-        return runCatching { pretty.encodeToString(JsonElement.serializer(), Json.parseToJsonElement(text)) }.getOrNull()
     }
 }
 

@@ -90,13 +90,4 @@ class GraphLayoutTest {
         assertEquals(emptySet(), open)
         assertEquals(setOf("$.items"), GraphLayout.toggle(emptySet(), "$.items"))
     }
-
-    @Test
-    fun `XML elements are cards too, attributes and text-only children are rows`() {
-        val xml = DataTrees.xml("""<feed lang="en"><entry id="1"><title>One</title></entry></feed>""")!!
-        val g = GraphLayout.layout(xml, GraphLayout.defaultExpanded(xml), measure, style)
-        assertEquals(listOf("/feed", "/feed/entry"), g.cards.map { it.path })
-        assertEquals("<feed>", g.card("/feed")!!.title)
-        assertEquals(listOf("@id" to "\"1\"", "title" to "\"One\""), g.card("/feed/entry")!!.rows.map { it.key to it.text })
-    }
 }
