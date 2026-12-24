@@ -16,6 +16,7 @@ import io.yamsergey.dta.sidekick.network.script.RequestChange
 import io.yamsergey.dta.sidekick.network.script.ResponseChange
 import io.yamsergey.dta.sidekick.network.script.ScriptRequest
 import io.yamsergey.dta.sidekick.network.script.ScriptResponse
+import io.yamsergey.dta.sidekick.network.script.CallAbort
 import io.yamsergey.dta.sidekick.network.script.ScriptChain
 import io.yamsergey.dta.sidekick.network.script.ScriptResult
 import io.yamsergey.dta.sidekick.network.script.ScriptRuntime
@@ -62,7 +63,7 @@ internal class ScriptInterceptor(
         var requestResult: ScriptResult<RequestChange>? = null
 
         if (active != null && ScriptHandler.REQUEST in active.handlers) {
-            val result = active.onRequest(scriptRequest(original))
+            val result = CallAbort.around({ chain.call().isCanceled() }) { active.onRequest(scriptRequest(original)) }
             requestResult = result
             val records = InterventionDiff.records(ScriptHandler.REQUEST, result)
             when (val effect = result.effect) {
@@ -101,7 +102,7 @@ internal class ScriptInterceptor(
         var changed: Response? = null
         var responseResult: ScriptResult<ResponseChange>? = null
         if (active != null && ScriptHandler.RESPONSE in active.handlers) {
-            val result = active.onResponse(scriptResponse(response), scriptRequest(request))
+            val result = CallAbort.around({ chain.call().isCanceled() }) { active.onResponse(scriptResponse(response), scriptRequest(request)) }
             responseResult = result
             when (val effect = result.effect) {
                 Effect.Drop -> {
