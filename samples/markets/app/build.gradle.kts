@@ -47,6 +47,7 @@ dependencies {
   debugImplementation("io.github.yamsergey:dta-sidekick:$dtaVersion")
   debugImplementation("io.github.yamsergey:dta-sidecar:$dtaVersion")
 
+  testImplementation(kotlin("test-junit"))
   testImplementation(libs.junit)
   testImplementation(libs.kotlinx.coroutines.test)
 }
