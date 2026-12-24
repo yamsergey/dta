@@ -17,7 +17,7 @@ DTA lets you and your AI agent see inside a running Android app: its screen as a
 - **Scripts**: one JavaScript script per app delays, rewrites, mocks, drops or throttles traffic, and pushes WebSocket messages to the app. Every touched entry says so.
 - **Data**: shared preferences, databases, DataStore (protobuf included) and files, read and changed in place.
 - **Runtime**: activities, navigation, ViewModels, functions you can invoke, live objects on the heap, threads and the dependency-injection graph (Hilt, Koin and others).
-- **Timeline**: clicks, windows, toasts, requests, navigation and the app's own events on one time axis, with their causes.
+- **Timeline**: clicks, windows, toasts, requests, navigation and the app's own events on one time axis, with their causes. Off by default: turn it on in the Timeline tab, or `dta timeline enabled on`.
 - **Links**: deep links and App Links that reach the app, and how each one resolves.
 - **Browser** (off by default): the app's WebView pages and the Custom Tabs it opens.
 
@@ -52,7 +52,7 @@ dta network watch                            # follow it live
 
 ```kotlin
 dependencies {
-    debugImplementation("io.github.yamsergey:dta-sidekick:1.0.1")
+    debugImplementation("io.github.yamsergey:dta-sidekick:1.0.2")
 }
 ```
 
@@ -77,7 +77,7 @@ Answers to agents are bounded and say what they left out and how to get it.
 1.0 is a rewrite. Nothing of 0.9 works with it:
 
 - update the plugin, the CLI and the sidekick together;
-- if your project declares `dta-sidekick`, change it to `1.0.1`;
+- if your project declares `dta-sidekick`, change it to `1.0.2`;
 - copy your agent's configuration again from the Agents tab, or reinstall the Claude Code plugin;
 - network history kept by 0.9 is not read.
 

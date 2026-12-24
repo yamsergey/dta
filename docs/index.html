@@ -370,7 +370,7 @@ DecorView › LinearLayout › FrameLayout › ComposeView › AndroidComposeVie
       <div class="cap">
         <h3><svg class="icon" viewBox="0 0 24 24"><path d="M3 12h18"/><path d="M7 8v8"/><path d="M12 6v12"/><path d="M17 9v6"/></svg> Timeline</h3>
         <p>Clicks, windows, toasts, requests, navigation and the app's own events on one time axis, with
-          their causes.</p>
+          their causes. Off by default: turn it on in the Timeline tab, or <code>dta timeline enabled on</code>.</p>
       </div>
       <div class="cap">
         <h3><svg class="icon" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-1 1"/><path d="M14 10a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l1-1"/></svg> Links</h3>
@@ -422,7 +422,7 @@ dta --help</pre>
 
     <h3 style="font-size:var(--text-md);margin:var(--space-5) 0 var(--space-2);color:var(--color-ink)">Or declare the sidekick yourself</h3>
 <pre><span class="c">// build.gradle.kts — debug only, never shipped</span>
-debugImplementation("io.github.yamsergey:dta-sidekick:1.0.1")</pre>
+debugImplementation("io.github.yamsergey:dta-sidekick:1.0.2")</pre>
     <p style="font-size:var(--text-sm);color:var(--color-ink-dim);margin-top:var(--space-2)">
       It starts itself through AndroidX Startup — there is nothing to call. The plugin and
       <code>dta run</code> add it for you if you would rather not touch the build file.</p>
