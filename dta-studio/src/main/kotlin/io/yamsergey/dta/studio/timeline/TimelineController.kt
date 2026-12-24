@@ -77,12 +77,15 @@ data class TimelineTabState(
 class TimelineController(
     private val context: ContextController,
     private val scope: CoroutineScope,
+    /** Feature 080: the Timeline switch. While it is off nothing is requested from the daemon for the Timeline. */
+    enabled: Boolean = true,
 ) {
     private val mutable = MutableStateFlow(TimelineTabState())
     val state: StateFlow<TimelineTabState> = mutable.asStateFlow()
     private var source: Job? = null
     private var chainJob: Job? = null
     @Volatile private var active = false
+    @Volatile private var enabled = enabled
 
     @Volatile private var lastTarget: Target? = null
 
@@ -96,6 +99,13 @@ class TimelineController(
     }
 
     private data class Target(val device: String?, val app: String?, val hasDta: Boolean, val generation: Int, val client: DaemonClient?)
+
+    /** Feature 080: the switch changed; on starts reading for the current target, off stops watching and drops what was read. */
+    fun setEnabled(on: Boolean) {
+        if (enabled == on) return
+        enabled = on
+        lastTarget?.let { reload(it) }
+    }
 
     /** The tab is shown: the current state is refreshed while it is. */
     fun setActive(on: Boolean) {
@@ -276,6 +286,13 @@ class TimelineController(
             return
         }
         if (target.device == null || target.app == null || !target.hasDta) return
+        if (!enabled) {
+            // Feature 080: off, nothing is subscribed or read; what an earlier read left is dropped.
+            mutable.update {
+                it.copy(view = io.yamsergey.dta.present.timeline.TimelineView(), chain = ChainView.EMPTY, loading = false, watching = false, sequence = it.sequence.copy(page = null, incoming = null), sequenceError = null)
+            }
+            return
+        }
         source = scope.launch {
             val me = coroutineContext[Job]
             mutable.update { it.copy(loading = true) }
