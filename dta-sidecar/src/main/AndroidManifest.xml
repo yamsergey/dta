@@ -44,6 +44,14 @@
             android:authorities="${applicationId}.dta-sidecar-bridge"
             android:enabled="@bool/dta_sidecar_enabled"
             android:exported="false" />
+        <!-- Share: a file the person sends to another app (a HAR) is read through this, one file at a time, by the app they choose. -->
+        <provider
+            android:name="io.yamsergey.dta.sidecar.ui.network.SidecarShareProvider"
+            android:authorities="${applicationId}.dta-sidecar-share"
+            android:enabled="@bool/dta_sidecar_enabled"
+            android:exported="false"
+            android:grantUriPermissions="true"
+            android:process=":dta" />
         <receiver
             android:name="io.yamsergey.dta.sidecar.bridge.SidecarBridgeReceiver"
             android:enabled="@bool/dta_sidecar_enabled"

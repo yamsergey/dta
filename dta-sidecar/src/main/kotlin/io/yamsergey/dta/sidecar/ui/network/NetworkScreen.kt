@@ -211,7 +211,7 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
         selected = id
         adapter.notifyDataSetChanged()
         val item = model.state.items.firstOrNull { it.id == id } ?: return
-        val screen = EntryScreen(context, session, item, twoPane) { closeDetail() }
+        val screen = EntryScreen(context, session, item, twoPane, { model.state.stored?.let { io.yamsergey.dta.present.Units.count(it, "request") } ?: model.state.count }) { closeDetail() }
         detail = screen
         detailHost.removeAllViews()
         detailHost.addView(screen.view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))

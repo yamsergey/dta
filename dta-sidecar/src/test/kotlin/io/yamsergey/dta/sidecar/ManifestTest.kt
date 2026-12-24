@@ -64,7 +64,7 @@ class ManifestTest {
 
     @Test
     fun `the bridge is in the app's own process and reached by no other app`() {
-        val provider = ours("provider").single()
+        val provider = ours("provider").single { it.attr("name").orEmpty().endsWith("SidecarBridgeProvider") }
         val receiver = ours("receiver").single()
         listOf(provider, receiver).forEach { c ->
             assertEquals("false", c.attr("exported"), "${c.attr("name")} is not exported")
@@ -73,9 +73,18 @@ class ManifestTest {
     }
 
     @Test
+    fun `what Share hands to other apps goes through a provider of the sidecar, not exported, one file at a time`() {
+        val provider = ours("provider").single { it.attr("name").orEmpty().endsWith("SidecarShareProvider") }
+        assertEquals("false", provider.attr("exported"))
+        assertEquals("true", provider.attr("grantUriPermissions"), "the chosen app reads the one file it is given")
+        assertEquals(":dta", provider.attr("process"), "it serves files of the sidecar's own cache")
+        assertTrue(provider.attr("authorities").orEmpty().startsWith("\${'$'}{applicationId}.") || provider.attr("authorities").orEmpty().contains("dta-sidecar-share"))
+    }
+
+    @Test
     fun `every component is gated by the enable flag`() {
         val components = listOf("activity", "activity-alias", "provider", "receiver").flatMap(::ours)
-        assertTrue(components.size >= 4)
+        assertTrue(components.size >= 5)
         components.forEach { assertEquals("@bool/dta_sidecar_enabled", it.attr("enabled"), "${it.attr("name")} is gated") }
     }
 
