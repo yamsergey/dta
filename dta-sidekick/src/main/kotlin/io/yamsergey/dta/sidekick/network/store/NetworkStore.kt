@@ -335,15 +335,39 @@ class NetworkStore(
     /** The oldest stored entry: the one next to the evicted range. */
     fun earliestId(): String? = snapshot().firstOrNull()?.id
 
+    /** What the journal held up to [cursor], kept softly: memory pressure frees it and the next snapshot reads again (the app is a guest). */
+    private class SnapshotCache(val journalId: String?, val entries: LinkedHashMap<String, NetworkEntry> = LinkedHashMap(), var cursor: String? = null)
+
+    private var snapshotCache: java.lang.ref.SoftReference<SnapshotCache>? = null
+    private val snapshotLock = Any()
+
     /**
-     * Every stored entry in chronological order. With storage this reads the whole journal
-     * (the memory-only fallback and the host's reference use it; the host keeps its own index).
+     * Every stored entry in chronological order (a list call of the on-device clients builds on it). With storage it
+     * reads the journal lines written since the previous snapshot, not the whole journal again: found on a device,
+     * where a list took seconds on an 11 MB journal. A new journal (clear), a vanished segment or freed memory start
+     * over; entries evicted since are filtered out at every call.
      */
     fun snapshot(): List<NetworkEntry> {
         if (!persisted) return synchronized(lock) { entries.values.toList() }
         flush()
         val all = LinkedHashMap<String, NetworkEntry>()
-        forEachRecord { _, entry -> if (!isEvicted(entry.id)) all[entry.id] = entry }
+        val reader = reader
+        val journalId = synchronized(lock) { state.journalId }
+        if (reader == null) {
+            forEachRecord { _, entry -> if (!isEvicted(entry.id)) all[entry.id] = entry }
+        } else synchronized(snapshotLock) {
+            var cache = snapshotCache?.get()?.takeIf { it.journalId == journalId }
+            if (cache == null) { cache = SnapshotCache(journalId); snapshotCache = java.lang.ref.SoftReference(cache) }
+            while (true) {
+                val page = reader.page(cache!!.cursor, SNAPSHOT_PAGE)
+                if (page.lost.isNotEmpty()) { cache = SnapshotCache(journalId); snapshotCache = java.lang.ref.SoftReference(cache); continue }
+                linesReadForTest += page.records.size
+                page.records.forEach { cache.entries[it.id] = it }
+                cache.cursor = page.next
+                if (page.end) break
+            }
+            cache!!.entries.values.forEach { e -> if (!isEvicted(e.id)) all[e.id] = e }
+        }
         synchronized(lock) { entries.values.forEach { e -> if (!isEvicted(e.id)) all[e.id] = e } }
         return all.values.toList()
     }
@@ -1273,6 +1297,7 @@ class NetworkStore(
         const val LOAD_WAIT_MS = 30_000L
         /** How long [flush] (a host's read of the journal) waits for the earlier runs: under the host's 10 s. */
         const val FLUSH_WAIT_MS = 2_000L
+        private const val SNAPSHOT_PAGE = 2_000
         /** An acknowledgement older than this, with the history over its budget, is stated as stale. */
         const val STALE_ACK_MS = 3_600_000L
         const val MAX_HOSTS = 4

@@ -54,6 +54,7 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
     private var selected: String? = null
     private var detail: EntryScreen? = null
     private var pendingSearch: Runnable? = null
+    @Volatile private var searchGeneration = 0
     private var showingDetail = false
 
     init {
@@ -182,7 +183,8 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
 
     private fun searchChanged(text: String) {
         pendingSearch?.let(main::removeCallbacks)
-        val task = Runnable { session.worker.execute { model.setSearch(text) } }
+        val mine = ++searchGeneration
+        val task = Runnable { session.worker.execute { if (mine == searchGeneration) model.setSearch(text) } }
         pendingSearch = task
         main.postDelayed(task, 300)
     }
