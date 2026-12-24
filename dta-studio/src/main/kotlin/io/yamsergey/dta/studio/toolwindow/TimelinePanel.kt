@@ -71,8 +71,43 @@ class TimelinePanel(
     openLayout: () -> Unit,
     openViewModels: () -> Unit,
     openSource: (io.yamsergey.dta.present.layout.Source, javax.swing.JComponent, () -> Unit) -> Unit,
-) : JPanel(BorderLayout()) {
+    /** Feature 080: Turn On sets the Timeline switch (the Settings checkbox's own). */
+    turnOn: () -> Unit = {},
+    switchOn: Boolean = true,
+) : JPanel(CardLayout()) {
     private var state = TimelineTabState()
+    // Feature 080: the tab is always there; off it shows how to turn it on, on and empty it waits, else the Timeline itself.
+    private val body = JPanel(BorderLayout())
+    private val offPanel = TimelineOffPanel(turnOn)
+    private val waitingPanel = io.yamsergey.dta.studio.ui.EmptyState(io.yamsergey.dta.studio.timeline.TimelineOffText.WAITING_TITLE, mascot = true)
+        .apply { hint = io.yamsergey.dta.studio.timeline.TimelineOffText.WAITING_HINT }
+    private var switchedOn = switchOn
+    private var shownCard = ""
+
+    /** Feature 080: the Timeline switch changed. */
+    fun showSwitch(on: Boolean) {
+        switchedOn = on
+        chooseCard()
+    }
+
+    /** Feature 080: an app with DTA is connected (the off text says whether recording starts now). */
+    fun showConnected(connected: Boolean) = offPanel.showConnection(connected)
+
+    /** The card shown: OFF, WAITING or BODY. */
+    internal val card: String get() = shownCard
+
+    private fun chooseCard() {
+        val s = state
+        val page = s.sequence.page
+        val next = when {
+            !switchedOn -> OFF
+            io.yamsergey.dta.studio.timeline.TimelineOffText.waiting(s.app, page?.total, s.view.events.size, s.sequence.query, s.sequence.startMs, s.loading, s.error != null || s.sequenceError != null) -> WAITING
+            else -> BODY
+        }
+        if (next == shownCard) return
+        shownCard = next
+        (layout as CardLayout).show(this, next)
+    }
     private val lanes = LanesComponent(controller)
     private val rows = Rows()
     private val table = JBTable(rows).apply {
@@ -275,7 +310,10 @@ class TimelinePanel(
             }
         }.apply { isOpaque = false }
         viewSwitch.selectedItem = ViewChoice.SEQUENCE
-        add(JPanel(BorderLayout()).apply {
+        add(offPanel, OFF)
+        add(waitingPanel, WAITING)
+        add(body, BODY)
+        body.add(JPanel(BorderLayout()).apply {
             add(savedBanner, BorderLayout.NORTH)
             add(JPanel(BorderLayout(JBUI.scale(8), 0)).apply {
                 border = JBUI.Borders.emptyRight(8)
@@ -284,7 +322,8 @@ class TimelinePanel(
             }, BorderLayout.CENTER)
             add(savedChips, BorderLayout.SOUTH)
         }, BorderLayout.NORTH)
-        add(cards, BorderLayout.CENTER)
+        body.add(cards, BorderLayout.CENTER)
+        chooseCard()
 
         bindSequence()
         Keyboard.bind(this, ViewKey.END) {
@@ -419,6 +458,7 @@ class TimelinePanel(
     private fun show(s: TimelineTabState) {
         val previous = state
         state = s
+        chooseCard()
         showSequence(previous, s)
         lanes.show(s)
         if (follow.isSelected != s.view.window.follow) follow.isSelected = s.view.window.follow
@@ -541,6 +581,9 @@ class TimelinePanel(
 
     private companion object {
         const val SEQUENCE = "sequence"
+        const val OFF = "off"
+        const val WAITING = "waiting"
+        const val BODY = "body"
         const val LIST = "list"
     }
 

@@ -43,6 +43,15 @@ class EmptyState(text: String = "", mascot: Boolean = false) : JPanel(GridBagLay
             render()
         }
 
+    /** Feature 080: a component under the hint (a button and lines of its own); it counts in whether the mascot fits. */
+    var extra: javax.swing.JComponent? = null
+        set(value) {
+            field?.let { remove(it) }
+            field = value
+            value?.let { add(it, GridBagConstraints().apply { gridy = 3; anchor = GridBagConstraints.CENTER; insets = JBUI.insetsTop(14) }) }
+            render()
+        }
+
     /** How many times a change asked for a new layout (a component without a peer cannot say it is invalid). */
     internal var layoutRequests = 0
         private set
@@ -73,7 +82,8 @@ class EmptyState(text: String = "", mascot: Boolean = false) : JPanel(GridBagLay
         // The full size of its width class; smaller only in a pane narrower than the image itself, and then it is scaled whole, never cut.
         val size = JBUI.scale(if (width in 1 until JBUI.scale(700)) 64 else 88).let { if (width in 1 until it) width else it }
         // The mascot goes when the pane has no room for it and the text: nothing is clipped (079).
-        val fits = height <= 0 || height >= size + JBUI.scale(12) + label.preferredSize.height + (if (hint.isNotEmpty()) JBUI.scale(6) + hintLabel.preferredSize.height else 0)
+        val fits = height <= 0 || height >= size + JBUI.scale(12) + label.preferredSize.height + (if (hint.isNotEmpty()) JBUI.scale(6) + hintLabel.preferredSize.height else 0) +
+            (extra?.let { JBUI.scale(14) + it.preferredSize.height } ?: 0)
         mascotLabel.isVisible = mascot && fits
         mascotLabel.icon = if (mascot && fits) scaledTo(MASCOT, size) else null
         // The panels set the mascot, text and hint of a pane that is laid out already: ask for a new layout, or the labels keep their old

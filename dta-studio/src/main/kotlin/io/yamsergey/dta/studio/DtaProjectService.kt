@@ -15,7 +15,7 @@ class DtaProjectService(private val project: Project, scope: CoroutineScope) : D
     /** The app's layout selection shared with agents (feature 055). */
     val selection = io.yamsergey.dta.studio.layout.SharedSelection(context, scope)
     /** The app's timeline (feature 017). */
-    val timeline = io.yamsergey.dta.studio.timeline.TimelineController(context, scope)
+    val timeline = io.yamsergey.dta.studio.timeline.TimelineController(context, scope, enabled = io.yamsergey.dta.studio.inject.InjectionSettings.get().timeline)
     /** The app's protobuf schemas and mappings from this project (feature 013). */
     val schemaSync = io.yamsergey.dta.studio.schemas.SchemaSync(project, context, scope, this)
     val scope: CoroutineScope = scope

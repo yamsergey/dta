@@ -66,6 +66,9 @@ class DtaToolWindowFactory : ToolWindowFactory, DumbAware {
             },
             openLayout = { tabs.selectedComponent = layoutPanel },
             openViewModels = { openViewModels() },
+            // Feature 080: Turn On is the Settings checkbox itself; the connected app is told by the forward below.
+            turnOn = { io.yamsergey.dta.studio.inject.InjectionSettings.get().timeline = true },
+            switchOn = io.yamsergey.dta.studio.inject.InjectionSettings.get().timeline,
             // Feature 064: a tap's call opens as Layout's calls do.
             openSource = { source, anchor, onMissing -> io.yamsergey.dta.studio.layout.SourceNavigator(project).open(source, controller.state.value.app, anchor, onMissing) },
         )
@@ -158,10 +161,11 @@ class DtaToolWindowFactory : ToolWindowFactory, DumbAware {
             }
         }
         val settings = io.yamsergey.dta.studio.inject.InjectionSettings.get()
+        // Feature 080: the tab is always there, after Network; off, it shows how to turn it on.
         fun showTimeline(on: Boolean) {
-            val at = tabs.indexOfComponent(timelinePanel)
-            if (on && at < 0) tabs.insertTab("Timeline", null, timelinePanel, null, 1)
-            if (!on && at >= 0) tabs.removeTabAt(at)
+            if (tabs.indexOfComponent(timelinePanel) < 0) tabs.insertTab("Timeline", null, timelinePanel, null, 1)
+            timelinePanel.showSwitch(on)
+            service.timeline.setEnabled(on)
         }
         showTimeline(settings.timeline)
         // A layout is a snapshot: captured only while its tab is the one shown.
@@ -238,6 +242,7 @@ class DtaToolWindowFactory : ToolWindowFactory, DumbAware {
             controller.state.collect { state ->
                 withContext(Dispatchers.Main) {
                     bar.show(state)
+                    timelinePanel.showConnected(state.connection == io.yamsergey.dta.present.context.Connection.CONNECTED)
                     banner.show(state.banner)
                     daemonPanel.refresh(state)
                     // Feature 075: an app without DTA has no stores and no runtime to read: one empty state each.

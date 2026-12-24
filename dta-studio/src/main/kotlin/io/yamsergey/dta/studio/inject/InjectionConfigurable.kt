@@ -22,7 +22,7 @@ class InjectionConfigurable : BoundConfigurable("DTA") {
             row {
                 checkBox("Timeline: record what happens in the app (taps, screens, network, ViewModel changes)")
                     .bindSelected(InjectionSettings.get()::timeline)
-                    .comment("Shows the Timeline tab and its flows. Off: the tab is hidden and the app records nothing for it. A change applies from the app's next start.")
+                    .comment(io.yamsergey.dta.studio.timeline.TimelineOffText.SETTINGS_COMMENT)
             }
         }
         // Feature 060: costly, so off unless needed.
