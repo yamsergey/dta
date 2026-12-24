@@ -3,205 +3,73 @@ package io.yamsergey.dta.daemon.connection
 import io.yamsergey.dta.protocol.rpc.DtaJson
 import io.yamsergey.dta.protocol.rpc.ErrorCodes
 import io.yamsergey.dta.protocol.rpc.Event
-import io.yamsergey.dta.protocol.rpc.HelloParams
 import io.yamsergey.dta.protocol.rpc.HelloResult
-import io.yamsergey.dta.protocol.rpc.Message
 import io.yamsergey.dta.protocol.rpc.PROTOCOL_VERSION
-import io.yamsergey.dta.protocol.rpc.Request
-import io.yamsergey.dta.protocol.rpc.Response
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.TimeoutCancellationException
+import io.yamsergey.dta.protocol.rpc.RpcClient
+import io.yamsergey.dta.protocol.rpc.RpcConnectionLostException
+import io.yamsergey.dta.protocol.rpc.RpcErrorException
+import io.yamsergey.dta.protocol.rpc.RpcTimeoutException
+import io.yamsergey.dta.protocol.wire.HandshakeFailedException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.future.await
-import kotlinx.coroutines.withTimeout
-import kotlinx.serialization.SerializationException
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
-import java.io.ByteArrayOutputStream
+import java.io.IOException
+import java.net.InetSocketAddress
+import java.net.Socket
 import java.net.URI
-import java.net.http.HttpClient
-import java.net.http.WebSocket
-import java.nio.ByteBuffer
-import java.util.concurrent.CompletionStage
-import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.atomic.AtomicLong
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
 /**
- * Daemon side of the single duplex channel: JDK built-in WebSocket client
- * (an independent RFC 6455 implementation — free conformance check of our
- * hand-rolled server), correlated requests, pushed events, binary
- * continuations, hello-on-connect.
+ * Daemon side of the single duplex channel: the protocol module's own [RpcClient] over the adb-forwarded
+ * TCP socket (feature 081; the same client the sidecar uses over a `LocalSocket`): correlated requests,
+ * pushed events, binary continuations, hello-on-connect. The JDK WebSocket client it replaced is gone.
  */
 class SidekickConnection private constructor(
+    private val socket: Socket,
+    private val client: RpcClient,
+    override val events: SharedFlow<Event>,
     private val defaultRequestTimeout: Duration,
 ) : AppConnection {
 
-    private class PendingRequest {
-        val deferred = CompletableDeferred<Pair<Response, List<ByteArray>>>()
-        private var response: Response? = null
-        private val binaries = mutableListOf<ByteArray>()
-
-        @Synchronized
-        fun onResponse(incoming: Response) {
-            response = incoming
-            maybeComplete()
-        }
-
-        @Synchronized
-        fun onBinary(payload: ByteArray) {
-            binaries += payload
-            maybeComplete()
-        }
-
-        private fun maybeComplete() {
-            val current = response ?: return
-            val expectedFrames = current.binary?.frames ?: 0
-            if (current.error != null || binaries.size >= expectedFrames) {
-                deferred.complete(current to binaries.toList())
-            }
-        }
-
-        fun fail(error: Throwable) {
-            deferred.completeExceptionally(error)
-        }
-    }
-
-    private lateinit var webSocket: WebSocket
-    private lateinit var helloResult: HelloResult
-
-    private val pending = ConcurrentHashMap<Long, PendingRequest>()
-    private val ids = AtomicLong(0)
-    private val sends = io.yamsergey.dta.protocol.wire.SendQueue()
-    private val _events = MutableSharedFlow<Event>(extraBufferCapacity = 256)
-
-    @Volatile
-    private var open = false
-
-    @Volatile
-    private var lossReason: String? = null
-
-    override val hello: HelloResult get() = helloResult
-    override val events: SharedFlow<Event> = _events.asSharedFlow()
-    override val isOpen: Boolean get() = open
+    override val hello: HelloResult get() = client.hello
+    override val isOpen: Boolean get() = client.isOpen
 
     override suspend fun request(method: String, params: JsonObject?, timeout: Duration?): JsonElement =
         requestFull(method, params, timeout).result
 
     override suspend fun requestFull(method: String, params: JsonObject?, timeout: Duration?): RpcResult {
-        if (!open) throw ConnectionLostException(lossReason ?: "connection closed")
-        val id = ids.incrementAndGet()
-        val entry = PendingRequest()
-        pending[id] = entry
-        try {
-            val text = DtaJson.encodeToString(Message.serializer(), Request(id, method, params))
-            sends.enqueue { webSocket.sendText(text, true) }.await()
-
-            val effective = timeout ?: defaultRequestTimeout
-            val (response, binaries) = try {
-                withTimeout(effective) { entry.deferred.await() }
-            } catch (e: TimeoutCancellationException) {
-                throw RequestTimeoutException(
-                    "No response to '$method' within $effective — the app may be suspended; " +
-                        "bring it to the foreground and retry",
-                )
-            }
-            response.error?.let {
-                throw SidekickRpcException(it.code, it.message, it.details)
-            }
-            return RpcResult(
-                result = response.result ?: JsonNull,
-                binaryPayloads = binaries,
-                degraded = response.degraded,
+        val effective = timeout ?: defaultRequestTimeout
+        val reply = try {
+            client.callAsync(method, params, effective.inWholeMilliseconds).await()
+        } catch (e: RpcErrorException) {
+            throw SidekickRpcException(e.code, e.message ?: "error", e.details)
+        } catch (e: RpcTimeoutException) {
+            throw RequestTimeoutException(
+                "No response to '$method' within $effective — the app may be suspended; " +
+                    "bring it to the foreground and retry",
             )
-        } finally {
-            pending.remove(id)
+        } catch (e: RpcConnectionLostException) {
+            throw ConnectionLostException(e.message ?: "connection closed")
         }
+        return RpcResult(result = reply.result, binaryPayloads = reply.binaries, degraded = reply.degraded)
     }
 
     override suspend fun close() {
-        open = false
-        runCatching { sends.enqueue { webSocket.sendClose(WebSocket.NORMAL_CLOSURE, "bye") }.await() }
-    }
-
-    private fun handleText(text: String) {
-        val message = try {
-            DtaJson.decodeFromString(Message.serializer(), text)
-        } catch (_: SerializationException) {
-            return
-        } catch (_: IllegalArgumentException) {
-            return
-        }
-        when (message) {
-            // Unknown id = late response after timeout: ignored by contract §2.
-            is Response -> pending[message.id]?.onResponse(message)
-            is Event -> _events.tryEmit(message)
-            is Request -> Unit // v1: sidekick never issues requests
-        }
-    }
-
-    private fun handleBinary(frame: ByteArray) {
-        if (frame.size < 8) return // malformed tag; contract §2 spirit: ignore, don't die
-        var id = 0L
-        for (i in 0 until 8) id = (id shl 8) or (frame[i].toLong() and 0xFF)
-        pending[id]?.onBinary(frame.copyOfRange(8, frame.size))
-    }
-
-    private fun handleLost(reason: String) {
-        if (!open && lossReason != null) return
-        open = false
-        lossReason = reason
-        val waiting = pending.values.toList()
-        pending.clear()
-        waiting.forEach { it.fail(ConnectionLostException(reason)) }
-    }
-
-    private inner class Listener : WebSocket.Listener {
-        private val textBuffer = StringBuilder()
-        private val binaryBuffer = ByteArrayOutputStream()
-
-        override fun onOpen(webSocket: WebSocket) {
-            webSocket.request(1)
-        }
-
-        override fun onText(webSocket: WebSocket, data: CharSequence, last: Boolean): CompletionStage<*>? {
-            textBuffer.append(data)
-            if (last) {
-                val text = textBuffer.toString()
-                textBuffer.setLength(0)
-                handleText(text)
-            }
-            webSocket.request(1)
-            return null
-        }
-
-        override fun onBinary(webSocket: WebSocket, data: ByteBuffer, last: Boolean): CompletionStage<*>? {
-            val chunk = ByteArray(data.remaining())
-            data.get(chunk)
-            binaryBuffer.write(chunk)
-            if (last) {
-                val frame = binaryBuffer.toByteArray()
-                binaryBuffer.reset()
-                handleBinary(frame)
-            }
-            webSocket.request(1)
-            return null
-        }
-
-        override fun onClose(webSocket: WebSocket, statusCode: Int, reason: String): CompletionStage<*>? {
-            handleLost("app disconnected (close $statusCode${if (reason.isBlank()) "" else ": $reason"})")
-            return null
-        }
-
-        override fun onError(webSocket: WebSocket, error: Throwable) {
-            handleLost("app disconnected (${error.message ?: error.javaClass.simpleName})")
+        withContext(Dispatchers.IO) {
+            runCatching { client.close() }
+            runCatching { socket.close() }
         }
     }
 
@@ -241,70 +109,87 @@ class SidekickConnection private constructor(
             )
         }
 
+        /** `GET /health` over a plain socket: (status, body), body up to 4 KiB; the server closes after answering. */
         private fun probeHttp(uri: URI): Pair<Int, String> {
-            val http = URI("http", null, uri.host, uri.port, "/health", null, null)
-            val client = HttpClient.newBuilder().connectTimeout(java.time.Duration.ofSeconds(2)).build()
-            val r = client.send(
-                java.net.http.HttpRequest.newBuilder(http).timeout(java.time.Duration.ofSeconds(2)).GET().build(),
-                java.net.http.HttpResponse.BodyHandlers.ofString(),
-            )
-            return r.statusCode() to r.body().take(4096)
+            Socket().use { socket ->
+                socket.connect(InetSocketAddress(uri.host, uri.port), 2_000)
+                socket.soTimeout = 2_000
+                socket.getOutputStream().apply {
+                    write("GET /health HTTP/1.1\r\nHost: ${uri.host}\r\nConnection: close\r\n\r\n".toByteArray(Charsets.ISO_8859_1))
+                    flush()
+                }
+                val raw = socket.getInputStream().readNBytes(64 * 1024).toString(Charsets.UTF_8)
+                val status = raw.lineSequence().first().split(" ").getOrNull(1)?.toIntOrNull() ?: throw IOException("no HTTP status")
+                return status to raw.substringAfter("\r\n\r\n", "").take(4096)
+            }
         }
 
         /** Dials, performs hello, verifies versions and package. Throws
          * [VersionIncompatibleException] / [ConnectException] with actionable
-         * messages; never returns a half-open connection. */
+         * messages; never returns a half-open connection. A cancelled caller closes the socket under the
+         * blocked dial and the cancellation propagates (D-050). */
         suspend fun connect(
             uri: URI,
             expectedPackage: String? = null,
             clientVersion: String = "dev",
             requestTimeout: Duration = 10.seconds,
+        ): SidekickConnection = suspendCancellableCoroutine { continuation ->
+            val socket = Socket()
+            continuation.invokeOnCancellation { runCatching { socket.close() } }
+            Thread({
+                try {
+                    continuation.resume(dial(socket, uri, expectedPackage, clientVersion, requestTimeout))
+                } catch (t: Throwable) {
+                    // A cancelled caller closed the socket under the dial: the resume is ignored.
+                    if (continuation.isActive) continuation.resumeWithException(t)
+                }
+            }, "dta-sidekick-dial").apply { isDaemon = true; start() }
+        }
+
+        private fun dial(
+            socket: Socket,
+            uri: URI,
+            expectedPackage: String?,
+            clientVersion: String,
+            requestTimeout: Duration,
         ): SidekickConnection {
-            val connection = SidekickConnection(requestTimeout)
-            connection.webSocket = try {
-                HttpClient.newHttpClient()
-                    .newWebSocketBuilder()
-                    .connectTimeout(java.time.Duration.ofSeconds(5))
-                    .buildAsync(uri, connection.Listener())
-                    .await()
-            } catch (e: kotlinx.coroutines.CancellationException) {
-                // D-050: the caller went away while dialling; not a failure to reach the app.
-                throw e
-            } catch (e: Exception) {
-                throw explainFailedHandshake(uri, e, clientVersion)
-            }
-            connection.open = true
-
+            val flow = MutableSharedFlow<Event>(extraBufferCapacity = 256)
+            var client: RpcClient? = null
             try {
-                val params = DtaJson.encodeToJsonElement(
-                    HelloParams.serializer(),
-                    HelloParams(PROTOCOL_VERSION, "dta-daemon", clientVersion),
-                ).jsonObject
-
-                val result = try {
-                    connection.request("hello", params)
-                } catch (e: SidekickRpcException) {
+                try {
+                    socket.connect(InetSocketAddress(uri.host, uri.port), 5_000)
+                    socket.tcpNoDelay = true
+                    client = RpcClient.start(
+                        socket.getInputStream(), socket.getOutputStream(), "dta-daemon", clientVersion,
+                        defaultTimeoutMs = requestTimeout.inWholeMilliseconds,
+                        helloTimeoutMs = requestTimeout.inWholeMilliseconds,
+                        onEvent = { flow.tryEmit(it) },
+                    )
+                } catch (e: RpcErrorException) {
                     if (e.code == ErrorCodes.VERSION_INCOMPATIBLE) {
-                        val sidekickVersion =
-                            e.details?.get("sidekick")?.jsonPrimitive?.intOrNull ?: "?"
+                        val sidekickVersion = e.details?.get("sidekick")?.jsonPrimitive?.intOrNull ?: "?"
                         throw VersionIncompatibleException(
                             "sidekick protocol $sidekickVersion != daemon protocol $PROTOCOL_VERSION — " +
                                 "rebuild the app with the matching dta-sidekick",
                         )
                     }
                     throw ConnectException("hello failed: ${e.message}")
+                } catch (e: ConnectException) {
+                    throw e
+                } catch (e: Exception) {
+                    if (e is HandshakeFailedException || e is IOException || e is RpcConnectionLostException || e is RpcTimeoutException) {
+                        throw explainFailedHandshake(uri, e, clientVersion)
+                    }
+                    throw e
                 }
-
-                connection.helloResult = DtaJson.decodeFromJsonElement(HelloResult.serializer(), result)
-                if (expectedPackage != null && connection.helloResult.packageName != expectedPackage) {
-                    throw ConnectException(
-                        "wrong socket: dialed $expectedPackage but reached " +
-                            connection.helloResult.packageName,
-                    )
+                val helloPackage = client.hello.packageName
+                if (expectedPackage != null && helloPackage != expectedPackage) {
+                    throw ConnectException("wrong socket: dialed $expectedPackage but reached $helloPackage")
                 }
-                return connection
-            } catch (e: Exception) {
-                runCatching { connection.close() }
+                return SidekickConnection(socket, client, flow.asSharedFlow(), requestTimeout)
+            } catch (e: Throwable) {
+                runCatching { client?.close() }
+                runCatching { socket.close() }
                 throw e
             }
         }
