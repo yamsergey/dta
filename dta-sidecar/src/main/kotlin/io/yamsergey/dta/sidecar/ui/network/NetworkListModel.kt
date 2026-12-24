@@ -10,6 +10,7 @@ import io.yamsergey.dta.protocol.network.NetworkEntry
 import io.yamsergey.dta.protocol.network.NetworkFilter
 import io.yamsergey.dta.protocol.network.NetworkQuery
 import io.yamsergey.dta.protocol.network.QueryLine
+import io.yamsergey.dta.protocol.network.RunScope
 import io.yamsergey.dta.protocol.network.WsMessageEntry
 import io.yamsergey.dta.protocol.rpc.DtaJson
 import io.yamsergey.dta.sidecar.link.FeedListener
@@ -39,6 +40,15 @@ class NetworkListModel(
     class Item(val entry: NetworkEntry, val row: EntryRow) {
         val id: String get() = entry.id
         val status: String get() = row.outcome.text
+
+        /** The status column's own word, short enough for it: the code, "WS" for a socket, "…" while pending. */
+        val statusCell: String
+            get() = when {
+                row.kind == EntryKind.WS_CONNECTION -> "WS"
+                status == "pending" -> "…"
+                status == "process ended" -> "ended"
+                else -> status
+            }
         val method: String get() = row.label
         val path: String get() = row.path
         val source: String get() = listOfNotNull(row.host, libraryName(entry.library)).joinToString(" · ")
@@ -67,13 +77,16 @@ class NetworkListModel(
     ) {
         val filtered: Boolean get() = search.isNotBlank() || chips.isNotEmpty()
 
-        /** "3 requests", "200 of 1000 · 800 more", or with a filter "200 shown · more": counts are not guessed. */
+        /** "3 requests"; "200 shown · more" when the app has more (it counts no matches, and its stored count includes socket messages). */
         val count: String
             get() = when {
-                filtered -> "${items.size} shown" + if (hasMore) " · more" else ""
-                !hasMore -> if (items.size == 1) "1 request" else "${items.size} requests"
-                else -> stored?.takeIf { it > items.size }?.let { "${items.size} of $it · ${it - items.size} more" } ?: "${items.size} · more"
+                filtered || hasMore -> "${items.size} shown" + if (hasMore) " · more" else ""
+                else -> if (items.size == 1) "1 request" else "${items.size} requests"
             }
+
+        /** The top bar's count: "3 requests", "200+ requests" while more follow. */
+        val headline: String
+            get() = if (items.size == 1 && !hasMore) "1 request" else "${items.size}${if (hasMore) "+" else ""} requests"
     }
 
     @Volatile
@@ -203,7 +216,7 @@ class NetworkListModel(
     private fun item(entry: NetworkEntry) = Item(entry, EntryRows.of(DtaJson.encodeToJsonElement(NetworkEntry.serializer(), entry).jsonObject, zone))
 
     private fun query(line: String?, before: String?) =
-        NetworkQuery(filter = NetworkFilter(kinds = listOf(WireKind.HTTP, WireKind.WS_CONNECTION)), limit = pageSize, before = before, q = line)
+        NetworkQuery(filter = NetworkFilter(kinds = listOf(WireKind.HTTP, WireKind.WS_CONNECTION), runs = RunScope.CURRENT), limit = pageSize, before = before, q = line)
 
     private fun problemOf(line: String?): String? {
         val text = line ?: return null

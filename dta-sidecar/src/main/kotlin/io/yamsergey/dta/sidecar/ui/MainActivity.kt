@@ -87,7 +87,12 @@ class MainActivity : Activity() {
     }
 
     private fun build(): View {
-        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(color(R.color.dta_sidecar_background)) }
+        // Android 15 draws apps edge to edge: the bars keep clear of the status bar and the gesture bar.
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(color(R.color.dta_sidecar_background))
+            fitsSystemWindows = true
+        }
         root.addView(topBar(), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         content = FrameLayout(this)
         root.addView(content, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
@@ -158,11 +163,11 @@ class MainActivity : Activity() {
 
     private fun renderTop(status: LinkStatus, list: NetworkListModel.State?) {
         title.text = getString(R.string.dta_sidecar_top_title, session.appLabel, getString(section.title))
-        val count = (list?.stored ?: list?.items?.size?.toLong() ?: 0L).toString()
+        val count = list?.headline ?: "0 requests"
         subtitle.text = when (status.state) {
             LinkState.CONNECTING -> getString(R.string.dta_sidecar_state_connecting)
-            LinkState.RUNNING -> getString(R.string.dta_sidecar_state_running, if (section == Section.NETWORK) "$count requests" else "connected")
-            LinkState.NOT_RUNNING -> getString(R.string.dta_sidecar_state_not_running, count)
+            LinkState.RUNNING -> getString(R.string.dta_sidecar_state_running, if (section == Section.NETWORK) count else "connected")
+            LinkState.NOT_RUNNING -> getString(R.string.dta_sidecar_state_not_running, count.removeSuffix(" requests").removeSuffix(" request"))
             LinkState.PAUSED -> getString(R.string.dta_sidecar_state_paused)
             LinkState.INCOMPATIBLE -> getString(R.string.dta_sidecar_state_incompatible)
         }

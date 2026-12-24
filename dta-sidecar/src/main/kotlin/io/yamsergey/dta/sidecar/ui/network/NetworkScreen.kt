@@ -254,14 +254,15 @@ class RowView(context: Context, private val ui: Ui) : LinearLayout(context) {
     init {
         orientation = HORIZONTAL
         setPadding(ui.dp(14), ui.dp(9), ui.dp(14), ui.dp(9))
-        addView(status, LayoutParams(ui.dp(40), LayoutParams.WRAP_CONTENT).apply { rightMargin = ui.dp(10) })
+        addView(status, LayoutParams(ui.dp(44), LayoutParams.WRAP_CONTENT).apply { rightMargin = ui.dp(10) })
         addView(LinearLayout(context).apply { orientation = VERTICAL; addView(path); addView(source) }, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
         addView(LinearLayout(context).apply { orientation = VERTICAL; addView(time); addView(timing) }, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { leftMargin = ui.dp(10) })
     }
 
     fun bind(item: NetworkListModel.Item, selected: Boolean) {
         val socket = item.row.kind == EntryKind.WS_CONNECTION
-        status.text = if (socket) "WS" else when (item.status) { "pending" -> "…"; else -> item.status }
+        status.text = item.statusCell
+        status.textSize = if (item.statusCell.length > 3 && item.statusCell != "WS") 11f else 13f
         status.setTextColor(when {
             socket -> ui.socket
             item.row.outcome.token == "status-server" -> ui.error
