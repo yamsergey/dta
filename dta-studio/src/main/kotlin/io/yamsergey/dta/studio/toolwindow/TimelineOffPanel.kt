@@ -20,6 +20,8 @@ import javax.swing.SwingConstants
 class TimelineOffPanel(onTurnOn: () -> Unit) : JPanel(BorderLayout()) {
     private val turnOn = JButton(TimelineOffText.BUTTON).apply {
         name = "turn-on"
+        // Drawn as the platform's default (blue) button; never the window's default button, so Enter elsewhere in the IDE does nothing here.
+        putClientProperty(com.intellij.ide.ui.laf.darcula.ui.DarculaButtonUI.DEFAULT_STYLE_KEY, true)
         addActionListener { onTurnOn() }
     }
     private var bodyWidth = 280
@@ -50,12 +52,6 @@ class TimelineOffPanel(onTurnOn: () -> Unit) : JPanel(BorderLayout()) {
                 if (room != bodyWidth) { bodyWidth = room; lines.forEach { (l, h) -> l.text = h() } }
             }
         })
-    }
-
-    override fun addNotify() {
-        super.addNotify()
-        // The platform's default button (the blue one): Turn On is the one thing to do here.
-        javax.swing.SwingUtilities.getRootPane(this)?.defaultButton = turnOn
     }
 
     /** [connected]: an app is connected, so recording starts now. */

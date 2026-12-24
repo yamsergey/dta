@@ -48,15 +48,13 @@ class TimelineOffPanelTest : BasePlatformTestCase() {
         assertEquals(1, asked)
     }
 
-    fun `test Turn On is the default button of the window it is in`() {
+    fun `test Turn On looks like the default button but is not the window's default button`() {
         val p = TimelineOffPanel {}
-        val frame = javax.swing.JFrame()
-        try {
-            frame.contentPane.add(p)
-            frame.pack()
-            p.addNotify()
-            assertEquals(TimelineOffText.BUTTON, frame.rootPane.defaultButton?.text)
-        } finally { frame.dispose() }
+        val root = javax.swing.JRootPane()
+        root.contentPane.add(p)
+        val button = all(p).filterIsInstance<javax.swing.JButton>().single { it.text == TimelineOffText.BUTTON }
+        assertTrue(com.intellij.ide.ui.laf.darcula.ui.DarculaButtonUI.isDefaultButton(button))
+        assertNull(root.defaultButton)
     }
 
     fun `test nothing is clipped at 900 and at 420 px`() {
