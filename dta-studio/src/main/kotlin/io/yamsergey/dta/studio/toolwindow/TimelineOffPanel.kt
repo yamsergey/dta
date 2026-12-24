@@ -20,6 +20,8 @@ import javax.swing.SwingConstants
 class TimelineOffPanel(onTurnOn: () -> Unit) : JPanel(BorderLayout()) {
     private val turnOn = JButton(TimelineOffText.BUTTON).apply {
         name = "turn-on"
+        // The platform's default-button look (the blue one): Turn On is the one thing to do here.
+        putClientProperty("DefaultButton", true)
         addActionListener { onTurnOn() }
     }
     private val recording = line("")
@@ -57,6 +59,6 @@ class TimelineOffPanel(onTurnOn: () -> Unit) : JPanel(BorderLayout()) {
     private fun html(text: String, mono: String?): String {
         fun esc(s: String) = s.replace("&", "&amp;").replace("<", "&lt;")
         val code = mono?.let { "<span style='font-family:monospace; white-space:nowrap'>${esc(it)}</span>" }.orEmpty()
-        return "<html><body style='width: 300px; text-align: center'>${esc(text)}$code</body></html>"
+        return "<html><body style='width: 250px; text-align: center'>${esc(text)}$code</body></html>"
     }
 }

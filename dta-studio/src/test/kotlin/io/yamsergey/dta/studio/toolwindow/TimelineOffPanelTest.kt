@@ -44,6 +44,7 @@ class TimelineOffPanelTest : BasePlatformTestCase() {
         val p = TimelineOffPanel { asked++ }
         val button = all(p).filterIsInstance<AbstractButton>().single()
         assertEquals(TimelineOffText.BUTTON, button.text)
+        assertEquals(true, button.getClientProperty("DefaultButton"))
         button.doClick()
         assertEquals(1, asked)
     }
