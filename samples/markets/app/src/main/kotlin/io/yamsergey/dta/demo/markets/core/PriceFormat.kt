@@ -20,4 +20,7 @@ object PriceFormat {
   fun pct(v: Double): String = (if (v < 0) "−" else "+") + String.format(Locale.ROOT, "%.2f", abs(v)) + "%"
 
   fun signed(v: Double): String = (if (v < 0) "−" else "+") + grouped(abs(v), if (abs(v) >= 100) 2 else 4)
+
+  /** A small number as short as it can be: the spread of a book. */
+  fun compact(v: Double): String = String.format(Locale.ROOT, "%.6f", v).trimEnd('0').trimEnd('.')
 }

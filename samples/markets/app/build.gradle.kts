@@ -28,7 +28,6 @@ android {
   testOptions { unitTests.isReturnDefaultValues = true }
 }
 
-kotlin { jvmToolchain(17) }
 
 dependencies {
   implementation(platform(libs.androidx.compose.bom))

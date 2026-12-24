@@ -428,7 +428,7 @@ private fun PairScreen(model: MarketsModel, symbol: String, now: Long, offline: 
       item {
         val book = live.book[symbol]
         Card {
-          CardTitle("Order book") { Text(book?.spread?.let { "spread ${PriceFormat.price(it)}" } ?: "", color = p.mut, fontSize = 12.sp) }
+          CardTitle("Order book") { Text(book?.spread?.let { "spread ${PriceFormat.compact(it)}" } ?: "", color = p.mut, fontSize = 12.sp) }
           Row(Modifier.alpha(if (stale) 0.55f else 1f), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             val bids = book?.bids.orEmpty().take(5); val asks = book?.asks.orEmpty().take(5)
             val maxQty = (bids + asks).maxOfOrNull { it.qty } ?: 1.0

@@ -28,3 +28,22 @@ jobs:
         run: .github/scripts/ide-layout-index.sh
       - name: Check (compile, tests, lint, plugin version)
         run: ./gradlew check --continue --no-configuration-cache
+
+  demo:
+    # The demo app (samples/markets) builds against the libraries of this commit, as the release workflow builds it.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+          cache: 'gradle'
+      - name: Publish the libraries to mavenLocal under the snapshot version
+        run: |
+          V=$(sed -n 's/^dtaVersion=//p' gradle.properties)
+          ./gradlew :dta-protocol:publishToMavenLocal :dta-present-core:publishToMavenLocal :dta-sidekick-rhino:publishToMavenLocal :dta-sidekick:publishToMavenLocal :dta-sidecar:publishToMavenLocal -PdtaVersion=$V --no-configuration-cache
+      - name: Build the demo app and run its tests
+        run: |
+          V=$(sed -n 's/^dtaVersion=//p' gradle.properties)
+          (cd samples/markets && ./gradlew testDebugUnitTest assembleDebug -PdtaVersion=$V)

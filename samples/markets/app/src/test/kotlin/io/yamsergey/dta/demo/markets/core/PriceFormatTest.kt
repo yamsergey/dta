@@ -25,4 +25,11 @@ class PriceFormatTest {
     assertEquals("0.0042", PriceFormat.qty(0.0042))
     assertEquals("1 842.6", PriceFormat.qty(1842.6))
   }
+
+  @Test fun `compact drops trailing zeros`() {
+    assertEquals("0.1", PriceFormat.compact(0.0999999999))
+    assertEquals("1.5", PriceFormat.compact(1.5))
+    assertEquals("12", PriceFormat.compact(12.0))
+    assertEquals("0.012345", PriceFormat.compact(0.012345))
+  }
 }

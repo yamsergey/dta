@@ -103,7 +103,7 @@ class Loader<T>(
     var attempt = 0
     while (true) {
       val started = System.currentTimeMillis()
-      state.update { it.copy(running = true, startedAt = started, status = null, loaded = 0, total = null, perSec = 0, retryAt = null, usualMs = usual.usualMs) }
+      state.update { it.copy(running = true, startedAt = started, status = null, loaded = 0, total = null, perSec = 0, error = null, retryAt = null, usualMs = usual.usualMs) }
       val result = net.get(path) { status, loaded, total, perSec ->
         state.update { it.copy(status = status, loaded = loaded, total = total, perSec = perSec) }
       }

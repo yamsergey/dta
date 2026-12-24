@@ -125,6 +125,7 @@ class Live(private val net: Net, private val scope: CoroutineScope) {
   }
 
   private fun ended(code: Int, kind: Failure.Kind) {
+    generation++ // whatever else this connection reports (a close after a failure) is already told
     val offline = net.failed(kind)
     val attempt = state.value.attempt + 1
     val wait = RetryPolicy.reconnectDelayMs(attempt)
@@ -170,12 +171,12 @@ class Live(private val net: Net, private val scope: CoroutineScope) {
   fun delayed(now: Long): Boolean {
     val s = state.value
     if (s.status != LiveStatus.LIVE || s.lastMessageAt == 0L) return false
-    return Staleness.isDelayed(maxOf(now - s.lastMessageAt, lastGap), baseline.usualMs, floorMs = 1_500, factor = 4)
+    return Staleness.isDelayed(maxOf(now - s.lastMessageAt, lastGap, 0L), baseline.usualMs, floorMs = 1_500, factor = 4)
   }
 
   fun line(now: Long): NetLine {
     val s = state.value
-    val age = if (s.lastMessageAt == 0L) 0 else now - s.lastMessageAt
+    val age = if (s.lastMessageAt == 0L) 0 else maxOf(0L, now - s.lastMessageAt)
     val late = delayed(now)
     return NetworkLine.socket(rate.perSecond(now), age, if (late) baseline.usualMs else null)
   }
