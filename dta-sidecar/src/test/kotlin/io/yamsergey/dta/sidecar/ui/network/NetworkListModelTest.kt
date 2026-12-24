@@ -50,7 +50,7 @@ class NetworkListModelTest {
         assertEquals("/weather/places?q=osl&units=metric", item.path, "the query is not cut")
         assertEquals("127.0.0.1:8090 · okhttp", item.source)
         assertEquals("22 ms · 104 B", item.timing)
-        assertEquals(item.time.length, 8)
+        assertTrue(Regex("""\d\d:\d\d:\d\d(\.\d+)?""").matches(item.time), item.time)
         assertNull(item.changed)
     }
 
@@ -198,7 +198,6 @@ class NetworkListModelTest {
         assertEquals("503", m.state.items[0].status)
         api.emit(http(1, status = 404))
         assertEquals("404", m.state.items[2].status)
-        assertEquals(3, api.queries.size - api.queries.size + 3)
     }
 
     @Test

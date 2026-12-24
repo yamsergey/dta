@@ -1,0 +1,289 @@
+package io.yamsergey.dta.sidecar.ui.network
+
+import android.content.Context
+import android.os.Handler
+import android.os.Looper
+import android.text.Editable
+import android.text.InputType
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.TextWatcher
+import android.text.style.ForegroundColorSpan
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.view.inputmethod.EditorInfo
+import android.widget.AbsListView
+import android.widget.BaseAdapter
+import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
+import android.widget.LinearLayout
+import android.widget.ListView
+import android.widget.TextView
+import io.yamsergey.dta.present.network.EntryKind
+import io.yamsergey.dta.sidecar.R
+import io.yamsergey.dta.sidecar.SidecarSession
+import io.yamsergey.dta.sidecar.link.LinkState
+import io.yamsergey.dta.sidecar.link.LinkStatus
+import io.yamsergey.dta.sidecar.ui.Frame
+import io.yamsergey.dta.sidecar.ui.Ui
+
+/**
+ * The Network section (feature 081, US1): the list with search and chips, and the entry beside it from 600 dp wide or
+ * over it on a phone. All reading runs on the session's worker; the views are updated on the main thread.
+ */
+class NetworkScreen(private val context: Context, private val session: SidecarSession, widthDp: Int) {
+    private val ui = Ui(context)
+    private val main = Handler(Looper.getMainLooper())
+    private val twoPane = Frame.twoPane(widthDp)
+    val model = NetworkListModel(session.network)
+
+    val view: View
+    private val list = ListView(context)
+    private val adapter = Rows()
+    private val search = EditText(context)
+    private val chips = LinearLayout(context)
+    private val count = ui.label("", 12f, ui.muted)
+    private val problem = ui.label("", 12f, ui.error)
+    private val note = ui.note("")
+    private val empty = ui.label("", 14f, ui.muted)
+    private val rulesBar = ui.label("", 13f, ui.text)  // "N rules on · kinds" lands here with the rules (a later step)
+    private val detailHost = FrameLayout(context)
+    private val listPane = LinearLayout(context)
+    private var selected: String? = null
+    private var detail: EntryScreen? = null
+    private var pendingSearch: Runnable? = null
+    private var showingDetail = false
+
+    init {
+        model.onChange = { main.post { render() } }
+        listPane.orientation = LinearLayout.VERTICAL
+        note.visibility = View.GONE
+        listPane.addView(note, margins())
+        search.apply {
+            hint = context.getString(R.string.dta_sidecar_search_hint)
+            setHintTextColor(ui.muted)
+            setTextColor(ui.text)
+            textSize = 14f
+            isSingleLine = true
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            imeOptions = EditorInfo.IME_ACTION_SEARCH
+            background = ui.rounded(ui.surface2, 21)
+            setPadding(ui.dp(16), 0, ui.dp(16), 0)
+            addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, st: Int, c: Int, a: Int) {}
+                override fun onTextChanged(s: CharSequence?, st: Int, b: Int, c: Int) {}
+                override fun afterTextChanged(s: Editable?) = searchChanged(s?.toString().orEmpty())
+            })
+        }
+        listPane.addView(search, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ui.dp(42)).apply { setMargins(ui.dp(12), ui.dp(6), ui.dp(12), ui.dp(4)) })
+        val chipScroll = HorizontalScrollView(context).apply { isHorizontalScrollBarEnabled = false; addView(chips) }
+        chips.orientation = LinearLayout.HORIZONTAL
+        chips.setPadding(ui.dp(12), ui.dp(4), ui.dp(12), ui.dp(8))
+        listPane.addView(chipScroll, ui.matchWidth())
+        rulesBar.visibility = View.GONE
+        listPane.addView(rulesBar, margins())
+        listPane.addView(count.apply { setPadding(ui.dp(16), 0, ui.dp(16), ui.dp(4)) }, ui.matchWidth())
+        problem.visibility = View.GONE
+        listPane.addView(problem.apply { setPadding(ui.dp(16), 0, ui.dp(16), ui.dp(4)) }, ui.matchWidth())
+        list.apply {
+            adapter = this@NetworkScreen.adapter
+            divider = null
+            setOnItemClickListener { _, _, position, _ -> open(model.state.items.getOrNull(position)?.id) }
+            setOnScrollListener(object : AbsListView.OnScrollListener {
+                override fun onScrollStateChanged(v: AbsListView?, s: Int) {}
+                override fun onScroll(v: AbsListView?, first: Int, visible: Int, total: Int) {
+                    if (total > 0 && first + visible >= total - 5 && model.state.hasMore) session.worker.execute { model.loadMore() }
+                }
+            })
+        }
+        val listFrame = FrameLayout(context)
+        listFrame.addView(list, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        listFrame.addView(empty.apply { gravity = Gravity.CENTER; setPadding(ui.dp(24), ui.dp(24), ui.dp(24), ui.dp(24)) },
+            FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
+        listPane.addView(listFrame, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+
+        view = if (twoPane) {
+            LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                addView(listPane, LinearLayout.LayoutParams(ui.dp(380), ViewGroup.LayoutParams.MATCH_PARENT))
+                addView(View(context).apply { setBackgroundColor(ui.color(R.color.dta_sidecar_divider)) }, LinearLayout.LayoutParams(ui.dp(1), ViewGroup.LayoutParams.MATCH_PARENT))
+                addView(detailHost, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
+            }
+        } else {
+            FrameLayout(context).apply {
+                addView(listPane, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+                addView(detailHost, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+                detailHost.setBackgroundColor(ui.color(R.color.dta_sidecar_background))
+                detailHost.visibility = View.GONE
+            }
+        }
+        detailHost.isClickable = true
+        showPlaceholder()
+        renderChips()
+        render()
+    }
+
+    private fun margins() = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(ui.dp(12), ui.dp(4), ui.dp(12), ui.dp(6)) }
+
+    /** The screen is in front: read the list and follow the app (or read what it recorded). */
+    fun onShown(status: LinkStatus) {
+        session.worker.execute {
+            model.refresh()
+            if (status.state == LinkState.RUNNING) model.startLive() else model.stopLive()
+        }
+    }
+
+    fun onHidden() {
+        session.worker.execute { model.stopLive() }
+    }
+
+    /** The link changed: the list is read again, from the app or from its files. */
+    fun onStatus(status: LinkStatus) {
+        renderNote(status)
+        onShown(status)
+    }
+
+    /** Back closes the entry on a phone; false when there is nothing to close. */
+    fun onBack(): Boolean {
+        if (!twoPane && showingDetail) { closeDetail(); return true }
+        return false
+    }
+
+    fun renderNote(status: LinkStatus) {
+        val name = session.appLabel
+        val text = when (status.state) {
+            LinkState.NOT_RUNNING -> context.getString(R.string.dta_sidecar_note_not_running, name)
+            LinkState.PAUSED -> context.getString(R.string.dta_sidecar_note_paused, name)
+            LinkState.INCOMPATIBLE -> context.getString(R.string.dta_sidecar_note_incompatible, name, status.reason ?: "unknown")
+            else -> null
+        }
+        note.text = text.orEmpty()
+        note.visibility = if (text == null) View.GONE else View.VISIBLE
+    }
+
+    private fun searchChanged(text: String) {
+        pendingSearch?.let(main::removeCallbacks)
+        val task = Runnable { session.worker.execute { model.setSearch(text) } }
+        pendingSearch = task
+        main.postDelayed(task, 300)
+    }
+
+    private fun renderChips() {
+        chips.removeAllViews()
+        val all = ui.chip(context.getString(R.string.dta_sidecar_chip_all), model.state.chips.isEmpty()) { session.worker.execute { model.state.chips.forEach { model.toggle(it) } } }
+        chips.addView(all, chipParams())
+        NetworkListModel.Chip.entries.forEach { chip ->
+            chips.addView(ui.chip(chip.label, chip in model.state.chips) { session.worker.execute { model.toggle(chip) } }, chipParams())
+        }
+    }
+
+    private fun chipParams() = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ui.dp(28)).apply { rightMargin = ui.dp(6) }
+
+    private fun render() {
+        val s = model.state
+        renderChips()
+        adapter.notifyDataSetChanged()
+        count.text = if (s.loaded) s.count else ""
+        problem.text = s.problem ?: s.error ?: ""
+        problem.visibility = if (s.problem != null || s.error != null) View.VISIBLE else View.GONE
+        empty.text = when {
+            !s.loaded || s.items.isNotEmpty() -> ""
+            s.filtered -> context.getString(R.string.dta_sidecar_no_match)
+            else -> context.getString(R.string.dta_sidecar_no_requests)
+        }
+        empty.visibility = if (empty.text.isEmpty()) View.GONE else View.VISIBLE
+        subtitleListener?.invoke(s)
+    }
+
+    /** The top bar's count is told whenever the list changes. */
+    var subtitleListener: ((NetworkListModel.State) -> Unit)? = null
+
+    private fun showPlaceholder() {
+        detailHost.removeAllViews()
+        if (twoPane) detailHost.addView(ui.label(context.getString(R.string.dta_sidecar_pick_request), 14f, ui.muted).apply { gravity = Gravity.CENTER },
+            FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+    }
+
+    private fun open(id: String?) {
+        id ?: return
+        selected = id
+        adapter.notifyDataSetChanged()
+        val item = model.state.items.firstOrNull { it.id == id } ?: return
+        val screen = EntryScreen(context, session, item, twoPane) { closeDetail() }
+        detail = screen
+        detailHost.removeAllViews()
+        detailHost.addView(screen.view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        detailHost.visibility = View.VISIBLE
+        showingDetail = true
+        screen.load()
+    }
+
+    private fun closeDetail() {
+        detail = null
+        selected = null
+        showingDetail = false
+        showPlaceholder()
+        if (!twoPane) detailHost.visibility = View.GONE
+        adapter.notifyDataSetChanged()
+    }
+
+    /** The list's rows, recycled by the ListView. */
+    private inner class Rows : BaseAdapter() {
+        override fun getCount() = model.state.items.size
+        override fun getItem(position: Int) = model.state.items[position]
+        override fun getItemId(position: Int) = position.toLong()
+        override fun getView(position: Int, convertView: View?, parent: ViewGroup?): View {
+            val row = (convertView as? RowView) ?: RowView(context, ui)
+            val item = model.state.items[position]
+            row.bind(item, item.id == selected)
+            return row
+        }
+    }
+}
+
+/** One request row: status, method and path (the query in its own colour), host and library, time, duration and size, ✎. */
+class RowView(context: Context, private val ui: Ui) : LinearLayout(context) {
+    private val status = ui.label("", 13f, ui.accent, mono = true, bold = true).apply { gravity = Gravity.CENTER }
+    private val path = ui.label("", 13f, ui.text, mono = true, lines = 1)
+    private val source = ui.label("", 12f, ui.muted, lines = 1)
+    private val time = ui.label("", 12f, ui.muted, lines = 1).apply { gravity = Gravity.END }
+    private val timing = ui.label("", 12f, ui.muted, lines = 1).apply { gravity = Gravity.END }
+
+    init {
+        orientation = HORIZONTAL
+        setPadding(ui.dp(14), ui.dp(9), ui.dp(14), ui.dp(9))
+        addView(status, LayoutParams(ui.dp(40), LayoutParams.WRAP_CONTENT).apply { rightMargin = ui.dp(10) })
+        addView(LinearLayout(context).apply { orientation = VERTICAL; addView(path); addView(source) }, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+        addView(LinearLayout(context).apply { orientation = VERTICAL; addView(time); addView(timing) }, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { leftMargin = ui.dp(10) })
+    }
+
+    fun bind(item: NetworkListModel.Item, selected: Boolean) {
+        val socket = item.row.kind == EntryKind.WS_CONNECTION
+        status.text = if (socket) "WS" else when (item.status) { "pending" -> "…"; else -> item.status }
+        status.setTextColor(when {
+            socket -> ui.socket
+            item.row.outcome.token == "status-server" -> ui.error
+            item.row.outcome.token == "status-client" -> ui.warn
+            item.status == "pending" -> ui.muted
+            item.row.outcome.statement != null -> ui.error
+            else -> ui.accent
+        })
+        path.text = pathText(item)
+        source.text = if (socket) listOf(item.timing, item.status.removePrefix("101 · ")).filter { it.isNotEmpty() }.joinToString(" · ") else item.source
+        time.text = item.time
+        timing.text = if (socket) item.status.removePrefix("101 · ") else item.timing
+        setBackgroundColor(if (selected) ui.surface2 else 0)
+    }
+
+    private fun pathText(item: NetworkListModel.Item): CharSequence {
+        val full = (if (item.row.kind == EntryKind.WS_CONNECTION) "" else item.method + " ") + item.path
+        val changed = item.changed?.let { "  ✎ $it" }.orEmpty()
+        val s = SpannableString(full + changed)
+        val q = full.indexOf('?')
+        if (q >= 0) s.setSpan(ForegroundColorSpan(ui.string), q, full.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        if (changed.isNotEmpty()) s.setSpan(ForegroundColorSpan(ui.warn), full.length, s.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        return s
+    }
+}
