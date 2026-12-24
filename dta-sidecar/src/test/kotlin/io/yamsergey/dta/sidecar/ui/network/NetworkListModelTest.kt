@@ -35,6 +35,7 @@ class NetworkListModelTest {
         val q = api.queries.single()
         assertEquals(200, q.limit)
         assertEquals(listOf(EntryKind.HTTP, EntryKind.WS_CONNECTION), q.filter?.kinds, "messages stay inside their connection")
+        assertEquals(io.yamsergey.dta.protocol.network.RunScope.CURRENT, q.filter?.runs, "the app's current run, as the plugin's list without the archive")
         assertNull(q.q, "no search: no query line")
         assertNull(q.before)
     }
@@ -107,27 +108,40 @@ class NetworkListModelTest {
     }
 
     @Test
-    fun `counts and the rest are stated`() {
+    fun `counts and the rest are stated without a number the app did not give`() {
         val api = FakeNetworkApi(newestFirst(5), stored = 1000)
         val m = model(api, pageSize = 2)
         m.refresh()
-        assertEquals("2 of 1000 · 998 more", m.state.count)
+        assertEquals("2 shown · more", m.state.count, "the stored count includes socket messages: it is not this list's")
+        assertEquals("2+ requests", m.state.headline)
         val all = FakeNetworkApi(newestFirst(3))
         val m2 = model(all)
         m2.refresh()
         assertEquals("3 requests", m2.state.count)
+        assertEquals("3 requests", m2.state.headline)
         val one = FakeNetworkApi(listOf(http(1)))
         val m3 = model(one)
         m3.refresh()
         assertEquals("1 request", m3.state.count)
+        assertEquals("1 request", m3.state.headline)
     }
 
     @Test
-    fun `a filtered list states shown and that more follow`() {
-        val api = FakeNetworkApi(newestFirst(5), stored = 500)
-        val m = model(api, pageSize = 2)
-        m.setSearch("status:5xx")
-        assertEquals("2 shown · more", m.state.count)
+    fun `the status cell is short enough for its column`() {
+        val ws = WsConnectionEntry("r1:9", "r1", 1_700_000_100_000, "okhttp3-ws", url = "wss://example.org/live", state = WsState.OPEN, messageCount = 1)
+        val api = FakeNetworkApi(listOf(http(4, status = null, durationMs = null), http(3, status = 503), ws, http(1)))
+        val m = model(api)
+        m.refresh()
+        assertEquals(listOf("…", "503", "WS", "200"), m.state.items.map { it.statusCell })
+    }
+
+    @Test
+    fun `a failed request says failed in a short word`() {
+        val failed = io.yamsergey.dta.protocol.network.HttpEntry("r1:5", "r1", 1_700_000_005_000, "okhttp3", method = "GET", url = "http://h/x", state = io.yamsergey.dta.protocol.network.HttpState.FAILED, failure = "java.net.ConnectException: refused")
+        val ended = io.yamsergey.dta.protocol.network.HttpEntry("r1:6", "r1", 1_700_000_006_000, "okhttp3", method = "GET", url = "http://h/y", state = io.yamsergey.dta.protocol.network.HttpState.PROCESS_ENDED)
+        val m = model(FakeNetworkApi(listOf(ended, failed)))
+        m.refresh()
+        assertEquals(listOf("ended", "failed"), m.state.items.map { it.statusCell })
     }
 
     @Test
