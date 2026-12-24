@@ -1,0 +1,83 @@
+package io.yamsergey.dta.sidecar.ui.network
+
+import io.yamsergey.dta.protocol.network.BodyPart
+import io.yamsergey.dta.protocol.network.Completeness
+import io.yamsergey.dta.protocol.network.BodyInfo
+import io.yamsergey.dta.protocol.network.Coverage
+import io.yamsergey.dta.protocol.network.FeedBatch
+import io.yamsergey.dta.protocol.network.FeedEnded
+import io.yamsergey.dta.protocol.network.HttpEntry
+import io.yamsergey.dta.protocol.network.HttpState
+import io.yamsergey.dta.protocol.network.NetworkEntry
+import io.yamsergey.dta.protocol.network.NetworkEntryDetail
+import io.yamsergey.dta.protocol.network.NetworkPage
+import io.yamsergey.dta.protocol.network.NetworkQuery
+import io.yamsergey.dta.sidecar.link.BodyChunk
+import io.yamsergey.dta.sidecar.link.FeedListener
+import io.yamsergey.dta.sidecar.link.NetworkApi
+
+/** Canned answers for the network models: what the sidekick would say, no socket. */
+class FakeNetworkApi(
+    var entries: List<NetworkEntry> = emptyList(),
+    override var recorded: Boolean = false,
+    var stored: Int? = null,
+) : NetworkApi {
+    val queries = mutableListOf<NetworkQuery>()
+    val details = mutableMapOf<String, NetworkEntryDetail>()
+    val bodies = mutableMapOf<Pair<String, BodyPart>, ByteArray>()
+    val ranges = mutableListOf<Triple<String, Long, Long>>()
+    var failure: Exception? = null
+    var listener: FeedListener? = null
+    var feedOpened = 0
+
+    override fun list(query: NetworkQuery): NetworkPage {
+        queries += query
+        failure?.let { throw it }
+        val start = if (query.before == null) 0 else entries.indexOfFirst { it.id == query.before } + 1
+        val page = entries.drop(start).take(query.limit)
+        val more = start + page.size < entries.size
+        return NetworkPage(page.map { it.summary() }, next = if (more) page.last().id else null,
+            coverage = Coverage(searched = entries.size, stored = stored ?: entries.size, persisted = true))
+    }
+
+    override fun entry(id: String): NetworkEntryDetail {
+        failure?.let { throw it }
+        return details[id] ?: NetworkEntryDetail(entries.first { it.id == id })
+    }
+
+    override fun bodyRange(id: String, part: BodyPart, offset: Long, length: Long): BodyChunk {
+        failure?.let { throw it }
+        ranges += Triple(id, offset, length)
+        val all = bodies[id to part] ?: throw IllegalStateException("no body")
+        val from = offset.toInt().coerceAtMost(all.size)
+        val to = (offset + length).toInt().coerceAtMost(all.size)
+        return BodyChunk(all.size.toLong(), offset, all.copyOfRange(from, to))
+    }
+
+    override fun openFeed(listener: FeedListener): AutoCloseable? {
+        if (recorded) return null
+        feedOpened++
+        this.listener = listener
+        return AutoCloseable { if (this.listener === listener) this.listener = null }
+    }
+
+    fun emit(vararg records: NetworkEntry) {
+        listener!!.onBatch(FeedBatch("f1", "j1", "0:0", "0:${records.size}", records.toList()))
+    }
+
+    fun end(reason: String) = listener!!.onEnded(FeedEnded("f1", reason, "0:0"))
+
+    companion object {
+        fun http(
+            n: Int, status: Int? = 200, url: String = "http://127.0.0.1:8090/weather/places?q=$n", method: String = "GET",
+            durationMs: Long? = 22, timeMs: Long = 1_700_000_000_000L + n * 1000L, library: String = "okhttp3",
+            interventions: List<io.yamsergey.dta.protocol.network.InterventionRecord> = emptyList(), responseBytes: Long? = 104,
+            responseType: String? = "application/json",
+        ) = HttpEntry(
+            id = "r1:$n", runId = "r1", timeMs = timeMs, library = library, method = method, url = url,
+            state = if (status == null) HttpState.PENDING else HttpState.COMPLETE, status = status, durationMs = durationMs,
+            responseBody = responseBytes?.let { BodyInfo(BodyPart.RESPONSE, it, contentType = responseType, completeness = Completeness.COMPLETE) },
+            interventions = interventions,
+        )
+    }
+}

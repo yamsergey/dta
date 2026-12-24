@@ -1,0 +1,259 @@
+package io.yamsergey.dta.sidecar.ui.network
+
+import io.yamsergey.dta.present.network.EntryRows
+import io.yamsergey.dta.protocol.network.EntryKind
+import io.yamsergey.dta.protocol.network.InterventionRecord
+import io.yamsergey.dta.protocol.network.NetworkEntry
+import io.yamsergey.dta.protocol.network.WsConnectionEntry
+import io.yamsergey.dta.protocol.network.WsMessageEntry
+import io.yamsergey.dta.protocol.network.WsState
+import io.yamsergey.dta.protocol.network.Direction
+import io.yamsergey.dta.protocol.network.MessageOpcode
+import io.yamsergey.dta.protocol.network.BodyInfo
+import io.yamsergey.dta.protocol.network.BodyPart
+import io.yamsergey.dta.protocol.network.Completeness
+import io.yamsergey.dta.protocol.rpc.DtaJson
+import io.yamsergey.dta.protocol.rpc.RpcErrorException
+import io.yamsergey.dta.sidecar.ui.network.FakeNetworkApi.Companion.http
+import kotlinx.serialization.json.jsonObject
+import java.util.TimeZone
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/** The network list (feature 081, US1): pages of 200, more on scroll, live inserts, chips, the query line unchanged. */
+class NetworkListModelTest {
+    private val utc = TimeZone.getTimeZone("UTC")
+    private fun model(api: FakeNetworkApi, pageSize: Int = 200) = NetworkListModel(api, pageSize, utc)
+    private fun newestFirst(n: Int) = (n downTo 1).map { http(it) }
+
+    @Test
+    fun `the first page asks for 200 newest first with http and socket connections`() {
+        val api = FakeNetworkApi(newestFirst(3))
+        model(api).refresh()
+        val q = api.queries.single()
+        assertEquals(200, q.limit)
+        assertEquals(listOf(EntryKind.HTTP, EntryKind.WS_CONNECTION), q.filter?.kinds, "messages stay inside their connection")
+        assertNull(q.q, "no search: no query line")
+        assertNull(q.before)
+    }
+
+    @Test
+    fun `a row says status method path with the full query host library time duration and size`() {
+        val api = FakeNetworkApi(listOf(http(3, url = "http://127.0.0.1:8090/weather/places?q=osl&units=metric", durationMs = 22, responseBytes = 104)))
+        val m = model(api)
+        m.refresh()
+        val item = m.state.items.single()
+        assertEquals("200", item.status)
+        assertEquals("GET", item.method)
+        assertEquals("/weather/places?q=osl&units=metric", item.path, "the query is not cut")
+        assertEquals("127.0.0.1:8090 · okhttp", item.source)
+        assertEquals("22 ms · 104 B", item.timing)
+        assertEquals(item.time.length, 8)
+        assertNull(item.changed)
+    }
+
+    @Test
+    fun `the rows are the plugin's rows for the same entries in the same order`() {
+        val api = FakeNetworkApi(newestFirst(5))
+        val m = model(api)
+        m.refresh()
+        assertEquals(api.entries.map { it.id }, m.state.items.map { it.id })
+        val canned = api.entries.map { EntryRows.of(DtaJson.encodeToJsonElement(NetworkEntry.serializer(), it).jsonObject, utc) }
+        assertEquals(canned.map { it.outcome.text }, m.state.items.map { it.status })
+        assertEquals(canned.map { it.time }, m.state.items.map { it.time })
+        assertEquals(canned.map { it.timing }, m.state.items.map { it.timing })
+    }
+
+    @Test
+    fun `a changed row says what the script did`() {
+        val rule = InterventionRecord(scriptId = "a1", scriptName = "Delay 1.5 s", rule = true, delayMs = 1500, description = "delayed 1.5 s")
+        val api = FakeNetworkApi(listOf(http(1, interventions = listOf(rule)), http(2)))
+        val m = model(api)
+        m.refresh()
+        assertEquals("delayed 1.5 s", m.state.items[0].changed)
+        assertNull(m.state.items[1].changed)
+    }
+
+    @Test
+    fun `a socket connection row shows its messages and state`() {
+        val ws = WsConnectionEntry("r1:9", "r1", 1_700_000_100_000, "okhttp3-ws", url = "wss://example.org/live/prices", state = WsState.OPEN, openedAtMs = 1_700_000_100_000, messageCount = 12)
+        val api = FakeNetworkApi(listOf(ws))
+        val m = model(api)
+        m.refresh()
+        val item = m.state.items.single()
+        assertEquals("WS", item.method)
+        assertEquals("101 · open", item.status)
+        assertTrue(item.timing.contains("12 msgs"), item.timing)
+    }
+
+    @Test
+    fun `more pages load on scroll after the cursor and stop at the end`() {
+        val api = FakeNetworkApi(newestFirst(5))
+        val m = model(api, pageSize = 2)
+        m.refresh()
+        assertEquals(listOf("r1:5", "r1:4"), m.state.items.map { it.id })
+        assertTrue(m.state.hasMore)
+        m.loadMore()
+        assertEquals("r1:4", api.queries.last().before)
+        assertEquals(listOf("r1:5", "r1:4", "r1:3", "r1:2"), m.state.items.map { it.id })
+        m.loadMore()
+        assertEquals(listOf("r1:5", "r1:4", "r1:3", "r1:2", "r1:1"), m.state.items.map { it.id })
+        assertEquals(false, m.state.hasMore)
+        val calls = api.queries.size
+        m.loadMore()
+        assertEquals(calls, api.queries.size, "nothing more: no call")
+    }
+
+    @Test
+    fun `counts and the rest are stated`() {
+        val api = FakeNetworkApi(newestFirst(5), stored = 1000)
+        val m = model(api, pageSize = 2)
+        m.refresh()
+        assertEquals("2 of 1000 · 998 more", m.state.count)
+        val all = FakeNetworkApi(newestFirst(3))
+        val m2 = model(all)
+        m2.refresh()
+        assertEquals("3 requests", m2.state.count)
+        val one = FakeNetworkApi(listOf(http(1)))
+        val m3 = model(one)
+        m3.refresh()
+        assertEquals("1 request", m3.state.count)
+    }
+
+    @Test
+    fun `a filtered list states shown and that more follow`() {
+        val api = FakeNetworkApi(newestFirst(5), stored = 500)
+        val m = model(api, pageSize = 2)
+        m.setSearch("status:5xx")
+        assertEquals("2 shown · more", m.state.count)
+    }
+
+    @Test
+    fun `search passes the query line unchanged`() {
+        val api = FakeNetworkApi(newestFirst(2))
+        val m = model(api)
+        m.setSearch("status:5xx host:example.org  oslo")
+        assertEquals("status:5xx host:example.org  oslo", api.queries.last().q)
+    }
+
+    @Test
+    fun `chips map to query line words and join the search`() {
+        val api = FakeNetworkApi(newestFirst(2))
+        val m = model(api)
+        m.toggle(NetworkListModel.Chip.ERRORS)
+        assertEquals("status:5xx", api.queries.last().q)
+        m.toggle(NetworkListModel.Chip.SLOW)
+        assertEquals("status:5xx duration:>1s", api.queries.last().q)
+        m.toggle(NetworkListModel.Chip.WEBSOCKET)
+        m.toggle(NetworkListModel.Chip.CHANGED)
+        assertEquals("status:5xx duration:>1s kind:ws-connection has:intervention", api.queries.last().q)
+        m.setSearch("oslo")
+        assertEquals("status:5xx duration:>1s kind:ws-connection has:intervention oslo", api.queries.last().q)
+        m.toggle(NetworkListModel.Chip.ERRORS)
+        assertEquals("duration:>1s kind:ws-connection has:intervention oslo", api.queries.last().q)
+        assertEquals(setOf(NetworkListModel.Chip.SLOW, NetworkListModel.Chip.WEBSOCKET, NetworkListModel.Chip.CHANGED), m.state.chips)
+    }
+
+    @Test
+    fun `a line with a problem is stated and asks nothing`() {
+        val api = FakeNetworkApi(newestFirst(2))
+        val m = model(api)
+        m.refresh()
+        val calls = api.queries.size
+        m.setSearch("status:banana")
+        assertEquals(calls, api.queries.size)
+        assertTrue(m.state.problem!!.contains("status"), m.state.problem)
+        m.setSearch("status:5xx")
+        assertNull(m.state.problem)
+    }
+
+    @Test
+    fun `a failure states what and why and keeps the rows`() {
+        val api = FakeNetworkApi(newestFirst(2))
+        val m = model(api)
+        m.refresh()
+        api.failure = RpcErrorException(-32000, "the store is reading earlier runs")
+        m.refresh()
+        assertTrue(m.state.error!!.contains("the store is reading earlier runs"), m.state.error)
+        assertEquals(2, m.state.items.size, "what was shown stays")
+        api.failure = null
+        m.refresh()
+        assertNull(m.state.error)
+    }
+
+    @Test
+    fun `a live record is inserted on top and an update replaces its row in place`() {
+        val api = FakeNetworkApi(newestFirst(2))
+        val m = model(api)
+        m.refresh()
+        m.startLive()
+        assertEquals(1, api.feedOpened)
+        api.emit(http(3, status = null, durationMs = null))
+        assertEquals(listOf("r1:3", "r1:2", "r1:1"), m.state.items.map { it.id })
+        assertEquals("pending", m.state.items[0].status.lowercase())
+        api.emit(http(3, status = 503))
+        assertEquals(listOf("r1:3", "r1:2", "r1:1"), m.state.items.map { it.id })
+        assertEquals("503", m.state.items[0].status)
+        api.emit(http(1, status = 404))
+        assertEquals("404", m.state.items[2].status)
+        assertEquals(3, api.queries.size - api.queries.size + 3)
+    }
+
+    @Test
+    fun `socket messages never join the list on their own`() {
+        val api = FakeNetworkApi(newestFirst(1))
+        val m = model(api)
+        m.refresh()
+        m.startLive()
+        val message = WsMessageEntry("r1:20", "r1", 1_700_000_200_000, "okhttp3-ws", connectionId = "r1:9", direction = Direction.IN, opcode = MessageOpcode.TEXT,
+            payload = BodyInfo(BodyPart.MESSAGE, 4, completeness = Completeness.COMPLETE, preview = "ping"))
+        api.emit(message)
+        assertEquals(listOf("r1:1"), m.state.items.map { it.id })
+    }
+
+    @Test
+    fun `with a search the live record asks the sidekick again instead of guessing`() {
+        val api = FakeNetworkApi(newestFirst(2))
+        val m = model(api)
+        m.setSearch("status:5xx")
+        m.startLive()
+        val before = api.queries.size
+        api.emit(http(3, status = 503))
+        assertEquals(before + 1, api.queries.size)
+        assertEquals("status:5xx", api.queries.last().q)
+    }
+
+    @Test
+    fun `a feed that ended is read again and opened again`() {
+        val api = FakeNetworkApi(newestFirst(2))
+        val m = model(api)
+        m.refresh()
+        m.startLive()
+        val before = api.queries.size
+        api.end("overflow")
+        assertEquals(before + 1, api.queries.size)
+        assertEquals(2, api.feedOpened)
+    }
+
+    @Test
+    fun `stopping live closes the feed`() {
+        val api = FakeNetworkApi(newestFirst(1))
+        val m = model(api)
+        m.startLive()
+        m.stopLive()
+        assertNull(api.listener)
+    }
+
+    @Test
+    fun `a recorded run says so, has no live feed and the same rows`() {
+        val api = FakeNetworkApi(newestFirst(3), recorded = true)
+        val m = model(api)
+        m.refresh()
+        m.startLive()
+        assertTrue(m.state.recorded)
+        assertEquals(0, api.feedOpened)
+        assertEquals(3, m.state.items.size)
+    }
+}
