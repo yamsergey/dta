@@ -67,7 +67,7 @@ class JsonView(private val context: Context, private val model: JsonViewModel) :
 
     private fun small() = LayoutParams(LayoutParams.WRAP_CONTENT, ui.dp(36)).apply { rightMargin = ui.dp(8); topMargin = ui.dp(6); bottomMargin = ui.dp(6) }
 
-    private fun viewport(): Int = minOf((context.resources.displayMetrics.heightPixels * 0.6f).toInt(), ui.dp(520))
+    private fun viewport(): Int = minOf((context.resources.displayMetrics.heightPixels * 0.5f).toInt(), ui.dp(460))
 
     private fun renderModeBar() {
         modeBar.removeAllViews()

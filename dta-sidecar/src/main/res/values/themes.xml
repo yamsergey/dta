@@ -8,5 +8,6 @@
         <item name="android:colorAccent">@color/dta_sidecar_accent</item>
         <item name="android:statusBarColor">@color/dta_sidecar_bar</item>
         <item name="android:navigationBarColor">@color/dta_sidecar_bar</item>
+        <item name="android:windowLightStatusBar">true</item>
     </style>
 </resources>

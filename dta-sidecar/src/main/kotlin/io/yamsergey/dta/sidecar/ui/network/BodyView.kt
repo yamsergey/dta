@@ -43,9 +43,10 @@ class BodyView(
         else -> null
     }
 
-    fun load() = run { model.read() }
+    fun load() = inBackground { model.read() }
 
-    private fun run(step: () -> BodyContent) {
+    // Not named `run`: inside a view's `apply { }` that would be the standard library's run, on the main thread.
+    private fun inBackground(step: () -> BodyContent) {
         session.worker.execute {
             val c = step()
             session.runOnMain { content = c; render(c) }
@@ -83,6 +84,6 @@ class BodyView(
     private fun more(c: BodyContent.Text) {
         val statement = c.statement ?: return
         view.addView(ui.label(statement, 12f, ui.muted).apply { setPadding(0, ui.dp(8), 0, ui.dp(6)) })
-        view.addView(ui.button("Show more", tonal = true) { run { model.readMore() } })
+        view.addView(ui.button("Show more", tonal = true) { inBackground { model.readMore() } })
     }
 }

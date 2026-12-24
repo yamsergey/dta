@@ -41,10 +41,10 @@ class ShareSheet(
             background = ui.rounded(ui.surface, 24)
             addView(ui.label("Share", 18f, ui.text, bold = true).apply { setPadding(0, 0, 0, ui.dp(4)) })
             if (!view.isSocket) {
-                addView(option("cURL", view.entry.let { (it as? io.yamsergey.dta.protocol.network.HttpEntry)?.let { e -> "curl -X ${e.method} '${e.url.take(60)}'" } ?: "" }) { run { shareCurl() } })
-                addView(option("Request and response as text", "headers and bodies") { run { shareText() } })
+                addView(option("cURL", view.entry.let { (it as? io.yamsergey.dta.protocol.network.HttpEntry)?.let { e -> "curl -X ${e.method} '${e.url.take(60)}'" } ?: "" }) { inBackground { shareCurl() } })
+                addView(option("Request and response as text", "headers and bodies") { inBackground { shareText() } })
             }
-            addView(option("HAR of this run", "$runCount · opens in browser DevTools") { run { shareHar() } })
+            addView(option("HAR of this run", "$runCount · opens in browser DevTools") { inBackground { shareHar() } })
             addView(status.apply { setPadding(0, ui.dp(8), 0, ui.dp(4)) })
             addView(maskLine())
         }
@@ -75,7 +75,8 @@ class ShareSheet(
         setOnClickListener { session.settings.maskSecretsInShare = !session.settings.maskSecretsInShare; paint() }
     }
 
-    private fun run(work: () -> Unit) {
+    // Not named `run`: inside a view's `apply { }` that would be the standard library's run, on the main thread.
+    private fun inBackground(work: () -> Unit) {
         status.text = "Preparing…"
         session.worker.execute {
             try { work() } catch (e: Exception) { session.runOnMain { status.text = "Couldn't share: ${e.message ?: e.javaClass.simpleName}" } }

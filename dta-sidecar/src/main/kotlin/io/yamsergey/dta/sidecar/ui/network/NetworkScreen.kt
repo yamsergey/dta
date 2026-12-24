@@ -129,6 +129,8 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
 
     /** The screen is in front: read the list and follow the app (or read what it recorded). */
     fun onShown(status: LinkStatus) {
+        // Connecting: the answer comes with the next status; the recorded run would only flash first.
+        if (status.state == LinkState.CONNECTING) return
         session.worker.execute {
             model.refresh()
             if (status.state == LinkState.RUNNING) model.startLive() else model.stopLive()
@@ -185,7 +187,7 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
         val s = model.state
         renderChips()
         adapter.notifyDataSetChanged()
-        count.text = if (s.loaded) s.count else ""
+        count.text = if (s.loaded) s.count else "Reading…"
         problem.text = s.problem ?: s.error ?: ""
         problem.visibility = if (s.problem != null || s.error != null) View.VISIBLE else View.GONE
         empty.text = when {
@@ -211,7 +213,7 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
         selected = id
         adapter.notifyDataSetChanged()
         val item = model.state.items.firstOrNull { it.id == id } ?: return
-        val screen = EntryScreen(context, session, item, twoPane, { model.state.stored?.let { io.yamsergey.dta.present.Units.count(it, "request") } ?: model.state.count }) { closeDetail() }
+        val screen = EntryScreen(context, session, item, twoPane, { model.state.headline }) { closeDetail() }
         detail = screen
         detailHost.removeAllViews()
         detailHost.addView(screen.view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
@@ -248,8 +250,9 @@ class RowView(context: Context, private val ui: Ui) : LinearLayout(context) {
     private val status = ui.label("", 13f, ui.accent, mono = true, bold = true).apply { gravity = Gravity.CENTER }
     private val path = ui.label("", 13f, ui.text, mono = true, lines = 1)
     private val source = ui.label("", 12f, ui.muted, lines = 1)
-    private val time = ui.label("", 12f, ui.muted, lines = 1).apply { gravity = Gravity.END }
-    private val timing = ui.label("", 12f, ui.muted, lines = 1).apply { gravity = Gravity.END }
+    // No ellipsis on these two: in a wrapped column a recycled row would keep the width of its last text.
+    private val time = ui.label("", 12f, ui.muted).apply { gravity = Gravity.END }
+    private val timing = ui.label("", 12f, ui.muted).apply { gravity = Gravity.END }
 
     init {
         orientation = HORIZONTAL
