@@ -226,6 +226,23 @@ class NetworkListModelTest {
     }
 
     @Test
+    fun `a feed event is handed to the poster and never handled on the thread that delivered it`() {
+        // The event thread is the one that delivers the answer a blocked call waits for: handling an event there under the model's lock deadlocked the sidecar.
+        val api = FakeNetworkApi(newestFirst(2))
+        val tasks = ArrayList<() -> Unit>()
+        val m = NetworkListModel(api, 200, utc, post = { tasks += it })
+        m.refresh()
+        m.startLive()
+        api.emit(http(3))
+        assertEquals(listOf("r1:2", "r1:1"), m.state.items.map { it.id }, "nothing handled yet")
+        assertEquals(1, tasks.size)
+        tasks.forEach { it() }
+        assertEquals(listOf("r1:3", "r1:2", "r1:1"), m.state.items.map { it.id })
+        api.end("overflow")
+        assertEquals(1, tasks.size - 1, "the end of a feed is handed over too")
+    }
+
+    @Test
     fun `socket messages never join the list on their own`() {
         val api = FakeNetworkApi(newestFirst(1))
         val m = model(api)
