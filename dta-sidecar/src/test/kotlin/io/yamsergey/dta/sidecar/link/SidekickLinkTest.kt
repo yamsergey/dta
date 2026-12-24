@@ -280,6 +280,43 @@ class SidekickLinkTest {
         assertNotNull(l.status.reason)
     }
 
+    @Test
+    fun `a call that gets no answer means Android froze the app: paused, the connection closed, the recorded run stands in`() {
+        val a = app()
+        a.registry.register("hang") { Thread.sleep(1_500); JsonPrimitive("late") }
+        processes += pkg
+        val recorded = RecordedRun.empty()
+        val l = link(a.opener(), recorded = { recorded })
+        l.connect()
+        assertEquals(LinkState.RUNNING, l.status.state)
+        val failure = assertFailsWith<NotRunningException> { l.call("hang", timeoutMs = 150) }
+        assertEquals(LinkState.PAUSED, failure.status.state)
+        assertEquals(LinkState.PAUSED, l.status.state)
+        assertTrue(l.status.reason!!.contains("No response"), l.status.reason)
+        assertSame(recorded, l.recordedRun(), "what the app recorded stands in")
+        assertEquals(LinkState.PAUSED, seen.last())
+        // Nothing to call on: the next call says so at once instead of waiting again.
+        val started = System.nanoTime()
+        assertFailsWith<NotRunningException> { l.call("echo", timeoutMs = 5_000) }
+        assertTrue((System.nanoTime() - started) / 1_000_000 < 1_000)
+    }
+
+    @Test
+    fun `a paused link is tried again while a screen is shown and running again when the app answers`() {
+        val a = app()
+        a.registry.register("hang") { Thread.sleep(1_500); JsonPrimitive("late") }
+        processes += pkg
+        val l = link(a.opener())
+        l.connect()
+        l.screenShown()
+        assertFailsWith<NotRunningException> { l.call("hang", timeoutMs = 150) }
+        assertEquals(LinkState.PAUSED, l.status.state)
+        assertTrue(clock.pending.isNotEmpty(), "a retry is queued while the screen is shown")
+        clock.advance(5_000)
+        assertEquals(LinkState.RUNNING, l.status.state)
+        assertEquals("empty", (l.call("echo").result as JsonPrimitive).content)
+    }
+
     private fun waitFor(timeoutMs: Long = 3_000, condition: () -> Boolean) {
         val end = System.nanoTime() + timeoutMs * 1_000_000
         while (!condition()) {
