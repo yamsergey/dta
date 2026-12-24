@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>DTA — Development Tools for Android</title>
-<meta name="description" content="Give your coding agent the runtime: the real screen, the real network traffic, the real database rows. An MCP server for Android debugging.">
+<meta name="description" content="See inside a running Android app: the View and Compose tree, HTTP and WebSocket traffic with bodies, data and runtime state. In Android Studio, in the terminal, and for your AI agent over MCP.">
 <link rel="icon" type="image/svg+xml" href="assets/droid-monitor-live.svg">
 <script>
 /* Follow the device's appearance. The design system's light palette is opt-in via
@@ -21,7 +21,7 @@
 <link rel="stylesheet" href="styles.css">
 
 <meta property="og:title" content="DTA — Development Tools for Android">
-<meta property="og:description" content="Your agent writes code from the source. It debugs from nothing. DTA hands it the runtime.">
+<meta property="og:description" content="The screen, the traffic, the data, the state of the app that is running right now. In Android Studio, the terminal, or through your agent.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://yamsergey.github.io/dta/">
 
@@ -145,6 +145,7 @@ footer .wrap { display: flex; gap: var(--space-3); flex-wrap: wrap; align-items:
 footer a { color: var(--color-ink-dim); text-decoration: none; }
 footer a:hover { color: var(--color-signal); }
 footer .sp { margin-left: auto; }
+pre.term { font-size: 12.5px; line-height: 1.5; overflow-x: auto; white-space: pre; margin: 0; }
 </style>
 </head>
 <body>
@@ -153,7 +154,9 @@ footer .sp { margin-left: auto; }
   <div class="wrap">
     <span class="brand"><span class="droid-slot"><svg class="droid" viewBox="0 0 696 696" fill="currentColor" aria-hidden="true" style="width:100%"><path fill-rule="evenodd" d="M508 345L502 347L496 351L492 355L489 361L488 364L488 377L489 380L491 384L493 387L496 390L502 394L505 394L508 396L518 396L524 394L528 392L533 387L535 384L537 380L538 376L538 365L537 361L535 357L533 354L530 351L524 347L518 345ZM83 364L79 376L79 487L89 507L101 515L115 518L118 601L127 618L142 629L156 633L543 633L566 625L581 606L584 596L584 520L610 508L621 490L622 387L621 373L614 359L605 351L584 344L583 333L577 320L561 305L544 300L155 300L134 309L120 326L116 344L95 351ZM133 544L136 540L256 540L260 536L275 496L281 509L298 568L303 574L310 574L313 572L332 445L336 456L353 585L357 597L366 598L370 593L400 492L404 497L417 532L423 540L565 540L567 542L567 596L556 611L544 616L155 616L143 610L135 599ZM590 363L595 365L600 369L604 375L605 380L605 484L603 490L601 493L598 496L593 499L588 500L586 501L583 497L585 363ZM114 362L117 365L116 500L114 501L112 501L105 498L98 491L96 487L95 381L97 373L100 369L105 365ZM135 335L145 322L155 317L546 317L560 326L567 340L567 523L433 525L406 459L397 456L391 463L365 548L341 378L336 371L329 371L325 378L303 527L284 466L277 459L271 461L246 525L136 525L133 522ZM438 184L435 186L430 191L428 195L428 208L430 211L435 216L438 218L442 219L449 219L453 218L456 216L461 211L462 209L463 206L463 197L462 193L460 190L456 186L453 184L449 183L443 183ZM248 184L244 186L239 191L239 193L237 195L237 207L240 213L241 214L242 214L247 218L252 219L257 219L262 218L265 216L269 212L271 209L272 203L273 201L272 196L271 193L269 190L265 186L262 184L257 183L252 183ZM131 256L131 264L136 269L564 269L569 263L559 225L535 183L507 153L470 126L471 121L502 70L504 63L498 56L493 56L488 60L453 118L422 105L382 96L358 94L319 96L297 100L246 117L212 61L207 56L201 56L196 62L197 69L230 126L195 151L164 184L142 223ZM151 248L165 214L181 190L208 162L234 143L258 130L296 117L335 111L364 111L404 117L432 126L459 139L493 163L525 198L540 224L547 241L549 251L547 253L154 253L152 252Z"/></svg></span>DTA</span>
     <nav>
-      <a href="#see">See it work</a>
+      <a href="#see">Android Studio</a>
+      <a href="#cli">Terminal</a>
+      <a href="#agent">Agent</a>
       <a href="#reads">What it reads</a>
       <a href="#install">Install</a>
       <a href="https://github.com/yamsergey/dta">GitHub</a>
@@ -166,13 +169,15 @@ footer .sp { margin-left: auto; }
 <section class="hero">
   <div class="wrap">
     <div class="droid-wrap"><svg class="droid" viewBox="0 0 696 696" aria-hidden="true" style="width:100%"><defs><linearGradient id="fade-hero" x1="-240" y1="0" x2="-20" y2="0" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset="0.45" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#fff" stop-opacity="1"/></linearGradient><mask id="sweep-hero" maskUnits="userSpaceOnUse" x="0" y="0" width="696" height="696"><rect class="droid-sweep" x="-240" y="0" width="220" height="696" fill="url(#fade-hero)"/></mask></defs><path class="droid-body" fill-rule="evenodd" d="M83 364L79 376L79 487L89 507L101 515L115 518L118 601L127 618L142 629L156 633L543 633L566 625L581 606L584 596L584 520L610 508L621 490L622 387L621 373L614 359L605 351L584 344L583 333L577 320L561 305L544 300L155 300L134 309L120 326L116 344L95 351Z M133 544L136 540L256 540L260 536L275 496L281 509L298 568L303 574L310 574L313 572L332 445L336 456L353 585L357 597L366 598L370 593L400 492L404 497L417 532L423 540L565 540L567 542L567 596L556 611L544 616L155 616L143 610L135 599Z M590 363L595 365L600 369L604 375L605 380L605 484L603 490L601 493L598 496L593 499L588 500L586 501L583 497L585 363Z M114 362L117 365L116 500L114 501L112 501L105 498L98 491L96 487L95 381L97 373L100 369L105 365Z M135 335L145 322L155 317L546 317L560 326L567 340L567 523L433 525L406 459L397 456L391 463L365 548L341 378L336 371L329 371L325 378L303 527L284 466L277 459L271 461L246 525L136 525L133 522Z M438 184L435 186L430 191L428 195L428 208L430 211L435 216L438 218L442 219L449 219L453 218L456 216L461 211L462 209L463 206L463 197L462 193L460 190L456 186L453 184L449 183L443 183Z M248 184L244 186L239 191L239 193L237 195L237 207L240 213L241 214L242 214L247 218L252 219L257 219L262 218L265 216L269 212L271 209L272 203L273 201L272 196L271 193L269 190L265 186L262 184L257 183L252 183Z M131 256L131 264L136 269L564 269L569 263L559 225L535 183L507 153L470 126L471 121L502 70L504 63L498 56L493 56L488 60L453 118L422 105L382 96L358 94L319 96L297 100L246 117L212 61L207 56L201 56L196 62L197 69L230 126L195 151L164 184L142 223Z M151 248L165 214L181 190L208 162L234 143L258 130L296 117L335 111L364 111L404 117L432 126L459 139L493 163L525 198L540 224L547 241L549 251L547 253L154 253L152 252Z"/><path class="droid-screen" d="M135,335 L145,322 L155,317 L546,317 L560,326 L567,340 L567,616 L155,616 L143,610 L135,599 Z"/><polygon class="droid-band" points="133,522 136,525 246,525 271,461 277,459 284,466 303,527 325,378 329,371 336,371 341,378 365,548 391,463 397,456 406,459 433,525 567,523 565,540 423,540 417,532 404,497 400,492 370,593 366,598 357,597 353,585 336,456 332,445 313,572 310,574 303,574 298,568 281,509 275,496 260,536 256,540 136,540 133,544" mask="url(#sweep-hero)"/><polygon class="droid-dot blink" points="508,345 502,347 496,351 492,355 489,361 488,364 488,377 489,380 491,384 493,387 496,390 502,394 505,394 508,396 518,396 524,394 528,392 533,387 535,384 537,380 538,376 538,365 537,361 535,357 533,354 530,351 524,347 518,345"/></svg></div>
-    <h1><span class="setup">Your agent writes code from the&nbsp;source.</span><br>It debugs from nothing.</h1>
-    <p class="lead">DTA gives AI assistants direct access to a running Android app through the Model
-      Context Protocol — the real screen, the real network traffic, the real database rows. From Android
-      Studio, the terminal, or any MCP client.</p>
+    <h1><span class="setup">The screen, the traffic, the data, the&nbsp;state.</span><br>Of the app that is running right now.</h1>
+    <p class="lead">DTA reads a running debug build: the View and Compose tree, every HTTP and WebSocket
+      exchange with whole bodies and the code that sent it, databases and preferences, ViewModels, and a
+      timeline of what happened in what order. Look at it yourself in Android Studio or the terminal, or
+      hand it to your AI agent. All three get the same answers.</p>
     <div class="cta">
       <a class="btn btn-signal" href="https://plugins.jetbrains.com/plugin/31236-dta--development-tools-for-android">Get the plugin</a>
       <a class="btn" href="#install">Install the CLI</a>
+      <a class="btn" href="#agent">Connect your agent</a>
       <a class="btn" href="https://github.com/yamsergey/dta">
         <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>
         Source</a>
@@ -180,48 +185,17 @@ footer .sp { margin-left: auto; }
   </div>
 </section>
 
-<section>
-  <div class="wrap">
-    <h2>Same model. Different job.</h2>
-    <p class="sec-lead">Agents got fast at writing code because we had already solved the input problem
-      by accident — the source was just lying there on disk. Debugging never got that gift.</p>
-    <div class="contrast">
-      <div class="hd">writing code</div><div class="hd">debugging</div>
-      <div>the input is the <b>source</b></div><div>the input is the <b>state</b></div>
-      <div>it's on disk</div><div>it's in a process, on a device, right now</div>
-      <div>the agent already has it</div><div>the agent has <b>never seen it</b></div>
-    </div>
-  </div>
-</section>
-
-<section>
-  <div class="wrap">
-    <h2>What your agent can't see</h2>
-    <p class="sec-lead">Ask why a screen came back broken and it will answer anyway — fluently, citing
-      your files, and with no way for either of you to check it. Not because the model is weak. Because
-      none of this ever reaches it.</p>
-    <ul class="blind">
-      <li><svg class="icon icon-ghost" viewBox="0 0 24 24"><path d="M3 8h14"/><path d="M14 5l3 3-3 3"/><path d="M21 16H7"/><path d="M10 13l-3 3 3 3"/></svg> HTTP status and response body</li>
-      <li><svg class="icon icon-ghost" viewBox="0 0 24 24"><path d="M3 4v16"/><path d="M21 4v16"/><path d="M6 9h12"/><path d="M15 6l3 3-3 3"/><path d="M18 15H6"/><path d="M9 12l-3 3 3 3"/></svg> WebSocket frames</li>
-      <li><svg class="icon icon-ghost" viewBox="0 0 24 24"><path d="M9 3h6v4H9z"/><path d="M12 7v4"/><path d="M6 11h12"/><path d="M6 11v6"/><path d="M18 11v6"/><path d="M3 17h6v4H3z"/><path d="M15 17h6v4h-6z"/></svg> which class drew the screen</li>
-      <li><svg class="icon icon-ghost" viewBox="0 0 24 24"><path d="M5 5h14v14H5z"/><path d="M9 15v-4h5"/><path d="M12 9l3 2-3 2"/></svg> recomposition counts</li>
-      <li><svg class="icon icon-ghost" viewBox="0 0 24 24"><path d="M3 4h18v16H3z"/><path d="M3 9h18"/><path d="M10 13l-2 2 2 2"/><path d="M14 13l2 2-2 2"/></svg> WebView DOM, cookies, storage</li>
-      <li><svg class="icon icon-ghost" viewBox="0 0 24 24"><path d="M4 4h16v4H4z"/><path d="M4 10h16v4H4z"/><path d="M4 16h16v4H4z"/></svg> Room rows and SharedPreferences</li>
-    </ul>
-  </div>
-</section>
-
 <section id="see">
   <div class="wrap">
-    <h2>See it work</h2>
-    <p class="sec-lead">Three clips from one real bug: typing &ldquo;osl&rdquo; into a weather app's
-      search shows the places for &ldquo;o&rdquo;. Nothing here is staged output &mdash; Android Studio
-      and an agent working on a running emulator through DTA 1.0.1. Cuts only skip waiting (a Runtime
-      read, a Gradle build); the rest runs at the speed it happened.</p>
+    <h2>In Android Studio</h2>
+    <p class="sec-lead">Run your debug build as usual. The DTA tool window shows what the app holds and
+      what it did, live, with nothing to change in the project. One real bug: typing &ldquo;osl&rdquo; into
+      a weather app's search shows the places for &ldquo;o&rdquo;. Recorded on DTA 1.0.1; cuts only skip
+      waiting.</p>
 
     <figure class="clip">
       <div class="clip-head"><span class="step">investigate</span>
-        <span class="what">in Android Studio: the older answer landed last</span></div>
+        <span class="what">the older answer landed last</span></div>
       <video src="assets/clips/race-studio.mp4" poster="assets/clips/race-studio.jpg"
              controls muted playsinline preload="none"></video>
       <figcaption>Three searches go out for one word. Network shows the answer to <code>?q=o</code>
@@ -230,8 +204,116 @@ footer .sp { margin-left: auto; }
     </figure>
 
     <figure class="clip">
+      <div class="clip-head"><span class="step">layout</span>
+        <span class="what">tap the screen, land in the Compose tree</span></div>
+      <video src="assets/clips/plugin-layout.mp4" poster="assets/clips/plugin-layout.jpg"
+             controls muted playsinline preload="none"></video>
+      <figcaption>Click &ldquo;Oslo&rdquo; on the captured screen: the tree opens at its <code>Text</code>,
+        with the call site <code>WeatherNav.kt:125</code>, its parameters and the chain of calls that
+        led there.</figcaption>
+    </figure>
+
+    <figure class="clip">
+      <div class="clip-head"><span class="step">script</span>
+        <span class="what">change a response without touching the backend</span></div>
+      <video src="assets/clips/plugin-script.mp4" poster="assets/clips/plugin-script.jpg"
+             controls muted playsinline preload="none"></video>
+      <figcaption>A few lines of JavaScript rewrite the search answer; the app shows it at once. The Script
+        tab lists what it changed in this run, and Network marks the entry and keeps the original.
+        Typing is sped up.</figcaption>
+    </figure>
+
+    <figure class="clip">
+      <div class="clip-head"><span class="step">data</span>
+        <span class="what">edit a setting in the running app</span></div>
+      <video src="assets/clips/plugin-data.mp4" poster="assets/clips/plugin-data.jpg"
+             controls muted playsinline preload="none"></video>
+      <figcaption>Open the app's DataStore, change <code>units</code> from metric to imperial, and the
+        forecast reads in °F after its refresh. No rebuild, no debug menu.</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section id="cli">
+  <div class="wrap">
+    <h2>In the terminal</h2>
+    <p class="sec-lead">The <code>dta</code> command builds and launches the app with DTA, then reads
+      the same things the plugin shows. Plain text for you, <code>--json</code> for scripts and CI. The
+      same bug, from a shell:</p>
+    <figure class="clip">
+      <div class="clip-head"><span class="step">terminal</span>
+        <span class="what">the slow answer and the code that sent it</span></div>
+      <video src="assets/clips/cli-race.mp4" poster="assets/clips/cli-race.jpg"
+             controls muted playsinline preload="none"></video>
+      <figcaption>Real output of DTA 1.0.1; only the typing is replayed.</figcaption>
+    </figure>
+
+    <figure class="clip">
+      <div class="clip-head"><span class="step">network</span>
+        <span class="what">three searches, the short one answers last</span></div>
+<pre class="term"><span class="c">$</span> dta network list --url /weather/places
+r1798099806693-26220:4  09:10:19.764  &lt;&gt;  GET  127.0.0.1:8090/weather/places?q=osl  200  20 ms · 104 B
+r1798099806693-26220:3  09:10:19.269  &lt;&gt;  GET  127.0.0.1:8090/weather/places?q=os  200  283 ms · 232 B
+r1798099806693-26220:2  09:10:18.924  &lt;&gt;  GET  127.0.0.1:8090/weather/places?q=o  200  1.6 s · 730 B  * scripted
+r1798099806693-26220:1  09:10:08.766  &lt;&gt;  GET  127.0.0.1:8090/weather/places  200  51 ms · 841 B
+4 shown · 4 in this run · earlier runs are in the archive (--archive includes them)</pre>
+      <figcaption>The request for <code>?q=o</code> went out first and came back last; a script delayed it by 1.5 s to make the race happen every time.</figcaption>
+    </figure>
+
+    <figure class="clip">
+      <div class="clip-head"><span class="step">entry</span>
+        <span class="what">what the script did, and who asked</span></div>
+<pre class="term"><span class="c">$</span> dta network entry r1798099806693-26220:2
+r1798099806693-26220:2  09:10:18.924  &lt;&gt;  GET  127.0.0.1:8090/weather/places?q=o  200  1.6 s · 730 B  * scripted
+* script be54bb2bcc0f changed nothing, delayed 1518 ms — delay the answer to ?q=o by 1.5 s
+library okhttp3  run r1798099806693-26220
+Request headers
+  X-Client: weather-hilt/1.0
+  Host: 127.0.0.1:8090
+  Connection: Keep-Alive
+  Accept-Encoding: gzip
+  User-Agent: okhttp/5.5.1
+…  (response headers; response body application/json · 730 B)
+Initiator  thread main  enqueue
+  …  (6 library frames: retrofit2, java.lang.reflect)
+  $Proxy2.places(Unknown Source)
+  io.yamsergey.dta.apps.weather.hilt.data.PlacesRepository.search(Repositories.kt:27)
+  io.yamsergey.dta.apps.weather.hilt.ui.PlacesViewModel$search$2.invokeSuspend(ViewModels.kt:45)
+  …  (9 library frames: kotlin.coroutines, kotlinx.coroutines)
+  io.yamsergey.dta.apps.weather.hilt.ui.PlacesViewModel.search(ViewModels.kt:44)
+  io.yamsergey.dta.apps.weather.hilt.ui.WeatherNavKt$PlacesScreen$2$1$1$1$1$1.invoke(WeatherNav.kt:110)
+  io.yamsergey.dta.apps.weather.hilt.ui.WeatherNavKt$PlacesScreen$2$1$1$1$1$1.invoke(WeatherNav.kt:110)
+  …  (27 more frames: androidx.compose, android.view, android.os, …)</pre>
+      <figcaption>The entry says what the script changed and how long it held the answer, and the initiator runs from the search field in <code>WeatherNav.kt:110</code> through <code>PlacesViewModel.search</code>. Library frames are folded.</figcaption>
+    </figure>
+
+    <figure class="clip">
+      <div class="clip-head"><span class="step">layout</span>
+        <span class="what">the field says &ldquo;osl&rdquo;, the list says Oslo</span></div>
+<pre class="term"><span class="c">$</span> dta layout --text osl
+Screen 1080×2400 px · io.yamsergey.dta.apps.weather.hilt.MainActivity · source sidekick · detail semantic · 595 ms on the app&#x27;s main thread
+3 matches
+DecorView › LinearLayout › FrameLayout › ComposeView › AndroidComposeView › Composable › NavDisplay › Scaffold › LazyColumn
+  compose OutlinedTextField testTag=search #28 &quot;osl&quot; clickable,long_clickable,focusable WeatherNav.kt:110 (io.yamsergey.dta.apps.weather.hilt.ui)
+DecorView › LinearLayout › FrameLayout › ComposeView › AndroidComposeView › Composable › NavDisplay › Scaffold › LazyColumn › ListItem
+  compose Text #44 &quot;Oslo&quot; WeatherNav.kt:125 (io.yamsergey.dta.apps.weather.hilt.ui)
+DecorView › LinearLayout › FrameLayout › ComposeView › AndroidComposeView › Composable › NavDisplay › Scaffold › LazyColumn › ListItem
+  compose Text #47 &quot;NO · Europe/Oslo&quot; WeatherNav.kt:125 (io.yamsergey.dta.apps.weather.hilt.ui)</pre>
+      <figcaption>The screen tree, filtered by text, with the source line of each composable.</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section id="agent">
+  <div class="wrap">
+    <h2>With your agent</h2>
+    <p class="sec-lead">An agent reads your source, but not the app's state: the response body, which
+      class drew the screen, the rows in the database. Through DTA's MCP server it can look, change the
+      conditions and check its fix on the running app, instead of guessing from the code.</p>
+
+    <figure class="clip">
       <div class="clip-head"><span class="step">reproduce</span>
-        <span class="what">your agent makes the slow network happen</span></div>
+        <span class="what">the agent makes the slow network happen</span></div>
       <video src="assets/clips/race-reproduce.mp4" poster="assets/clips/race-reproduce.jpg"
              controls muted playsinline preload="none"></video>
       <figcaption>One line from the user. The agent reads the search code, installs a script that
@@ -254,40 +336,50 @@ footer .sp { margin-left: auto; }
 <section id="reads">
   <div class="wrap">
     <h2>What it reads, and what it can do</h2>
-    <p class="sec-lead">A sidekick library inside your debug build, a daemon on your machine, and an MCP
-      server your agent already knows how to talk to.</p>
+    <p class="sec-lead">A sidekick library in your debug build and a daemon on your machine. The plugin,
+      the CLI and the MCP server all ask the same daemon. When DTA cannot see something, it says what, why
+      and what to do.</p>
     <div class="caps">
       <div class="cap">
-        <h3><svg class="icon" viewBox="0 0 24 24"><path d="M9 3h6v4H9z"/><path d="M12 7v4"/><path d="M6 11h12"/><path d="M6 11v6"/><path d="M18 11v6"/><path d="M3 17h6v4H3z"/><path d="M15 17h6v4h-6z"/></svg> Screen analysis</h3>
-        <p>The real view hierarchy — classes, bounds, layout parameters, Compose composable names and
-          recomposition counts, and DOM trees from WebViews and Chrome Custom Tabs. Not the semantic
-          accessibility tree <code>uiautomator dump</code> gives you.</p>
+        <h3><svg class="icon" viewBox="0 0 24 24"><path d="M9 3h6v4H9z"/><path d="M12 7v4"/><path d="M6 11h12"/><path d="M6 11v6"/><path d="M18 11v6"/><path d="M3 17h6v4H3z"/><path d="M15 17h6v4h-6z"/></svg> Layout</h3>
+        <p>The merged View and Compose tree of every window, beside the screen it was captured from;
+          Compose call sites and parameters; detail levels from semantics to the full composition.</p>
       </div>
       <div class="cap">
-        <h3><svg class="icon" viewBox="0 0 24 24"><path d="M3 8h14"/><path d="M14 5l3 3-3 3"/><path d="M21 16H7"/><path d="M10 13l-3 3 3 3"/></svg> Network analysis</h3>
-        <p>Recording starts when the app does: OkHttp and <code>HttpURLConnection</code> requests and
-          WebSocket connections. No "start recording" button, so no missed first request.
-          WebView and Chrome Custom Tab traffic is recorded too once browser capture is turned on (off by default).</p>
+        <h3><svg class="icon" viewBox="0 0 24 24"><path d="M3 8h14"/><path d="M14 5l3 3-3 3"/><path d="M21 16H7"/><path d="M10 13l-3 3 3 3"/></svg> Network</h3>
+        <p>HTTP and WebSocket in one live list (OkHttp 3–5, <code>HttpURLConnection</code>, three WebSocket
+          libraries), whole bodies, the call site of every request, search and saved filters, history
+          across app restarts. Protobuf bodies read as JSON from your <code>.proto</code> files.</p>
       </div>
       <div class="cap">
-        <h3><svg class="icon" viewBox="0 0 24 24"><path d="M4 6h16"/><path d="M4 12h10"/><path d="M4 18h16"/><path d="M17 9l3 3-3 3"/></svg> Mocking</h3>
-        <p>Mock rules for HTTP and WebSocket, built from traffic it already captured or written from
-          scratch — so an edge case stops being something you wait for.</p>
+        <h3><svg class="icon" viewBox="0 0 24 24"><path d="M4 6h16"/><path d="M4 12h10"/><path d="M4 18h16"/><path d="M17 9l3 3-3 3"/></svg> Scripts</h3>
+        <p>One JavaScript script per app delays, rewrites, mocks, drops or throttles traffic and pushes
+          WebSocket messages to the app, so an edge case stops being something you wait for. Every
+          touched entry says so.</p>
       </div>
       <div class="cap">
-        <h3><svg class="icon" viewBox="0 0 24 24"><path d="M4 4h16v16H4z"/><path d="M9 9l4 3-4 3"/></svg> Build &amp; launch</h3>
-        <p>One call builds the APK with the sidekick injected, installs it and launches it. If the
-          sandbox won't allow it, it prints the commands instead of failing quietly.</p>
+        <h3><svg class="icon" viewBox="0 0 24 24"><path d="M4 4h16v4H4z"/><path d="M4 10h16v4H4z"/><path d="M4 16h16v4H4z"/></svg> Data</h3>
+        <p>Shared preferences, databases, DataStore (protobuf included) and files, read and changed in
+          place while the app runs.</p>
       </div>
       <div class="cap">
-        <h3><svg class="icon" viewBox="0 0 24 24"><path d="M12 3v7"/><path d="M8 7l4-4 4 4"/><path d="M4 13h16v8H4z"/><path d="M9 17h6"/></svg> Interaction</h3>
-        <p>Tap, swipe, type, press keys — then read the screen and the traffic back to confirm what
-          actually happened. The whole inspect, mock, interact, verify loop without leaving the chat.</p>
+        <h3><svg class="icon" viewBox="0 0 24 24"><path d="M5 5h14v14H5z"/><path d="M9 15v-4h5"/><path d="M12 9l3 2-3 2"/></svg> Runtime</h3>
+        <p>Activities, navigation, ViewModels, functions you can invoke, live objects on the heap, threads
+          and the dependency-injection graph (Hilt, Koin and others).</p>
       </div>
       <div class="cap">
-        <h3><svg class="icon" viewBox="0 0 24 24"><path d="M4 4h16v4H4z"/><path d="M4 10h16v4H4z"/><path d="M4 16h16v4H4z"/></svg> App storage</h3>
-        <p>Room and SQLite rows, SharedPreferences, WebView cookies and storage — read directly, so
-          "the cache is stale" is something it checks rather than something it suspects.</p>
+        <h3><svg class="icon" viewBox="0 0 24 24"><path d="M3 12h18"/><path d="M7 8v8"/><path d="M12 6v12"/><path d="M17 9v6"/></svg> Timeline</h3>
+        <p>Clicks, windows, toasts, requests, navigation and the app's own events on one time axis, with
+          their causes.</p>
+      </div>
+      <div class="cap">
+        <h3><svg class="icon" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-1 1"/><path d="M14 10a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l1-1"/></svg> Links</h3>
+        <p>Deep links and App Links that reach the app, and how each one resolves.</p>
+      </div>
+      <div class="cap">
+        <h3><svg class="icon" viewBox="0 0 24 24"><path d="M3 4h18v16H3z"/><path d="M3 9h18"/><path d="M10 13l-2 2 2 2"/><path d="M14 13l2 2-2 2"/></svg> Browser</h3>
+        <p>The app's WebView pages and the Custom Tabs it opens: DOM, traffic, cookies and storage. Off by
+          default.</p>
       </div>
     </div>
   </div>
@@ -296,36 +388,44 @@ footer .sp { margin-left: auto; }
 <section id="install">
   <div class="wrap">
     <h2>Install</h2>
-    <p class="sec-lead">Two ways in. The plugin is the shortest path if you live in Android Studio; the
-      CLI is the one to use with Claude Code, Cursor, or anything else that speaks MCP.</p>
+    <p class="sec-lead">Pick the way you work; they share one daemon and can run side by side.</p>
 
     <div class="ways">
       <div class="way">
         <h3>Android Studio plugin</h3>
-        <p>Embeds the daemon, injects the sidekick into debug builds, and adds a four-tab inspector —
-          layout, network, WebSocket, MCP.</p>
+        <p>Settings › Plugins › Marketplace › <b>DTA - Development Tools for Android</b>. Android Studio
+          2025.2.2 or newer. It carries its own daemon and adds DTA to debug builds through a Gradle init
+          script; no project file changes.</p>
         <p><a class="btn" href="https://plugins.jetbrains.com/plugin/31236-dta--development-tools-for-android">JetBrains Marketplace</a></p>
       </div>
       <div class="way">
-        <h3>CLI</h3>
-        <p>Java 21 or newer.</p>
-<pre>brew tap yamsergey/packages
-brew install dta-cli
-claude mcp add dta -- dta-cli mcp</pre>
+        <h3>Command line</h3>
+        <p>Java 21 or newer, <code>adb</code> on <code>PATH</code> or <code>ANDROID_HOME</code>.</p>
+<pre>brew install yamsergey/packages/dta-cli
+cd path/to/your/android/project
+dta run          <span class="c"># build with DTA, install, launch</span>
+dta network list
+dta --help</pre>
+      </div>
+      <div class="way">
+        <h3>Your agent</h3>
+        <p>In Android Studio: the Agents tab turns the server on and copies the configuration. Claude Code
+          without the IDE: <code>/plugin marketplace add yamsergey/dta</code>, then
+          <code>/plugin install dta@dta</code>. Any other MCP client: <code>dta mcp</code> as a stdio
+          server.</p>
+        <div class="clients">
+          <span class="tag">Claude Code</span><span class="tag">Cursor</span><span class="tag">Claude Desktop</span>
+          <span class="tag">Android Studio&nbsp;Gemini</span><span class="tag">VS&nbsp;Code</span>
+        </div>
       </div>
     </div>
 
-    <h3 style="font-size:var(--text-md);margin:var(--space-5) 0 var(--space-2);color:var(--color-ink)">Then add the sidekick to your debug build</h3>
+    <h3 style="font-size:var(--text-md);margin:var(--space-5) 0 var(--space-2);color:var(--color-ink)">Or declare the sidekick yourself</h3>
 <pre><span class="c">// build.gradle.kts — debug only, never shipped</span>
-debugImplementation("io.github.yamsergey:dta-sidekick:0.9.40")</pre>
+debugImplementation("io.github.yamsergey:dta-sidekick:1.0.1")</pre>
     <p style="font-size:var(--text-sm);color:var(--color-ink-dim);margin-top:var(--space-2)">
-      It starts itself through AndroidX Startup — there is nothing to call. The plugin can inject it for
-      you instead, if you would rather not touch the build file.</p>
-
-    <div class="clients">
-      <span class="tag">Claude Code</span><span class="tag">Cursor</span><span class="tag">Claude Desktop</span>
-      <span class="tag">Android Studio&nbsp;Gemini</span><span class="tag">VS&nbsp;Code</span>
-    </div>
+      It starts itself through AndroidX Startup — there is nothing to call. The plugin and
+      <code>dta run</code> add it for you if you would rather not touch the build file.</p>
   </div>
 </section>
 
