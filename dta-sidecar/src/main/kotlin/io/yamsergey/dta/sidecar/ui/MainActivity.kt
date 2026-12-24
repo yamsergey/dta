@@ -25,6 +25,7 @@ import io.yamsergey.dta.sidecar.ui.network.NetworkScreen
  */
 class MainActivity : Activity() {
     private var section = Section.NETWORK
+    private var night = 0
     private lateinit var content: FrameLayout
     private lateinit var session: SidecarSession
     private lateinit var ui: Ui
@@ -37,6 +38,7 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         session = SidecarSession.get(this)
+        night = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
         ui = Ui(this)
         section = Section.of(savedInstanceState?.getString(STATE_SECTION)) ?: Section.of(intent?.getStringExtra(EXTRA_SCREEN)) ?: Section.NETWORK
         setContentView(build())
@@ -79,6 +81,8 @@ class MainActivity : Activity() {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        // Day and night: the window, the bars and every view took their colours when they were made; start over with the other resources.
+        if (newConfig.uiMode and Configuration.UI_MODE_NIGHT_MASK != night) { recreate(); return }
         ui = Ui(this)
         network?.onHidden()
         network = null
