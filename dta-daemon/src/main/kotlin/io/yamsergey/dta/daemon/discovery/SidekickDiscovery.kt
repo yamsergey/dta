@@ -98,7 +98,11 @@ class SidekickDiscovery(
  * The names carry the uid, so no process is read: reading `/proc/<pid>/cmdline` of a frozen process can hang. A
  * device without the freezer's files prints nothing after the mark, so [frozenUids] is empty.
  */
-class DeviceScan(val unix: String, val frozenUids: Set<Int>) {
+class DeviceScan(val unix: String, val frozen: Map<Int, Set<Int>>) {
+    /** The uids with at least one frozen process. */
+    val frozenUids: Set<Int> get() = frozen.keys
+
+
     companion object {
         const val FROZEN_MARK = "--dta-frozen--"
 
@@ -109,14 +113,18 @@ class DeviceScan(val unix: String, val frozenUids: Set<Int>) {
             true
         """.trimIndent()
 
-        private val cgroupLine = Regex("""/uid_(\d+)/pid_\d+/cgroup\.freeze""")
+        private val cgroupLine = Regex("""/uid_(\d+)/pid_(\d+)/cgroup\.freeze""")
 
         fun of(output: String): DeviceScan {
             val mark = output.indexOf(FROZEN_MARK)
-            if (mark < 0) return DeviceScan(output, emptySet())
-            val frozen = output.substring(mark + FROZEN_MARK.length).lineSequence()
-                .mapNotNull { cgroupLine.find(it)?.groupValues?.get(1)?.toIntOrNull() }
-                .toSet()
+            if (mark < 0) return DeviceScan(output, emptyMap())
+            val frozen = HashMap<Int, MutableSet<Int>>()
+            for (line in output.substring(mark + FROZEN_MARK.length).lineSequence()) {
+                val m = cgroupLine.find(line) ?: continue
+                val uid = m.groupValues[1].toIntOrNull() ?: continue
+                val pid = m.groupValues[2].toIntOrNull() ?: continue
+                frozen.getOrPut(uid) { HashSet() } += pid
+            }
             return DeviceScan(output.substring(0, mark), frozen)
         }
     }
@@ -144,11 +152,32 @@ class PackageUids(
             val r = runCatching { runAdb(listOf("-s", serial, "shell", "cmd", "package", "list", "packages", "-U")) }.getOrNull()
             if (r != null && r.exitCode == 0) parse(r.stdout).takeIf { it.isNotEmpty() }?.let { map = it; maps[serial] = it }
         }
-        return packages.filter { map[it] in scan.frozenUids }.toSet()
+        val candidates = packages.filter { map[it] in scan.frozenUids }.distinct()
+        if (candidates.isEmpty()) return emptySet()
+        // Feature 081 (A6): a frozen secondary process (a service, a push receiver) does not pause the app; only its main process does.
+        val mains = mainPids(serial, candidates)
+        return candidates.filter { pkg ->
+            val frozenPids = scan.frozen[map[pkg]].orEmpty()
+            val main = mains?.get(pkg).orEmpty()
+            // The main process unknown (the question failed or timed out: a frozen process can hang it): the uid's freeze counts, as before.
+            main.isEmpty() || main.any { it in frozenPids }
+        }.toSet()
+    }
+
+    /** `pidof` of each package (its main process is the one named exactly like it); null when the question failed. Asked only when a frozen uid owns a socket. */
+    private fun mainPids(serial: String, packages: List<String>): Map<String, Set<Int>>? {
+        val safe = packages.filter { SAFE_NAME.matches(it) }
+        if (safe.isEmpty()) return null
+        val script = "for p in ${safe.joinToString(" ")}; do echo \"${'$'}p ${'$'}(timeout 3 pidof ${'$'}p)\"; done"
+        val r = runCatching { runAdb(listOf("-s", serial, "shell", script)) }.getOrNull() ?: return null
+        if (r.exitCode != 0) return null
+        return r.stdout.lineSequence().map { it.trim().split(Regex("\\s+")) }.filter { it.isNotEmpty() && it[0].isNotEmpty() }
+            .associate { parts -> parts[0] to parts.drop(1).mapNotNull { it.toIntOrNull() }.toSet() }
     }
 
     companion object {
         const val REFRESH_PAUSE_MS = 5_000L
+        private val SAFE_NAME = Regex("[A-Za-z0-9_.]+")
         private val line = Regex("""^package:(\S+)\s+uid:(\d+)""")
 
         fun parse(output: String): Map<String, Int> =
