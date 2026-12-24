@@ -20,7 +20,7 @@ class RuleScriptsTest {
         Rule(path, RuleAction.Error(503), RuleDuration.UNTIL_OFF),
         Rule(path, RuleAction.Error(404, "text/plain", "gone"), RuleDuration.NEXT_REQUEST),
         Rule(path, RuleAction.Fail(FailMode.DROPPED), RuleDuration.UNTIL_OFF),
-        Rule(path, RuleAction.Fail(FailMode.TIMEOUT, 10_000), RuleDuration.NEXT_REQUEST),
+        Rule(path, RuleAction.Fail(FailMode.TIMEOUT), RuleDuration.NEXT_REQUEST),
         Rule(RuleTarget(TargetKind.HOST, "https://api.test/x"), RuleAction.Offline, RuleDuration.UNTIL_OFF),
         Rule(RuleTarget(TargetKind.EXACT_URL, "wss://live.test/feed?token=abc"), RuleAction.DelayMessages(2000), RuleDuration.UNTIL_OFF),
         Rule(RuleTarget(TargetKind.PATH_ANY_QUERY, "wss://live.test/feed"), RuleAction.PauseStream(10_000), RuleDuration.UNTIL_OFF),
@@ -51,7 +51,7 @@ class RuleScriptsTest {
         assertTrue(body(1).contains("function onResponse(res, req){ if(!match(req)) return; throttle(51200); description(\"slow network 50 KB/s (rule)\"); }"), body(1))
         assertTrue(body(2).contains("respond({status:503") && body(2).contains("description(\"error 503 (rule)\")"), body(2))
         assertTrue(body(4).contains("description(\"connection dropped (rule)\"); return drop();"), body(4))
-        assertTrue(body(5).contains("sleep(10000); description(\"timeout after 10 s (rule)\"); return drop();"), body(5))
+        assertTrue(body(5).contains("sleep(60000); description(\"timeout after 60 s (rule)\"); return drop();"), body(5))
         val offline = body(6)
         assertTrue(!offline.contains("match(req)"), "offline has no target check")
         assertTrue(offline.contains("onRequest") && offline.contains("drop()") && offline.contains("onWsReceive") && offline.contains("onWsSend") && offline.contains("conn.close()"), offline)
@@ -93,7 +93,7 @@ class RuleScriptsTest {
         assertEquals("host api.test → offline · next request", RuleScripts.line(presets[6].copy(duration = RuleDuration.NEXT_REQUEST)))
         assertEquals("error 503", RuleScripts.actionText(presets[2].action))
         assertEquals("slow network 50 KB/s", RuleScripts.actionText(presets[1].action))
-        assertEquals("timeout after 10 s", RuleScripts.actionText(presets[5].action))
+        assertEquals("timeout after 60 s", RuleScripts.actionText(presets[5].action))
         assertEquals("messages delayed 2 s", RuleScripts.actionText(presets[7].action))
         assertEquals("stream paused 10 s", RuleScripts.actionText(presets[8].action))
         assertEquals("connection dropped", RuleScripts.actionText(presets[9].action))
@@ -122,5 +122,15 @@ class RuleScriptsTest {
         assertEquals(presets[0], RuleScripts.parse(source))
         val obj: JsonObject = Json.parseToJsonElement(RuleScripts.generate(presets[0]).lineSequence().first().removePrefix("// dta-rule ")).jsonObject
         assertEquals(1, obj["v"]!!.toString().toInt())
+    }
+
+    /** A timeout holds the call past any usual client timeout (a 10 s hold would race with a 10 s client timeout), then drops it. */
+    @Test
+    fun `a timeout rule holds the call for a minute at least, whatever its stored time`() {
+        val short = Rule(path, RuleAction.Fail(FailMode.TIMEOUT, 10_000))
+        assertTrue(RuleScripts.generate(short).contains("sleep(60000); "), RuleScripts.generate(short))
+        assertEquals(short, RuleScripts.parse(RuleScripts.generate(short)))
+        val long = Rule(path, RuleAction.Fail(FailMode.TIMEOUT, 90_000))
+        assertTrue(RuleScripts.generate(long).contains("sleep(90000); "))
     }
 }
