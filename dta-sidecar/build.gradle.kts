@@ -84,4 +84,5 @@ tasks.withType<Test>().configureEach {
     systemProperty("dta.sidecar.manifest", layout.buildDirectory.file("intermediates/merged_manifest/debug/processDebugManifest/AndroidManifest.xml").get().asFile.path)
     systemProperty("dta.sidecar.graph", runtimeGraph.flatMap { it.out }.get().asFile.path)
     systemProperty("dta.sidecar.res", file("src/main/res").path)
+    systemProperty("dta.sidecar.classes", layout.buildDirectory.dir("tmp/kotlin-classes/debug").get().asFile.path)
 }

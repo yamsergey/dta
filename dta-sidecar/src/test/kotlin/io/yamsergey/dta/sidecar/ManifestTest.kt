@@ -27,8 +27,8 @@ class ManifestTest {
     private fun ours(tag: String) = all(tag).filter { it.attr("name").orEmpty().startsWith("io.yamsergey.dta.sidecar.") }
 
     @Test
-    fun `no service and no permission`() {
-        assertTrue(all("service").isEmpty(), "a service would hold the app: ${all("service").map { it.attr("name") }}")
+    fun `no permission, and one service only: the empty keep-alive (GuestRulesTest says what it is)`() {
+        assertEquals(listOf("io.yamsergey.dta.sidecar.bridge.SidecarKeepAlive"), all("service").mapNotNull { it.attr("name") }.filter { it.startsWith("io.yamsergey.dta.sidecar.") })
         assertTrue(all("uses-permission").isEmpty() && all("uses-permission-sdk-23").isEmpty(), "permissions asked: ${all("uses-permission").map { it.attr("name") }}")
     }
 
@@ -86,8 +86,8 @@ class ManifestTest {
 
     @Test
     fun `every component is gated by the enable flag`() {
-        val components = listOf("activity", "activity-alias", "provider", "receiver").flatMap(::ours)
-        assertTrue(components.size >= 5)
+        val components = listOf("activity", "activity-alias", "provider", "receiver", "service").flatMap(::ours)
+        assertTrue(components.size >= 6)
         components.forEach { assertEquals("@bool/dta_sidecar_enabled", it.attr("enabled"), "${it.attr("name")} is gated") }
     }
 
