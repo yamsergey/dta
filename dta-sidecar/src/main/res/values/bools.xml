@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Off everywhere the sidecar is not meant to appear: it turns on from Android 9 (values-v28), in a debug build that took it. -->
+    <bool name="dta_sidecar_enabled">false</bool>
+</resources>

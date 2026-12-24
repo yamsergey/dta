@@ -1,2 +1,53 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" />
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- DTA on the phone (feature 081): a guest like the sidekick. No service, no permission. Every component is off
+         unless dta_sidecar_enabled is true (Android 9 and later; see res/values-v28). -->
+    <application>
+
+        <!-- The interface, in its own process and task: the app is never held or woken by it. -->
+        <activity
+            android:name="io.yamsergey.dta.sidecar.ui.MainActivity"
+            android:enabled="@bool/dta_sidecar_enabled"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:process=":dta"
+            android:taskAffinity="${applicationId}.dta"
+            android:theme="@style/Theme.DtaSidecar"
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|uiMode|density" />
+
+        <!-- The launcher entry ("<App> · DTA" when the app overrides the label) and its shortcuts. -->
+        <activity-alias
+            android:name="io.yamsergey.dta.sidecar.ui.Launcher"
+            android:enabled="@bool/dta_sidecar_enabled"
+            android:exported="true"
+            android:icon="@drawable/dta_sidecar_launcher"
+            android:label="@string/dta_sidecar_launcher_label"
+            android:targetActivity="io.yamsergey.dta.sidecar.ui.MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="io.yamsergey.dta.sidecar.OPEN" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/dta_sidecar_shortcuts" />
+        </activity-alias>
+
+        <!-- The bridge, in the app's own process: notification and capture (later steps). Reached by the sidecar only. -->
+        <provider
+            android:name="io.yamsergey.dta.sidecar.bridge.SidecarBridgeProvider"
+            android:authorities="${applicationId}.dta-sidecar-bridge"
+            android:enabled="@bool/dta_sidecar_enabled"
+            android:exported="false" />
+        <receiver
+            android:name="io.yamsergey.dta.sidecar.bridge.SidecarBridgeReceiver"
+            android:enabled="@bool/dta_sidecar_enabled"
+            android:exported="false" />
+    </application>
+
+</manifest>

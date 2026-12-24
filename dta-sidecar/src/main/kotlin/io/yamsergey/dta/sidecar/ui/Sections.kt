@@ -1,0 +1,29 @@
+package io.yamsergey.dta.sidecar.ui
+
+import io.yamsergey.dta.sidecar.R
+
+/** The four sections of the bottom bar, in order. [screen] is the word shortcuts and intents use. */
+enum class Section(val screen: String, val title: Int, val icon: Int) {
+    NETWORK("network", R.string.dta_sidecar_section_network, R.drawable.dta_sidecar_ic_network),
+    DATA("data", R.string.dta_sidecar_section_data, R.drawable.dta_sidecar_ic_data),
+    VIEWMODELS("viewmodels", R.string.dta_sidecar_section_viewmodels, R.drawable.dta_sidecar_ic_viewmodels),
+    LAYOUT("layout", R.string.dta_sidecar_section_layout, R.drawable.dta_sidecar_ic_layout),
+    ;
+
+    companion object {
+        /** The section a shortcut or intent names: "capture" opens Layout (the capture flow starts there), "rules" opens Network (the rules bar). */
+        fun of(screen: String?): Section? = when (screen) {
+            null -> null
+            "capture" -> LAYOUT
+            "rules" -> NETWORK
+            else -> entries.firstOrNull { it.screen == screen }
+        }
+    }
+}
+
+/** Where the list and the detail sit: side by side from [TWO_PANE_DP] wide, one at a time below. */
+object Frame {
+    const val TWO_PANE_DP = 600
+
+    fun twoPane(widthDp: Int): Boolean = widthDp >= TWO_PANE_DP
+}

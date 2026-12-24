@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The launcher label. An app that wants "<App> · DTA" overrides this string in its debug resources. -->
+    <string name="dta_sidecar_launcher_label">DTA</string>
+    <string name="dta_sidecar_title">DTA</string>
+
+    <string name="dta_sidecar_section_network">Network</string>
+    <string name="dta_sidecar_section_data">Data</string>
+    <string name="dta_sidecar_section_viewmodels">ViewModels</string>
+    <string name="dta_sidecar_section_layout">Layout</string>
+
+    <string name="dta_sidecar_shortcut_network">Network</string>
+    <string name="dta_sidecar_shortcut_data">Data</string>
+    <string name="dta_sidecar_shortcut_capture">Capture screen</string>
+    <string name="dta_sidecar_shortcut_rules">Rules</string>
+
+    <string name="dta_sidecar_section_empty">Nothing here yet.</string>
+</resources>

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="dta_sidecar_background">#1E1F22</color>
+    <color name="dta_sidecar_surface">#2B2D30</color>
+    <color name="dta_sidecar_bar">#2B2D30</color>
+    <color name="dta_sidecar_divider">#393B40</color>
+    <color name="dta_sidecar_text">#DFE1E5</color>
+    <color name="dta_sidecar_text_muted">#9FA2A8</color>
+    <color name="dta_sidecar_accent">#548AF7</color>
+    <color name="dta_sidecar_icon_background">#1E1F22</color>
+</resources>

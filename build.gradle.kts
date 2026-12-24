@@ -27,6 +27,8 @@ subprojects {
 val publishedModules = mapOf(
     "dta-protocol" to ("DTA Protocol" to "Wire protocol shared by the DTA sidekick, daemon and clients"),
     "dta-sidekick" to ("DTA Sidekick" to "Android library for runtime inspection: layout tree, network capture and scripting"),
+    "dta-sidecar" to ("DTA Sidecar" to "DTA on the phone: network, data and layout of a debug app in its own process, a guest like the sidekick"),
+    "dta-present-core" to ("DTA Present Core" to "What DTA says about an entry, a JSON value or a rule, decided once and Android-safe"),
     "dta-sidekick-rhino" to ("DTA Sidekick Rhino" to "Mozilla Rhino relocated for the DTA sidekick's network scripts"),
     "dta-daemon" to ("DTA Daemon" to "Host-side DTA daemon: device connections, layout, network, scripts, protobuf decoding"),
     "dta-client" to ("DTA Client" to "Client of the DTA daemon process: launcher and RPC client"),
