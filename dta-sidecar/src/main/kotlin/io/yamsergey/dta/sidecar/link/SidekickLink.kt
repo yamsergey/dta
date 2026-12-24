@@ -26,6 +26,9 @@ enum class LinkState { CONNECTING, RUNNING, PAUSED, NOT_RUNNING, INCOMPATIBLE }
 /** The state with what to say about it: [reason] when it is not running, [hello] when it is. */
 data class LinkStatus(val state: LinkState, val reason: String? = null, val hello: HelloResult? = null)
 
+/** The app is running (it answers hello) but did not answer a call in time: it may be reading its history after a start. */
+class AppBusyException(message: String) : Exception(message)
+
 /** A call needs a running app and there is none; says where the link stands. */
 class NotRunningException(val status: LinkStatus) : Exception("the app is not running: ${status.state.name.lowercase()}${status.reason?.let { " ($it)" } ?: ""}")
 
@@ -163,24 +166,30 @@ class SidekickLink(
         try {
             return c.call(method, params, timeoutMs)
         } catch (e: RpcTimeoutException) {
-            paused(c, e.message ?: "no answer in time")
-            throw NotRunningException(status)
+            afterTimeout(c, e.message ?: "no answer in time")
         }
     }
 
-    private fun paused(timedOut: RpcClient, reason: String) {
+    /**
+     * No answer in time: the connection is dropped and a new one asked to say hello. No hello: Android froze the app
+     * after the connection was made, the link is paused and the recorded run stands in. A hello: the app is alive and
+     * only slow (reading its history after a start), so the link stays running and the caller may ask again.
+     */
+    private fun afterTimeout(timedOut: RpcClient, reason: String): Nothing {
         val s: LinkSocket?
         synchronized(state) {
-            if (client !== timedOut || closed) return
-            client = null
-            s = socket
-            socket = null
-            generation++
+            if (client === timedOut && !closed) {
+                client = null
+                s = socket
+                socket = null
+                generation++
+            } else s = null
         }
         runCatching { timedOut.close() }
         runCatching { s?.close?.invoke() }
-        publish(LinkStatus(LinkState.PAUSED, reason))
-        afterAttempt()
+        connect()
+        if (status.state == LinkState.RUNNING) throw AppBusyException("$packageName is still running but did not answer in time ($reason); it may be reading its history after a start")
+        throw NotRunningException(status)
     }
 
     /** The recorded run while the app is not running or paused; null while it answers or before it is known. */

@@ -306,7 +306,7 @@ class SidekickLinkTest {
         val failure = assertFailsWith<NotRunningException> { l.call("hang", timeoutMs = 150) }
         assertEquals(LinkState.PAUSED, failure.status.state)
         assertEquals(LinkState.PAUSED, l.status.state)
-        assertTrue(l.status.reason!!.contains("No response"), l.status.reason)
+        assertNotNull(l.status.reason, "says why: the new connection got no hello")
         assertSame(recorded, l.recordedRun(), "what the app recorded stands in")
         assertEquals(LinkState.PAUSED, seen.last())
         // Nothing to call on: the next call says so at once instead of waiting again.

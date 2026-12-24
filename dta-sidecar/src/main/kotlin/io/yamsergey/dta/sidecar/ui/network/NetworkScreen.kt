@@ -131,14 +131,29 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
     fun onShown(status: LinkStatus) {
         // Connecting: the answer comes with the next status; the recorded run would only flash first.
         if (status.state == LinkState.CONNECTING) return
-        session.worker.execute {
-            model.refresh()
-            if (status.state == LinkState.RUNNING) model.startLive() else model.stopLive()
-        }
+        session.worker.execute { refreshAndFollow(status) }
+    }
+
+    /** Reads the list, then follows the app's feed; with no list there is nothing to follow yet. */
+    private fun refreshAndFollow(status: LinkStatus) {
+        model.refresh()
+        if (status.state == LinkState.RUNNING && model.state.error == null) model.startLive() else model.stopLive()
     }
 
     fun onHidden() {
+        retry?.let(main::removeCallbacks)
+        retry = null
         session.worker.execute { model.stopLive() }
+    }
+
+    private var retry: Runnable? = null
+
+    /** The app is running but did not answer (reading its history after a start): ask again in a moment, not once and never. */
+    private fun retryIfBusy(s: NetworkListModel.State) {
+        if (s.error == null || retry != null || session.link.status.state != LinkState.RUNNING) return
+        val task = Runnable { retry = null; session.worker.execute { refreshAndFollow(session.link.status) } }
+        retry = task
+        main.postDelayed(task, RETRY_MS)
     }
 
     /** The link changed: the list is read again, from the app or from its files. */
@@ -197,6 +212,7 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
         }
         empty.visibility = if (empty.text.isEmpty()) View.GONE else View.VISIBLE
         subtitleListener?.invoke(s)
+        retryIfBusy(s)
     }
 
     /** The top bar's count is told whenever the list changes. */
@@ -232,6 +248,8 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
     }
 
     /** The list's rows, recycled by the ListView. */
+    private companion object { const val RETRY_MS = 3_000L }
+
     private inner class Rows : BaseAdapter() {
         override fun getCount() = model.state.items.size
         override fun getItem(position: Int) = model.state.items[position]
