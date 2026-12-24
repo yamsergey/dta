@@ -1,0 +1,68 @@
+package io.yamsergey.dta.sidecar.link
+
+import io.yamsergey.dta.protocol.network.NetworkEntry
+import io.yamsergey.dta.sidekick.network.script.ScriptStore
+import io.yamsergey.dta.sidekick.network.script.StoredScript
+import io.yamsergey.dta.sidekick.network.store.JournalReader
+import java.io.File
+
+/**
+ * What the app recorded, read from its files while it is not running or paused (feature 081): the network
+ * history through the sidekick's read-only [JournalReader] and the script store. It never creates, renames or
+ * writes a file, so it can read next to a writer. Entries are the latest record of each id, newest first, the
+ * order `network_list` answers in.
+ *
+ * @param root the sidekick's network folder (`noBackupFilesDir/dta/network`).
+ */
+class RecordedRun private constructor(
+    /** Names the journal the files belong to; null when there is no state file. */
+    val journalId: String?,
+    private val reader: JournalReader?,
+    private val root: File?,
+) {
+    /** One page: [more] entries are left after it; [next] continues it; [lost] segments vanished while reading (said, not hidden). */
+    class Page(val entries: List<NetworkEntry>, val total: Int, val next: String?, val more: Int, val lost: List<Int> = emptyList())
+
+    /** Entries after [before] (the `next` of the previous page), at most [limit]. */
+    fun list(limit: Int, before: String? = null): Page {
+        val reader = reader ?: return Page(emptyList(), 0, null, 0)
+        val latest = LinkedHashMap<String, NetworkEntry>()
+        val lost = ArrayList<Int>()
+        var cursor: String? = null
+        while (true) {
+            val page = reader.page(cursor, READ_PAGE)
+            page.records.forEach { latest[it.id] = it }
+            lost += page.lost
+            if (page.end) break
+            cursor = page.next
+        }
+        val all = latest.values.toList().asReversed()
+        val start = if (before == null) 0 else {
+            val at = all.indexOfFirst { it.id == before }
+            require(at >= 0) { "unknown cursor '$before'; it may have been evicted or cleared" }
+            at + 1
+        }
+        val page = all.drop(start).take(limit)
+        val left = all.size - start - page.size
+        return Page(page, all.size, if (left > 0) page.last().id else null, left.coerceAtLeast(0), lost.distinct())
+    }
+
+    /** The app's scripts in run order, rules among them; read-only. */
+    fun scripts(): List<StoredScript> = root?.let(::scriptsIn).orEmpty()
+
+    companion object {
+        private const val READ_PAGE = 500
+
+        /** The recorded run under [root]; null when the folder holds no network history. */
+        fun open(root: File): RecordedRun? {
+            val opened = JournalReader.open(root) ?: return null
+            return RecordedRun(opened.journalId, opened.reader, root)
+        }
+
+        /** A run with nothing in it. */
+        fun empty(): RecordedRun = RecordedRun(null, null, null)
+
+        /** The persisted scripts under [root] in run order; the script store's load reads and never writes. */
+        fun scriptsIn(root: File): List<StoredScript> = ScriptStore(root).load()
+    }
+}

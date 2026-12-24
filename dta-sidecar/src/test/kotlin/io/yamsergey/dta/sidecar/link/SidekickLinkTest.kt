@@ -7,6 +7,8 @@ import io.yamsergey.dta.protocol.rpc.ServerSessionConnectionListener
 import io.yamsergey.dta.protocol.rpc.SessionIdentity
 import io.yamsergey.dta.protocol.wire.WebSocketConnection
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import java.io.IOException
 import java.io.PipedInputStream
 import java.io.PipedOutputStream
@@ -136,7 +138,8 @@ class SidekickLinkTest {
         assertEquals(listOf(LinkState.CONNECTING, LinkState.RUNNING), seen)
         assertEquals("com.example.fixture", l.status.hello!!.packageName)
         assertTrue(a.hellos.single().contains("\"dta-sidecar\""), a.hellos.single())
-        assertEquals(JsonPrimitive("x"), l.call("echo", JsonPrimitive("x")).result)
+        val params = buildJsonObject { put("a", 1) }
+        assertEquals(params, l.call("echo", params).result)
         assertNull(l.recordedRun(), "a running app answers itself: no recorded run")
     }
 
@@ -260,8 +263,6 @@ class SidekickLinkTest {
 
     @Test
     fun `a server that refuses the protocol version is incompatible, not paused`() {
-        val sock = Socket()
-        sock.close()
         val a = FakeApp().also { apps += it }
         // An older sidekick answers hello with a version error: stated as what it is.
         val old = ServerSocket(0, 5, InetAddress.getLoopbackAddress()).also { s -> Thread({

@@ -1,0 +1,235 @@
+package io.yamsergey.dta.sidecar.link
+
+import android.content.Context
+import android.net.LocalSocket
+import android.net.LocalSocketAddress
+import io.yamsergey.dta.protocol.rpc.ErrorCodes
+import io.yamsergey.dta.protocol.rpc.Event
+import io.yamsergey.dta.protocol.rpc.HelloResult
+import io.yamsergey.dta.protocol.rpc.RpcClient
+import io.yamsergey.dta.protocol.rpc.RpcErrorException
+import io.yamsergey.dta.protocol.rpc.RpcReply
+import kotlinx.serialization.json.JsonObject
+import java.io.Closeable
+import java.io.File
+import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
+import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledExecutorService
+import java.util.concurrent.TimeUnit
+
+/** Where the link stands (data-model "Link state"). [INCOMPATIBLE]: the app runs a sidekick of another protocol version. */
+enum class LinkState { CONNECTING, RUNNING, PAUSED, NOT_RUNNING, INCOMPATIBLE }
+
+/** The state with what to say about it: [reason] when it is not running, [hello] when it is. */
+data class LinkStatus(val state: LinkState, val reason: String? = null, val hello: HelloResult? = null)
+
+/** A call needs a running app and there is none; says where the link stands. */
+class NotRunningException(val status: LinkStatus) : Exception("the app is not running: ${status.state.name.lowercase()}${status.reason?.let { " ($it)" } ?: ""}")
+
+/** An open connection to the sidekick's socket. */
+class LinkSocket(val input: InputStream, val output: OutputStream, val close: () -> Unit)
+
+/** Opens the sidekick's socket; throws [IOException] when it cannot. */
+fun interface SocketOpener {
+    fun open(): LinkSocket
+}
+
+/** The sidekick's abstract local socket, `dta_sidekick_<package>`: the same one the daemon reaches through adb forward. */
+class LocalSocketOpener(private val packageName: String) : SocketOpener {
+    override fun open(): LinkSocket {
+        val socket = LocalSocket()
+        try {
+            socket.connect(LocalSocketAddress("dta_sidekick_$packageName", LocalSocketAddress.Namespace.ABSTRACT))
+        } catch (e: IOException) {
+            runCatching { socket.close() }
+            throw e
+        }
+        return LinkSocket(socket.inputStream, socket.outputStream) { runCatching { socket.close() } }
+    }
+}
+
+fun interface Cancellable {
+    fun cancel()
+}
+
+/** Runs a task later; a fake clock stands in for it in tests. */
+interface Scheduler {
+    fun schedule(delayMs: Long, task: () -> Unit): Cancellable
+}
+
+/**
+ * The sidecar's one connection to the sidekick (feature 081): the same socket and protocol as the daemon's, as one
+ * more client (`hello` names it `dta-sidecar`). States: `connecting`, then `running` (hello answered), `paused` (the
+ * app's main process is there and says nothing within [helloTimeoutMs]: Android froze it), `notRunning` (no main
+ * process: nothing is opened) or `incompatible` (hello refused: another protocol version). It retries every
+ * [retryMs] only while a screen is shown ([screenShown], [screenHidden]) and never holds or wakes the app: it opens
+ * a socket and nothing else. When the app is not running or paused, [recordedRun] stands in with what the app recorded.
+ *
+ * @param execute runs a connection attempt (they block up to [helloTimeoutMs]) off the caller's thread.
+ */
+class SidekickLink(
+    private val packageName: String,
+    private val processes: ProcessList,
+    private val opener: SocketOpener,
+    private val recorded: () -> RecordedRun?,
+    private val scheduler: Scheduler,
+    private val execute: (() -> Unit) -> Unit,
+    private val clientVersion: String,
+    private val helloTimeoutMs: Long = HELLO_TIMEOUT_MS,
+    private val retryMs: Long = RETRY_MS,
+    private val onStatus: (LinkStatus) -> Unit = {},
+    private val onEvent: (Event) -> Unit = {},
+) : Closeable {
+
+    @Volatile var status: LinkStatus = LinkStatus(LinkState.CONNECTING)
+        private set
+
+    private val attempt = Any()
+    private val state = Any()
+    private var client: RpcClient? = null
+    private var socket: LinkSocket? = null
+    private var shown = false
+    private var retry: Cancellable? = null
+    private var closed = false
+    private var generation = 0
+
+    /** A screen of the sidecar is in front: connect now, and keep trying while the app is not answering. */
+    fun screenShown() {
+        synchronized(state) {
+            if (closed) return
+            shown = true
+        }
+        execute { connect() }
+    }
+
+    /** No screen is in front: the retries stop. An open connection stays until the process ends or [close]. */
+    fun screenHidden() {
+        synchronized(state) {
+            shown = false
+            retry?.cancel()
+            retry = null
+        }
+    }
+
+    /** One attempt, blocking up to the hello timeout; keeps a connection that is open. */
+    fun connect() {
+        synchronized(attempt) { connectOnce() }
+    }
+
+    private fun connectOnce() {
+        if (synchronized(state) { closed }) return
+        if (status.state == LinkState.RUNNING && client?.isOpen == true) return
+        publish(LinkStatus(LinkState.CONNECTING))
+        if (packageName !in processes.running()) {
+            publish(LinkStatus(LinkState.NOT_RUNNING, "$packageName is not running"))
+            afterAttempt()
+            return
+        }
+        var opened: LinkSocket? = null
+        val mine: Int
+        synchronized(state) { mine = ++generation }
+        try {
+            val s = opener.open().also { opened = it }
+            val c = RpcClient.start(
+                s.input, s.output, CLIENT_NAME, clientVersion,
+                helloTimeoutMs = helloTimeoutMs,
+                onEvent = onEvent,
+                onLost = { reason -> lost(mine, reason) },
+            )
+            synchronized(state) { client = c; socket = s }
+            publish(LinkStatus(LinkState.RUNNING, hello = c.hello))
+        } catch (e: RpcErrorException) {
+            opened?.close?.invoke()
+            if (e.code == ErrorCodes.VERSION_INCOMPATIBLE) publish(LinkStatus(LinkState.INCOMPATIBLE, e.message))
+            else publish(LinkStatus(LinkState.PAUSED, e.message ?: "hello refused"))
+        } catch (e: Throwable) {
+            opened?.close?.invoke()
+            publish(LinkStatus(LinkState.PAUSED, e.message ?: e.javaClass.simpleName))
+        }
+        afterAttempt()
+    }
+
+    /** Calls the sidekick; [NotRunningException] when the link is not running. */
+    fun call(method: String, params: JsonObject? = null, timeoutMs: Long = 10_000): RpcReply {
+        val c = synchronized(state) { client }?.takeIf { it.isOpen } ?: throw NotRunningException(status)
+        return c.call(method, params, timeoutMs)
+    }
+
+    /** The recorded run while the app is not running or paused; null while it answers or before it is known. */
+    fun recordedRun(): RecordedRun? = when (status.state) {
+        LinkState.NOT_RUNNING, LinkState.PAUSED -> recorded()
+        else -> null
+    }
+
+    override fun close() {
+        val c: RpcClient?
+        val s: LinkSocket?
+        synchronized(state) {
+            closed = true
+            retry?.cancel(); retry = null
+            c = client; s = socket
+            client = null; socket = null
+        }
+        runCatching { c?.close() }
+        runCatching { s?.close?.invoke() }
+    }
+
+    private fun lost(mine: Int, reason: String) {
+        synchronized(state) {
+            if (mine != generation || closed) return
+            client = null
+        }
+        runCatching { socket?.close?.invoke() }
+        publish(
+            if (packageName in processes.running()) LinkStatus(LinkState.PAUSED, reason)
+            else LinkStatus(LinkState.NOT_RUNNING, "$packageName stopped ($reason)"),
+        )
+        afterAttempt()
+    }
+
+    private fun publish(next: LinkStatus) {
+        status = next
+        onStatus(next)
+    }
+
+    /** The next retry is queued only while a screen is shown and the app is not answering. */
+    private fun afterAttempt() {
+        synchronized(state) {
+            retry?.cancel()
+            retry = null
+            if (!shown || closed || status.state == LinkState.RUNNING) return
+            retry = scheduler.schedule(retryMs) { execute { connect() } }
+        }
+    }
+
+    companion object {
+        const val CLIENT_NAME = "dta-sidecar"
+        const val HELLO_TIMEOUT_MS = 1_500L
+        const val RETRY_MS = 5_000L
+
+        /** The link of the running app's sidecar: its own socket, its own process list, the recorded run under the app's files. */
+        fun create(context: Context, clientVersion: String, onStatus: (LinkStatus) -> Unit = {}, onEvent: (Event) -> Unit = {}): SidekickLink {
+            val worker: ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "dta-sidecar-link").apply { isDaemon = true } }
+            val scheduler = object : Scheduler {
+                override fun schedule(delayMs: Long, task: () -> Unit): Cancellable {
+                    val future = worker.schedule(task, delayMs, TimeUnit.MILLISECONDS)
+                    return Cancellable { future.cancel(false) }
+                }
+            }
+            val root = File(context.noBackupFilesDir, "dta/network")
+            return SidekickLink(
+                packageName = context.packageName,
+                processes = AppProcesses(context),
+                opener = LocalSocketOpener(context.packageName),
+                recorded = { RecordedRun.open(root) },
+                scheduler = scheduler,
+                execute = { worker.execute(it) },
+                clientVersion = clientVersion,
+                onStatus = onStatus,
+                onEvent = onEvent,
+            )
+        }
+    }
+}
