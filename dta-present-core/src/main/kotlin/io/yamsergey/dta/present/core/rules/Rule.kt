@@ -27,7 +27,7 @@ sealed interface RuleAction {
         val contentType: String = "application/json",
         val body: String = "{\"error\":\"Service unavailable\"}",
     ) : RuleAction
-    data class Fail(val mode: FailMode, val ms: Long = 10_000) : RuleAction
+    data class Fail(val mode: FailMode, val ms: Long = RuleScripts.HOLD_MS) : RuleAction
     data object Offline : RuleAction
     data class DelayMessages(val ms: Long) : RuleAction
     data class PauseStream(val ms: Long) : RuleAction

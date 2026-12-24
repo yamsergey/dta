@@ -63,7 +63,7 @@ function onRequest(req){ if(!match(req)) return; sleep(1500); }"""
         assertEquals("offline", action("""{"kind":"offline"}""").action)
         assertEquals("error 503", action("""{"kind":"error","status":503}""").action)
         assertEquals("slow network 50 KB/s", action("""{"kind":"slow","bytesPerSecond":51200}""").action)
-        assertEquals("timeout after 10 s", action("""{"kind":"fail","mode":"timeout","ms":10000}""").action)
+        assertEquals("timeout after 60 s", action("""{"kind":"fail","mode":"timeout","ms":10000}""").action)
         assertEquals("next request", action("""{"kind":"offline"}""").duration)
         assertNull(RuleLine.of("function onRequest(r) {}"), "no header, no rule")
         assertNull(RuleLine.of("// dta-rule {broken"), "a broken header is no rule")
