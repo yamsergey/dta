@@ -100,6 +100,8 @@ class SidekickLinkTest {
 
     private fun app() = FakeApp().also { apps += it }
 
+    private var onMain = { false }
+
     private fun link(opener: SocketOpener, recorded: () -> RecordedRun? = { null }, helloTimeoutMs: Long = 400) =
         SidekickLink(
             packageName = pkg,
@@ -112,6 +114,7 @@ class SidekickLinkTest {
             helloTimeoutMs = helloTimeoutMs,
             retryMs = 5_000,
             onStatus = { seen += it.state },
+            onMainThread = { onMain() },
         ).also { links += it }
 
     @AfterTest
@@ -343,6 +346,19 @@ class SidekickLinkTest {
         a.answers = true
         clock.advance(5_000)
         assertEquals(LinkState.RUNNING, l.status.state)
+        assertEquals("empty", (l.call("echo").result as JsonPrimitive).content)
+    }
+
+    @Test
+    fun `a call on the main thread is refused, never made`() {
+        val a = app()
+        processes += pkg
+        val l = link(a.opener())
+        l.connect()
+        onMain = { true }
+        val e = assertFailsWith<IllegalStateException> { l.call("echo") }
+        assertTrue(e.message!!.contains("main thread"), e.message)
+        onMain = { false }
         assertEquals("empty", (l.call("echo").result as JsonPrimitive).content)
     }
 
