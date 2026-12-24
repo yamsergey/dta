@@ -80,6 +80,8 @@ object SidekickServer {
             beforeLook = screenSignal::settleBeforeLook,
         )
 
+        val screenshot = io.yamsergey.dta.sidekick.layout.Screenshot()
+
         val registry = MethodRegistry().apply {
             register("ping") { buildJsonObject { put("pong", true) } }
             register("identity") {
@@ -91,7 +93,14 @@ object SidekickServer {
             // D-257: a capture takes long on a big screen; it must not hold up the ping and the subscribes behind it.
             registerSlow("layout_tree") { ctx ->
                 val params = LayoutTreeParams.parse(ctx.params)
-                DtaJson.encodeToJsonElement(LayoutCapture.serializer(), layoutMethod.capture(params))
+                var capture = layoutMethod.capture(params)
+                // Feature 081: the picture right after the tree; when it cannot be taken the tree is returned with the reason.
+                if (params.screenshot) {
+                    val shot = screenshot.attach(capture)
+                    capture = shot.capture
+                    shot.png?.let(ctx::attachBinary)
+                }
+                DtaJson.encodeToJsonElement(LayoutCapture.serializer(), capture)
             }
             screenSignal.install(this)
             DiagnosticMethods.install(this)

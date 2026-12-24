@@ -18,6 +18,8 @@ data class LayoutTreeParams(
     val detail: DetailLevel = DetailLevel.SEMANTIC,
     /** composition level only; ignored at other levels. */
     val frameworkFrames: Boolean = false,
+    /** Feature 081: also copy the app's visible window (PixelCopy, API 26+); the PNG follows the answer as a binary attachment. */
+    val screenshot: Boolean = false,
 ) {
     /** The effective filter: an empty filter object means no filter. */
     val filter: LayoutFilter? get() = filters?.takeUnless { it.isEmpty }

@@ -93,6 +93,9 @@ object Degradations {
             "if it persists, report it with the device model and Android version.",
         Codes.SCREEN_DISPLAY_UNKNOWN to
             "The display the app is on could not be determined, so the picture may show another display.",
+        Codes.SCREEN_WINDOWS_MISSING to
+            "The picture the app took of itself holds its main window only; other windows of the app (dialogs, popups) are not in it. " +
+            "Their outlines are in the tree.",
         Codes.UI_NOT_SETTLED to
             "The window went before it settled: its content is what it held when it was added.",
         Codes.UI_SECURE_WINDOW to
