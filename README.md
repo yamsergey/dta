@@ -6,6 +6,10 @@
 
 DTA lets you and your AI agent see inside a running Android app: its screen as a View and Compose tree, its HTTP and WebSocket traffic with bodies, its data, its runtime state and what happened in what order. The same answers reach Android Studio, the terminal and any MCP client. Nothing degraded is hidden: when DTA cannot see something, it says what, why and what to do.
 
+![Searching "osl" in a weather app shows seven cities; DTA's Network, Timeline and Runtime tabs show why](docs/assets/readme/hero.gif)
+
+*"I searched for Oslo and the list shows seven cities": the older answer landed last. Both takes, in Android Studio and with an agent, are [on the site](https://yamsergey.github.io/dta/#see).*
+
 ## What it shows
 
 - **Layout**: the merged View and Compose tree of every window, beside the screen it was captured from; Compose call sites and parameters; detail levels from semantics to the full composition.
@@ -16,6 +20,10 @@ DTA lets you and your AI agent see inside a running Android app: its screen as a
 - **Timeline**: clicks, windows, toasts, requests, navigation and the app's own events on one time axis, with their causes.
 - **Links**: deep links and App Links that reach the app, and how each one resolves.
 - **Browser** (off by default): the app's WebView pages and the Custom Tabs it opens.
+
+![Network tab: four searches, the scripted ?q=o answer, and the Initiator down to PlacesViewModel.search](docs/assets/readme/network.png)
+
+*Network with the code that sent each request.*
 
 ## Quick start
 
