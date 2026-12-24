@@ -196,6 +196,44 @@ class DiscoveryTest {
         assertEquals(2, commands.count { "packages" in it }, "every package known: kept")
     }
 
+    /** Feature 081 (A6): only the app's main process says whether it is paused; a frozen service of the same uid does not. */
+    private fun mainPidDiscovery(frozenPids: List<Int>, pidof: String, commands: MutableList<List<String>> = mutableListOf()) = SidekickDiscovery { args ->
+        commands += args
+        when {
+            "packages" in args -> AdbExec.Result(0, PACKAGE_UIDS, "")
+            args.any { "pidof" in it } -> AdbExec.Result(0, pidof, "")
+            else -> AdbExec.Result(0, PROC_NET_UNIX + "$FROZEN_MARK\n" + frozenPids.joinToString("") { frozenLine(10231, it) + "\n" }, "")
+        }
+    }
+
+    @Test
+    fun `a frozen secondary process of the uid does not pause the app, a frozen main process does`() {
+        val pidof = "io.yamsergey.dta.fixture.channel 4000\ncom.example.other\n"
+        fun paused(frozen: List<Int>) = mainPidDiscovery(frozen, pidof).listInstances("emulator-5554")
+            .first { it.packageName == "io.yamsergey.dta.fixture.channel" }.paused
+        assertEquals(false, paused(listOf(4100)), "a service process is frozen, the main one runs")
+        assertEquals(true, paused(listOf(4000)), "the main process is frozen")
+        assertEquals(true, paused(listOf(4100, 4000)), "both are frozen")
+    }
+
+    @Test
+    fun `the main pid is asked by name, once per scan, only when a frozen uid owns a socket`() {
+        val commands = mutableListOf<List<String>>()
+        mainPidDiscovery(listOf(4100), "io.yamsergey.dta.fixture.channel 4000\n", commands).listInstances("emulator-5554")
+        val asks = commands.filter { c -> c.any { "pidof" in it } }
+        assertEquals(1, asks.size)
+        assertTrue("io.yamsergey.dta.fixture.channel" in asks.single().last() && "com.example.other" !in asks.single().last(), "$asks")
+        val none = mutableListOf<List<String>>()
+        discovery(commands = none).listInstances("emulator-5554")
+        assertTrue(none.none { c -> c.any { "pidof" in it } }, "nothing frozen: no pidof")
+    }
+
+    @Test
+    fun `when the main pid cannot be found the freeze of the uid counts as before`() {
+        val unknown = mainPidDiscovery(listOf(4100), "io.yamsergey.dta.fixture.channel\n").listInstances("emulator-5554")
+        assertEquals(true, unknown.first { it.packageName == "io.yamsergey.dta.fixture.channel" }.paused)
+    }
+
     @Test
     fun `a failed uid list lists the apps as running and does not fail the scan`() {
         val d = SidekickDiscovery { args ->

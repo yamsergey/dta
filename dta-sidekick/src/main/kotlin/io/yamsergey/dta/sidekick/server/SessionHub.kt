@@ -21,6 +21,10 @@ class SessionHub(private val outboxCapacity: Int = 1000) {
     interface Sink {
         /** Events are only delivered after the session's hello. */
         val helloCompleted: Boolean
+
+        /** The session's id (what a method handler sees as its session). */
+        val sessionId: Long get() = 0
+
         fun send(name: String, data: JsonElement?)
     }
 
@@ -56,10 +60,14 @@ class SessionHub(private val outboxCapacity: Int = 1000) {
             }
         }
 
+        internal val sessionId: Long get() = sink.sessionId
+
         override fun close() {
+            if (!open) return
             open = false
             handles.remove(this)
             sender.interrupt()
+            for (listener in closeListeners) runCatching { listener(sink.sessionId) }
         }
     }
 
@@ -68,6 +76,18 @@ class SessionHub(private val outboxCapacity: Int = 1000) {
     val sessionCount: Int get() = handles.size
 
     fun add(sink: Sink): Handle = Handle(sink).also { handles += it }
+
+    private val closeListeners = CopyOnWriteArrayList<(Long) -> Unit>()
+
+    /** [listener] is told the id of each session that detaches. */
+    fun onSessionClosed(listener: (Long) -> Unit) {
+        closeListeners += listener
+    }
+
+    /** Sends to one session only. */
+    fun publishTo(sessionId: Long, name: String, data: JsonElement?) {
+        for (handle in handles) if (handle.sessionId == sessionId) handle.offer(name, data)
+    }
 
     fun publish(name: String, data: JsonElement?) {
         for (handle in handles) handle.offer(name, data)

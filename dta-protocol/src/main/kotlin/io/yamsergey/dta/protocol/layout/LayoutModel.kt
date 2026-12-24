@@ -57,6 +57,9 @@ object DegradationCodes {
     const val SCREEN_NOT_ALIGNED = "screen-not-aligned"
     const val SCREEN_DISPLAY_UNKNOWN = "screen-display-unknown"
 
+    /** Feature 081: windows of the app that are visible but not in the image the app took itself. */
+    const val SCREEN_WINDOWS_MISSING = "screen-windows-missing"
+
     // Feature 015 (journal of short-lived UI).
     const val UI_NOT_SETTLED = "ui-not-settled"
     const val UI_SECURE_WINDOW = "ui-secure-window"

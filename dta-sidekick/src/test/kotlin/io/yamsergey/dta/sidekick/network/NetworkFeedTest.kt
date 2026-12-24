@@ -46,7 +46,7 @@ class NetworkFeedTest {
         val batches = CopyOnWriteArrayList<FeedBatch>()
         val ended = CopyOnWriteArrayList<FeedEnded>()
         @Volatile var gate: CountDownLatch? = null
-        fun send(name: String, data: JsonElement?) {
+        fun send(session: Long, name: String, data: JsonElement?) {
             gate?.await(10, TimeUnit.SECONDS)
             when (name) {
                 FeedBatch.EVENT -> batches += DtaJson.decodeFromJsonElement(FeedBatch.serializer(), data!!)
@@ -70,7 +70,7 @@ class NetworkFeedTest {
         val read = s.journal(null, 3)
         val sink = Sink()
         val f = feed(s, sink)
-        val opened = f.open(FeedOpenParams(read.journalId, read.next))
+        val opened = f.open(1, FeedOpenParams(read.journalId, read.next))
         val id = assertNotNull(opened.subscription, opened.refused)
         repeat(1200) { s.upsert(http(s)) }
         s.flush()
@@ -88,12 +88,12 @@ class NetworkFeedTest {
         val s = store()
         val sink = Sink()
         val f = feed(s, sink)
-        assertEquals(FeedOpenResult.JOURNAL_CHANGED, f.open(FeedOpenParams("other", "0:0")).refused)
+        assertEquals(FeedOpenResult.JOURNAL_CHANGED, f.open(1, FeedOpenParams("other", "0:0")).refused)
         repeat(NetworkFeed.PAGE + 5) { s.upsert(http(s)) }
         s.flush()
-        assertEquals(FeedOpenResult.BEHIND, f.open(FeedOpenParams(s.identity().journalId, "0:0")).refused)
+        assertEquals(FeedOpenResult.BEHIND, f.open(1, FeedOpenParams(s.identity().journalId, "0:0")).refused)
         val memory = NetworkStore(null, pid = 1).also { opened += it }
-        assertEquals(FeedOpenResult.NOT_PERSISTED, feed(memory, sink).open(FeedOpenParams(memory.identity().journalId, "0:0")).refused)
+        assertEquals(FeedOpenResult.NOT_PERSISTED, feed(memory, sink).open(1, FeedOpenParams(memory.identity().journalId, "0:0")).refused)
     }
 
     @Test
@@ -102,7 +102,7 @@ class NetworkFeedTest {
         val sink = Sink().apply { gate = CountDownLatch(1) }
         val f = feed(s, sink, maxQueued = 100)
         val from = s.journal(null, 1).next
-        f.open(FeedOpenParams(s.identity().journalId, from))
+        f.open(1, FeedOpenParams(s.identity().journalId, from))
         val started = System.currentTimeMillis()
         repeat(2_000) { s.upsert(http(s)) }
         s.flush()
@@ -121,16 +121,16 @@ class NetworkFeedTest {
         val s = store()
         val sink = Sink()
         val f = feed(s, sink)
-        val id = f.open(FeedOpenParams(s.identity().journalId, s.journal(null, 1).next)).subscription!!
+        val id = f.open(1, FeedOpenParams(s.identity().journalId, s.journal(null, 1).next)).subscription!!
         s.clear()
         waitFor("the end") { sink.ended.isNotEmpty() }
         assertEquals(FeedEnded.CLOSED, sink.ended.single().reason)
-        val again = f.open(FeedOpenParams(s.identity().journalId, s.journal(null, 1).next)).subscription!!
-        f.close(again)
+        val again = f.open(1, FeedOpenParams(s.identity().journalId, s.journal(null, 1).next)).subscription!!
+        f.close(1, again)
         s.upsert(http(s)); s.flush()
         Thread.sleep(150)
         assertTrue(sink.batches.none { it.subscription == again && it.records.isNotEmpty() }, "nothing after close")
-        assertNull(f.current(), id)
+        assertNull(f.current(1), id)
     }
 
     @Test
@@ -138,7 +138,7 @@ class NetworkFeedTest {
         val s = store()
         val sink = Sink()
         val f = feed(s, sink)
-        f.open(FeedOpenParams(s.identity().journalId, s.journal(null, 1).next))
+        f.open(1, FeedOpenParams(s.identity().journalId, s.journal(null, 1).next))
         val e = http(s)
         s.openBodySink(e.id, io.yamsergey.dta.protocol.network.BodyPart.RESPONSE)!!.apply { val b = "[1,2,3]".toByteArray(); write(b, 0, b.size); close() }
         s.upsert(e.copy(responseBody = io.yamsergey.dta.protocol.network.BodyInfo(io.yamsergey.dta.protocol.network.BodyPart.RESPONSE, 7,
@@ -155,7 +155,7 @@ class NetworkFeedTest {
         val f = feed(s, sink)
         s.flush()
         val at = s.journal("0:0", 1_000).next
-        assertNotNull(f.open(FeedOpenParams(s.identity().journalId, at)).subscription)
+        assertNotNull(f.open(1, FeedOpenParams(s.identity().journalId, at)).subscription)
         waitFor("the first batch") { sink.batches.size == 1 }
         assertNull(sink.batches[0].waitedMs, "what was written before it opened did not wait for it")
         // The sender is held (a slow channel) while more is written.
@@ -185,8 +185,8 @@ class NetworkFeedTest {
         val read = s.journal(null, 100)
         val sink = Sink()
         val f = feed(s, sink)
-        val first = assertNotNull(f.open(FeedOpenParams(read.journalId, read.next)).subscription)
-        val second = assertNotNull(f.open(FeedOpenParams(read.journalId, read.next)).subscription)
+        val first = assertNotNull(f.open(1, FeedOpenParams(read.journalId, read.next)).subscription)
+        val second = assertNotNull(f.open(1, FeedOpenParams(read.journalId, read.next)).subscription)
         waitFor("the first one is told") { sink.ended.any { it.subscription == first } }
         assertEquals(FeedEnded.REPLACED, sink.ended.single { it.subscription == first }.reason)
         assertTrue(sink.ended.none { it.subscription == second }, "the second goes on")

@@ -24,50 +24,65 @@ import kotlin.concurrent.thread
  */
 class NetworkFeed(
     private val store: NetworkStore,
-    private val send: (String, JsonElement?) -> Unit,
+    /** Sends an event to one session (its id first). */
+    private val send: (Long, String, JsonElement?) -> Unit,
     private val maxQueued: Int = 20_000,
 ) {
     private val ids = AtomicInteger()
 
-    @Volatile
-    private var current: Sub? = null
+    /** One subscription per session (feature 081, A3): a second session never ends the first one's. */
+    private val subs = java.util.concurrent.ConcurrentHashMap<Long, Sub>()
 
-    /** The subscription in force, if any. */
-    fun current(): String? = current?.id
+    /** The subscription [session] holds, if any. */
+    fun current(session: Long): String? = subs[session]?.id
+
+    /** How many subscriptions are in force. */
+    fun count(): Int = subs.size
 
     @Synchronized
-    fun open(params: FeedOpenParams): FeedOpenResult {
+    fun open(session: Long, params: FeedOpenParams): FeedOpenResult {
         val identity = store.identity()
         if (!identity.persisted) return FeedOpenResult(refused = FeedOpenResult.NOT_PERSISTED)
         if (store.isReading) return FeedOpenResult(refused = FeedOpenResult.READING)
         if (identity.journalId != params.journalId) return FeedOpenResult(refused = FeedOpenResult.JOURNAL_CHANGED)
         // D-137: the first is told (its thread sends `ended: replaced` once its queue is empty), not dropped in silence: its daemon
         // otherwise believes itself live, reads no pages and never sees what comes next.
-        current?.end(FeedEnded.REPLACED)
-        current = null
-        val sub = Sub("f${ids.incrementAndGet()}", identity.journalId, params.after)
+        subs.remove(session)?.let { it.end(FeedEnded.REPLACED); it.release() }
+        val sub = Sub(session, "f${ids.incrementAndGet()}", identity.journalId, params.after)
         val start = store.startLive(params.after, PAGE, onEnd = { sub.end(FeedEnded.CLOSED) }) { entry, at, takenMs -> sub.offer(entry, at, takenMs) }
             ?: return FeedOpenResult(refused = if (store.isReading) FeedOpenResult.READING else FeedOpenResult.BEHIND)
         sub.begin(start)
-        current = sub
+        subs[session] = sub
         return FeedOpenResult(subscription = sub.id)
     }
 
-    /** The daemon stops [subscription]; nothing more is sent for it. */
+    /** [session] stops [subscription]; nothing more is sent for it. */
     @Synchronized
-    fun close(subscription: String) {
-        val sub = current?.takeIf { it.id == subscription } ?: return
+    fun close(session: Long, subscription: String) {
+        val sub = subs[session]?.takeIf { it.id == subscription } ?: return
         sub.stop()
-        store.stopLive()
-        current = null
+        sub.release()
+        subs.remove(session)
+    }
+
+    /** [session] is gone: its subscription ends, the others go on. */
+    @Synchronized
+    fun sessionClosed(session: Long) {
+        val sub = subs.remove(session) ?: return
+        sub.stop()
+        sub.release()
     }
 
     @Synchronized
     fun close() {
-        current?.let { close(it.id) }
+        for (sub in subs.values) { sub.stop(); sub.release() }
+        subs.clear()
     }
 
-    private inner class Sub(val id: String, val journalId: String, private var sentTo: String) {
+    private inner class Sub(val session: Long, val id: String, val journalId: String, private var sentTo: String) {
+        @Volatile
+        private var live: NetworkStore.LiveHandle? = null
+
         private val queue = ArrayBlockingQueue<Triple<NetworkEntry, String, Long>>(maxQueued)
 
         @Volatile
@@ -82,8 +97,13 @@ class NetworkFeed(
             if (!running || ended != null) return
             if (!queue.offer(Triple(entry, at, takenMs))) {
                 ended = FeedEnded.OVERFLOW
-                store.stopLive()
+                release()
             }
+        }
+
+        /** Unregisters from the store's writer. */
+        fun release() {
+            live?.let { store.stopLive(it) }
         }
 
         fun end(reason: String) {
@@ -96,6 +116,7 @@ class NetworkFeed(
 
         fun begin(start: NetworkStore.LiveStart) {
             first = start
+            live = start.handle
             thread(isDaemon = true, name = "dta-network-feed") { run() }
         }
 
@@ -118,7 +139,7 @@ class NetworkFeed(
                 }
                 val reason = ended
                 if (running && reason != null) {
-                    send(FeedEnded.EVENT, DtaJson.encodeToJsonElement(FeedEnded.serializer(), FeedEnded(id, reason, sentTo)))
+                    send(session, FeedEnded.EVENT, DtaJson.encodeToJsonElement(FeedEnded.serializer(), FeedEnded(id, reason, sentTo)))
                 }
             } catch (_: InterruptedException) {
                 // Stopped.
@@ -126,13 +147,14 @@ class NetworkFeed(
                 // The session is gone: the daemon opens again when it is back.
             } finally {
                 running = false
-                synchronized(this@NetworkFeed) { if (current === this) current = null }
+                release()
+                subs.remove(session, this)
             }
         }
 
         private fun batch(records: List<NetworkEntry>, to: String, waitedMs: Long? = null) {
             if (!running) return
-            send(FeedBatch.EVENT, DtaJson.encodeToJsonElement(FeedBatch.serializer(), FeedBatch(id, journalId, sentTo, to, records, smallBodies(store, records), waitedMs?.coerceAtLeast(0))))
+            send(session, FeedBatch.EVENT, DtaJson.encodeToJsonElement(FeedBatch.serializer(), FeedBatch(id, journalId, sentTo, to, records, smallBodies(store, records), waitedMs?.coerceAtLeast(0))))
             sentTo = to
         }
     }

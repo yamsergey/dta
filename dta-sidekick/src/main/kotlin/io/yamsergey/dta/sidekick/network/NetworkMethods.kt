@@ -41,10 +41,15 @@ class NetworkMethods(
     /** Codes the network script contributes (feature 005: unavailable, not persisted). */
     private val scriptDegradations: () -> List<String> = { emptyList() },
     /** Feature 068: where feed events go (the sessions); none: no feed. */
-    publish: ((String, kotlinx.serialization.json.JsonElement?) -> Unit)? = null,
+    publish: ((Long, String, kotlinx.serialization.json.JsonElement?) -> Unit)? = null,
     private val captureStatus: () -> CapabilityStatus,
 ) {
     private val feed = publish?.let { NetworkFeed(store, it) }
+
+    /** A session is gone: its feed subscription ends (feature 081, A3). */
+    fun sessionClosed(session: Long) {
+        feed?.sessionClosed(session)
+    }
 
     fun install(registry: MethodRegistry) {
         registry.register("network_list") { ctx -> DtaJson.encodeToJsonElement(NetworkPage.serializer(), list(ctx.params)) }
@@ -66,11 +71,11 @@ class NetworkMethods(
         registry.register("network_feed_open") { ctx ->
             val params = runCatching { DtaJson.decodeFromJsonElement(io.yamsergey.dta.protocol.network.FeedOpenParams.serializer(), ctx.params ?: JsonObject(emptyMap())) }
                 .getOrElse { throw InvalidParamsException("network_feed_open needs journalId and after") }
-            val result = feed?.open(params) ?: io.yamsergey.dta.protocol.network.FeedOpenResult(refused = io.yamsergey.dta.protocol.network.FeedOpenResult.NOT_PERSISTED)
+            val result = feed?.open(ctx.sessionId, params) ?: io.yamsergey.dta.protocol.network.FeedOpenResult(refused = io.yamsergey.dta.protocol.network.FeedOpenResult.NOT_PERSISTED)
             DtaJson.encodeToJsonElement(io.yamsergey.dta.protocol.network.FeedOpenResult.serializer(), result)
         }
         registry.register("network_feed_close") { ctx ->
-            (ctx.params?.get("subscription") as? JsonPrimitive)?.content?.let { feed?.close(it) }
+            (ctx.params?.get("subscription") as? JsonPrimitive)?.content?.let { feed?.close(ctx.sessionId, it) }
             kotlinx.serialization.json.JsonObject(emptyMap())
         }
         registry.register("network_history_settings") { ctx ->

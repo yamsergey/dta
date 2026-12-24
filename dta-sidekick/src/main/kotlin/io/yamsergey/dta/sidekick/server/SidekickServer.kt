@@ -80,6 +80,8 @@ object SidekickServer {
             beforeLook = screenSignal::settleBeforeLook,
         )
 
+        val screenshot = io.yamsergey.dta.sidekick.layout.Screenshot()
+
         val registry = MethodRegistry().apply {
             register("ping") { buildJsonObject { put("pong", true) } }
             register("identity") {
@@ -91,7 +93,14 @@ object SidekickServer {
             // D-257: a capture takes long on a big screen; it must not hold up the ping and the subscribes behind it.
             registerSlow("layout_tree") { ctx ->
                 val params = LayoutTreeParams.parse(ctx.params)
-                DtaJson.encodeToJsonElement(LayoutCapture.serializer(), layoutMethod.capture(params))
+                var capture = layoutMethod.capture(params)
+                // Feature 081: the picture right after the tree; when it cannot be taken the tree is returned with the reason.
+                if (params.screenshot) {
+                    val shot = screenshot.attach(capture)
+                    capture = shot.capture
+                    shot.png?.let(ctx::attachBinary)
+                }
+                DtaJson.encodeToJsonElement(LayoutCapture.serializer(), capture)
             }
             screenSignal.install(this)
             DiagnosticMethods.install(this)
@@ -110,7 +119,9 @@ object SidekickServer {
             // Diagnostic: proves JVMTI entry/exit hooks on app and boot classes (feature 004).
             register("hook_selftest") { HookSelfTest.run() }
             NetworkRuntime.store?.let { store ->
-                NetworkMethods(store, { NetworkRuntime.scripts.degradations() }, { name, data -> sessions.publish(name, data) }) { NetworkRuntime.capability() }.install(this)
+                NetworkMethods(store, { NetworkRuntime.scripts.degradations() }, { session, name, data -> sessions.publishTo(session, name, data) }) { NetworkRuntime.capability() }
+                    .also { methods -> sessions.onSessionClosed { methods.sessionClosed(it) } }
+                    .install(this)
             }
             NetworkScriptMethods(NetworkRuntime.scripts, NetworkRuntime.scriptStore, notReached = { NetworkRuntime.scriptGaps() }, publish = { name, data -> sessions.publish(name, data) }) {
                 if (io.yamsergey.dta.sidekick.hooks.HookAttach.attached) null else io.yamsergey.dta.sidekick.hooks.HookAttach.reason
@@ -164,6 +175,7 @@ object SidekickServer {
                 ServerSessionConnectionListener(identity, registry) { session ->
                     hubHandle = sessions.add(object : SessionHub.Sink {
                         override val helloCompleted: Boolean get() = session.helloCompleted
+                        override val sessionId: Long get() = session.sessionId
                         override fun send(name: String, data: kotlinx.serialization.json.JsonElement?) {
                             session.sendEvent(name, data)
                         }
