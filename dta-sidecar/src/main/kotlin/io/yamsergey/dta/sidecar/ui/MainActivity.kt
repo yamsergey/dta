@@ -26,6 +26,7 @@ import io.yamsergey.dta.sidecar.ui.network.NetworkScreen
 class MainActivity : Activity() {
     private var section = Section.NETWORK
     private var night = 0
+    private lateinit var keepAlive: io.yamsergey.dta.sidecar.link.KeepAlive
     private lateinit var content: FrameLayout
     private lateinit var session: SidecarSession
     private lateinit var ui: Ui
@@ -38,11 +39,22 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         session = SidecarSession.get(this)
+        keepAlive = io.yamsergey.dta.sidecar.link.KeepAlive(packageName, io.yamsergey.dta.sidecar.link.AppProcesses(this), io.yamsergey.dta.sidecar.link.KeepAliveBinding(this))
         night = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
         ui = Ui(this)
         section = Section.of(savedInstanceState?.getString(STATE_SECTION)) ?: Section.of(intent?.getStringExtra(EXTRA_SCREEN)) ?: Section.NETWORK
         setContentView(build())
         show(section)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        keepAlive.onStart()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        keepAlive.onStop()
     }
 
     override fun onResume() {
@@ -161,6 +173,7 @@ class MainActivity : Activity() {
     private fun lifecycleStarted() = statusRegistration != null
 
     private fun statusChanged(status: LinkStatus) {
+        keepAlive.refresh()
         renderTop(status, network?.model?.state)
         network?.onStatus(status)
     }

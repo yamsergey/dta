@@ -49,6 +49,11 @@
             android:exported="false"
             android:grantUriPermissions="true"
             android:process=":dta" />
+        <!-- Empty, in the app's main process: bound by a visible sidecar screen so Android does not freeze the app meanwhile. Never started. -->
+        <service
+            android:name="io.yamsergey.dta.sidecar.bridge.SidecarKeepAlive"
+            android:enabled="@bool/dta_sidecar_enabled"
+            android:exported="false" />
         <receiver
             android:name="io.yamsergey.dta.sidecar.bridge.SidecarBridgeReceiver"
             android:enabled="@bool/dta_sidecar_enabled"

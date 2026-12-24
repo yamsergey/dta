@@ -27,7 +27,7 @@ class ManifestTest {
     private fun ours(tag: String) = all(tag).filter { it.attr("name").orEmpty().startsWith("io.yamsergey.dta.sidecar.") }
 
     @Test
-    fun `no permission, and one service only: the empty keep-alive (GuestRulesTest says what it is)`() {
+    fun `no permission, and one service only which is the empty keep-alive`() {
         assertEquals(listOf("io.yamsergey.dta.sidecar.bridge.SidecarKeepAlive"), all("service").mapNotNull { it.attr("name") }.filter { it.startsWith("io.yamsergey.dta.sidecar.") })
         assertTrue(all("uses-permission").isEmpty() && all("uses-permission-sdk-23").isEmpty(), "permissions asked: ${all("uses-permission").map { it.attr("name") }}")
     }

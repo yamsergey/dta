@@ -52,7 +52,7 @@ class GuestRulesTest {
 
     @Test
     fun `bindService is called by the lifecycle helper only`() {
-        val callers = mentioning("bindService").filter { !it.contains("KeepAlive") || it.contains("SidecarKeepAlive") }
+        val callers = mentioning("bindService")
         assertEquals(listOf("io/yamsergey/dta/sidecar/link/KeepAliveBinding"), callers, "bindService outside the helper: $callers")
     }
 
