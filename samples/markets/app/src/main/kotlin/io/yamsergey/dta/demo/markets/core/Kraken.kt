@@ -92,6 +92,14 @@ object Kraken {
     }
   }
 
+  private val candleRow = Regex("""\[(\d{9,}),"([\d.]+)","([\d.]+)","([\d.]+)","([\d.]+)","([\d.]+)","([\d.]+)","?\d+"?\]""")
+
+  /** The complete candles in a body that has come in part (a slow answer draws as it arrives). */
+  fun partialCandles(text: String): List<Candle> = candleRow.findAll(text).map { m ->
+    val g = m.groupValues
+    Candle(g[1].toLong() * 1000, g[2].toDouble(), g[3].toDouble(), g[4].toDouble(), g[5].toDouble(), g[7].toDouble())
+  }.toList()
+
   fun parseSocket(text: String): Socket = try {
     val root = json.parseToJsonElement(text).jsonObject
     val first = root["data"]?.jsonArray?.firstOrNull()?.jsonObject

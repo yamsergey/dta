@@ -41,6 +41,8 @@ data class Fetch<T>(
   val error: FetchError? = null,
   val retryAt: Long? = null,
   val usualMs: Long? = null,
+  /** What has come of a body that is still coming, as far as it parses (the chart draws as it arrives). */
+  val partial: T? = null,
 ) {
   /** The line under the card for the state it is in at [now]. */
   fun line(now: Long): NetLine? = when {
@@ -67,6 +69,7 @@ class Loader<T>(
   private val scope: CoroutineScope,
   private val timeoutMs: () -> Long,
   private val parse: (String) -> T,
+  private val partialParse: ((String) -> T?)? = null,
 ) {
   val state = MutableStateFlow(Fetch<T>())
   private var job: Job? = null
@@ -103,9 +106,10 @@ class Loader<T>(
     var attempt = 0
     while (true) {
       val started = System.currentTimeMillis()
-      state.update { it.copy(running = true, startedAt = started, status = null, loaded = 0, total = null, perSec = 0, error = null, retryAt = null, usualMs = usual.usualMs) }
-      val result = net.get(path) { status, loaded, total, perSec ->
-        state.update { it.copy(status = status, loaded = loaded, total = total, perSec = perSec) }
+      state.update { it.copy(running = true, startedAt = started, status = null, loaded = 0, total = null, perSec = 0, error = null, retryAt = null, usualMs = usual.usualMs, partial = null) }
+      val result = net.get(path) { status, loaded, total, perSec, partial ->
+        val part = partialParse?.let { f -> try { f(partial()) } catch (_: Exception) { null } }
+        state.update { it.copy(status = status, loaded = loaded, total = total, perSec = perSec, partial = part ?: it.partial) }
       }
       val now = System.currentTimeMillis()
       when (result) {
@@ -143,7 +147,7 @@ class Loader<T>(
           usual.add(result.ms)
           state.update {
             it.copy(
-              data = data, dataAt = now, running = false, error = null, retryAt = null,
+              data = data, dataAt = now, running = false, error = null, retryAt = null, partial = null,
               lastStatus = result.status, lastMs = result.ms, lastBytes = result.bytes, lastAt = now,
             )
           }

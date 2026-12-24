@@ -35,7 +35,7 @@ class Net(private val timeoutMs: () -> Long) {
   @Synchronized fun succeeded() = offlinePolicy.success()
 
   /** A GET of [pathQuery] on the exchange; [onProgress] gets status, bytes so far, the total if known, bytes per second. */
-  suspend fun get(pathQuery: String, onProgress: (status: Int, loaded: Long, total: Long?, perSec: Long) -> Unit = { _, _, _, _ -> }): NetResult =
+  suspend fun get(pathQuery: String, onProgress: (status: Int, loaded: Long, total: Long?, perSec: Long, partial: () -> String) -> Unit = { _, _, _, _, _ -> }): NetResult =
     withContext(Dispatchers.IO) {
       val started = System.currentTimeMillis()
       val request = Request.Builder()
@@ -63,7 +63,7 @@ class Net(private val timeoutMs: () -> Long) {
             if (now - reportedAt >= 100) {
               reportedAt = now
               val perSec = if (now > firstByteAt) loaded * 1000 / (now - started) else 0L
-              onProgress(response.code, loaded, total, perSec)
+              onProgress(response.code, loaded, total, perSec) { buffer.snapshot().utf8() }
             }
           }
           val ms = System.currentTimeMillis() - started

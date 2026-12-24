@@ -281,15 +281,22 @@ private fun MarketsScreen(model: MarketsModel, now: Long, offline: Boolean, watc
       }
       item {
         val watched = pairs.filter { it.symbol in watchlist }.mapNotNull { q[it.symbol]?.changePct }
-        if (watched.isNotEmpty()) Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(Color(0xFF1F3B73), Color(0xFF0F1A33)))).padding(14.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-          Column(Modifier.weight(1f)) {
-            Text("Watchlist today", color = Color.White.copy(alpha = .75f), fontSize = 12.sp)
-            val avg = watched.average()
-            Text(PriceFormat.pct(avg) + (if (avg >= 0) " ▲" else " ▼"), color = if (avg >= 0) Color(0xFF7EF0B7) else Color(0xFFFF9AA4), fontSize = 20.sp)
+        if (watched.isNotEmpty()) Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(Color(0xFF1F3B73), Color(0xFF0F1A33)))).padding(14.dp)) {
+          Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            Column(Modifier.weight(1f)) {
+              Text("Watchlist today", color = Color.White.copy(alpha = .75f), fontSize = 12.sp)
+              val avg = watched.average()
+              Text(PriceFormat.pct(avg) + (if (avg >= 0) " ▲" else " ▼"), color = if (avg >= 0) Color(0xFF7EF0B7) else Color(0xFFFF9AA4), fontSize = 20.sp)
+            }
+            Column(Modifier.weight(1f)) {
+              Text("Updates", color = Color.White.copy(alpha = .75f), fontSize = 12.sp)
+              Text(model.live.line(now).text.substringAfter("· ").substringBefore(" msg/s").let { "$it/s" }, color = Color.White, fontSize = 20.sp)
+            }
           }
-          Column(Modifier.weight(1f)) {
-            Text("Updates", color = Color.White.copy(alpha = .75f), fontSize = 12.sp)
-            Text(model.live.line(now).text.substringAfter("· ").substringBefore(" msg/s").let { "$it/s" }, color = Color.White, fontSize = 20.sp)
+          // The live stream's line, under the card it feeds.
+          if (showNet) {
+            val ws = model.live.line(now)
+            Text(ws.text, color = if (ws.tone == NetLine.Tone.WARN) Color(0xFFF0C060) else Color.White.copy(alpha = .65f), fontFamily = Mono, fontSize = 11.5.sp, modifier = Modifier.padding(top = 10.dp))
           }
         }
       }
@@ -303,13 +310,7 @@ private fun MarketsScreen(model: MarketsModel, now: Long, offline: Boolean, watc
         val quote = q[pair.symbol]
         PriceRow(pair, quote, sparks[pair.symbol], now, stale, showAge = delayed && !stale) { model.open(pair.symbol) }
       }
-      item {
-        if (showNet) Card(Modifier.padding(top = 10.dp)) {
-          CardTitle("Network")
-          NetFoot(tickersF.line(now) ?: pairsF.line(now), true, Modifier.padding(top = 0.dp))
-          NetFoot(model.live.line(now), true)
-        }
-      }
+      item { NetFoot(tickersF.line(now) ?: pairsF.line(now), showNet, Modifier.padding(horizontal = 18.dp, vertical = 4.dp)) }
       item { Attribution() }
     }
   }
@@ -419,7 +420,7 @@ private fun PairScreen(model: MarketsModel, symbol: String, now: Long, offline: 
                 modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(if (on) p.card2 else Color.Transparent).clickable { model.loadChart(symbol, r) }.padding(horizontal = 12.dp, vertical = 5.dp))
             }
           }
-          val closes = chartF.data?.map { it.close }
+          val closes = (chartF.partial?.takeIf { chartF.running && it.size >= 2 } ?: chartF.data)?.map { it.close }
           if (closes != null && closes.size >= 2) LineChart(closes, if (closes.last() >= closes.first()) p.up else p.dn, Modifier.fillMaxWidth().height(150.dp).alpha(if (chartF.running || chartF.error != null) 0.45f else 1f))
           else Box(Modifier.fillMaxWidth().height(150.dp).padding(vertical = 12.dp).clip(RoundedCornerShape(14.dp)).background(p.card2.copy(alpha = if (chartF.error == null) 1f else .4f)))
           NetFoot(chartLine, showNet, action = if (chartF.running) ({ Text("Cancel", color = p.acc, fontFamily = Mono, fontSize = 11.5.sp, modifier = Modifier.clickable { model.chart.cancel() }) }) else null)

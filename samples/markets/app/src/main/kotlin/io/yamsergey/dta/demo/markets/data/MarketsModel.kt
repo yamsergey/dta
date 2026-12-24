@@ -31,7 +31,7 @@ class MarketsModel(context: Context) {
 
   val pairs = Loader(net, scope, { prefs.timeoutMs.value }, Kraken::parsePairs)
   val tickers = Loader(net, scope, { prefs.timeoutMs.value }, Kraken::parseTickers)
-  val chart = Loader(net, scope, { prefs.timeoutMs.value }, Kraken::parseCandles)
+  val chart = Loader(net, scope, { prefs.timeoutMs.value }, Kraken::parseCandles, Kraken::partialCandles)
 
   /** Hourly closes of the last day for the small charts of the list. */
   val sparks = MutableStateFlow<Map<String, List<Double>>>(emptyMap())
