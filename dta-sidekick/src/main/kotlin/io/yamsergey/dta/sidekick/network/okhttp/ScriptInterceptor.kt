@@ -98,6 +98,7 @@ internal class ScriptInterceptor(
         }
 
         var delivered = response
+        var changed: Response? = null
         var responseResult: ScriptResult<ResponseChange>? = null
         if (active != null && ScriptHandler.RESPONSE in active.handlers) {
             val result = active.onResponse(scriptResponse(response), scriptRequest(request))
@@ -114,9 +115,12 @@ internal class ScriptInterceptor(
                 }
                 else -> Unit
             }
+            // What the app-side entry records is the response before the throttle: reading a throttled body here would hold the
+            // whole answer inside the chain (the app would see a delay, not a slow download). The throttle changes pacing, not bytes.
+            changed = delivered.takeIf { it !== response }
             result.throttleBytesPerSecond?.takeIf { responseResult?.error == null }?.let { rate -> delivered = throttled(delivered, rate) }
         }
-        finish(active, chain, original, request, requestResult, responseResult, delivered.takeIf { it !== response })
+        finish(active, chain, original, request, requestResult, responseResult, changed)
         return delivered
     }
 
