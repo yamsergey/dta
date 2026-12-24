@@ -22,7 +22,10 @@ class TimelineOffPanel(onTurnOn: () -> Unit) : JPanel(BorderLayout()) {
         name = "turn-on"
         addActionListener { onTurnOn() }
     }
-    private val recording = line("")
+    private var bodyWidth = 280
+    private val lines = mutableListOf<Pair<JBLabel, () -> String>>()
+    private var connected = false
+    private val recording = line("") { html(TimelineOffText.recording(connected), null) }
     private val state = EmptyState(TimelineOffText.TITLE, mascot = true)
 
     init {
@@ -33,13 +36,20 @@ class TimelineOffPanel(onTurnOn: () -> Unit) : JPanel(BorderLayout()) {
             layout = BoxLayout(this, BoxLayout.Y_AXIS)
             add(centred(turnOn))
             add(Box.createVerticalStrut(JBUI.scale(10)))
-            add(centred(line(TimelineOffText.COST)))
+            add(centred(line(TimelineOffText.COST) { html(TimelineOffText.COST, null) }))
             add(centred(recording))
             add(Box.createVerticalStrut(JBUI.scale(6)))
             // The command is monospace and never breaks inside.
-            add(centred(line(TimelineOffText.OFF_AGAIN, mono = TimelineOffText.COMMAND)))
+            add(centred(line(TimelineOffText.OFF_AGAIN + TimelineOffText.COMMAND) { html(TimelineOffText.OFF_AGAIN, TimelineOffText.COMMAND) }))
         }
         add(state, BorderLayout.CENTER)
+        addComponentListener(object : java.awt.event.ComponentAdapter() {
+            // The lines use the room the pane has (to 440 px), a margin each side: at 900 px the cost is one line, at 420 px nothing is cut.
+            override fun componentResized(e: java.awt.event.ComponentEvent?) {
+                val room = ((width - JBUI.scale(32)).coerceIn(JBUI.scale(200), JBUI.scale(440))) * 72 / 96
+                if (room != bodyWidth) { bodyWidth = room; lines.forEach { (l, h) -> l.text = h() } }
+            }
+        })
     }
 
     override fun addNotify() {
@@ -50,19 +60,21 @@ class TimelineOffPanel(onTurnOn: () -> Unit) : JPanel(BorderLayout()) {
 
     /** [connected]: an app is connected, so recording starts now. */
     fun showConnection(connected: Boolean) {
+        this.connected = connected
         recording.text = html(TimelineOffText.recording(connected), null)
     }
 
     private fun centred(c: JComponent) = c.also { it.alignmentX = 0.5f }
 
-    private fun line(text: String, mono: String? = null) = JBLabel(html(text, mono), SwingConstants.CENTER).apply {
+    private fun line(name: String, html: (() -> String)? = null) = JBLabel("", SwingConstants.CENTER).apply {
         foreground = JBColor.GRAY
-        accessibleContext.accessibleName = text + (mono ?: "")
+        accessibleContext.accessibleName = name
+        if (html != null) { text = html(); lines += this to html }
     }
 
     private fun html(text: String, mono: String?): String {
         fun esc(s: String) = s.replace("&", "&amp;").replace("<", "&lt;")
         val code = mono?.let { "<span style='font-family:monospace; white-space:nowrap'>${esc(it)}</span>" }.orEmpty()
-        return "<html><body style='width: 280px; text-align: center'>${esc(text)}$code</body></html>"
+        return "<html><body style='width: ${bodyWidth}px; text-align: center'>${esc(text)}$code</body></html>"
     }
 }
