@@ -95,4 +95,14 @@ class KrakenParseTest {
     assertEquals(1440, Range.Y1.intervalMinutes)
     assertEquals(1_792_567_200_000L - 24 * 3_600_000L, Range.D1.sinceMs(1_792_567_200_000L))
   }
+
+  @Test fun `candles of a body that has come in part`() {
+    val part = """{"error":[],"result":{"XXBTZUSD":[[1700000000,"1.0","3.0","0.5","2.0","1.5","10","4"],[1700003600,"2.0","4.0","1.0","3.5","2.5","11","5"],[1700007200,"3.0","4.0","1.0","3."""
+    val c = Kraken.partialCandles(part)
+    assertEquals(listOf(2.0, 3.5), c.map { it.close })
+    assertEquals(emptyList(), Kraken.partialCandles("""{"error":[],"res"""))
+    // the whole body gives what parseCandles gives
+    val full = """{"error":[],"result":{"XXBTZUSD":[[1700000000,"1.0","3.0","0.5","2.0","1.5","10","4"]],"last":1700000000}}"""
+    assertEquals(Kraken.parseCandles(full), Kraken.partialCandles(full))
+  }
 }
