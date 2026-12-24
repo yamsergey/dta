@@ -1,5 +1,6 @@
 package io.yamsergey.dta.sidecar
 
+import io.yamsergey.dta.sidecar.bridge.SidecarShortcuts
 import org.w3c.dom.Element
 import java.io.File
 import javax.xml.parsers.DocumentBuilderFactory
@@ -60,8 +61,8 @@ class ManifestTest {
     fun `the shortcuts are Network, Data, Capture screen and Rules, each opening its screen`() {
         assertEquals(listOf("network", "data", "capture", "rules"), SidecarShortcuts.all.map { it.id })
         assertEquals(listOf("network", "data", "capture", "rules"), SidecarShortcuts.all.map { it.screen })
-        SidecarShortcuts.all.forEach { assertEquals("io.yamsergey.dta.sidecar.OPEN", SidecarShortcuts.intent("com.example.app", it).action) }
-        assertEquals("com.example.app", SidecarShortcuts.intent("com.example.app", SidecarShortcuts.all[0]).`package`)
+        SidecarShortcuts.all.forEach { assertEquals("io.yamsergey.dta.sidecar.OPEN", SidecarShortcuts.target("com.example.app", it).action) }
+        assertEquals("com.example.app", SidecarShortcuts.target("com.example.app", SidecarShortcuts.all[0]).packageName)
     }
 
     @Test

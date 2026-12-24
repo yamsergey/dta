@@ -17,7 +17,7 @@
             android:windowSoftInputMode="adjustResize"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|uiMode|density" />
 
-        <!-- The launcher entry ("<App> · DTA" when the app overrides the label) and its shortcuts. -->
+        <!-- The launcher entry ("<App> · DTA" when the app overrides the label). Its shortcuts are published by the bridge as dynamic ones. -->
         <activity-alias
             android:name="io.yamsergey.dta.sidecar.ui.Launcher"
             android:enabled="@bool/dta_sidecar_enabled"
@@ -33,9 +33,6 @@
                 <action android:name="io.yamsergey.dta.sidecar.OPEN" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
-            <meta-data
-                android:name="android.app.shortcuts"
-                android:resource="@xml/dta_sidecar_shortcuts" />
         </activity-alias>
 
         <!-- The bridge, in the app's own process: notification and capture (later steps). Reached by the sidecar only. -->

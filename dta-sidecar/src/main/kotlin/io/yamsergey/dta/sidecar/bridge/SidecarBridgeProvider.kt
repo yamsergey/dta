@@ -11,7 +11,11 @@ import android.net.Uri
  * answers nothing and holds nothing.
  */
 class SidecarBridgeProvider : ContentProvider() {
-    override fun onCreate(): Boolean = true
+    override fun onCreate(): Boolean {
+        // Off the main thread: a binder call to the shortcut service has no place in the app's start.
+        context?.applicationContext?.let { c -> Thread({ SidecarShortcuts.publish(c) }, "dta-sidecar-shortcuts").apply { isDaemon = true; start() } }
+        return true
+    }
     override fun query(uri: Uri, projection: Array<out String>?, selection: String?, selectionArgs: Array<out String>?, sortOrder: String?): Cursor? = null
     override fun getType(uri: Uri): String? = null
     override fun insert(uri: Uri, values: ContentValues?): Uri? = null
