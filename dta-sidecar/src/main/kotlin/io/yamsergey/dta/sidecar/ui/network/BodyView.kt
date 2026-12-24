@@ -6,11 +6,13 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.LinearLayout
-import io.yamsergey.dta.present.network.PrettyJson
 import io.yamsergey.dta.protocol.network.BodyInfo
 import io.yamsergey.dta.protocol.network.BodyPart
 import io.yamsergey.dta.sidecar.SidecarSession
 import io.yamsergey.dta.sidecar.ui.Ui
+import io.yamsergey.dta.sidecar.ui.json.GraphText
+import io.yamsergey.dta.sidecar.ui.json.JsonView
+import io.yamsergey.dta.sidecar.ui.json.JsonViewModel
 
 /**
  * One body on the screen: reads its first page off the main thread, shows what it is (text, image, protobuf by field
@@ -55,8 +57,8 @@ class BodyView(
         when (c) {
             is BodyContent.Text -> {
                 c.note?.let { view.addView(ui.label(it, 12f, ui.muted).apply { setPadding(0, 0, 0, ui.dp(6)) }) }
-                val shown = if (c.json) PrettyJson.format(c.text) ?: c.text else c.text
-                view.addView(ui.label(shown, 12.5f, ui.text, mono = true).apply { setTextIsSelectable(true) })
+                if (c.json) view.addView(JsonView(context, JsonViewModel(c.text, session.settings, GraphText.measure())))
+                else view.addView(ui.label(c.text, 12.5f, ui.text, mono = true).apply { setTextIsSelectable(true) })
                 more(c)
             }
             is BodyContent.Image -> {
@@ -67,7 +69,7 @@ class BodyView(
             is BodyContent.Protobuf -> {
                 view.addView(ui.label(c.note, 12f, ui.muted).apply { setPadding(0, 0, 0, ui.dp(6)) })
                 c.problem?.let { view.addView(ui.label("Reading stopped: $it", 12f, ui.warn).apply { setPadding(0, 0, 0, ui.dp(6)) }) }
-                view.addView(ui.label(c.json, 12.5f, ui.text, mono = true).apply { setTextIsSelectable(true) })
+                view.addView(JsonView(context, JsonViewModel(c.json, session.settings, GraphText.measure())))
             }
             is BodyContent.Binary -> {
                 c.note?.let { view.addView(ui.label(it, 12f, ui.muted).apply { setPadding(0, 0, 0, ui.dp(6)) }) }

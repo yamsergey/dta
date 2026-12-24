@@ -55,6 +55,8 @@ class SidecarSession private constructor(val context: Context) {
         override fun openFeed(listener: FeedListener): AutoCloseable? = current.openFeed(listener)
     }
 
+    val settings = io.yamsergey.dta.sidecar.settings.SidecarSettings.of(context)
+
     val appLabel: String = context.applicationInfo.loadLabel(context.packageManager).toString()
 
     fun onStatus(listener: (LinkStatus) -> Unit): AutoCloseable {
