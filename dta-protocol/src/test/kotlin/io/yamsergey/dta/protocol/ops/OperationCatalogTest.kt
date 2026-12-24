@@ -34,7 +34,7 @@ class OperationCatalogTest {
             setOf(
                 "devices.list", "apps.list", "apps.watch", "capability.report", "layout.tree", "layout.watch", "layout.selection", "layout.select",
                 "network.list", "network.search", "network.entry", "network.body", "network.clear", "network.history", "network.history.set", "network.export", "network.watch",
-                "network.script.set", "network.script.clear", "network.script.status", "network.script.logs",
+                "network.script.set", "network.script.list", "network.script.status", "network.script.enable", "network.script.remove", "network.script.clear", "network.script.logs",
                 "network.ws.push",
                 "network.schema.add", "network.schema.list", "network.schema.remove", "network.schema.sync",
                 "network.mapping.add", "network.mapping.list", "network.mapping.remove",
@@ -214,7 +214,7 @@ class OperationCatalogTest {
             "onRequest(req)", "onResponse(res, req)", "onWsSend(msg, conn)", "onWsReceive(msg, conn)",
             "sleep(ms)", "throttle(bytesPerSecond)", "respond({status, headers, body})", "drop()", "description(text)", "log(",
             "text()", "json()", "return",
-            "replaces", "persists across app restarts", "network_script_clear", "network_script_status", "network_script_logs",
+            "replace one", "persist across app restarts", "network_script_list", "network_script_status", "network_script_logs", "list order", "close()",
             "function onRequest(req)", "dta://network/script-api",
         )
         assertEquals(emptyList(), needed.filter { it !in set }, set)
@@ -225,19 +225,26 @@ class OperationCatalogTest {
     }
 
     @Test
-    fun `network_script_status describes ScriptStatus and nothing else`() {
+    fun `network_script_list and status describe ScriptInfo and nothing else`() {
+        val list = agent("network_script_list").description
+        val fields = listOf("id", "name", "origin", "enabled", "installedAtMs", "persisted", "handlers", "invocations", "changes", "errors", "unavailable")
+        assertEquals(emptyList(), fields.filter { it !in list }, list)
+        assertTrue("last error" !in list.lowercase(), "ScriptInfo has an error count, no last error: $list")
         val status = agent("network_script_status").description
-        val fields = listOf("active", "id", "installedAtMs", "persisted", "source", "handlers", "invocations", "changes", "errors", "unavailable")
-        assertEquals(emptyList(), fields.filter { it !in status }, status)
-        assertTrue("last error" !in status.lowercase(), "ScriptStatus has an error count, no last error: $status")
+        assertTrue("source" in status && "notApplied" in status, status)
+        listOf("network_script_status", "network_script_enable", "network_script_remove").forEach { assertTrue(agent(it).param("id")!!.required, "$it needs an id") }
     }
 
     @Test
-    fun `network_script_logs and clear say what they hold and stop`() {
+    fun `network_script_logs, enable, remove and clear say what they hold and stop`() {
         val logs = agent("network_script_logs").description
         assertTrue("log(" in logs && "error" in logs && "entry" in logs && "next" in logs, logs)
+        val remove = agent("network_script_remove").description
+        assertTrue("timers" in remove && "restart" in remove, remove)
+        val enable = agent("network_script_enable").description
+        assertTrue("off" in enable && "listed" in enable, enable)
         val clear = agent("network_script_clear").description
-        assertTrue("timers" in clear && "restart" in clear, clear)
+        assertTrue("origin" in clear && "removed" in clear, clear)
     }
 
     /** D-018 task 9: how to see what a rule changed, and the original. */

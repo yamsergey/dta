@@ -131,7 +131,7 @@ class ArchiveQueryTest {
         app.runId = "r1-1"
         repeat(3) { n ->
             app.record(HttpEntry("r1-1:$n", "r1-1", n.toLong(), "okhttp3", method = "GET", url = "https://api/echo?q=b$n", state = HttpState.COMPLETE, status = 200,
-                intervention = io.yamsergey.dta.protocol.network.InterventionRecord("3f2a9c01d4be", delayMs = 50)))
+                interventions = listOf(io.yamsergey.dta.protocol.network.InterventionRecord("3f2a9c01d4be", delayMs = 50))))
         }
         app.record(HttpEntry("r1-1:9", "r1-1", 9, "okhttp3", method = "GET", url = "https://api/plain", state = HttpState.COMPLETE, status = 200))
         host.list(NetworkQuery())

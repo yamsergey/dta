@@ -178,7 +178,7 @@ private val PASSPHRASE = ParamSpec("passphrase", ParamType.STRING, "SQLCipher pa
 object Catalog {
     /** Feature 040: the query line, shared by network.list and network.search. */
     private val QUERY_LINE_HELP =
-        "Query line: key:value words filter — any entry: body: (text in any body, case ignored; body:/regex/ a pattern, also req:/…/ resp:/…/ — slashes group spaces, case ignored unless (?-i), body:\"/x/\" stays literal), url:, host:, kind:, source:app|webview|custom-tab, has:intervention, script:<id> (entries that script changed), run:, since:5m, until:; " +
+        "Query line: key:value words filter — any entry: body: (text in any body, case ignored; body:/regex/ a pattern, also req:/…/ resp:/…/ — slashes group spaces, case ignored unless (?-i), body:\"/x/\" stays literal), url:, host:, kind:, source:app|webview|custom-tab, has:intervention, script:<id> (entries that script changed), script:rules (entries any rule changed), run:, since:5m, until:; " +
         "HTTP: method:, status: (200, 4xx, failed, pending), header:name or header:name=text, req: / resp: (text in the request or response body), mime:json, duration:>1s, size:>100k; " +
         "WebSocket: dir:sent|received, frame:text|binary, type: and topic: (as the message format reads them), conn:<connection id>, status:open|closed|connecting|failed|1006, header: (handshake), size:; " +
         "redacted:#fingerprint (12 hex, as a mask shows it: [redacted len=N #fingerprint]) the entries where that value is masked — masked places only, in any app run; " +
@@ -237,8 +237,8 @@ object Catalog {
         ParamSpec("method", ParamType.STRING, "HTTP method, case-insensitive."),
         ParamSpec("status", ParamType.STRING, "Exact code (200), class (4xx), failed or pending."),
         ParamSpec("kinds", ParamType.ENUM_LIST, "Entry kinds to include.", enumValues = listOf("http", "ws-connection", "ws-message")),
-        ParamSpec("intervened", ParamType.BOOLEAN, "true: only entries the network script touched; false: only untouched ones."),
-        ParamSpec("scriptId", ParamType.STRING, "Only entries this network script changed (its id, as network.script.status gives it; a prefix is enough). With run:current in q: this run's."),
+        ParamSpec("intervened", ParamType.BOOLEAN, "true: only entries a network script touched; false: only untouched ones."),
+        ParamSpec("scriptId", ParamType.STRING, "Only entries this network script changed (its id, as network.script.list gives it; a prefix is enough), or rules for entries any rule changed. With run:current in q: this run's."),
     )
 
     /** Feature 065: the timeline takes Network's opt-out; its saved filters hide network rows only. */
@@ -414,7 +414,7 @@ object Catalog {
         OperationSpec(
             "network.entry",
             "One entry in full: request and response headers, timing, initiator stack, body summaries; for a WebSocket connection its messages. " +
-                "An entry the network script touched carries intervention (handlers, changed fields, delayMs, throttleBytesPerSecond, mocked, dropped, error, and the script's description) and the app's side of what changed in appRequest / appResponse (appPayload for a message).",
+                "An entry a network script touched carries interventions, one record per script that acted, in list order (scriptId, scriptName, handlers, changed fields, delayMs, throttleBytesPerSecond, mocked, dropped, error, and the script's description) and the app's side of what changed in appRequest / appResponse (appPayload for a message).",
             Scope.APP,
             listOf(
                 ParamSpec("id", ParamType.STRING, "Entry id from network.list.", required = true, positional = true),
@@ -477,11 +477,12 @@ object Catalog {
         ),
         OperationSpec(
             "network.script.set",
-            "Install the app's network script, which replaces any active one (one per app). " +
+            "Add a network script to the app's list, or replace one (give its id: it keeps its place in the list, and only its counters start again). " +
+                "Scripts run in list order and each sees the previous one's result; they are listed with network.script.list. " +
                 "JavaScript, an ES6 subset (Rhino): no async/Promise, URL, console or setTimeout. " +
                 "Define any of onRequest(req), onResponse(res, req), onWsSend(msg, conn), onWsReceive(msg, conn); a script with none is rejected. " +
                 "req: url, method, headers (an object, names spelled as the library sends them), library, id; res: status, headers; both read their body with text(), bytes() or json(). " +
-                "msg: text, binary, bytes(); conn: url, library, id, push(message, {delayMs}). " +
+                "msg: text, binary, bytes(); conn: url, library, id, push(message, {delayMs}), close() (cuts the connection the way a network failure does: the app's client sees an abnormal close). " +
                 "Effects: sleep(ms) delays (it blocks the thread making the call); to change traffic set fields (req.url/method/headers/body, res.status/headers/body, msg.text/bytes) and return the object; " +
                 "return respond({status, headers, body}) answers without the network (onRequest only); return drop() fails the call (the app sees a network failure) or drops the message; " +
                 "throttle(bytesPerSecond) slows a response body (onResponse only). " +
@@ -489,33 +490,62 @@ object Catalog {
                 "Also: description(text) (a short line stored on the entry), log(...), state.get/set/delete/clear (kept between calls), push(conn, message), connections(), every(ms, fn), after(ms, fn), cancel(id). " +
                 "Bodies are raw bytes: protobuf is not decoded for the script. " +
                 "Example: function onRequest(req) { if (req.url.includes(\"/login\")) { description(\"login down\"); return respond({status: 503, body: \"down\"}); } } " +
-                "It persists across app restarts (it applies from the first request, before any client connects) until network.script.clear; an app update or a data clear removes it. " +
-                "Calls already in flight keep the script they started with. A handler error never breaks traffic: the call passes unchanged and the error goes to network.script.logs; " +
+                "Scripts persist across app restarts (they apply from the first request, before any client connects) until removed; an app update or a data clear removes them. " +
+                "Calls already in flight keep the scripts they started with. A handler error never breaks traffic: the call passes unchanged and the error goes to network.script.logs; " +
                 "after installing, check errors in network.script.status and read network.script.logs. Give source or path.",
             Scope.APP,
             listOf(
                 ParamSpec("source", ParamType.STRING, "Script source text."),
                 ParamSpec("path", ParamType.STRING, "Script file on this machine.", positional = true, path = true),
+                ParamSpec("name", ParamType.STRING, "The name shown in the list (default: the file's name, else \"script\")."),
+                ParamSpec("origin", ParamType.ENUM, "Who made it: user (default) or rule (a rule of the sidecar's rule editor; its source starts with a \"// dta-rule\" header).", enumValues = listOf("user", "rule")),
+                ParamSpec("id", ParamType.STRING, "Replace the script with this id (from network.script.list) instead of adding one."),
             ),
             agentNote = "The full API with recipes: resource dta://network/script-api.",
         ),
         OperationSpec(
-            "network.script.clear",
-            "Remove the app's network script: new traffic flows untouched, its timers stop, and it does not come back after a restart. Calls already in flight finish under it.",
+            "network.script.list",
+            "The app's network scripts in the order they run: id, name, origin (user or rule), enabled, installedAtMs, persisted (false: it will not survive a restart), handlers, " +
+                "this process run's counts of invocations, changes (a rule's \"hits\") and errors per script (the errors themselves are in network.script.logs), unavailable (why it cannot apply). " +
+                "Sources are left out: network.script.status gives one script with its source.",
             Scope.APP,
         ),
         OperationSpec(
             "network.script.status",
-            "The active network script: active, id (a hash of the source), installedAtMs, persisted (false: it will not survive a restart), source (edit it and set it again to change one rule), handlers, " +
-                "this process run's counts of invocations, changes and errors (the errors themselves are in network.script.logs), and unavailable (why it cannot apply).",
+            "One network script with its source (edit it and set it again with its id to change it): the fields of network.script.list for it, plus source and notApplied (libraries whose traffic it cannot reach).",
             Scope.APP,
+            listOf(ParamSpec("id", ParamType.STRING, "The script's id, as network.script.list gives it.", required = true, positional = true)),
+        ),
+        OperationSpec(
+            "network.script.enable",
+            "Turn one network script on, or off with off: a script that is off stays listed and saved and does not run (its timers stop); its counters stay.",
+            Scope.APP,
+            listOf(
+                ParamSpec("id", ParamType.STRING, "The script's id, as network.script.list gives it.", required = true, positional = true),
+                ParamSpec("off", ParamType.BOOLEAN, "Turn it off instead of on."),
+            ),
+        ),
+        OperationSpec(
+            "network.script.remove",
+            "Remove one network script: new traffic is no longer touched by it, its timers stop, and it does not come back after a restart. Calls already in flight finish under it.",
+            Scope.APP,
+            listOf(ParamSpec("id", ParamType.STRING, "The script's id, as network.script.list gives it.", required = true, positional = true)),
+        ),
+        OperationSpec(
+            "network.script.clear",
+            "Remove every network script of the app, or with origin only the user's or only the rules'. Returns how many were removed.",
+            Scope.APP,
+            listOf(ParamSpec("origin", ParamType.ENUM, "Only the scripts of this origin.", enumValues = listOf("user", "rule"))),
         ),
         OperationSpec(
             "network.script.logs",
-            "The script's log(...) lines and its handler errors, each error naming the handler and the entry id, oldest first; pass the result's next as since for newer lines (skipped counts lines lost). " +
+            "The scripts' log(...) lines and their handler errors, each error naming the script, the handler and the entry id, oldest first; pass the result's next as since for newer lines (skipped counts lines lost). " +
                 "Read it after installing: a handler that throws, returns null, or describes a call it did not change leaves traffic as it was and says so only here.",
             Scope.APP,
-            listOf(ParamSpec("since", ParamType.LONG, "Only lines after this sequence number (the next value of a previous call).")),
+            listOf(
+                ParamSpec("since", ParamType.LONG, "Only lines after this sequence number (the next value of a previous call)."),
+                ParamSpec("id", ParamType.STRING, "Only this script's lines."),
+            ),
         ),
         OperationSpec(
             "network.ws.push",

@@ -23,6 +23,7 @@ Return values:
 Globals: `sleep(ms)`, `throttle(bytesPerSecond)` (in `onResponse` only), `description(text)`, `state` (`get`, `set`, `delete`, `clear` — kept between calls), `log(...)` (read with `network_script_logs`).
 
 Server messages the server never sent:
+- `conn.close()`: cuts that WebSocket connection the way a network failure does; the app's client sees an abnormal close (e.g. code 1006). In `onWsReceive`/`onWsSend` the cut happens after the current message is recorded; `return drop()` as well if the message must not be delivered. Library support: OkHttp, Java-WebSocket and nv-websocket.
 - `conn.push(message, {delayMs})` / `push(connOrId, message, {delayMs})`: the app receives `message` on that WebSocket as if the server sent it. A string is a text message; bytes (`msg.bytes()`) or an array of numbers a binary one; any other value is sent as JSON text. Returns whether the push started; failures go to the script log.
 - `connections()`: the app's open WebSocket connections (`id`, `url`, `library`, `push`).
 - `every(ms, fn)`, `after(ms, fn)` → a timer id; `cancel(id)`. Timers run until the script is cleared or replaced, and start again with the app. A script may consist of timers only.
@@ -32,8 +33,8 @@ Server messages the server never sent:
 
 ## Pitfalls
 
-- One script per app: `network_script_set` replaces the active script, so put every rule in one source. To change one rule, read `source` from `network_script_status`, edit it and set it again.
-- The script persists across app restarts (it applies from the first request of the new process, before any client connects) until `network_script_clear`. An app update or a data clear removes it.
+- The app has a list of scripts. `network_script_set` adds one (give it a `name`); with `id` it replaces that script in place and only its counters start again. Scripts run in list order and each sees the previous one's result; `network_script_list` shows them with their `origin` (`user`, or `rule` for the sidecar's rules), whether they are on and what each changed in this run (`changes`). To change one, read `source` from `network_script_status` with its id, edit it and set it again with the same id. `network_script_enable` turns one off or on (it stays listed), `network_script_remove` removes one, `network_script_clear` all, or only one `origin`.
+- Scripts persist across app restarts (they apply from the first request of the new process, before any client connects) until removed. An app update or a data clear removes them.
 - `sleep(ms)` blocks the calling thread: the thread that made the request, or delivers the response or message, waits. A synchronous call on the app's main thread freezes the app for that long. Timers (`every`, `after`) run on DTA's own thread.
 - Calls already in flight keep the script they started with: a new or cleared script applies to calls that start afterwards.
 - The runtime is Rhino (an ES6 subset): no `async`/`Promise`, `URL`, `console` or `setTimeout`. Test URLs with string methods or regexes; log with `log(...)`.

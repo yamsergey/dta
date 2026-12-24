@@ -223,7 +223,7 @@ class CliTest {
         val dir = kotlin.io.path.createTempDirectory("dta-cwd").toFile()
         File(dir, "s.js").writeText("// script")
         assertEquals(0, dta("network", "script", "set", "s.js", cwd = dir))
-        assertTrue("Network script abc123 active" in stdout, stdout)
+        assertTrue("Network script abc1 \"s.js\" (user) on" in stdout, stdout)
     }
 
     @Test

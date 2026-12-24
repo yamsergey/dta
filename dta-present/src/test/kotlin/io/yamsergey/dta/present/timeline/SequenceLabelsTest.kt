@@ -43,7 +43,7 @@ class SequenceLabelsTest {
                 method = str(e, "method"), path = rest.substringBefore('?'), query = rest.substringAfter('?', "").takeIf { it.isNotEmpty() }, url = str(e, "url"),
                 status = if (s.back) num(e, "status")?.toInt() else null, durationMs = if (s.back) num(e, "durationMs") else null,
                 atMs = if (s.back) num(e, "timeMs") else null,
-                script = (e["intervention"] as? JsonObject)?.let { "delayed the response (script ${str(it, "scriptId")?.take(4)}…)" },
+                script = ((e["interventions"] as? kotlinx.serialization.json.JsonArray)?.firstOrNull() as? JsonObject)?.let { "delayed the response (script ${str(it, "scriptId")?.take(4)}…)" },
             )
         }
     }

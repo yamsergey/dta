@@ -40,7 +40,7 @@ class NetworkRowsTest {
         val entry = Json.parseToJsonElement("""
             {"entry":{"type":"http","id":"r1-1:2","runId":"r1-1","timeMs":1700000000000,"library":"okhttp3","method":"GET",
              "url":"https://api.example.com/cart","state":"complete","status":503,
-             "intervention":{"scriptId":"abc123","handlers":["request"],"delayMs":10,"description":"checkout outage"}}}
+             "interventions":[{"scriptId":"abc123","handlers":["request"],"delayMs":10,"description":"checkout outage"}]}}
         """).jsonObject
         val out = Formatters(Style.PLAIN).format("network.entry", entry)
         assertTrue("checkout outage" in out && "delayed 10 ms" in out, out)

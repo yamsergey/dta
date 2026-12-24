@@ -20,7 +20,9 @@ import io.yamsergey.dta.protocol.network.NetworkEntryEvent
 import io.yamsergey.dta.protocol.network.NetworkPage
 import io.yamsergey.dta.protocol.network.NetworkQuery
 import io.yamsergey.dta.protocol.network.ScriptLogPage
-import io.yamsergey.dta.protocol.network.ScriptStatus
+import io.yamsergey.dta.protocol.network.ScriptInfo
+import io.yamsergey.dta.protocol.network.ScriptList
+import io.yamsergey.dta.protocol.network.ScriptOrigin
 import io.yamsergey.dta.protocol.ops.AppConnectionEvent
 import io.yamsergey.dta.protocol.ops.AppList
 import io.yamsergey.dta.protocol.ops.DeviceInfo
@@ -78,10 +80,13 @@ interface DaemonOperations {
     suspend fun networkHistorySet(serial: String, pkg: String, keepBytes: Long?, warnBytes: Long?): io.yamsergey.dta.protocol.network.HistorySettings
     /** Live entry events; [onSubscribed] runs once the app's event stream is subscribed. */
     fun networkEvents(serial: String, pkg: String, onSubscribed: suspend () -> Unit): Flow<NetworkEntryEvent>
-    suspend fun networkScriptSet(serial: String, pkg: String, source: String): ScriptStatus
-    suspend fun networkScriptClear(serial: String, pkg: String): Boolean
-    suspend fun networkScriptStatus(serial: String, pkg: String): ScriptStatus
-    suspend fun networkScriptLogs(serial: String, pkg: String, since: Long): ScriptLogPage
+    suspend fun networkScriptSet(serial: String, pkg: String, source: String, name: String, origin: ScriptOrigin, id: String?): ScriptInfo
+    suspend fun networkScriptList(serial: String, pkg: String): ScriptList
+    suspend fun networkScriptStatus(serial: String, pkg: String, id: String): ScriptInfo
+    suspend fun networkScriptEnable(serial: String, pkg: String, id: String, on: Boolean): ScriptInfo
+    suspend fun networkScriptRemove(serial: String, pkg: String, id: String): Boolean
+    suspend fun networkScriptClear(serial: String, pkg: String, origin: ScriptOrigin?): Int
+    suspend fun networkScriptLogs(serial: String, pkg: String, since: Long, id: String?): ScriptLogPage
     suspend fun networkWsPush(serial: String, pkg: String, connection: String?, text: String?, base64: String?, waitMs: Long?): io.yamsergey.dta.protocol.network.WsPushResult
     fun networkSchemaAdd(pkg: String, name: String, input: SchemaInput): SchemaSet
     fun networkSchemas(pkg: String): List<SchemaSet>
@@ -209,10 +214,13 @@ class LibraryOperations(private val daemon: DtaDaemon) : DaemonOperations {
     override suspend fun networkHistory(serial: String, pkg: String) = daemon.networkHistory(serial, pkg)
     override suspend fun networkHistorySet(serial: String, pkg: String, keepBytes: Long?, warnBytes: Long?) = daemon.networkHistorySet(serial, pkg, keepBytes, warnBytes)
     override fun networkEvents(serial: String, pkg: String, onSubscribed: suspend () -> Unit) = daemon.networkEvents(serial, pkg, onSubscribed)
-    override suspend fun networkScriptSet(serial: String, pkg: String, source: String) = daemon.networkScriptSet(serial, pkg, source)
-    override suspend fun networkScriptClear(serial: String, pkg: String) = daemon.networkScriptClear(serial, pkg)
-    override suspend fun networkScriptStatus(serial: String, pkg: String) = daemon.networkScriptStatus(serial, pkg)
-    override suspend fun networkScriptLogs(serial: String, pkg: String, since: Long) = daemon.networkScriptLogs(serial, pkg, since)
+    override suspend fun networkScriptSet(serial: String, pkg: String, source: String, name: String, origin: ScriptOrigin, id: String?) = daemon.networkScriptSet(serial, pkg, source, name, origin, id)
+    override suspend fun networkScriptList(serial: String, pkg: String) = daemon.networkScriptList(serial, pkg)
+    override suspend fun networkScriptStatus(serial: String, pkg: String, id: String) = daemon.networkScriptStatus(serial, pkg, id)
+    override suspend fun networkScriptEnable(serial: String, pkg: String, id: String, on: Boolean) = daemon.networkScriptEnable(serial, pkg, id, on)
+    override suspend fun networkScriptRemove(serial: String, pkg: String, id: String) = daemon.networkScriptRemove(serial, pkg, id)
+    override suspend fun networkScriptClear(serial: String, pkg: String, origin: ScriptOrigin?) = daemon.networkScriptClear(serial, pkg, origin)
+    override suspend fun networkScriptLogs(serial: String, pkg: String, since: Long, id: String?) = daemon.networkScriptLogs(serial, pkg, since, id)
     override suspend fun networkWsPush(serial: String, pkg: String, connection: String?, text: String?, base64: String?, waitMs: Long?) =
         daemon.networkWsPush(serial, pkg, connection, text, base64, waitMs)
     override fun networkSchemaAdd(pkg: String, name: String, input: SchemaInput) = daemon.networkSchemaAdd(pkg, name, input)

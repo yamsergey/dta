@@ -178,7 +178,7 @@ dta network list --status 4xx     # captured HTTP + WebSocket traffic
 dta network entry <id>            # headers, timing, initiator
 dta network body <id> -o body.bin # a body as text or to a file
 dta network watch                 # follow traffic live (Ctrl-C ends the watch, not the daemon); --history current: from the running process's start
-dta network script set delay.js   # network script (status, logs, clear)
+dta network script set delay.js --name delay   # network script list (list, status, enable --off, remove, clear --origin, logs)
 dta network schema add shop protos/ && dta network mapping add --url-pattern '*/api/order' --part request --schema shop --type shop.v1.Order
 dta daemon status | stop
 ```
@@ -276,14 +276,15 @@ dta daemon status | stop
   - Requirements: API 28+ and a debuggable app; otherwise the capability says
     why. Reductions use nine `network-*` degradation codes.
 
-- **network script** (feature 005): one JavaScript script per app intervenes in
+- **network script** (feature 005, a list since protocol 4): the app's JavaScript scripts, run in list order, intervene in
   the traffic network capture sees — delay, rewrite, mock, drop, throttle, for
   HTTP (OkHttp, `HttpURLConnection`) and WebSocket (all three libraries).
-  - Methods: `network_script_set` (replace; rejected with line/column if it
-    does not compile), `network_script_clear`, `network_script_status`,
-    `network_script_logs` (`since`); daemon `networkScriptSet/Clear/Status/Logs`.
+  - Methods: `network_script_set` (`name`, `origin` user or rule, `id` to replace one in place; rejected with line/column if it
+    does not compile), `network_script_list`, `network_script_status` (`id`, with the source), `network_script_enable`,
+    `network_script_remove`, `network_script_clear` (`origin`), `network_script_logs` (`since`, `id`); the event
+    `network.script.changed` after any change to the list; daemon `networkScriptSet/List/Status/Enable/Remove/Clear/Logs`.
   - Handlers `onRequest(req)`, `onResponse(res, req)`, `onWsSend(msg, conn)`,
-    `onWsReceive(msg, conn)`; helpers `respond({...})` (mock), `drop()`,
+    `onWsReceive(msg, conn)`; helpers `respond({...})` (mock), `drop()`, `conn.close()` (cuts a WebSocket like a network failure),
     `sleep(ms)`, `throttle(bytesPerSecond)`, `description(text)` (a short line
     stored on the entry), `state`, `log`. Return the mutated
     object to change it; `null` is an error, never a silent drop. Bodies are read
@@ -292,14 +293,14 @@ dta daemon status | stop
   - The script runs on the device, persists across restarts until cleared, and
     applies from the first request of a new process, before any client connects
     (constitution v1.4.0). It is always visible: the `network` capability's
-    `script`, an `intervention` record on every entry it touched (handlers,
+    `script`, `interventions` on every entry a script touched (one record per script: its name, handlers,
     changed fields, delay, throttle, mocked/dropped, errors, the script's
     description), the app-side request
     / response / message next to the wire view (`app-request`, `app-response`,
     `app-message` body parts), the `intervened` filter, and a device-log line at
     every app start.
   - A script error never breaks traffic: the original passes and the error is
-    logged with the entry. Limits: one script per app; handlers run synchronously
+    logged with the entry. Limits: handlers run synchronously
     on the calling thread; while a script defines `onRequest`, `HttpURLConnection`
     request bodies are buffered (no streaming); for OkHttp the script handles each
     call once, while each network attempt is captured and marked.

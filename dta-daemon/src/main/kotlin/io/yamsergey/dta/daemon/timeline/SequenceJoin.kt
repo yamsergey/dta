@@ -56,7 +56,7 @@ object SequenceJoin {
             url = entry.url,
             status = if (step.back) entry.status else null,
             durationMs = if (step.back) entry.durationMs else null,
-            script = entry.intervention?.let(::sentence),
+            script = entry.interventions.takeIf { it.isNotEmpty() }?.joinToString("; ", transform = ::sentence),
             atMs = if (step.back) entry.timeMs else null,
             sizeBytes = if (step.back) entry.responseBody?.let { it.storedBytes } else null,
         )
@@ -70,6 +70,6 @@ object SequenceJoin {
             "answered by the script".takeIf { i.mocked },
             "dropped".takeIf { i.dropped },
         ).joinToString(" · ").ifEmpty { "ran, changed nothing" }
-        return "$what (script ${i.scriptId.take(4)}…)"
+        return "$what (script ${i.scriptName?.let { "\"$it\" " } ?: ""}${i.scriptId.take(4)}…)"
     }
 }

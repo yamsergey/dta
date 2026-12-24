@@ -36,7 +36,9 @@ import io.yamsergey.dta.protocol.network.NetworkEntryEvent
 import io.yamsergey.dta.protocol.network.NetworkPage
 import io.yamsergey.dta.protocol.network.NetworkQuery
 import io.yamsergey.dta.protocol.network.ScriptLogPage
-import io.yamsergey.dta.protocol.network.ScriptStatus
+import io.yamsergey.dta.protocol.network.ScriptInfo
+import io.yamsergey.dta.protocol.network.ScriptList
+import io.yamsergey.dta.protocol.network.ScriptOrigin
 import io.yamsergey.dta.protocol.ops.AdbInfo
 import io.yamsergey.dta.protocol.ops.AppInfo
 import io.yamsergey.dta.protocol.ops.AppList
@@ -57,7 +59,7 @@ class CannedOperations(var deviceList: List<DeviceInfo> = listOf(DeviceInfo("emu
         HttpEntry("r1-1:1", "r1-1", 1_700_000_000_000, "okhttp3", method = "GET", url = "https://api.example.com/v1/catalog", state = HttpState.COMPLETE, status = 200, durationMs = 142,
             responseBody = BodyInfo(BodyPart.RESPONSE, 18_841, completeness = Completeness.COMPLETE)),
         HttpEntry("r1-1:2", "r1-1", 1_700_000_001_000, "okhttp3", method = "POST", url = "https://api.example.com/v1/cart", state = HttpState.COMPLETE, status = 503, durationMs = 2000,
-            intervention = InterventionRecord("abc123")),
+            interventions = listOf(InterventionRecord("abc123"))),
         HttpEntry("r1-1:3", "r1-1", 1_700_000_002_000, "okhttp3", method = "GET", url = "https://cdn.example.net/a.png", state = HttpState.PENDING),
     )
 
@@ -178,12 +180,33 @@ class CannedOperations(var deviceList: List<DeviceInfo> = listOf(DeviceInfo("emu
         }
         return io.yamsergey.dta.daemon.DtaDaemon.FindResult(end, scope, null, null)
     }
-    override suspend fun networkScriptSet(serial: String, pkg: String, source: String) = ScriptStatus(active = true, id = "abc123")
-    /** What network.script.status answers; a clear makes it inactive. */
-    @Volatile var scriptStatus = ScriptStatus(active = false)
-    override suspend fun networkScriptClear(serial: String, pkg: String) = true.also { scriptStatus = ScriptStatus(active = false) }
-    override suspend fun networkScriptStatus(serial: String, pkg: String) = scriptStatus
-    override suspend fun networkScriptLogs(serial: String, pkg: String, since: Long) = ScriptLogPage(emptyList(), next = since)
+    /** The app's scripts as network.script.list answers them (in run order); set, enable, remove and clear change them. */
+    @Volatile var scripts: List<ScriptInfo> = emptyList()
+    /** The sources network.script.status answers with, by script id. */
+    val scriptSources = java.util.concurrent.ConcurrentHashMap<String, String>()
+    @Volatile var scriptSetCalls: List<Triple<String, String, String?>> = emptyList()
+    override suspend fun networkScriptSet(serial: String, pkg: String, source: String, name: String, origin: ScriptOrigin, id: String?): ScriptInfo {
+        val at = scripts.indexOfFirst { it.id == id }
+        val info = ScriptInfo(id = id ?: "abc${scripts.size + 1}", name = name, origin = origin, installedAtMs = 1, persisted = true)
+        scripts = if (at >= 0) scripts.toMutableList().also { it[at] = info } else scripts + info
+        scriptSources[info.id] = source
+        scriptSetCalls = scriptSetCalls + Triple(name, origin.name, id)
+        return info
+    }
+    override suspend fun networkScriptList(serial: String, pkg: String) = ScriptList(scripts, scripts.map { it.id })
+    override suspend fun networkScriptStatus(serial: String, pkg: String, id: String) =
+        (scripts.firstOrNull { it.id == id } ?: throw io.yamsergey.dta.protocol.rpc.InvalidParamsException("no network script with id '$id'")).copy(source = scriptSources[id] ?: "")
+    override suspend fun networkScriptEnable(serial: String, pkg: String, id: String, on: Boolean): ScriptInfo {
+        scripts = scripts.map { if (it.id == id) it.copy(enabled = on) else it }
+        return scripts.first { it.id == id }
+    }
+    override suspend fun networkScriptRemove(serial: String, pkg: String, id: String): Boolean = scripts.any { it.id == id }.also { scripts = scripts.filter { s -> s.id != id } }
+    override suspend fun networkScriptClear(serial: String, pkg: String, origin: ScriptOrigin?): Int {
+        val gone = scripts.filter { origin == null || it.origin == origin }
+        scripts = scripts - gone.toSet()
+        return gone.size
+    }
+    override suspend fun networkScriptLogs(serial: String, pkg: String, since: Long, id: String?) = ScriptLogPage(emptyList(), next = since)
     override suspend fun networkWsPush(serial: String, pkg: String, connection: String?, text: String?, base64: String?, waitMs: Long?) =
         io.yamsergey.dta.protocol.network.WsPushResult("r1-1:9", connection ?: "r1-1:4", io.yamsergey.dta.protocol.network.InjectionDelivery.READING_THREAD, 3)
     override fun networkSchemaAdd(pkg: String, name: String, input: SchemaInput) = SchemaSet(name, io.yamsergey.dta.daemon.network.proto.SchemaSource.PROTO_SOURCES, listOf("a.proto"), listOf("fixture.v1.Order"), 0)

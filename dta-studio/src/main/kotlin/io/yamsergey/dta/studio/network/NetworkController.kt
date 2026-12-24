@@ -72,8 +72,8 @@ data class NetworkViewState(
     val loadingOlder: Boolean = false,
     /** D-023: bumped when the selected entry changed live (its own update, a message of its socket): the detail reads it again. */
     val selectedRevision: Long = 0,
-    /** D-024: the app's network script while one is active (the view row's script control); null when none. */
-    val script: io.yamsergey.dta.protocol.network.ScriptStatus? = null,
+    /** D-024, spec 081: the app's network scripts that are on, in run order (the view row's script control); empty when none. */
+    val scripts: List<io.yamsergey.dta.protocol.network.ScriptInfo> = emptyList(),
     val watching: Boolean = false,
     /** D-083: a daemon answers (not stopped, failed, in a version conflict or being replaced); off, the tab shows nothing of a run. */
     val online: Boolean = false,
@@ -229,14 +229,14 @@ class NetworkController(private val context: ContextController, private val scop
     /** D-024: how often the app's network script is asked (it changes rarely: installed or stopped here or by an agent). */
     @Volatile internal var scriptPollMs = 5_000L
 
-    /** Stops the app's network script (`network.script.clear`); the control goes. */
+    /** Turns off every network script that is on (`network.script.enable` with off): they stay listed on the Script tab; the control goes. */
     fun stopScript() {
         val c = context.client ?: return
         val s = mutable.value
         if (s.app == null || s.device == null) return
         scope.launch {
-            runCatching { c.call("network.script.clear", target(s)) }
-                .onSuccess { mutable.update { it.copy(script = null) }; readScript(c) }
+            runCatching { s.scripts.forEach { script -> c.call("network.script.enable", JsonObject(target(s) + mapOf("id" to JsonPrimitive(script.id), "off" to JsonPrimitive(true)))) } }
+                .onSuccess { mutable.update { it.copy(scripts = emptyList()) }; readScript(c) }
                 .onFailure { e -> if (e is kotlinx.coroutines.CancellationException) throw e; mutable.update { it.copy(error = e.message ?: e.javaClass.simpleName) } }
         }
     }
@@ -258,10 +258,10 @@ class NetworkController(private val context: ContextController, private val scop
 
     private suspend fun readScript(client: DaemonClient) {
         val s = mutable.value
-        val script = if (s.app != null && s.device != null && s.archive == null) runCatching {
-            DtaJson.decodeFromJsonElement(io.yamsergey.dta.protocol.network.ScriptStatus.serializer(), client.call("network.script.status", target(s)).result)
-        }.getOrElse { e -> if (e is kotlinx.coroutines.CancellationException) throw e; s.script }?.takeIf { it.active } else null
-        if (mutable.value.script != script) mutable.update { it.copy(script = script) }
+        val scripts = if (s.app != null && s.device != null && s.archive == null) runCatching {
+            DtaJson.decodeFromJsonElement(io.yamsergey.dta.protocol.network.ScriptList.serializer(), client.call("network.script.list", target(s)).result).scripts.filter { it.enabled }
+        }.getOrElse { e -> if (e is kotlinx.coroutines.CancellationException) throw e; s.scripts } else emptyList()
+        if (mutable.value.scripts != scripts) mutable.update { it.copy(scripts = scripts) }
     }
     private var waitJob: Job? = null
     private var waitClient: DaemonClient? = null
@@ -827,7 +827,7 @@ class NetworkController(private val context: ContextController, private val scop
                 device = target.device, app = target.app, watching = false, error = null,
                 list = if (sameApp) it.list else LiveList(), statements = if (sameApp) it.statements else emptyList(),
                 saved = if (sameApp) it.saved else SavedFilters(), savedApplied = if (sameApp) it.savedApplied else null,
-                script = if (sameApp) it.script else null,
+                scripts = if (sameApp) it.scripts else emptyList(),
                 restart = if (sameApp) it.restart else null,
             )
         }

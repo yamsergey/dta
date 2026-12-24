@@ -23,7 +23,7 @@ class WsPushFormatTest {
 
     @Test
     fun `a script status names the libraries it does not reach`() {
-        val text = f.format("network.script.status", Json.parseToJsonElement("""{"active":true,"id":"abc","installedAtMs":0,"notApplied":["not applied to ktor-client (CIO engine) traffic"]}"""))
+        val text = f.format("network.script.status", Json.parseToJsonElement("""{"id":"abc","name":"auth.js","installedAtMs":0,"notApplied":["not applied to ktor-client (CIO engine) traffic"]}"""))
         assertTrue("not applied to ktor-client (CIO engine) traffic" in text, text)
     }
 }

@@ -15,8 +15,9 @@ class McpGuidesTest {
     @Test
     fun `the scripting guide states the pitfalls`() {
         val pitfalls = mapOf(
-            "installing replaces the active script (005 FR-001)" to Regex("""replaces (the |any )?(previous|active|current|existing|earlier|installed) (network )?script"""),
-            "it persists across app restarts until cleared (FR-004)" to Regex("""persists? across (app )?restarts?"""),
+            "set with an id replaces that script in place, without one it adds a script (081, protocol 4)" to Regex("""with `id` it replaces that script in place"""),
+            "scripts run in list order and each sees the previous result (081)" to Regex("""list order[^.\n]*previous one's result"""),
+            "scripts persist across app restarts until removed (FR-004)" to Regex("""persists? across (app )?restarts?"""),
             "sleep blocks the thread that made the call (005 Assumptions)" to Regex("""sleep[^.\n]*\bblocks? the (calling|app's|request's|caller's|issuing)? ?thread"""),
             "calls in flight keep the script they started with (FR-015)" to Regex("""in[- ]flight[^.\n]*(keep|finish)"""),
             "a mocked request never goes on the wire (005 edge cases)" to Regex("""without the network|never (reaches|goes to) the server"""),

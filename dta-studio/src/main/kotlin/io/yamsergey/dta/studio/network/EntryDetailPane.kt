@@ -235,7 +235,7 @@ class EntryDetailPane(
     /** D-034: a hit's place — on the side (wire or what the app saw) where it is, then its tab. */
     private fun open(f: io.yamsergey.dta.present.network.FoundPlace) {
         val wanted = if (isAppSide(f.first)) Side.APP else Side.WIRE
-        val hasAppSide = raw?.let { EntryDetail.of(it, side).intervention?.hasAppSide } == true
+        val hasAppSide = raw?.let { EntryDetail.of(it, side).interventions.firstOrNull()?.hasAppSide } == true
         if (wanted != side && (wanted == Side.WIRE || hasAppSide)) { side = wanted; render(shownGone) }
         selectTab(f.tab)
     }
@@ -285,18 +285,19 @@ class EntryDetailPane(
                 ActionLink(link.label) { open(link.id) }.apply { toolTipText = "Show the connection with all its messages" },
             )))
         }
-        detail.intervention?.let { i ->
+        // One sentence per script that acted, in list order (spec 081); the wire/app choice is one control for the entry.
+        detail.interventions.forEach { i ->
             // D-024: one sentence, the script named as the plugin knows it; it wraps in a narrow pane.
-            header.add(io.yamsergey.dta.studio.ui.WrappingText(i.sentence(ScriptNames.name(i.scriptId)), DtaColors.of("intervened")).apply { border = JBUI.Borders.emptyTop(4) }.left())
-            val items = mutableListOf<JComponent>()
-            if (i.hasAppSide) {
-                items += ComboBox(arrayOf("On the wire", "What the app saw")).apply {
+            header.add(io.yamsergey.dta.studio.ui.WrappingText(i.sentence(i.scriptName ?: ScriptNames.name(i.scriptId)), DtaColors.of("intervened")).apply { border = JBUI.Borders.emptyTop(4) }.left())
+            i.error?.let { header.add(JBLabel("Script error: $it").apply { foreground = DtaColors.of("status-server") }.left()) }
+        }
+        if (detail.interventions.any { it.hasAppSide }) {
+            header.add(row(listOf<JComponent>(
+                ComboBox(arrayOf("On the wire", "What the app saw")).apply {
                     selectedIndex = if (side == Side.WIRE) 0 else 1
                     addActionListener { side = if (selectedIndex == 0) Side.WIRE else Side.APP; render(shownGone) }
-                }
-            }
-            if (items.isNotEmpty()) header.add(row(items))
-            i.error?.let { header.add(JBLabel("Script error: $it").apply { foreground = DtaColors.of("status-server") }.left()) }
+                },
+            )))
         }
     }
 

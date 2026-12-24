@@ -496,7 +496,7 @@ class NetworkPanel(
         context.state.value.let { st -> if (st.app != null && sessionsFor != st.device to st.app) loadSessions() }
 
         if (kinds.selectedItem != s.kind) kinds.selectedItem = s.kind
-        scriptControl.show(s.script)
+        scriptControl.show(s.scripts)
         // The line is the person's while they type; set from the state only when changed elsewhere (a chip, the switch).
         if (s.line.text != query.text && !typing.isRunning && s.line.text != previous.line.text) query.text = s.line.text
         val problems = s.line.parsed.problems.takeIf { s.line.text == query.text }.orEmpty()
@@ -931,9 +931,9 @@ class NetworkPanel(
         table.repaint()
     }
 
-    /** D-024: the script in force, as a closed switch: "✎ Script: auth.js ▾", in the script's colour; a click lists what it does. */
+    /** D-024, spec 081: the scripts in force, as a closed switch: "✎ Script: auth.js ▾" (or "✎ Scripts: 3 on ▾"), in the script's colour; a click lists them. */
     private inner class ScriptControl : JBLabel() {
-        private var script: io.yamsergey.dta.protocol.network.ScriptStatus? = null
+        private var scripts: List<io.yamsergey.dta.protocol.network.ScriptInfo> = emptyList()
 
         init {
             foreground = DtaColors.of("intervened")
@@ -942,43 +942,50 @@ class NetworkPanel(
             iconTextGap = JBUI.scale(4)
             border = JBUI.Borders.compound(com.intellij.ui.RoundedLineBorder(com.intellij.ui.JBColor.border(), JBUI.scale(6)), JBUI.Borders.empty(3, 7))
             cursor = java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.HAND_CURSOR)
-            toolTipText = "The network script in force: what it changes, Edit, Stop, the Script tab"
+            toolTipText = "The network scripts in force: what they change, Edit, Stop, the Script tab"
             isVisible = false
             addMouseListener(object : java.awt.event.MouseAdapter() {
                 override fun mouseClicked(e: java.awt.event.MouseEvent) = popup()
             })
         }
 
-        fun show(next: io.yamsergey.dta.protocol.network.ScriptStatus?) {
-            if (next == script) return
-            script = next
-            isVisible = next != null
-            text = next?.let { "✎ Script: ${io.yamsergey.dta.studio.network.ScriptNames.name(it.id)}" } ?: ""
+        fun show(next: List<io.yamsergey.dta.protocol.network.ScriptInfo>) {
+            if (next == scripts) return
+            scripts = next
+            isVisible = next.isNotEmpty()
+            text = when (next.size) {
+                0 -> ""
+                1 -> "✎ Script: ${next.single().name}"
+                else -> "✎ Scripts: ${next.size} on"
+            }
         }
 
         private fun popup() {
-            val st = script ?: return
-            val view = io.yamsergey.dta.present.script.ScriptView.from(io.yamsergey.dta.protocol.rpc.DtaJson.encodeToJsonElement(io.yamsergey.dta.protocol.network.ScriptStatus.serializer(), st) as JsonObject)
-            val path = io.yamsergey.dta.studio.network.ScriptNames.path(st.id)
+            val on = scripts
+            if (on.isEmpty()) return
+            // Edit opens the file when one script is on and it was installed from a file here; else the Script tab.
+            val path = on.singleOrNull()?.let { io.yamsergey.dta.studio.network.ScriptNames.path(it.id) }
             lateinit var popup: com.intellij.openapi.ui.popup.JBPopup
             val content = JPanel().apply {
                 layout = javax.swing.BoxLayout(this, javax.swing.BoxLayout.Y_AXIS)
                 border = JBUI.Borders.empty(8, 12)
                 fun line(c: javax.swing.JComponent) { c.alignmentX = LEFT_ALIGNMENT; add(c) }
-                line(JBLabel("✎ ${io.yamsergey.dta.studio.network.ScriptNames.name(st.id)}").apply { foreground = DtaColors.of("intervened"); font = font.deriveFont(java.awt.Font.BOLD) })
-                line(JBLabel(view.headline).apply { foreground = com.intellij.ui.JBColor.GRAY })
-                view.handlers?.let { line(JBLabel("Handles: $it")) }
-                view.counters?.let { line(JBLabel("This run: $it")) }
-                view.statements.forEach { line(StatementMark(it)) }
+                on.forEach { st ->
+                    val view = io.yamsergey.dta.present.script.ScriptView.from(io.yamsergey.dta.protocol.rpc.DtaJson.encodeToJsonElement(io.yamsergey.dta.protocol.network.ScriptInfo.serializer(), st) as JsonObject)
+                    line(JBLabel("✎ ${st.name}").apply { foreground = DtaColors.of("intervened"); font = font.deriveFont(java.awt.Font.BOLD) })
+                    line(JBLabel("${view.origin} · ${view.hitsText} this run").apply { foreground = com.intellij.ui.JBColor.GRAY })
+                    view.handlers?.let { line(JBLabel("Handles: $it")) }
+                    view.statements.forEach { line(StatementMark(it)) }
+                }
                 line(JPanel(FlowLayout(FlowLayout.LEFT, 0, 0)).apply {
                     border = JBUI.Borders.emptyTop(8)
                     add(ActionLink("Edit") {
                         popup.cancel()
                         val file = path?.let { com.intellij.openapi.vfs.LocalFileSystem.getInstance().findFileByPath(it) }
                         if (file != null) com.intellij.openapi.fileEditor.FileEditorManager.getInstance(project).openFile(file, true) else openScript()
-                    }.apply { toolTipText = if (path != null) "Open $path" else "Not installed from a file here: the Script tab" })
+                    }.apply { toolTipText = if (path != null) "Open $path" else "Not a single script installed from a file here: the Script tab" })
                     add(javax.swing.Box.createHorizontalStrut(JBUI.scale(16)))
-                    add(ActionLink("Stop") { popup.cancel(); network.stopScript() }.apply { toolTipText = "Clear the app's network script: traffic goes unchanged" })
+                    add(ActionLink("Stop") { popup.cancel(); network.stopScript() }.apply { toolTipText = "Turn every network script off: traffic goes unchanged (they stay listed on the Script tab)" })
                     add(javax.swing.Box.createHorizontalStrut(JBUI.scale(16)))
                     add(ActionLink("Script tab") { popup.cancel(); openScript() })
                 })

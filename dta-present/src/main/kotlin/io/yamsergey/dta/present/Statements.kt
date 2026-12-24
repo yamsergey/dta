@@ -81,7 +81,8 @@ object Statements {
     fun forEntry(entry: JsonObject): List<Statement> = buildList {
         val bodies = listOfNotNull(entry.obj("requestBody"), entry.obj("responseBody"), entry.obj("payload"))
         bodies.firstOrNull { isGap(it) }?.let { add(incomplete(it)) }
-        entry.obj("intervention")?.let { i ->
+        entry.arr("interventions").forEach { element ->
+            val i = element as? JsonObject ?: return@forEach
             val changed = i.arr("changed").joinToString(",") { it.content }.ifEmpty { "nothing" }
             add(Statement(StatementKind.SCRIPTED, detail = "script ${i.str("scriptId")} changed $changed" + (i.long("delayMs")?.let { ", delayed $it ms" } ?: "") +
                 (i.str("description")?.let { " — $it" } ?: "")))

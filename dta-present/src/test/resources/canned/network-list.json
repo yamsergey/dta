@@ -30,14 +30,14 @@
       "state": "complete",
       "status": 503,
       "durationMs": 2000,
-      "intervention": {
+      "interventions": [{
         "scriptId": "abc123",
         "changed": [
           "status",
           "delay"
         ],
         "delayMs": 2000
-      },
+      }],
       "requestBody": {
         "part": "request",
         "storedBytes": 12,

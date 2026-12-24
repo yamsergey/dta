@@ -8,7 +8,8 @@ import io.yamsergey.dta.protocol.network.HttpEntry
 import io.yamsergey.dta.protocol.network.HttpState
 import io.yamsergey.dta.protocol.network.InterventionRecord
 import io.yamsergey.dta.protocol.network.ScriptHandler
-import io.yamsergey.dta.protocol.network.ScriptStatus
+import io.yamsergey.dta.protocol.network.ScriptInfo
+import io.yamsergey.dta.protocol.network.ScriptOrigin
 import io.yamsergey.dta.protocol.ops.ClientKind
 import io.yamsergey.dta.studio.ContextController
 import io.yamsergey.dta.studio.DaemonSession
@@ -58,11 +59,19 @@ class ScriptPanelTest : BasePlatformTestCase() {
 
     private fun touched(n: Int) = (1..n).map {
         HttpEntry("r1-1:$it", "r1-1", 1_700_000_000_000 + it * 1000L, "okhttp3", method = "GET", url = "http://127.0.0.1:8090/weather/places?q=o$it", state = HttpState.COMPLETE, status = 200,
-            intervention = InterventionRecord("ab12cd34ef56", delayMs = 1500, description = "delay the answer to ?q=o$it by 1.5 s"))
+            interventions = listOf(InterventionRecord("ab12cd34ef56", delayMs = 1500, description = "delay the answer to ?q=o$it by 1.5 s")))
     }
 
-    private fun panel(status: ScriptStatus, entries: Int = 3, refreshMs: Long = 5_000): ScriptPanel {
-        daemon.ops.scriptStatus = status
+    private fun info(id: String = "ab12cd34ef56", name: String = "auth.js", origin: ScriptOrigin = ScriptOrigin.USER, enabled: Boolean = true, handlers: List<ScriptHandler> = emptyList(),
+                     invocations: Long = 0, changes: Long = 0, notApplied: List<String> = emptyList()) =
+        ScriptInfo(id = id, name = name, origin = origin, enabled = enabled, installedAtMs = 1_700_000_000_000, persisted = true, handlers = handlers, invocations = invocations, changes = changes, notApplied = notApplied)
+
+    /** The tab on one script (as before 081, the list has one row); [source] is what network.script.status answers for it. */
+    private fun panel(script: ScriptInfo, source: String = "a", entries: Int = 3, refreshMs: Long = 5_000): ScriptPanel = panelOf(listOf(script to source), entries, refreshMs)
+
+    private fun panelOf(scripts: List<Pair<ScriptInfo, String>>, entries: Int = 3, refreshMs: Long = 5_000): ScriptPanel {
+        daemon.ops.scripts = scripts.map { it.first }
+        scripts.forEach { (s, src) -> daemon.ops.scriptSources[s.id] = src }
         daemon.ops.listed = { touched(entries) }
         val p = ScriptPanel(project, context, scope, showInNetwork = { shown += it }, refreshMs = refreshMs)
         runBlocking { session.start() }
@@ -74,13 +83,13 @@ class ScriptPanelTest : BasePlatformTestCase() {
     private val source = (1..25).joinToString("\n") { "// line $it" }
 
     fun testKeepsTodaysButtonsAndStatusLinesAndAddsChangesAndSource() {
-        val p = panel(ScriptStatus(active = true, id = "ab12cd34ef56", source = source, handlers = listOf(ScriptHandler.RESPONSE), invocations = 4, changes = 3,
-            notApplied = listOf("not applied to ktor-client (CIO engine) traffic")))
+        val p = panel(info(handlers = listOf(ScriptHandler.RESPONSE), invocations = 4, changes = 3,
+            notApplied = listOf("not applied to ktor-client (CIO engine) traffic")), source = source)
         until("rows") { texts(p).any { it.startsWith("GET /weather/places") } }
         val t = texts(p)
-        listOf("Install from File…", "Install Current Editor", "Clear", "Refresh").forEach { assertTrue("$it in $t", it in t) }
+        listOf("Install from File…", "Install Current Editor", "Clear", "Turn all rules off", "Refresh").forEach { assertTrue("$it in $t", it in t) }
         assertTrue(t.toString(), t.any { it == "not applied to ktor-client (CIO engine) traffic" })
-        assertTrue(t.any { it.startsWith("Script ab12cd34ef56 active") })
+        assertTrue(t.toString(), "1 script · 1 on" in t && "auth.js" in t && "user" in t && "3 hits" in t)
         assertTrue("Changed in this run" in t)
         assertTrue(t.toString(), "GET /weather/places?q=o1" in t || "GET /weather/places?q=o3" in t)
         assertTrue(t.any { it == "✎ delay the answer to ?q=o1 by 1.5 s" } || t.any { it.startsWith("✎ delay the answer") })
@@ -91,7 +100,7 @@ class ScriptPanelTest : BasePlatformTestCase() {
     }
 
     fun testMoreThanTwentyChangesAreCountedAndShowInNetworkSetsTheQuery() {
-        val p = panel(ScriptStatus(active = true, id = "ab12cd34ef56", source = "a"), entries = 25)
+        val p = panel(info(), entries = 25)
         until("more") { texts(p).any { it.endsWith("more — Show in Network →") } }
         assertTrue(texts(p).toString(), "5 more — Show in Network →" in texts(p))
         assertEquals(20, texts(p).count { it.startsWith("GET /weather/places") })
@@ -102,7 +111,7 @@ class ScriptPanelTest : BasePlatformTestCase() {
     }
 
     fun testNothingChangedYetIsOneLine() {
-        val p = panel(ScriptStatus(active = true, id = "ab12cd34ef56", source = "a"), entries = 0)
+        val p = panel(info(), entries = 0)
         until("empty") { "none" in texts(p) }
         assertTrue(texts(p).none { it.startsWith("GET ") })
         assertTrue(texts(p).toString(), texts(p).none { it.startsWith("Nothing changed") })
@@ -110,14 +119,14 @@ class ScriptPanelTest : BasePlatformTestCase() {
     }
 
     fun testSourceIsCutAtTwentyLinesAndShowAllOpensTheRest() {
-        val p = panel(ScriptStatus(active = true, id = "ab12cd34ef56", source = source))
+        val p = panel(info(), source = source)
         until("link") { texts(p).any { it == "Show all 25 lines" } }
         all(p).filterIsInstance<ActionLink>().first { it.text == "Show all 25 lines" }.doClick()
         assertTrue(texts(p).none { it == "Show all 25 lines" })
     }
 
     fun testOpenInEditorOpensTheRememberedFileElseAReadOnlyCopy() {
-        val p = panel(ScriptStatus(active = true, id = "ab12cd34ef56", source = source))
+        val p = panel(info(), source = source)
         until("link") { texts(p).any { it == "Open in Editor" } }
         val link = { all(p).filterIsInstance<ActionLink>().first { it.text == "Open in Editor" } }
         link().doClick()
@@ -133,12 +142,12 @@ class ScriptPanelTest : BasePlatformTestCase() {
 
     /** S1: the tab reads again when it is shown and every few seconds while it is, and stops when it is hidden. */
     fun testRefreshesItselfWhileVisibleAndStopsWhenHidden() {
-        val p = panel(ScriptStatus(active = true, id = "ab12cd34ef56", source = "a", invocations = 3, changes = 3), entries = 3, refreshMs = 100)
+        val p = panel(info(invocations = 3, changes = 3), entries = 3, refreshMs = 100)
         p.shownNow(true)
-        until("3 entries") { "3 entries" in texts(p) }
-        daemon.ops.scriptStatus = ScriptStatus(active = true, id = "ab12cd34ef56", source = "a", invocations = 6, changes = 5)
+        until("3 entries") { "3 entries" in texts(p) && "3 hits" in texts(p) }
+        daemon.ops.scripts = listOf(info(invocations = 6, changes = 5))
         daemon.ops.listed = { touched(5) }
-        until("it follows the daemon without Refresh") { "5 entries" in texts(p) && "6 calls · 5 changed · 0 errors" in texts(p) }
+        until("it follows the daemon without Refresh") { "5 entries" in texts(p) && "5 hits" in texts(p) }
         p.shownNow(false)
         Thread.sleep(150)
         val reads = daemon.ops.queries.size
@@ -154,7 +163,7 @@ class ScriptPanelTest : BasePlatformTestCase() {
     }
 
     fun testAnUnchangedReadLeavesTheOpenedSourceAlone() {
-        val p = panel(ScriptStatus(active = true, id = "ab12cd34ef56", source = source), refreshMs = 100)
+        val p = panel(info(), source = source, refreshMs = 100)
         until("link") { texts(p).any { it == "Show all 25 lines" } }
         all(p).filterIsInstance<ActionLink>().first { it.text == "Show all 25 lines" }.doClick()
         p.shownNow(true)
@@ -165,14 +174,14 @@ class ScriptPanelTest : BasePlatformTestCase() {
         p.shownNow(false)
     }
 
-    /** S2: four buttons need about 508 px; at 420 px the row wraps instead of clipping Clear and Refresh. */
+    /** S2: five buttons need about 700 px; at 420 px the row wraps instead of clipping Clear and Refresh. */
     fun testTheButtonsWrapAtNarrowWidth() {
-        val p = panel(ScriptStatus(active = true, id = "ab12cd34ef56", source = "a"))
+        val p = panel(info())
         for (width in listOf(420, 520, 900)) {
             p.setSize(width, 800)
             repeat(4) { layoutAll(p) }
-            val buttons = all(p).filterIsInstance<JButton>().filter { it.text in listOf("Install from File…", "Install Current Editor", "Clear", "Refresh") }
-            assertEquals(4, buttons.size)
+            val buttons = all(p).filterIsInstance<JButton>().filter { it.text in listOf("Install from File…", "Install Current Editor", "Clear", "Turn all rules off", "Refresh") }
+            assertEquals(5, buttons.size)
             val host = buttons.first().parent
             for (b in buttons) assertTrue("$width px: ${b.text} at x=${b.x} w=${b.width} in ${host.width}", b.x >= 0 && b.x + b.width <= host.width)
             if (width == 420) assertTrue("wrapped: ${buttons.map { it.y }}", buttons.map { it.y }.distinct().size >= 2)
@@ -182,8 +191,8 @@ class ScriptPanelTest : BasePlatformTestCase() {
 
     /** 420 px: the wrapped button row must not cover the status lines; they stay visible below the buttons, whatever the wrap. */
     fun testTheStatusLinesStayBelowTheWrappedButtonsAt420() {
-        val p = panel(ScriptStatus(active = true, id = "ab12cd34ef56", source = "a", handlers = listOf(ScriptHandler.RESPONSE), invocations = 4, changes = 3))
-        until("status") { texts(p).any { it.startsWith("This run") || it.contains("calls") } }
+        val p = panel(info(handlers = listOf(ScriptHandler.RESPONSE), invocations = 4, changes = 3))
+        until("status") { texts(p).any { it == "3 hits" } }
         p.setSize(900, 800)
         repeat(4) { layoutAll(p) }
         // As in the window: a resize lays out once, with the sizes the panels had before (the preferred heights cached at the old width).
@@ -191,9 +200,9 @@ class ScriptPanelTest : BasePlatformTestCase() {
             p.setSize(width, 800)
             layoutAll(p)
             fun inP(c: Component) = javax.swing.SwingUtilities.convertRectangle(c.parent, c.bounds, p)
-            val names = listOf("Install from File…", "Install Current Editor", "Clear", "Refresh")
+            val names = listOf("Install from File…", "Install Current Editor", "Clear", "Turn all rules off", "Refresh")
             val buttons = all(p).filterIsInstance<JButton>().filter { it.text in names }.map { it.text to inP(it) }
-            val lines = all(p).filterIsInstance<JLabel>().filter { l -> l.text.orEmpty().let { it.startsWith("Script ") || it.contains("calls") } }
+            val lines = all(p).filterIsInstance<JLabel>().filter { l -> l.text.orEmpty().let { it == "auth.js" || it == "3 hits" || it == "1 script · 1 on" } }
             assertTrue("$width: status lines found: ${texts(p)}", lines.size >= 2)
             val visible = java.awt.Rectangle(0, 0, width, 800)
             for (l in lines) {
@@ -219,7 +228,7 @@ class ScriptPanelTest : BasePlatformTestCase() {
 
     /** S2: the source viewer scrolls sideways: room for its scrollbar under the lines. */
     fun testTheSourceBoxHasRoomForASidewaysScrollbar() {
-        val p = panel(ScriptStatus(active = true, id = "ab12cd34ef56", source = "var s = '" + "x".repeat(400) + "';\n"))
+        val p = panel(info(), source = "var s = '" + "x".repeat(400) + "';\n")
         until("source") { texts(p).any { it.endsWith("· read-only") } }
         val box = all(p).filterIsInstance<io.yamsergey.dta.studio.network.BodyEditor>().single().parent
         val oneLine = box.preferredSize.height
@@ -230,7 +239,7 @@ class ScriptPanelTest : BasePlatformTestCase() {
     }
 
     fun testChangesAreABorderedTableWithAHeaderAndPlainText() {
-        val p = panel(ScriptStatus(active = true, id = "ab12cd34ef56", source = "a"), entries = 3)
+        val p = panel(info(), entries = 3)
         until("table") { all(p).any { it is javax.swing.JTable && it.name == "script-changes" } }
         val table = all(p).filterIsInstance<javax.swing.JTable>().single { it.name == "script-changes" }
         assertEquals(listOf("Time", "Request", "Change"), (0 until table.columnCount).map { table.getColumnName(it) })
@@ -243,7 +252,7 @@ class ScriptPanelTest : BasePlatformTestCase() {
     }
 
     fun testShowAllLinesSitsInsideTheSourceFrame() {
-        val p = panel(ScriptStatus(active = true, id = "ab12cd34ef56", source = source))
+        val p = panel(info(), source = source)
         until("link") { texts(p).any { it == "Show all 25 lines" } }
         val link = all(p).filterIsInstance<ActionLink>().first { it.text == "Show all 25 lines" }
         var parent: Component? = link

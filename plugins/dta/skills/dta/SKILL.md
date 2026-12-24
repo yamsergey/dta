@@ -119,7 +119,7 @@ Every text message in `network_list` and `network_entry` (and a message body) ca
 
 ## Scripts
 
-`network_script_set` installs JavaScript that runs inside the app for every request, response and WebSocket message. It persists across app restarts until `network_script_clear`. Check `network_script_status` and `network_script_logs` after installing. See [scripting.md](scripting.md) for the API and recipes.
+`network_script_set` adds JavaScript to the app's script list; it runs inside the app for every request, response and WebSocket message, in list order. Scripts persist across app restarts until `network_script_remove` or `network_script_clear`. Check `network_script_list` (per-script `errors` and `changes`) and `network_script_logs` after installing. See [scripting.md](scripting.md) for the API and recipes.
 
 ## Pushing WebSocket messages
 

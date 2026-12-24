@@ -3,8 +3,8 @@ package io.yamsergey.dta.studio.network
 import com.intellij.ide.util.PropertiesComponent
 
 /**
- * D-024: the daemon knows a network script by the hash of its source (`abc123def456`); the plugin
- * remembers the file it installed it from, so the Network tab names it ("auth-header.js") and Edit opens it.
+ * D-024: the daemon knows a network script by its id (`abc123def456`, assigned when it is first set); the plugin
+ * remembers the file it installed it from, so Edit opens it and installing the same file again replaces the script.
  */
 object ScriptNames {
     private const val KEY = "dta.script.file."

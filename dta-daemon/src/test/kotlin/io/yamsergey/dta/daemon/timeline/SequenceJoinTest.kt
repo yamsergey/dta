@@ -32,7 +32,7 @@ class SequenceJoinTest {
     private fun failure(ms: Long, id: String, path: String) = ev(ms, Kinds.NETWORK_FAILED, NetworkPayload(id, NetworkPhase.FAILED, "GET", "api.example.test", path, error = "timeout"))
 
     private fun entry(id: String, at: Long, url: String, status: Int? = 200, took: Long? = 20, script: InterventionRecord? = null, bytes: Long? = null) =
-        HttpEntry(id, "r1-1", at, "okhttp3", method = "GET", url = url, state = if (status == null) HttpState.FAILED else HttpState.COMPLETE, status = status, durationMs = took, intervention = script,
+        HttpEntry(id, "r1-1", at, "okhttp3", method = "GET", url = url, state = if (status == null) HttpState.FAILED else HttpState.COMPLETE, status = status, durationMs = took, interventions = listOfNotNull(script),
             responseBody = bytes?.let { BodyInfo(BodyPart.RESPONSE, it, completeness = Completeness.COMPLETE) })
 
     private val entries: Map<String, NetworkEntry> = listOf(

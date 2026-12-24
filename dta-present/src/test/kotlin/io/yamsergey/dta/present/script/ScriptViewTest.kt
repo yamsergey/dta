@@ -14,33 +14,86 @@ class ScriptViewTest {
     private fun json(text: String) = Json.parseToJsonElement(text).jsonObject
 
     @Test
-    fun `an active script shows its id, handlers and counters`() {
+    fun `a script of the list shows its name, origin, switch, hits, handlers and counters`() {
         val view = ScriptView.from(
-            json("""{"active":true,"id":"ab12cd34ef56","installedAtMs":1700000000000,"persisted":true,"handlers":["onRequest","onResponse"],"invocations":12,"changes":3,"errors":1}"""),
-            ZoneOffset.UTC,
+            json("""{"id":"ab12cd34ef56","name":"auth.js","origin":"user","enabled":true,"installedAtMs":1700000000000,"persisted":true,"handlers":["onRequest","onResponse"],"invocations":12,"changes":3,"errors":1}"""),
         )
-        assertEquals("Script ab12cd34ef56 active since 22:13:20", view.headline)
+        assertEquals("auth.js", view.name)
+        assertEquals("user", view.origin)
+        assertTrue(view.enabled)
+        assertEquals("3 hits", view.hitsText)
         assertEquals("onRequest, onResponse", view.handlers)
         assertEquals("12 calls · 3 changed · 1 error", view.counters)
         assertTrue(view.statements.isEmpty())
-        assertTrue(view.canClear)
+        assertNull(view.rule, "a user script has no rule line")
     }
 
     @Test
-    fun `no script says how to add one`() {
-        val view = ScriptView.from(json("""{"active":false}"""), ZoneOffset.UTC)
-        assertEquals("No network script active", view.headline)
-        assertNull(view.handlers)
-        assertNull(view.counters)
-        assertTrue(!view.canClear)
+    fun `hits read no hits, 1 hit, N hits`() {
+        fun hits(n: Int) = ScriptView.from(json("""{"id":"x","name":"n","changes":$n}""")).hitsText
+        assertEquals(listOf("no hits", "1 hit", "2 hits"), listOf(hits(0), hits(1), hits(2)))
+    }
+
+    @Test
+    fun `a script that is off is stated by its switch and stays in the list`() {
+        val view = ScriptView.from(json("""{"id":"x","name":"n","enabled":false,"origin":"rule"}"""))
+        assertEquals(false, view.enabled)
+        assertTrue(view.isRule)
     }
 
     @Test
     fun `a script that is not persisted or cannot apply is stated`() {
-        val view = ScriptView.from(json("""{"active":true,"id":"x","persisted":false,"unavailable":"hooks not attached"}"""), ZoneOffset.UTC)
+        val view = ScriptView.from(json("""{"id":"x","name":"n","persisted":false,"unavailable":"hooks not attached"}"""))
         assertEquals(listOf(StatementKind.DEGRADED, StatementKind.DEGRADED), view.statements.map { it.kind })
         assertTrue(view.statements.any { "lost when the app restarts" in it.detail })
         assertTrue(view.statements.any { it.detail == "hooks not attached" })
+    }
+
+    private val ruleSource = """// dta-rule {"v":1,"target":{"kind":"pathAnyQuery","method":"GET","value":"http://127.0.0.1:8090/weather/places"},"action":{"kind":"delay","ms":1500},"duration":"untilOff"}
+function onRequest(req){ if(!match(req)) return; sleep(1500); }"""
+
+    @Test
+    fun `a rule shows its target and action read from its header`() {
+        val rule = RuleLine.of(ruleSource)!!
+        assertEquals("GET /weather/places", rule.target)
+        assertEquals("delay 1.5 s", rule.action)
+        assertEquals("GET /weather/places → delay 1.5 s · until turned off", rule.text)
+        fun action(json: String) = RuleLine.of("""// dta-rule {"v":1,"target":{"kind":"host","value":"https://api.test/x"},"action":$json,"duration":"nextRequest"}""")!!
+        assertEquals("host api.test", action("""{"kind":"offline"}""").target)
+        assertEquals("offline", action("""{"kind":"offline"}""").action)
+        assertEquals("error 503", action("""{"kind":"error","status":503}""").action)
+        assertEquals("slow network 50 KB/s", action("""{"kind":"slow","bytesPerSecond":51200}""").action)
+        assertEquals("timeout after 10 s", action("""{"kind":"fail","mode":"timeout","ms":10000}""").action)
+        assertEquals("next request", action("""{"kind":"offline"}""").duration)
+        assertNull(RuleLine.of("function onRequest(r) {}"), "no header, no rule")
+        assertNull(RuleLine.of("// dta-rule {broken"), "a broken header is no rule")
+    }
+
+    @Test
+    fun `a rule row takes its line from the source the list leaves out`() {
+        val list = json("""{"scripts":[{"id":"r1","name":"Delay 1.5 s · /weather/places","origin":"rule","enabled":true,"installedAtMs":5,"changes":2}],"order":["r1"]}""")
+        assertNull(ScriptListView.from(list).rows.single().rule, "no source read yet")
+        val row = ScriptListView.from(list, mapOf("r1" to ruleSource)).rows.single()
+        assertEquals("GET /weather/places → delay 1.5 s · until turned off", row.rule!!.text)
+        assertEquals(mapOf("r1" to "r1|5"), ScriptListView.ruleKeys(list))
+    }
+
+    @Test
+    fun `the list keeps the order, counts the scripts that are on and offers Turn all rules off only while a rule is on`() {
+        val list = json("""{"scripts":[
+            {"id":"u1","name":"auth.js","origin":"user","enabled":true},
+            {"id":"r1","name":"Delay","origin":"rule","enabled":true},
+            {"id":"r2","name":"Offline","origin":"rule","enabled":false}],"order":["u1","r1","r2"]}""")
+        val view = ScriptListView.from(list)
+        assertEquals(listOf("u1", "r1", "r2"), view.rows.map { it.id })
+        assertEquals("3 scripts · 2 on", view.headline)
+        assertTrue(view.canTurnRulesOff)
+        assertEquals(listOf("r1"), view.rulesOn, "a user script and a rule that is already off are left alone")
+        assertEquals("Turn all rules off", ScriptListView.TURN_OFF)
+        val none = ScriptListView.from(json("""{"scripts":[{"id":"u1","name":"a","origin":"user"}],"order":["u1"]}"""))
+        assertEquals("1 script · 1 on", none.headline)
+        assertTrue(!none.canTurnRulesOff)
+        assertEquals("No network scripts", ScriptListView.from(json("""{"scripts":[],"order":[]}""")).headline)
     }
 
     @Test
@@ -66,27 +119,27 @@ class ScriptViewTest {
 
     @Test
     fun `libraries the script cannot reach are stated as degraded`() {
-        val view = ScriptView.from(json("""{"active":true,"id":"x","persisted":true,"notApplied":["not applied to ktor-client (CIO engine) traffic"]}"""), ZoneOffset.UTC)
+        val view = ScriptView.from(json("""{"id":"x","name":"n","persisted":true,"notApplied":["not applied to ktor-client (CIO engine) traffic"]}"""))
         assertEquals(listOf(StatementKind.DEGRADED), view.statements.map { it.kind })
         assertEquals("not applied to ktor-client (CIO engine) traffic", view.statements.single().detail)
     }
 
     private fun entry(n: Int, extra: String = """"description":"delay the answer to ?q=o by 1.5 s","delayMs":1500""") =
-        """{"id":"r1-1:$n","type":"http","method":"GET","url":"http://127.0.0.1:8090/weather/places?q=o$n","timeMs":${1700000000000 + n * 1000},"intervention":{"scriptId":"ab12cd34ef56","changed":[],$extra}}"""
+        """{"id":"r1-1:$n","type":"http","method":"GET","url":"http://127.0.0.1:8090/weather/places?q=o$n","timeMs":${1700000000000 + n * 1000},"interventions":[{"scriptId":"ab12cd34ef56","changed":[],$extra}]}"""
 
     private fun page(count: Int, next: String? = null) =
         json("""{"entries":[${(1..count).joinToString(",") { entry(it) }}],"next":${next?.let { "\"$it\"" } ?: "null"}}""")
 
     @Test
-    fun `the active script carries its id, source, line count and the query for its changes`() {
-        val view = ScriptView.from(json("""{"active":true,"id":"ab12cd34ef56","source":"var a = 1;\nfunction onRequest(req) {}\n"}"""), ZoneOffset.UTC)
+    fun `the script carries its id, source, line count and the query for its changes`() {
+        val view = ScriptView.from(json("""{"id":"ab12cd34ef56","name":"n","source":"var a = 1;\nfunction onRequest(req) {}\n"}"""))
         assertEquals("ab12cd34ef56", view.id)
         assertEquals("script:ab12cd34ef56 run:current", view.changesQuery)
         assertEquals("var a = 1;\nfunction onRequest(req) {}\n", view.source)
         assertEquals(2, view.sourceLines)
         assertEquals("2 lines · read-only", view.sourceCaption)
-        val none = ScriptView.from(json("""{"active":false}"""), ZoneOffset.UTC)
-        assertNull(none.id); assertNull(none.changesQuery); assertNull(none.source); assertEquals(0, none.sourceLines)
+        val none = ScriptView.from(json("""{"id":"x","name":"n"}"""))
+        assertNull(none.source); assertEquals(0, none.sourceLines); assertNull(none.sourceCaption)
     }
 
     @Test
@@ -99,7 +152,7 @@ class ScriptViewTest {
         val short = ScriptView.sourceHead("a\nb")
         assertEquals("a\nb", short.text)
         assertNull(short.showAll)
-        assertEquals("1 line · read-only", ScriptView.from(json("""{"active":true,"id":"x","source":"one"}"""), ZoneOffset.UTC).sourceCaption)
+        assertEquals("1 line · read-only", ScriptView.from(json("""{"id":"x","name":"n","source":"one"}""")).sourceCaption)
     }
 
     @Test
@@ -131,6 +184,17 @@ class ScriptViewTest {
     }
 
     @Test
+    fun `an entry two scripts changed reads each script's own part in its row`() {
+        val both = """{"id":"r1-1:1","type":"http","method":"GET","url":"http://127.0.0.1:8090/a","timeMs":1700000000000,"interventions":[
+            {"scriptId":"aaaaaaaaaaaa","scriptName":"tagger","changed":["headers"],"description":"tagged"},
+            {"scriptId":"bbbbbbbbbbbb","scriptName":"Delay 1.5 s","rule":true,"changed":[],"delayMs":1500,"description":"delay 1.5 s (rule)"}]}"""
+        val page = json("""{"entries":[$both]}""")
+        assertEquals("✎ tagged", ScriptView.changes(page, ZoneOffset.UTC, scriptId = "aaaaaaaaaaaa").rows.single().change)
+        assertEquals("✎ delay 1.5 s (rule)", ScriptView.changes(page, ZoneOffset.UTC, scriptId = "bbbbbbbbbbbb").rows.single().change)
+        assertEquals("script:bbbbbbbbbbbb run:current", ScriptView.from(json("""{"id":"bbbbbbbbbbbb","name":"n"}""")).changesQuery, "the query is per script")
+    }
+
+    @Test
     fun `nothing changed yet is one line`() {
         val c = ScriptView.changes(json("""{"entries":[]}"""), ZoneOffset.UTC)
         assertTrue(c.rows.isEmpty())
@@ -139,7 +203,7 @@ class ScriptViewTest {
 
     /** S3: a WebSocket handshake is one handler call and two entries (the HTTP exchange and the connection), both carry the change. */
     private fun ws(n: Int) =
-        """{"id":"r1-1:$n","type":"ws-connection","url":"ws://127.0.0.1:8090/weather/alerts/stream?since=0","timeMs":${1700000000000 + n * 1000},"intervention":{"scriptId":"ab12cd34ef56","changed":[],"delayMs":50,"description":"delay the handshake"}}"""
+        """{"id":"r1-1:$n","type":"ws-connection","url":"ws://127.0.0.1:8090/weather/alerts/stream?since=0","timeMs":${1700000000000 + n * 1000},"interventions":[{"scriptId":"ab12cd34ef56","changed":[],"delayMs":50,"description":"delay the handshake"}]}"""
 
     @Test
     fun `a connection row reads with the type word Network shows for it, not with no word`() {

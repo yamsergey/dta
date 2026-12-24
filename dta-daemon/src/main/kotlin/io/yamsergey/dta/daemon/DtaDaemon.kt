@@ -31,7 +31,9 @@ import io.yamsergey.dta.daemon.network.proto.SchemaInput
 import io.yamsergey.dta.daemon.network.proto.SchemaRegistry
 import io.yamsergey.dta.daemon.network.proto.SchemaSet
 import io.yamsergey.dta.protocol.network.ScriptLogPage
-import io.yamsergey.dta.protocol.network.ScriptStatus
+import io.yamsergey.dta.protocol.network.ScriptInfo
+import io.yamsergey.dta.protocol.network.ScriptList
+import io.yamsergey.dta.protocol.network.ScriptOrigin
 import io.yamsergey.dta.protocol.network.BodyPart
 import io.yamsergey.dta.protocol.rpc.DtaJson
 import io.yamsergey.dta.protocol.layout.DetailLevel
@@ -880,16 +882,22 @@ class DtaDaemon(
 
     fun networkMappingRemove(pkg: String, id: String): Boolean = schemas.removeMapping(pkg, id)
 
-    /** Installs (replaces) the app's network script; it persists until [networkScriptClear]. */
-    suspend fun networkScriptSet(serial: String, pkg: String, source: String): ScriptStatus =
-        scriptService(serial, pkg).set(source)
+    /** Adds a network script to the app's list, or replaces the one with [id]; scripts persist until removed. */
+    suspend fun networkScriptSet(serial: String, pkg: String, source: String, name: String, origin: ScriptOrigin, id: String?): ScriptInfo =
+        scriptService(serial, pkg).set(source, name, origin, id)
 
-    suspend fun networkScriptClear(serial: String, pkg: String): Boolean = scriptService(serial, pkg).clear()
+    suspend fun networkScriptList(serial: String, pkg: String): ScriptList = scriptService(serial, pkg).list()
 
-    suspend fun networkScriptStatus(serial: String, pkg: String): ScriptStatus = scriptService(serial, pkg).status()
+    suspend fun networkScriptStatus(serial: String, pkg: String, id: String): ScriptInfo = scriptService(serial, pkg).status(id)
 
-    suspend fun networkScriptLogs(serial: String, pkg: String, since: Long = 0): ScriptLogPage =
-        scriptService(serial, pkg).logs(since)
+    suspend fun networkScriptEnable(serial: String, pkg: String, id: String, on: Boolean): ScriptInfo = scriptService(serial, pkg).enable(id, on)
+
+    suspend fun networkScriptRemove(serial: String, pkg: String, id: String): Boolean = scriptService(serial, pkg).remove(id)
+
+    suspend fun networkScriptClear(serial: String, pkg: String, origin: ScriptOrigin?): Int = scriptService(serial, pkg).clear(origin)
+
+    suspend fun networkScriptLogs(serial: String, pkg: String, since: Long = 0, id: String? = null): ScriptLogPage =
+        scriptService(serial, pkg).logs(since, id)
 
     suspend fun networkWsPush(serial: String, pkg: String, connection: String?, text: String?, base64: String?, waitMs: Long?): io.yamsergey.dta.protocol.network.WsPushResult =
         scriptService(serial, pkg).push(connection, text, base64, waitMs)

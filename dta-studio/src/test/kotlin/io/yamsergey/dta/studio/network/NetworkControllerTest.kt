@@ -310,23 +310,25 @@ class NetworkControllerTest {
         assertTrue(s.watching)
     }
 
-    /** D-024: the script control shows the app's active network script, and Stop clears it; none, nothing shown. */
+    /** D-024, spec 081: the script control shows the network scripts that are on, and Stop turns them all off (they stay listed); none, nothing shown. */
     @Test
-    fun `the active network script is the view's state, and Stop clears it (D-024)`() = runBlocking<Unit> {
+    fun `the network scripts that are on are the view's state, and Stop turns them off (D-024)`() = runBlocking<Unit> {
         network.scriptPollMs = 50
         session.start()
         await { it.list.rows.size == 3 && it.watching }
-        assertEquals(null, network.state.value.script, "no script, no control")
-        daemon.ops.scriptStatus = io.yamsergey.dta.protocol.network.ScriptStatus(active = true, id = "abc123def456", installedAtMs = 1L,
+        assertEquals(emptyList(), network.state.value.scripts, "no script, no control")
+        val user = io.yamsergey.dta.protocol.network.ScriptInfo(id = "abc123def456", name = "auth.js", installedAtMs = 1L,
             handlers = listOf(io.yamsergey.dta.protocol.network.ScriptHandler.entries.first()), invocations = 4, changes = 2)
-        val on = await { it.script != null }
-        assertEquals("abc123def456", on.script!!.id)
-        assertEquals(2, on.script!!.changes)
+        val off = io.yamsergey.dta.protocol.network.ScriptInfo(id = "idle00000000", name = "idle.js", enabled = false)
+        daemon.ops.scripts = listOf(user, off)
+        val on = await { it.scripts.isNotEmpty() }
+        assertEquals(listOf("abc123def456"), on.scripts.map { it.id }, "only the scripts that are on")
+        assertEquals(2, on.scripts.single().changes)
         network.stopScript()
-        val off = await { it.script == null }
-        assertEquals(null, off.error)
-        assertTrue(off.watching, "the list stays live")
-        assertEquals(false, daemon.ops.scriptStatus.active, "cleared at the app")
+        val stopped = await { it.scripts.isEmpty() }
+        assertEquals(null, stopped.error)
+        assertTrue(stopped.watching, "the list stays live")
+        assertEquals(listOf(false, false), daemon.ops.scripts.map { it.enabled }, "turned off at the app, still listed")
     }
 
     /** A history of [ids] newest first that match "api"; the list pages after [firstPage] rows, the search by its limit. */

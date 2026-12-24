@@ -38,7 +38,9 @@ import io.yamsergey.dta.protocol.network.NetworkFilter
 import io.yamsergey.dta.protocol.network.NetworkPage
 import io.yamsergey.dta.protocol.network.NetworkQuery
 import io.yamsergey.dta.protocol.network.ScriptLogPage
-import io.yamsergey.dta.protocol.network.ScriptStatus
+import io.yamsergey.dta.protocol.network.ScriptInfo
+import io.yamsergey.dta.protocol.network.ScriptList
+import io.yamsergey.dta.protocol.network.ScriptOrigin
 import io.yamsergey.dta.protocol.network.WsMessageEntry
 import io.yamsergey.dta.protocol.answers.AnswerForm
 import io.yamsergey.dta.protocol.layout.CaptureInfo
@@ -160,12 +162,15 @@ class OperationDispatcher(
             encode(io.yamsergey.dta.protocol.network.HistorySettings.serializer(), ops.networkHistorySet(c.device, c.app, keep, warn))
         },
         "network.export" to { c -> encode(io.yamsergey.dta.protocol.network.NetworkExportResult.serializer(), export(c)) },
-        "network.script.set" to { c -> encode(ScriptStatus.serializer(), ops.networkScriptSet(c.device, c.app, scriptSource(c))) },
-        "network.script.clear" to { c -> buildJsonObject { put("cleared", ops.networkScriptClear(c.device, c.app)) } },
-        "network.script.status" to { c -> encode(ScriptStatus.serializer(), ops.networkScriptStatus(c.device, c.app)) },
+        "network.script.set" to { c -> encode(ScriptInfo.serializer(), ops.networkScriptSet(c.device, c.app, scriptSource(c), scriptName(c), scriptOrigin(c) ?: ScriptOrigin.USER, c.string("id"))) },
+        "network.script.list" to { c -> encode(ScriptList.serializer(), ops.networkScriptList(c.device, c.app)) },
+        "network.script.status" to { c -> encode(ScriptInfo.serializer(), ops.networkScriptStatus(c.device, c.app, c.required("id"))) },
+        "network.script.enable" to { c -> encode(ScriptInfo.serializer(), ops.networkScriptEnable(c.device, c.app, c.required("id"), on = !c.bool("off"))) },
+        "network.script.remove" to { c -> buildJsonObject { put("removed", ops.networkScriptRemove(c.device, c.app, c.required("id"))) } },
+        "network.script.clear" to { c -> buildJsonObject { put("removed", ops.networkScriptClear(c.device, c.app, scriptOrigin(c))) } },
         "network.script.logs" to { c ->
             io.yamsergey.dta.daemon.answers.RowFields.check(c.strings("fields"), SCRIPT_LOG_FIELDS, "a log line")
-            io.yamsergey.dta.daemon.answers.RowFields.pick(encode(ScriptLogPage.serializer(), ops.networkScriptLogs(c.device, c.app, c.long("since") ?: 0)) as JsonObject, "lines", c.strings("fields"), SCRIPT_LOG_FIELDS, setOf("seq"), "a log line")
+            io.yamsergey.dta.daemon.answers.RowFields.pick(encode(ScriptLogPage.serializer(), ops.networkScriptLogs(c.device, c.app, c.long("since") ?: 0, c.string("id"))) as JsonObject, "lines", c.strings("fields"), SCRIPT_LOG_FIELDS, setOf("seq"), "a log line")
         },
         "network.ws.push" to { c ->
             encode(io.yamsergey.dta.protocol.network.WsPushResult.serializer(), ops.networkWsPush(c.device, c.app, c.string("connection"), c.string("text"), c.string("base64"), c.long("waitMs")))
@@ -941,6 +946,16 @@ class OperationDispatcher(
             return ops.networkSchemaSync(c.app, SchemaOrigin(OriginKind.FOLDER, dir.canonicalPath, "cli"), found.files, derived, found.notes)
         }
         return ops.networkSchemaSync(c.app, SchemaOrigin(OriginKind.PROJECT, c.string("origin"), "ide"), inline!!, derived, emptyList())
+    }
+
+    /** The name the list shows: the one given, else the script file's name, else "script". */
+    private fun scriptName(c: Call): String = c.string("name")?.takeIf { it.isNotBlank() } ?: c.string("path")?.let { File(it).name }?.takeIf { it.isNotBlank() } ?: "script"
+
+    private fun scriptOrigin(c: Call): ScriptOrigin? = when (val o = c.string("origin")) {
+        null -> null
+        "user" -> ScriptOrigin.USER
+        "rule" -> ScriptOrigin.RULE
+        else -> invalid("origin: takes user or rule; was '$o'")
     }
 
     private fun scriptSource(c: Call): String {

@@ -39,22 +39,23 @@ data class EntryLink(val id: String, val label: String)
 data class InitiatorView(val header: String, val frames: List<FrameLine>, val missing: String?, val truncated: Int?)
 
 /** [description] is the script's own words for what it did; [summary] is what DTA recorded. */
-data class InterventionView(val summary: String, val hasAppSide: Boolean, val mocked: Boolean, val dropped: Boolean, val error: String?, val description: String? = null, val scriptId: String? = null) {
+data class InterventionView(val summary: String, val hasAppSide: Boolean, val mocked: Boolean, val dropped: Boolean, val error: String?, val description: String? = null, val scriptId: String? = null, val scriptName: String? = null, val rule: Boolean = false, val closedConnection: Boolean = false) {
     /** D-024: the detail's line — "✎ Changed by script auth.js: <what it did>. The original is kept." — [name] as the plugin knows the script. */
     fun sentence(name: String?): String {
         val what = (description ?: summary).trimEnd('.')
-        val by = name ?: scriptId
+        val by = name ?: scriptName ?: scriptId
         return "✎ Changed by script${by?.let { " $it" } ?: ""}: $what." + if (hasAppSide) " The original is kept." else ""
     }
 
     companion object {
-        /** The view of an entry's `intervention` object; [hasAppSide]: the entry keeps what the app saw too. */
+        /** The view of one of an entry's `interventions` objects; [hasAppSide]: the entry keeps what the app saw too. */
         fun of(i: JsonObject, hasAppSide: Boolean): InterventionView {
             val changed = i.arr("changed").joinToString(", ") { c -> c.text }
             return InterventionView(
                 summary = listOfNotNull(changed.takeIf { c -> c.isNotEmpty() }?.let { c -> "changed $c" }, i.long("delayMs")?.let { d -> "delayed $d ms" },
-                    if (i.bool("mocked")) "answered by the script" else null, if (i.bool("dropped")) "dropped" else null).joinToString(" · ").ifEmpty { "ran, changed nothing" },
+                    if (i.bool("mocked")) "answered by the script" else null, if (i.bool("dropped")) "dropped" else null, if (i.bool("closedConnection")) "connection cut" else null).joinToString(" · ").ifEmpty { "ran, changed nothing" },
                 hasAppSide = hasAppSide, mocked = i.bool("mocked"), dropped = i.bool("dropped"), error = i.str("error"), description = i.str("description"), scriptId = i.str("scriptId"),
+                scriptName = i.str("scriptName"), rule = i.bool("rule"), closedConnection = i.bool("closedConnection"),
             )
         }
     }
@@ -68,7 +69,8 @@ data class InterventionView(val summary: String, val hasAppSide: Boolean, val mo
 data class EntryDetail(
     val summary: List<Field>,
     val statements: List<Statement>,
-    val intervention: InterventionView?,
+    /** One view per script that acted on the entry, in list order. */
+    val interventions: List<InterventionView>,
     val side: Side,
     val request: Section?,
     val response: Section?,
@@ -113,9 +115,8 @@ data class EntryDetail(
                 e.long("durationMs")?.let { add(Field("Duration", Units.millis(it))) }
                 add(Field("Library", listOfNotNull(e.str("library"), e.str("protocol")).joinToString(" · ")))
             }
-            val i = e.obj("intervention")
             val hasAppSide = e["appRequest"] != null || e["appResponse"] != null || e["appPayload"] != null
-            val intervention = i?.let { InterventionView.of(it, hasAppSide) }
+            val interventions = e.arr("interventions").map { InterventionView.of(it.o, hasAppSide) }
             val appRequest = e.obj("appRequest").takeIf { app }
             val appResponse = e.obj("appResponse").takeIf { app }
             val request = when (type) {
@@ -143,7 +144,7 @@ data class EntryDetail(
             return EntryDetail(
                 summary = summary,
                 statements = Statements.forEntryDetail(detail),
-                intervention = intervention,
+                interventions = interventions,
                 side = side,
                 request = request,
                 response = response,
@@ -151,7 +152,7 @@ data class EntryDetail(
                 messages = messages,
                 messagesMore = detail.long("messagesTruncated")?.takeIf { it > 0 }?.let { "$it more message${if (it == 1L) "" else "s"} not shown" },
                 sections = listOfNotNull(
-                    "Summary", intervention?.let { "Script" }, request?.title, response?.title, initiator?.let { "Initiator" },
+                    "Summary", interventions.firstOrNull()?.let { "Script" }, request?.title, response?.title, initiator?.let { "Initiator" },
                     if (type == "ws-connection") "Messages" else null,
                 ),
                 connection = if (type == "ws-message") e.str("connectionId")?.let { EntryLink(it, e.str("url") ?: "connection $it") } else null,

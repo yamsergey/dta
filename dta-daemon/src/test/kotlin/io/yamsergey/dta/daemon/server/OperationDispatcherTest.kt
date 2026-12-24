@@ -31,7 +31,6 @@ import io.yamsergey.dta.protocol.network.NetworkPage
 import io.yamsergey.dta.protocol.network.NetworkQuery
 import io.yamsergey.dta.protocol.network.Order
 import io.yamsergey.dta.protocol.network.ScriptLogPage
-import io.yamsergey.dta.protocol.network.ScriptStatus
 import io.yamsergey.dta.protocol.network.WsMessageEntry
 import io.yamsergey.dta.protocol.network.Direction
 import io.yamsergey.dta.protocol.network.MessageOpcode
@@ -47,6 +46,8 @@ import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -277,11 +278,27 @@ class OperationDispatcherTest {
     }
 
     @Test
+    fun `the script list operations reach the daemon with their ids, names and origins`() {
+        call("network.script.set", buildJsonObject { put("source", "function onRequest(r) {}"); put("name", "mine"); put("origin", "rule"); put("id", "abc") })
+        assertTrue("script-name:mine:RULE:abc" in fake.calls, fake.calls.toString())
+        assertEquals("s1", call("network.script.list", buildJsonObject { }).result.jsonObject["order"]!!.jsonArray.single().jsonPrimitive.content)
+        assertEquals("src", call("network.script.status", buildJsonObject { put("id", "s1") }).result.jsonObject["source"]!!.jsonPrimitive.content)
+        call("network.script.enable", buildJsonObject { put("id", "s1"); put("off", true) })
+        call("network.script.enable", buildJsonObject { put("id", "s2") })
+        assertTrue("script-enable:s1:false" in fake.calls && "script-enable:s2:true" in fake.calls, fake.calls.toString())
+        assertEquals(true, call("network.script.remove", buildJsonObject { put("id", "s1") }).result.jsonObject["removed"]!!.jsonPrimitive.boolean)
+        assertEquals(2, call("network.script.clear", buildJsonObject { put("origin", "rule") }).result.jsonObject["removed"]!!.jsonPrimitive.int)
+        assertTrue("script-clear:RULE" in fake.calls, fake.calls.toString())
+        assertFailsWith<ClientException> { call("network.script.clear", buildJsonObject { put("origin", "robot") }) }
+    }
+
+    @Test
     fun `script and schema inputs are read from paths on this machine`() {
         val dir = Files.createTempDirectory("dta-ops").toFile()
         val script = File(dir, "s.js").apply { writeText("function onRequest(r) { return r }") }
         call("network.script.set", buildJsonObject { put("path", script.absolutePath) })
         assertTrue("script:function onRequest(r) { return r }" in fake.calls)
+        assertTrue("script-name:s.js:USER:-" in fake.calls, "the list names a script from a file by the file's name: ${fake.calls}")
 
         File(dir, "proto/fixture/v1").mkdirs()
         File(dir, "proto/order.proto").writeText("syntax = \"proto3\";")

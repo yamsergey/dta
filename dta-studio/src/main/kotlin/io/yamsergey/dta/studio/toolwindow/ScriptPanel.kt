@@ -15,6 +15,7 @@ import com.intellij.ui.components.JBTextArea
 import com.intellij.util.ui.FormBuilder
 import com.intellij.util.ui.JBUI
 import io.yamsergey.dta.present.context.ContextState
+import io.yamsergey.dta.present.script.ScriptListView
 import io.yamsergey.dta.present.script.ScriptView
 import io.yamsergey.dta.studio.ContextController
 import io.yamsergey.dta.studio.network.ScriptNames
@@ -33,9 +34,10 @@ import javax.swing.JButton
 import javax.swing.JPanel
 
 /**
- * The Script view (FR-013): the app's network script — status, counters and what keeps it from
- * applying; install from a file or the current editor; clear; and its log. Refreshed when shown
- * and after every action.
+ * The Script view (FR-013, spec 081): the app's network scripts as a list in the order they run — name,
+ * origin, an on/off switch, hits this run, a rule's target and action, what keeps one from applying — and,
+ * for the selected one, what it changed in this run and its source; install from a file or the current
+ * editor; remove the selected one; turn all rules off; and the log. Refreshed when shown and after every action.
  */
 class ScriptPanel(
     private val project: Project,
@@ -47,6 +49,13 @@ class ScriptPanel(
     private val refreshMs: Long = 5_000,
 ) : JPanel(BorderLayout()) {
     private val status = JPanel(BorderLayout())
+    /** Spec 081: what the list showed last (a read that changes nothing leaves the rows as they are). */
+    private var listShown: ScriptListView? = null
+    private var selectedId: String? = null
+    private var listView: ScriptListView? = null
+    /** Sources of rule scripts by id and install time: the list leaves sources out, a rule row needs its header. */
+    private val ruleSources = HashMap<String, String>()
+    private val turnOff = JButton(ScriptListView.TURN_OFF)
     private val error = JPanel(FlowLayout(FlowLayout.LEFT, JBUI.scale(6), 0))
     private val log = JBTextArea(8, 40).apply { isEditable = false; font = JBUI.Fonts.create(java.awt.Font.MONOSPACED, font.size) }
     /** Feature 079: what the active script changed in this run, and its source. */
@@ -64,10 +73,13 @@ class ScriptPanel(
     init {
         val fromFile = JButton("Install from File…").apply { addActionListener { chooseFile() } }
         val fromEditor = JButton("Install Current Editor").apply { addActionListener { currentEditor() } }
-        clear.addActionListener { run("network.script.clear") { refresh() } }
+        clear.toolTipText = "Remove the selected script"
+        clear.addActionListener { selectedId?.let { id -> run("network.script.remove", withParams("id" to JsonPrimitive(id))) { refresh() } } }
+        turnOff.toolTipText = "Turn off every rule made by the rule editor; user scripts stay as they are"
+        turnOff.addActionListener { turnAllRulesOff() }
         val refresh = JButton("Refresh").apply { addActionListener { refresh() } }
-        // The four buttons need about 508 px: the row wraps when the tab is narrower (079).
-        val actions = WrappedRow(JBUI.scale(6), JBUI.scale(4)).apply { listOf(fromFile, fromEditor, clear, refresh).forEach(::add) }
+        // The five buttons need about 700 px: the row wraps when the tab is narrower (079).
+        val actions = WrappedRow(JBUI.scale(6), JBUI.scale(4)).apply { listOf(fromFile, fromEditor, clear, turnOff, refresh).forEach(::add) }
         val top = JPanel(BorderLayout()).apply {
             border = JBUI.Borders.empty(4, 12, 2, 12)
             add(actions, BorderLayout.NORTH)
@@ -167,20 +179,36 @@ class ScriptPanel(
         if (next != target) {
             target = next
             since = 0
+            selectedId = null
+            listKey = null
+            ruleSources.clear()
             log.text = ""
         }
         refresh()
     }
 
+    private fun withParams(vararg extra: Pair<String, kotlinx.serialization.json.JsonElement>): JsonObject? = target?.let { JsonObject(it + extra) }
+
     fun refresh() {
         val client = controller.client
         val params = target
-        if (client == null || params == null) return render(null, "Choose an app with DTA inside.")
+        if (client == null || params == null) { renderList(null, "Choose an app with DTA inside."); renderSelected(null); return }
         scope.launch {
-            val view = runCatching { ScriptView.from(client.call("network.script.status", params).result.jsonObject) }
+            val list = runCatching { client.call("network.script.list", params).result.jsonObject }
+            // A rule's row shows its target and action, read from its header: ask for the source once per rule and install.
+            val keys = list.getOrNull()?.let(ScriptListView::ruleKeys).orEmpty()
+            keys.forEach { (id, key) ->
+                if (key !in ruleSources) runCatching { ScriptView.from(client.call("network.script.status", JsonObject(params + ("id" to JsonPrimitive(id)))).result.jsonObject).source }.getOrNull()?.let { ruleSources[key] = it }
+            }
+            val view = list.getOrNull()?.let { l -> ScriptListView.from(l, keys.mapNotNull { (id, key) -> ruleSources[key]?.let { id to it } }.toMap()) }
+            val chosen = view?.rows?.firstOrNull { it.id == selectedId } ?: view?.rows?.firstOrNull()
+            val detail = chosen?.let { c -> runCatching { ScriptView.from(client.call("network.script.status", JsonObject(params + ("id" to JsonPrimitive(c.id)))).result.jsonObject) } }
             val page = runCatching { ScriptView.log(client.call("network.script.logs", JsonObject(params + ("since" to JsonPrimitive(since)))).result.jsonObject) }.getOrNull()
             withContext(Dispatchers.Main) {
-                render(view.getOrNull(), view.exceptionOrNull()?.message)
+                // The first script is the selected one until another is clicked; Clear takes the selected one.
+                selectedId = chosen?.id
+                renderList(view, list.exceptionOrNull()?.message)
+                renderSelected(detail?.getOrNull()?.let { d -> chosen.let { d.copy(rule = chosen.rule ?: d.rule) } })
                 page?.let { p ->
                     p.lost?.let { log.append("${it.kind.glyph} ${it.detail}\n") }
                     p.lines.forEach { log.append(it.text + "\n") }
@@ -190,23 +218,85 @@ class ScriptPanel(
         }
     }
 
-    private fun render(view: ScriptView?, problem: String?) {
-        status.removeAll()
-        val form = FormBuilder.createFormBuilder()
-        if (view == null) {
-            form.addComponent(JBLabel(problem ?: ""))
-        } else {
-            form.addComponent(JBLabel(view.headline))
-            view.handlers?.let { form.addLabeledComponent("Handlers", JBLabel(it)) }
-            view.counters?.let { form.addLabeledComponent("This run", JBLabel(it).apply { foreground = JBColor.GRAY; toolTipText = counterTip() }) }
-            view.statements.forEach { s ->
-                form.addComponent(JPanel(FlowLayout(FlowLayout.LEFT, JBUI.scale(6), 0)).apply { add(StatementMark(s)); add(JBLabel(s.detail)) })
+    /** "Turn all rules off": every rule that is on is turned off; user scripts stay as they are. */
+    private fun turnAllRulesOff() {
+        val client = controller.client ?: return
+        val params = target ?: return
+        val ids = listView?.rulesOn.orEmpty()
+        scope.launch {
+            val failure = runCatching { ids.forEach { id -> client.call("network.script.enable", JsonObject(params + mapOf("id" to JsonPrimitive(id), "off" to JsonPrimitive(true)))) } }.exceptionOrNull()
+            withContext(Dispatchers.Main) {
+                failure?.let { showError(it.message ?: it.javaClass.simpleName, null, null) }
+                refresh()
             }
         }
-        clear.isEnabled = view?.canClear == true
-        status.add(form.panel, BorderLayout.CENTER)
+    }
+
+    /** The list: one row per script, in run order (spec 081). The same read again leaves the rows as they are. */
+    private fun renderList(view: ScriptListView?, problem: String?) {
+        listView = view
+        val shown = view?.copy(rows = view.rows)
+        val key = Triple(shown, problem, selectedId)
+        if (key == listKey) return
+        listKey = key
+        status.removeAll()
+        val column = JPanel().apply { layout = javax.swing.BoxLayout(this, javax.swing.BoxLayout.Y_AXIS); isOpaque = false }
+        if (view == null) {
+            column.add(JBLabel(problem ?: "").apply { alignmentX = 0f })
+        } else {
+            column.add(JBLabel(view.headline).apply { name = "script-headline"; alignmentX = 0f; border = JBUI.Borders.empty(2, 0, 4, 0) })
+            val selected = view.rows.firstOrNull { it.id == selectedId } ?: view.rows.firstOrNull()
+            view.rows.forEach { row -> column.add(rowOf(row, row.id == selected?.id).apply { alignmentX = 0f }) }
+        }
+        clear.isEnabled = view?.rows?.isNotEmpty() == true
+        turnOff.isEnabled = view?.canTurnRulesOff == true
+        status.add(column, BorderLayout.CENTER)
         status.revalidate()
         status.repaint()
+    }
+
+    private var listKey: Triple<ScriptListView?, String?, String?>? = null
+
+    /** One script: the switch, its name and origin, hits this run; a rule's target and action; what keeps it from applying. */
+    private fun rowOf(row: ScriptView, selected: Boolean): JPanel {
+        val first = JPanel(com.intellij.util.ui.WrapLayout(FlowLayout.LEFT, JBUI.scale(8), 0)).apply {
+            isOpaque = false
+            add(com.intellij.ui.components.JBCheckBox("", row.enabled).apply {
+                name = "script-switch-${row.id}"
+                toolTipText = if (row.enabled) "On: turn this script off" else "Off: turn this script on"
+                isOpaque = false
+                addActionListener { run("network.script.enable", withParams("id" to JsonPrimitive(row.id), "off" to JsonPrimitive(!isSelected))) { refresh() } }
+            })
+            add(JBLabel(row.name).apply { name = "script-name-${row.id}"; font = font.deriveFont(java.awt.Font.BOLD); if (!row.enabled) foreground = JBColor.GRAY })
+            add(JBLabel(row.origin).apply { name = "script-origin-${row.id}"; foreground = JBColor.GRAY })
+            add(JBLabel(row.hitsText).apply { name = "script-hits-${row.id}"; foreground = JBColor.GRAY; toolTipText = "${row.counters}. ${ScriptView.COUNTERS_TIP}" })
+        }
+        val lines = JPanel().apply {
+            layout = javax.swing.BoxLayout(this, javax.swing.BoxLayout.Y_AXIS)
+            isOpaque = false
+            border = JBUI.Borders.emptyLeft(JBUI.scale(26))
+            row.rule?.let { r -> add(io.yamsergey.dta.studio.ui.WrappingText(r.text, JBColor.foreground()).apply { name = "script-rule-${row.id}"; alignmentX = 0f }) }
+            row.statements.forEach { s ->
+                add(JPanel(FlowLayout(FlowLayout.LEFT, JBUI.scale(6), 0)).apply { isOpaque = false; alignmentX = 0f; add(StatementMark(s)); add(JBLabel(s.detail)) })
+            }
+        }
+        return JPanel(BorderLayout()).apply {
+            name = "script-row-${row.id}"
+            border = JBUI.Borders.empty(3, 4)
+            if (selected) { background = com.intellij.util.ui.UIUtil.getListSelectionBackground(false); isOpaque = true } else isOpaque = false
+            add(first, BorderLayout.NORTH)
+            if (lines.componentCount > 0) add(lines, BorderLayout.CENTER)
+            val select = object : java.awt.event.MouseAdapter() {
+                override fun mouseClicked(e: java.awt.event.MouseEvent) { if (selectedId != row.id) { selectedId = row.id; refresh() } }
+            }
+            addMouseListener(select)
+            first.addMouseListener(select)
+            lines.addMouseListener(select)
+        }
+    }
+
+    /** What the selected script changed in this run, and its source. */
+    private fun renderSelected(view: ScriptView?) {
         val sourceKey = view?.let { "${it.id}|${it.source}" }
         if (sourceKey != sourceKeyShown) { sourceKeyShown = sourceKey; renderSource(view) }
         loadChanges(view)
@@ -227,7 +317,7 @@ class ScriptPanel(
         if (view == null || client == null || params == null) { showChanges(null, view, null); return }
         scope.launch {
             val page = runCatching { client.call("network.list", params).result.jsonObject }
-            withContext(Dispatchers.Main) { if (seq == changesSeq) showChanges(page.getOrNull()?.let { ScriptView.changes(it) }, view, page.exceptionOrNull()?.message) }
+            withContext(Dispatchers.Main) { if (seq == changesSeq) showChanges(page.getOrNull()?.let { ScriptView.changes(it, scriptId = view.id) }, view, page.exceptionOrNull()?.message) }
         }
     }
 
@@ -237,9 +327,9 @@ class ScriptPanel(
         if (key == changesKey) return
         changesKey = key
         changes.removeAll()
-        if (view?.changesQuery == null) { changes.revalidate(); changes.repaint(); return }
-        val query = view.changesQuery!!
-        val head = heading("Changed in this run", *listOfNotNull(
+        if (view == null) { changes.revalidate(); changes.repaint(); return }
+        val query = view.changesQuery
+        val head = heading("Changed in this run" + (view.name.takeIf { listView?.rows?.size ?: 0 > 1 }?.let { " · $it" } ?: ""), *listOfNotNull(
             result?.countText?.let { JBLabel(it).apply { foreground = JBColor.GRAY } },
             result?.takeIf { it.rows.isNotEmpty() }?.let { ActionLink("Show in Network →") { showInNetwork(query) } },
             result?.emptyText?.let { JBLabel("none").apply { foreground = JBColor.GRAY } },
@@ -353,12 +443,15 @@ class ScriptPanel(
         val source = document?.text ?: String(file.contentsToByteArray(), file.charset)
         val params = target ?: return showError("Choose an app with DTA inside.", null, null)
         showError(null, null, null)
-        run("network.script.set", JsonObject(params + ("source" to JsonPrimitive(source))), onError = { message ->
+        // The same file again replaces its script (it keeps its place in the list); another file adds one.
+        val same = listView?.rows?.firstOrNull { ScriptNames.path(it.id) == file.path }?.id
+        val set = params + mapOf("source" to JsonPrimitive(source), "name" to JsonPrimitive(file.name)) + (same?.let { mapOf("id" to JsonPrimitive(it)) } ?: emptyMap())
+        run("network.script.set", JsonObject(set), onError = { message ->
             val e = ScriptView.installError(message)
             showError("${file.name}: ${e.message}", file, e.line)
         }) { result ->
             // D-024: the Network tab names the script by its file, and Edit opens it.
-            ((result as? JsonObject)?.get("id") as? JsonPrimitive)?.content?.let { io.yamsergey.dta.studio.network.ScriptNames.remember(it, file.path) }
+            ((result as? JsonObject)?.get("id") as? JsonPrimitive)?.content?.let { selectedId = it; io.yamsergey.dta.studio.network.ScriptNames.remember(it, file.path) }
             refresh()
         }
     }

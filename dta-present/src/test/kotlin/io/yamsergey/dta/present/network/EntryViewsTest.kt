@@ -122,17 +122,18 @@ class EntryViewsTest {
     @Test
     fun `a scripted entry switches between the wire and what the app saw`() {
         val wire = EntryDetail.of(canned("entry-scripted"))
-        assertEquals("changed status, body · delayed 2000 ms", wire.intervention!!.summary)
-        assertEquals("checkout outage", wire.intervention!!.description, "the script's own words")
+        assertEquals("changed status, body · delayed 2000 ms", wire.interventions.single().summary)
+        assertEquals("checkout outage", wire.interventions.single().description, "the script's own words")
         assertTrue("checkout outage" in wire.statements.first().sentence, "and in the scripted mark's sentence, for the list and the CLI")
-        assertTrue(wire.intervention!!.hasAppSide)
+        assertTrue(wire.interventions.single().hasAppSide)
         assertEquals(Side.WIRE, wire.side)
         assertEquals(listOf("Content-Type", "Retry-After"), wire.response!!.headers.map { it.first })
         assertEquals("response", wire.response!!.body!!.part)
 
         // D-024: one sentence for the detail, the script named as the plugin knows it.
-        assertEquals("✎ Changed by script checkout.js: checkout outage. The original is kept.", wire.intervention!!.sentence("checkout.js"))
-        assertEquals(wire.intervention!!.scriptId, wire.statements.first().detail.substringAfter("script ").substringBefore(' '))
+        assertEquals("✎ Changed by script checkout.js: checkout outage. The original is kept.", wire.interventions.single().sentence("checkout.js"))
+        assertEquals("✎ Changed by script tagger: checkout outage. The original is kept.", wire.interventions.single().copy(scriptName = "tagger").sentence(null), "the record names its script")
+        assertEquals(wire.interventions.single().scriptId, wire.statements.first().detail.substringAfter("script ").substringBefore(' '))
 
         val app = EntryDetail.of(canned("entry-scripted"), Side.APP)
         assertEquals(listOf("Content-Type", "X-Scripted"), app.response!!.headers.map { it.first })

@@ -90,8 +90,10 @@ class Formatters(private val style: Style) {
                     ?.let { "\n" + io.yamsergey.dta.present.network.ScopeCaption.cli(io.yamsergey.dta.present.network.ScopeCaption.of(it, 0, filtered = false)) } ?: "") +
                 (savedLine(o)?.let { "\n" + it } ?: "")
         }
-        "network.script.set", "network.script.status" -> scriptStatus(result.obj)
-        "network.script.clear" -> if (result.obj.bool("cleared")) "Network script removed." else "No network script was active."
+        "network.script.set", "network.script.status", "network.script.enable" -> scriptStatus(result.obj)
+        "network.script.list" -> scriptList(result.obj)
+        "network.script.remove" -> if (result.obj.bool("removed")) "Network script removed." else "No network script with that id."
+        "network.script.clear" -> (result.obj.long("removed") ?: 0).let { n -> if (n == 0L) "No network scripts to remove." else "Removed $n network ${if (n == 1L) "script" else "scripts"}." }
         "network.script.logs" -> scriptLogs(result.obj)
         "network.ws.push" -> wsPush(result.obj)
         "network.schema.add" -> schemaSet(result.obj)
@@ -809,21 +811,37 @@ class Formatters(private val style: Style) {
         o.str("text")?.let { append(it) }
     }.trimEnd()
 
+    /** One script of the list: id, name, origin, on or off, what it did in this run, and what keeps it from applying. */
     private fun scriptStatus(o: JsonObject): String = buildString {
-        if (!o.bool("active")) append("No network script active.") else {
-            append("Network script ${o.str("id")} active" + (o.long("installedAtMs")?.let { " since ${TIME.format(Instant.ofEpochMilli(it))}" } ?: ""))
-            o.arr("handlers").takeIf { it.isNotEmpty() }?.let { append("\nhandlers: ${it.joinToString(", ") { h -> h.jsonContent }}") }
-            append(style.paint("\ninvocations ${o.long("invocations") ?: 0}  changes ${o.long("changes") ?: 0}  errors ${o.long("errors") ?: 0}", Token.INK_MUTED))
-            if (o.bool("persisted", default = true).not()) append("\n" + style.mark(StatementKind.DEGRADED, "not persisted: lost on app restart"))
-        }
-        if (o.bool("active")) o.arr("notApplied").forEach { append("\n" + style.mark(StatementKind.DEGRADED, it.jsonContent)) }
+        val view = io.yamsergey.dta.present.script.ScriptView.from(o)
+        append("Network script ${view.id} \"${view.name}\" (${view.origin}) ${if (view.enabled) "on" else "off"}")
+        view.installedAtMs?.let { append(" · installed ${TIME.format(Instant.ofEpochMilli(it))}") }
+        view.handlers?.let { append("\nhandlers: $it") }
+        view.rule?.let { append("\nrule: ${it.text}") }
+        append(style.paint("\ninvocations ${o.long("invocations") ?: 0}  changes ${o.long("changes") ?: 0}  errors ${o.long("errors") ?: 0}", Token.INK_MUTED))
+        if (o.bool("persisted", default = true).not()) append("\n" + style.mark(StatementKind.DEGRADED, "not persisted: lost on app restart"))
+        if (view.enabled) o.arr("notApplied").forEach { append("\n" + style.mark(StatementKind.DEGRADED, it.jsonContent)) }
         o.str("unavailable")?.let { append("\n" + style.mark(StatementKind.DEGRADED, it)) }
+    }
+
+    /** The scripts in the order they run: `id  name  origin  on|off  N hits`, then what keeps one from applying. */
+    private fun scriptList(o: JsonObject): String {
+        val view = io.yamsergey.dta.present.script.ScriptListView.from(o)
+        if (view.rows.isEmpty()) return "No network scripts. Add one with 'dta network script set <file>'."
+        return buildString {
+            appendLine(view.headline)
+            view.rows.forEachIndexed { i, r ->
+                append("${i + 1}. ${r.id}  \"${r.name}\"  ${r.origin}  ${if (r.enabled) "on" else "off"}  ${r.hitsText}")
+                if (r.statements.isNotEmpty()) r.statements.forEach { append("\n   " + style.mark(it)) }
+                if (i < view.rows.lastIndex) appendLine()
+            }
+        }
     }
 
     private fun scriptLogs(o: JsonObject): String = buildString {
         o.arr("lines").forEach { l ->
             val line = l.obj
-            val text = "${TIME.format(Instant.ofEpochMilli(line.long("timeMs") ?: 0))}  ${line.str("handler") ?: "-"}  ${line.str("entryId") ?: ""}  ${line.str("message")}"
+            val text = "${TIME.format(Instant.ofEpochMilli(line.long("timeMs") ?: 0))}  ${line.str("scriptId")?.let { "$it  " } ?: ""}${line.str("handler") ?: "-"}  ${line.str("entryId") ?: ""}  ${line.str("message")}"
             appendLine(if (line.str("level") == "error") style.paint(text, Token.DANGER) else text)
         }
         o.long("skipped")?.takeIf { it > 0 }?.let { appendLine(style.mark(StatementKind.EVICTED, "$it lines lost to the log buffer")) }

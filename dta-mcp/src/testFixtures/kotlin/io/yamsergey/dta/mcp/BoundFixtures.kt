@@ -201,7 +201,7 @@ open class BoundFixtures {
                 next = if (start + page.size < bigEntries.size) page.last().id else null,
             )
         }
-        override suspend fun networkScriptLogs(serial: String, pkg: String, since: Long) = ScriptLogPage(scriptLines.lines.filter { it.seq >= since }, scriptLines.next)
+        override suspend fun networkScriptLogs(serial: String, pkg: String, since: Long, id: String?) = ScriptLogPage(scriptLines.lines.filter { it.seq >= since }, scriptLines.next)
         override suspend fun timelineEvents(serial: String, pkg: String, since: String?, sinceMs: Long?, sources: Set<String>, kinds: Set<String>, limit: Int, ignoreSavedFilters: Boolean, spans: Boolean) =
             if ("data/write" in kinds || limit == Int.MAX_VALUE) TimelinePage(listOf(bigEvents[0], bigEvent, bigEvents[1]), next = "s:3")
             else TimelinePage(bigEvents.take(limit), next = "s:$limit", more = bigEvents.size > limit)
@@ -306,7 +306,7 @@ open class BoundFixtures {
         "layout.selection" to "the developer's selection", "layout.select" to "the selection it set",
         "network.body" to "a body too large goes to a file (McpTools)",
         "network.clear" to "a count", "network.history" to "a summary", "network.history.set" to "a summary",
-        "network.export" to "writes the file it is told", "network.script.set" to "a status", "network.script.clear" to "a flag", "network.script.status" to "a status",
+        "network.export" to "writes the file it is told", "network.script.set" to "one script", "network.script.clear" to "a count", "network.script.status" to "one script", "network.script.list" to "the app's own scripts, without sources", "network.script.enable" to "one script", "network.script.remove" to "a flag",
         "network.ws.push" to "a result", "network.schema.add" to "one set", "network.schema.sync" to "a result", "network.schema.list" to "the app's own schema sets",
         "network.schema.remove" to "a result", "network.mapping.add" to "one mapping", "network.mapping.list" to "the app's own mappings", "network.mapping.remove" to "a flag",
         "network.format.add" to "one rule", "network.format.test" to "a bounded sample", "network.format.list" to "the app's own rules", "network.format.remove" to "a flag",
