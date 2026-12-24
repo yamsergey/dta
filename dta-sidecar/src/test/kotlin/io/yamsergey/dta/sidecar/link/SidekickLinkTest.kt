@@ -1,0 +1,289 @@
+package io.yamsergey.dta.sidecar.link
+
+import io.yamsergey.dta.protocol.rpc.MethodRegistry
+import io.yamsergey.dta.protocol.rpc.RpcConnectionLostException
+import io.yamsergey.dta.protocol.rpc.ServerSession
+import io.yamsergey.dta.protocol.rpc.ServerSessionConnectionListener
+import io.yamsergey.dta.protocol.rpc.SessionIdentity
+import io.yamsergey.dta.protocol.wire.WebSocketConnection
+import kotlinx.serialization.json.JsonPrimitive
+import java.io.IOException
+import java.io.PipedInputStream
+import java.io.PipedOutputStream
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.net.Socket
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertSame
+import kotlin.test.assertTrue
+
+/**
+ * The link's state machine (data-model "Link state"): connecting -> running | paused (the app's process is there, no
+ * hello in time) | notRunning (no main process); retried only while a screen is shown; the recorded run stands in
+ * when the app is not running or paused. A fake socket, a fake process list and a fake clock; a real server session
+ * answers the hello.
+ */
+class SidekickLinkTest {
+    private val pkg = "com.example.fixture"
+
+    /** The app's side: a real hello-gated session on a loopback socket. */
+    private class FakeApp : AutoCloseable {
+        val hellos = CopyOnWriteArrayList<String>()
+        val registry = MethodRegistry().apply { register("echo") { it.params ?: JsonPrimitive("empty") } }
+        private val server = ServerSocket(0, 50, InetAddress.getLoopbackAddress())
+        private val sockets = CopyOnWriteArrayList<Socket>()
+        val sessions = CopyOnWriteArrayList<ServerSession>()
+        @Volatile var answers = true
+
+        init {
+            Thread({
+                while (!server.isClosed) {
+                    val socket = try { server.accept() } catch (_: Exception) { break }
+                    sockets += socket
+                    if (!answers) continue // accepted and never answered: what a frozen process does
+                    Thread({
+                        val delegate = ServerSessionConnectionListener(SessionIdentity("com.example.fixture", "9.9.9"), registry) { sessions += it }
+                        WebSocketConnection(socket.getInputStream(), socket.getOutputStream(), object : WebSocketConnection.Listener {
+                            override fun onOpen(connection: WebSocketConnection) = delegate.onOpen(connection)
+                            override fun onText(connection: WebSocketConnection, text: String) {
+                                if ("\"hello\"" in text) hellos += text
+                                delegate.onText(connection, text)
+                            }
+                        }).run()
+                    }, "fake-app").apply { isDaemon = true; start() }
+                }
+            }, "fake-accept").apply { isDaemon = true; start() }
+        }
+
+        fun opener(): SocketOpener = SocketOpener {
+            val s = Socket(InetAddress.getLoopbackAddress(), server.localPort)
+            LinkSocket(s.getInputStream(), s.getOutputStream()) { runCatching { s.close() } }
+        }
+
+        /** The process dies: every connection is cut. */
+        fun cutAll() { sockets.forEach { runCatching { it.close() } } }
+
+        override fun close() { server.close(); cutAll() }
+    }
+
+    private class FakeClock : Scheduler {
+        class Task(val at: Long, val run: () -> Unit) { var cancelled = false }
+        var now = 0L
+        val tasks = ArrayList<Task>()
+        override fun schedule(delayMs: Long, task: () -> Unit): Cancellable {
+            val t = Task(now + delayMs, task)
+            tasks += t
+            return Cancellable { t.cancelled = true }
+        }
+        val pending: List<Task> get() = tasks.filter { !it.cancelled }
+        fun advance(ms: Long) {
+            now += ms
+            val due = tasks.filter { !it.cancelled && it.at <= now }
+            tasks.removeAll(due)
+            due.forEach { it.run() }
+        }
+    }
+
+    private val apps = ArrayList<FakeApp>()
+    private val links = ArrayList<SidekickLink>()
+    private val processes = HashSet<String>()
+    private val clock = FakeClock()
+    private val seen = CopyOnWriteArrayList<LinkState>()
+
+    private fun app() = FakeApp().also { apps += it }
+
+    private fun link(opener: SocketOpener, recorded: () -> RecordedRun? = { null }, helloTimeoutMs: Long = 400) =
+        SidekickLink(
+            packageName = pkg,
+            processes = ProcessList { processes.toSet() },
+            opener = opener,
+            recorded = recorded,
+            scheduler = clock,
+            execute = { it() },
+            clientVersion = "1.2.3",
+            helloTimeoutMs = helloTimeoutMs,
+            retryMs = 5_000,
+            onStatus = { seen += it.state },
+        ).also { links += it }
+
+    @AfterTest
+    fun tearDown() { links.forEach { runCatching { it.close() } }; apps.forEach { runCatching { it.close() } } }
+
+    @Test
+    fun `no main process is notRunning and nothing is opened`() {
+        var opened = 0
+        val l = link(SocketOpener { opened++; throw IOException("no") })
+        processes += "$pkg:dta" // only the sidecar's own process
+        l.connect()
+        assertEquals(LinkState.NOT_RUNNING, l.status.state)
+        assertEquals(0, opened, "no socket is opened for an app that is not running")
+        assertEquals(listOf(LinkState.CONNECTING, LinkState.NOT_RUNNING), seen)
+    }
+
+    @Test
+    fun `the main process answering hello is running, and the hello names the sidecar`() {
+        val a = app()
+        processes += pkg
+        val l = link(a.opener())
+        l.connect()
+        assertEquals(LinkState.RUNNING, l.status.state)
+        assertEquals(listOf(LinkState.CONNECTING, LinkState.RUNNING), seen)
+        assertEquals("com.example.fixture", l.status.hello!!.packageName)
+        assertTrue(a.hellos.single().contains("\"dta-sidecar\""), a.hellos.single())
+        assertEquals(JsonPrimitive("x"), l.call("echo", JsonPrimitive("x")).result)
+        assertNull(l.recordedRun(), "a running app answers itself: no recorded run")
+    }
+
+    @Test
+    fun `a process that does not say hello in time is paused`() {
+        val a = app().also { it.answers = false }
+        processes += pkg
+        val started = System.nanoTime()
+        val l = link(a.opener(), helloTimeoutMs = 300)
+        l.connect()
+        assertEquals(LinkState.PAUSED, l.status.state)
+        assertTrue(l.status.reason!!.isNotBlank(), "the reason is stated")
+        assertTrue((System.nanoTime() - started) / 1_000_000 < 3_000, "it does not wait for ever")
+    }
+
+    @Test
+    fun `a refused connection of a present process is paused too`() {
+        processes += pkg
+        val l = link(SocketOpener { throw IOException("connection refused") })
+        l.connect()
+        assertEquals(LinkState.PAUSED, l.status.state)
+        assertTrue(l.status.reason!!.contains("refused"))
+    }
+
+    @Test
+    fun `a running link whose app dies is notRunning, whose app freezes is paused`() {
+        val a = app()
+        processes += pkg
+        val l = link(a.opener())
+        l.connect()
+        assertEquals(LinkState.RUNNING, l.status.state)
+        processes -= pkg
+        a.cutAll()
+        waitFor { l.status.state == LinkState.NOT_RUNNING }
+        assertFailsWith<NotRunningException> { l.call("echo") }
+
+        val b = app()
+        processes += pkg
+        val l2 = link(b.opener())
+        l2.connect()
+        assertEquals(LinkState.RUNNING, l2.status.state)
+        b.cutAll() // the process is still listed
+        waitFor { l2.status.state == LinkState.PAUSED }
+    }
+
+    @Test
+    fun `retries run only while a screen is shown`() {
+        val a = app().also { it.answers = false }
+        processes += pkg
+        val l = link(a.opener(), helloTimeoutMs = 100)
+        assertTrue(clock.pending.isEmpty(), "nothing is scheduled before a screen is shown")
+        l.connect() // no screen: one attempt, no retry
+        assertEquals(LinkState.PAUSED, l.status.state)
+        assertTrue(clock.pending.isEmpty(), "a failed attempt with no screen shown does not retry")
+
+        l.screenShown() // resume: an attempt now
+        assertEquals(LinkState.PAUSED, l.status.state)
+        assertEquals(1, clock.pending.size, "the next retry is queued")
+        assertEquals(5_000, clock.pending.single().at - clock.now)
+
+        l.screenHidden()
+        assertTrue(clock.pending.isEmpty(), "hiding the screen cancels the retry")
+        clock.advance(60_000)
+        assertEquals(LinkState.PAUSED, l.status.state)
+    }
+
+    @Test
+    fun `a retry that gets hello is running and the retries stop`() {
+        val a = app().also { it.answers = false }
+        processes += pkg
+        val l = link(a.opener(), helloTimeoutMs = 100)
+        l.screenShown()
+        assertEquals(LinkState.PAUSED, l.status.state)
+        a.answers = true
+        clock.advance(5_000)
+        assertEquals(LinkState.RUNNING, l.status.state)
+        assertTrue(clock.pending.isEmpty(), "a running link is not retried")
+    }
+
+    @Test
+    fun `an app that starts while the screen is shown is found by the next retry`() {
+        val a = app()
+        val l = link(a.opener())
+        l.screenShown()
+        assertEquals(LinkState.NOT_RUNNING, l.status.state)
+        assertEquals(1, clock.pending.size)
+        processes += pkg
+        clock.advance(5_000)
+        assertEquals(LinkState.RUNNING, l.status.state)
+    }
+
+    @Test
+    fun `showing the screen again while running does not reconnect`() {
+        val a = app()
+        processes += pkg
+        val l = link(a.opener())
+        l.screenShown()
+        assertEquals(LinkState.RUNNING, l.status.state)
+        val first = l.status.hello
+        l.screenHidden()
+        l.screenShown()
+        assertEquals(1, a.hellos.size, "one hello: the link was kept")
+        assertSame(first, l.status.hello)
+    }
+
+    @Test
+    fun `the recorded run stands in when the app is not running or paused`() {
+        val run = RecordedRun.empty()
+        val a = app().also { it.answers = false }
+        val l = link(a.opener(), recorded = { run }, helloTimeoutMs = 100)
+        assertNull(l.recordedRun(), "not decided yet: connecting is not a reason to show old data")
+        processes += pkg
+        l.connect()
+        assertEquals(LinkState.PAUSED, l.status.state)
+        assertSame(run, l.recordedRun())
+        processes -= pkg
+        l.connect()
+        assertEquals(LinkState.NOT_RUNNING, l.status.state)
+        assertSame(run, l.recordedRun())
+    }
+
+    @Test
+    fun `a server that refuses the protocol version is incompatible, not paused`() {
+        val sock = Socket()
+        sock.close()
+        val a = FakeApp().also { apps += it }
+        // An older sidekick answers hello with a version error: stated as what it is.
+        val old = ServerSocket(0, 5, InetAddress.getLoopbackAddress()).also { s -> Thread({
+            val c = s.accept()
+            WebSocketConnection(c.getInputStream(), c.getOutputStream(), ServerSessionConnectionListener(SessionIdentity(pkg, "0.9", protocolVersion = 1), a.registry)).run()
+        }, "old-app").apply { isDaemon = true; start() } }
+        processes += pkg
+        val l = link(SocketOpener {
+            val s = Socket(InetAddress.getLoopbackAddress(), old.localPort)
+            LinkSocket(s.getInputStream(), s.getOutputStream()) { runCatching { s.close() } }
+        })
+        l.connect()
+        old.close()
+        assertEquals(LinkState.INCOMPATIBLE, l.status.state)
+        assertNotNull(l.status.reason)
+    }
+
+    private fun waitFor(timeoutMs: Long = 3_000, condition: () -> Boolean) {
+        val end = System.nanoTime() + timeoutMs * 1_000_000
+        while (!condition()) {
+            check(System.nanoTime() < end) { "condition not met in $timeoutMs ms; state ${links.map { it.status }}" }
+            Thread.sleep(10)
+        }
+    }
+}
