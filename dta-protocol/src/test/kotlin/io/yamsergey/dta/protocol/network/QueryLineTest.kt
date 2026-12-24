@@ -130,4 +130,13 @@ class QueryLineTest {
         assertEquals("host:a.test typos:on token", QueryLine.render(parse("typos:on host:a.test token")))
         assertTrue("typos" in QueryLine.KEYS)
     }
+
+    @Test
+    fun `status error is a word of the line and renders back`() {
+        val p = parse("status:error oslo")
+        assertEquals(NetworkFilter(status = "error"), p.filter)
+        assertEquals(emptyList(), p.problems)
+        assertEquals("status:error oslo", QueryLine.render(p))
+        NetworkQuery.parse(kotlinx.serialization.json.buildJsonObject { put("filter", kotlinx.serialization.json.buildJsonObject { put("status", "error") }) })
+    }
 }

@@ -73,6 +73,16 @@ class NetworkFilterEvalTest {
     }
 
     @Test
+    fun `status error is every call that went wrong, 4xx and 5xx and failed`() {
+        assertEquals(listOf(notFound.id, failed.id, upload.id), ids(NetworkFilter(status = "error")))
+        val abnormal = WsConnectionEntry("r2-1:8", "r2-1", 700, "okhttp3-ws", url = "wss://push.example.com/b", state = WsState.CLOSED, closeCode = 1006)
+        val normal = WsConnectionEntry("r2-1:9", "r2-1", 710, "okhttp3-ws", url = "wss://push.example.com/c", state = WsState.CLOSED, closeCode = 1000)
+        val broken = WsConnectionEntry("r2-1:10", "r2-1", 720, "okhttp3-ws", url = "wss://push.example.com/d", state = WsState.FAILED)
+        val eval = NetworkFilterEval(NetworkFilter(status = "error"), "r2-1")
+        assertEquals(listOf(true, false, true, false), listOf(abnormal, normal, broken, socket).map { eval.matches(it) != null })
+    }
+
+    @Test
     fun `kinds, time range and runs`() {
         assertEquals(listOf(socket.id, message.id), ids(NetworkFilter(kinds = listOf(EntryKind.WS_CONNECTION, EntryKind.WS_MESSAGE))))
         assertEquals(listOf(socket.id), ids(NetworkFilter(url = "push", kinds = listOf(EntryKind.WS_CONNECTION))))
