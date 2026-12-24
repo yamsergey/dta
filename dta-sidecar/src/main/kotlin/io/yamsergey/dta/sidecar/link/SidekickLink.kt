@@ -3,12 +3,14 @@ package io.yamsergey.dta.sidecar.link
 import android.content.Context
 import android.net.LocalSocket
 import android.net.LocalSocketAddress
+import android.os.Looper
 import io.yamsergey.dta.protocol.rpc.ErrorCodes
 import io.yamsergey.dta.protocol.rpc.Event
 import io.yamsergey.dta.protocol.rpc.HelloResult
 import io.yamsergey.dta.protocol.rpc.RpcClient
 import io.yamsergey.dta.protocol.rpc.RpcErrorException
 import io.yamsergey.dta.protocol.rpc.RpcReply
+import io.yamsergey.dta.protocol.rpc.RpcTimeoutException
 import kotlinx.serialization.json.JsonObject
 import java.io.Closeable
 import java.io.File
@@ -24,6 +26,9 @@ enum class LinkState { CONNECTING, RUNNING, PAUSED, NOT_RUNNING, INCOMPATIBLE }
 
 /** The state with what to say about it: [reason] when it is not running, [hello] when it is. */
 data class LinkStatus(val state: LinkState, val reason: String? = null, val hello: HelloResult? = null)
+
+/** The app is running (it answers hello) but did not answer a call in time: it may be reading its history after a start. */
+class AppBusyException(message: String) : Exception(message)
 
 /** A call needs a running app and there is none; says where the link stands. */
 class NotRunningException(val status: LinkStatus) : Exception("the app is not running: ${status.state.name.lowercase()}${status.reason?.let { " ($it)" } ?: ""}")
@@ -81,6 +86,8 @@ class SidekickLink(
     private val retryMs: Long = RETRY_MS,
     private val onStatus: (LinkStatus) -> Unit = {},
     private val onEvent: (Event) -> Unit = {},
+    /** Whether the caller is the main thread: a call there would freeze the screen, so it is refused (found as an ANR on the device). */
+    private val onMainThread: () -> Boolean = { Looper.getMainLooper()?.let { it === Looper.myLooper() } == true },
 ) : Closeable {
 
     @Volatile var status: LinkStatus = LinkStatus(LinkState.CONNECTING)
@@ -121,7 +128,8 @@ class SidekickLink(
     private fun connectOnce() {
         if (synchronized(state) { closed }) return
         if (status.state == LinkState.RUNNING && client?.isOpen == true) return
-        publish(LinkStatus(LinkState.CONNECTING))
+        // The first attempt says connecting; a retry of a paused or stopped app keeps what it said (no flicker every 5 s).
+        if (status.state == LinkState.CONNECTING || status.state == LinkState.INCOMPATIBLE) publish(LinkStatus(LinkState.CONNECTING))
         if (packageName !in processes.running()) {
             publish(LinkStatus(LinkState.NOT_RUNNING, "$packageName is not running"))
             afterAttempt()
@@ -151,10 +159,41 @@ class SidekickLink(
         afterAttempt()
     }
 
-    /** Calls the sidekick; [NotRunningException] when the link is not running. */
+    /**
+     * Calls the sidekick; [NotRunningException] when the link is not running. A call that gets no answer in time means
+     * Android froze the app after the connection was made: the link becomes `paused`, its connection is closed, the
+     * recorded run stands in and the retries go on while a screen is shown.
+     */
     fun call(method: String, params: JsonObject? = null, timeoutMs: Long = 10_000): RpcReply {
+        check(!onMainThread()) { "call($method) on the main thread: calls to the app run on the session's worker" }
         val c = synchronized(state) { client }?.takeIf { it.isOpen } ?: throw NotRunningException(status)
-        return c.call(method, params, timeoutMs)
+        try {
+            return c.call(method, params, timeoutMs)
+        } catch (e: RpcTimeoutException) {
+            afterTimeout(c, e.message ?: "no answer in time")
+        }
+    }
+
+    /**
+     * No answer in time: the connection is dropped and a new one asked to say hello. No hello: Android froze the app
+     * after the connection was made, the link is paused and the recorded run stands in. A hello: the app is alive and
+     * only slow (reading its history after a start), so the link stays running and the caller may ask again.
+     */
+    private fun afterTimeout(timedOut: RpcClient, reason: String): Nothing {
+        val s: LinkSocket?
+        synchronized(state) {
+            if (client === timedOut && !closed) {
+                client = null
+                s = socket
+                socket = null
+                generation++
+            } else s = null
+        }
+        runCatching { timedOut.close() }
+        runCatching { s?.close?.invoke() }
+        connect()
+        if (status.state == LinkState.RUNNING) throw AppBusyException("$packageName is still running but did not answer in time ($reason); it may be reading its history after a start")
+        throw NotRunningException(status)
     }
 
     /** The recorded run while the app is not running or paused; null while it answers or before it is known. */

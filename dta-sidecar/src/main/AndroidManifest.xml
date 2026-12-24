@@ -17,7 +17,7 @@
             android:windowSoftInputMode="adjustResize"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|uiMode|density" />
 
-        <!-- The launcher entry ("<App> · DTA" when the app overrides the label) and its shortcuts. -->
+        <!-- The launcher entry ("<App> · DTA" when the app overrides the label). Its shortcuts are published by the bridge as dynamic ones. -->
         <activity-alias
             android:name="io.yamsergey.dta.sidecar.ui.Launcher"
             android:enabled="@bool/dta_sidecar_enabled"
@@ -33,9 +33,6 @@
                 <action android:name="io.yamsergey.dta.sidecar.OPEN" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
-            <meta-data
-                android:name="android.app.shortcuts"
-                android:resource="@xml/dta_sidecar_shortcuts" />
         </activity-alias>
 
         <!-- The bridge, in the app's own process: notification and capture (later steps). Reached by the sidecar only. -->
@@ -44,6 +41,14 @@
             android:authorities="${applicationId}.dta-sidecar-bridge"
             android:enabled="@bool/dta_sidecar_enabled"
             android:exported="false" />
+        <!-- Share: a file the person sends to another app (a HAR) is read through this, one file at a time, by the app they choose. -->
+        <provider
+            android:name="io.yamsergey.dta.sidecar.ui.network.SidecarShareProvider"
+            android:authorities="${applicationId}.dta-sidecar-share"
+            android:enabled="@bool/dta_sidecar_enabled"
+            android:exported="false"
+            android:grantUriPermissions="true"
+            android:process=":dta" />
         <receiver
             android:name="io.yamsergey.dta.sidecar.bridge.SidecarBridgeReceiver"
             android:enabled="@bool/dta_sidecar_enabled"

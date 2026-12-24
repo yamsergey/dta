@@ -1,0 +1,191 @@
+package io.yamsergey.dta.sidecar.ui.network
+
+import io.yamsergey.dta.present.Units
+import io.yamsergey.dta.present.network.EntryCopy
+import io.yamsergey.dta.present.network.Har
+import io.yamsergey.dta.protocol.network.BodyCodec
+import io.yamsergey.dta.protocol.network.BodyInfo
+import io.yamsergey.dta.protocol.network.BodyPart
+import io.yamsergey.dta.protocol.network.Completeness
+import io.yamsergey.dta.protocol.network.EntryKind
+import io.yamsergey.dta.protocol.network.HttpEntry
+import io.yamsergey.dta.protocol.network.MaskedLocation
+import io.yamsergey.dta.protocol.network.NetworkEntry
+import io.yamsergey.dta.protocol.network.NetworkFilter
+import io.yamsergey.dta.protocol.network.NetworkQuery
+import io.yamsergey.dta.protocol.network.Order
+import io.yamsergey.dta.protocol.network.Redactor
+import io.yamsergey.dta.protocol.network.WsConnectionEntry
+import io.yamsergey.dta.protocol.network.WsMessageEntry
+import io.yamsergey.dta.protocol.rpc.DtaJson
+import io.yamsergey.dta.sidecar.link.NetworkApi
+import io.yamsergey.dta.sidecar.settings.SidecarSettings
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
+import java.io.File
+import java.util.TimeZone
+import kotlin.io.encoding.Base64
+import kotlin.io.encoding.ExperimentalEncodingApi
+
+/** What Share made: the [text] (or file) and how many places [masked] hid a secret in it. */
+class Shared(val text: String, val masked: Int)
+
+/** The HAR of the run, written to [file]; [summary] says how much it holds and how big it is. */
+class HarShare(
+    val file: File,
+    val entries: Int,
+    val messages: Int,
+    val bodies: Int,
+    val bodiesOmitted: Int,
+    val sizeBytes: Long,
+    val masked: Int,
+    val redacted: Boolean,
+) {
+    val summary: String get() = "${Units.count(entries, "request")} · ${Units.bytes(sizeBytes)}"
+}
+
+/**
+ * Share (feature 081, FR-013): cURL, the request and response as text, and the HAR of the run. Secrets are masked by
+ * the same rules as answers to agents ([Redactor]) unless the person turned masking off in the sidecar's settings;
+ * every result says how many places were masked. Files go under [dir], which the share sheet reads through the
+ * sidecar's own provider.
+ */
+class ShareModel(
+    private val api: NetworkApi,
+    private val settings: SidecarSettings,
+    private val version: String,
+    private val dir: File,
+    private val zone: TimeZone = TimeZone.getDefault(),
+) {
+    private val mask: Boolean get() = settings.maskSecretsInShare
+
+    fun curl(view: EntryView, requestBody: String?): Shared {
+        val e = view.entry as? HttpEntry ?: return Shared("Only an HTTP request has a cURL command.", 0)
+        val places = ArrayList<MaskedLocation>()
+        val shown = secured(e, places)
+        val body = requestBody?.let { body(it, e.requestBody?.contentType, "request body", places) }
+        return Shared(EntryCopy.curl(json(shown), body), places.size)
+    }
+
+    fun text(view: EntryView, requestBody: String?, responseBody: String?): Shared {
+        val e = view.entry as? HttpEntry ?: return Shared(view.overview.joinToString("\n") { "${it.name}: ${it.value}" }, 0)
+        val places = ArrayList<MaskedLocation>()
+        val shown = secured(e, places)
+        val blocks = ArrayList<String>()
+        blocks += (listOf("${shown.method} ${shown.url}") + shown.requestHeaders.orEmpty().map { "${it.name}: ${it.value}" }).joinToString("\n")
+        if (requestBody != null) blocks += body(requestBody, e.requestBody?.contentType, "request body", places)
+        else if (e.requestBody != null) blocks += "(request body is not text)"
+        blocks += (listOf(shown.status?.toString() ?: shown.state.name.lowercase()) + shown.responseHeaders.orEmpty().map { "${it.name}: ${it.value}" }).joinToString("\n")
+        if (responseBody != null) blocks += body(responseBody, e.responseBody?.contentType, "response body", places)
+        else if (e.responseBody != null) blocks += "(response body is not text)"
+        return Shared(blocks.joinToString("\n\n"), places.size)
+    }
+
+    /** Every request and socket of the run, oldest first, with bodies, as a HAR file under [dir]. */
+    @OptIn(ExperimentalEncodingApi::class)
+    fun har(): HarShare {
+        val listed = ArrayList<NetworkEntry>()
+        var cursor: String? = null
+        do {
+            val page = api.list(NetworkQuery(filter = NetworkFilter(kinds = listOf(EntryKind.HTTP, EntryKind.WS_CONNECTION), runs = io.yamsergey.dta.protocol.network.RunScope.CURRENT), limit = NetworkQuery.MAX_LIMIT, order = Order.OLDEST_FIRST, before = cursor))
+            listed += page.entries
+            cursor = page.next
+        } while (cursor != null)
+
+        val masked = LinkedHashMap<Pair<String, String>, MaskedLocation>()
+        var bodies = 0
+        var omitted = 0
+        var messages = 0
+        fun note(places: List<MaskedLocation>) = places.forEach { masked.putIfAbsent(it.place to (it.fingerprint ?: ""), it) }
+
+        fun content(id: String, part: BodyPart, info: BodyInfo?, place: String): Har.Content? {
+            info ?: return null
+            val gap = if (info.completeness == Completeness.COMPLETE) null else "${info.completeness.name.lowercase().replace('_', '-')}: ${info.completenessReason}"
+            if (info.storedBytes == 0L && info.completeness != Completeness.COMPLETE) {
+                omitted++
+                return Har.Content(info.contentType, 0, null, comment = "body not stored ($gap)")
+            }
+            return try {
+                val raw = readAll(id, part, info)
+                val decoded = BodyCodec.decode(raw, info.encoding).bytes
+                bodies++
+                if (info.binary || BodyCodec.isBinary(info.contentType, decoded.copyOf(minOf(decoded.size, 512)))) {
+                    Har.Content(info.contentType, decoded.size.toLong(), Base64.encode(decoded), base64 = true,
+                        comment = listOfNotNull(gap, if (mask) "binary body: not inspected for secrets" else null).joinToString("; ").ifEmpty { null })
+                } else {
+                    val text = String(decoded, Charsets.UTF_8)
+                    val shown = if (mask) Redactor.body(text, info.contentType, place).also { note(it.masked) }.text ?: "[withheld]" else text
+                    Har.Content(info.contentType, decoded.size.toLong(), shown, comment = gap)
+                }
+            } catch (e: Exception) {
+                omitted++
+                Har.Content(info.contentType, 0, null, comment = "body not exported: ${e.message ?: e.javaClass.simpleName}")
+            }
+        }
+
+        val out = ArrayList<Pair<Long, JsonObject>>()
+        for (listedEntry in listed) {
+            val detail = runCatching { api.entry(listedEntry.id) }.getOrNull() ?: continue
+            when (val e = detail.entry) {
+                is HttpEntry -> {
+                    val places = ArrayList<MaskedLocation>()
+                    val shown = secured(e, places).also { note(places) }
+                    out += e.timeMs to Har.http(shown, content(e.id, BodyPart.REQUEST, e.requestBody, "entry ${e.id} request body"), content(e.id, BodyPart.RESPONSE, e.responseBody, "entry ${e.id} response body"))
+                }
+                is WsConnectionEntry -> {
+                    val places = ArrayList<MaskedLocation>()
+                    val shown = if (mask) Redactor.entry(e).let { (r, info) -> places += info.masked; r as WsConnectionEntry } else e
+                    note(places)
+                    val carried: List<Pair<WsMessageEntry, Har.Content?>> = detail.messages.orEmpty().map { m -> m to content(m.id, BodyPart.MESSAGE, m.payload, "entry ${m.id} message") }
+                    messages += carried.size
+                    out += e.timeMs to Har.webSocket(shown, carried)
+                }
+                else -> Unit
+            }
+        }
+        val listedMasks = masked.values.take(MAX_MASKED)
+        val document = Har.document(out.sortedBy { it.first }.map { it.second }, version, Har.Redaction(mask, listedMasks, (masked.size - MAX_MASKED).coerceAtLeast(0)))
+        dir.mkdirs()
+        dir.listFiles()?.filter { it.name.endsWith(".har") && System.currentTimeMillis() - it.lastModified() > DAY }?.forEach { it.delete() }
+        val file = File(dir, "dta-${System.currentTimeMillis()}.har")
+        file.writeText(DtaJson.encodeToString(JsonObject.serializer(), document))
+        return HarShare(file, out.size, messages, bodies, omitted, file.length(), masked.size, mask)
+    }
+
+    private fun readAll(id: String, part: BodyPart, info: BodyInfo): ByteArray {
+        val out = java.io.ByteArrayOutputStream()
+        var offset = 0L
+        while (true) {
+            val chunk = api.bodyRange(id, part, offset, PAGE)
+            out.write(chunk.bytes)
+            offset += chunk.bytes.size
+            if (chunk.bytes.isEmpty() || offset >= chunk.totalBytes) break
+            if (offset > MAX_BODY) throw IllegalStateException("larger than ${Units.bytes(MAX_BODY)}: ${Units.bytes(chunk.totalBytes - offset)} left out")
+        }
+        return out.toByteArray()
+    }
+
+    /** [e] with its URL and headers masked when masking is on; the places go to [places]. */
+    private fun secured(e: HttpEntry, places: MutableList<MaskedLocation>): HttpEntry {
+        if (!mask) return e
+        val (redacted, info) = Redactor.entry(e)
+        places += info.masked
+        return redacted as HttpEntry
+    }
+
+    private fun body(text: String, contentType: String?, place: String, places: MutableList<MaskedLocation>): String {
+        if (!mask) return text
+        val r = Redactor.body(text, contentType, place)
+        places += r.masked
+        return r.text ?: "[withheld: ${r.withheld}]"
+    }
+
+    private fun json(e: HttpEntry): JsonObject = DtaJson.encodeToJsonElement(NetworkEntry.serializer(), e).jsonObject
+
+    companion object {
+        const val MAX_MASKED = 10_000
+        private const val PAGE = 256L * 1024
+        private const val MAX_BODY = 8L * 1024 * 1024
+        private const val DAY = 24L * 3_600_000
+    }
+}

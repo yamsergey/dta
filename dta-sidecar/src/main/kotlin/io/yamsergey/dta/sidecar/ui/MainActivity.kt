@@ -12,28 +12,66 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import io.yamsergey.dta.sidecar.R
+import io.yamsergey.dta.sidecar.SidecarSession
+import io.yamsergey.dta.sidecar.link.LinkState
+import io.yamsergey.dta.sidecar.link.LinkStatus
+import io.yamsergey.dta.sidecar.ui.network.NetworkListModel
+import io.yamsergey.dta.sidecar.ui.network.NetworkScreen
 
 /**
- * The sidecar's one activity (feature 081): a top bar, the section's content, and the bottom bar Network · Data ·
- * ViewModels · Layout. Platform views only. From [Frame.TWO_PANE_DP] wide the content is a list pane and a detail
- * pane side by side. The sections' screens come in later steps; each says so until then.
+ * The sidecar's one activity (feature 081): a top bar with the app's name and where the link stands, the section's
+ * content, and the bottom bar Network · Data · ViewModels · Layout. Platform views only. From [Frame.TWO_PANE_DP] wide
+ * the content is a list pane and a detail pane side by side. Sections other than Network come in later steps.
  */
 class MainActivity : Activity() {
     private var section = Section.NETWORK
+    private var night = 0
     private lateinit var content: FrameLayout
+    private lateinit var session: SidecarSession
+    private lateinit var ui: Ui
+    private lateinit var title: TextView
+    private lateinit var subtitle: TextView
     private val tabs = LinkedHashMap<Section, LinearLayout>()
+    private var network: NetworkScreen? = null
+    private var statusRegistration: AutoCloseable? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        session = SidecarSession.get(this)
+        night = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
+        ui = Ui(this)
         section = Section.of(savedInstanceState?.getString(STATE_SECTION)) ?: Section.of(intent?.getStringExtra(EXTRA_SCREEN)) ?: Section.NETWORK
         setContentView(build())
         show(section)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        statusRegistration = session.onStatus(::statusChanged)
+        session.link.screenShown()
+        statusChanged(session.link.status)
+        network?.onShown(session.link.status)
+    }
+
+    override fun onPause() {
+        super.onPause()
+        statusRegistration?.close()
+        statusRegistration = null
+        session.link.screenHidden()
+        network?.onHidden()
     }
 
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         Section.of(intent.getStringExtra(EXTRA_SCREEN))?.let(::show)
+    }
+
+    @Deprecated("Back closes an open entry first.")
+    override fun onBackPressed() {
+        if (network?.onBack() == true) return
+        @Suppress("DEPRECATION")
+        super.onBackPressed()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -43,13 +81,23 @@ class MainActivity : Activity() {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        // Day and night: the window, the bars and every view took their colours when they were made; start over with the other resources.
+        if (newConfig.uiMode and Configuration.UI_MODE_NIGHT_MASK != night) { recreate(); return }
+        ui = Ui(this)
+        network?.onHidden()
+        network = null
         show(section)
+        network?.onShown(session.link.status)
     }
 
     private fun build(): View {
-        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(color(R.color.dta_sidecar_background)) }
+        // Android 15 draws apps edge to edge: the bars keep clear of the status bar and the gesture bar.
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(color(R.color.dta_sidecar_background))
+            fitsSystemWindows = true
+        }
         root.addView(topBar(), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        root.addView(divider())
         content = FrameLayout(this)
         root.addView(content, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         root.addView(divider())
@@ -57,13 +105,14 @@ class MainActivity : Activity() {
         return root
     }
 
-    private fun topBar(): View = TextView(this).apply {
-        setText(R.string.dta_sidecar_title)
-        textSize = 18f
-        typeface = Typeface.DEFAULT_BOLD
-        setTextColor(color(R.color.dta_sidecar_text))
-        setBackgroundColor(color(R.color.dta_sidecar_bar))
-        setPadding(dp(16), dp(14), dp(16), dp(14))
+    private fun topBar(): View = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setBackgroundColor(color(R.color.dta_sidecar_background))
+        setPadding(dp(16), dp(10), dp(16), dp(8))
+        title = ui.label("", 18f, ui.text, bold = true)
+        subtitle = ui.label("", 12f, ui.muted)
+        addView(title)
+        addView(subtitle)
     }
 
     private fun bottomBar(): View = LinearLayout(this).apply {
@@ -86,6 +135,7 @@ class MainActivity : Activity() {
     }
 
     private fun show(s: Section) {
+        if (s != section) { network?.onHidden(); network = null }
         section = s
         tabs.forEach { (key, tab) ->
             val color = color(if (key == s) R.color.dta_sidecar_accent else R.color.dta_sidecar_text_muted)
@@ -95,7 +145,36 @@ class MainActivity : Activity() {
         }
         content.removeAllViews()
         val widthDp = (resources.displayMetrics.widthPixels / resources.displayMetrics.density).toInt()
-        content.addView(if (Frame.twoPane(widthDp)) twoPane(s) else placeholder(s, getString(R.string.dta_sidecar_section_empty)))
+        if (s == Section.NETWORK) {
+            val screen = NetworkScreen(this, session, widthDp)
+            screen.subtitleListener = { state -> renderTop(session.link.status, state) }
+            network = screen
+            content.addView(screen.view)
+            screen.renderNote(session.link.status)
+            if (lifecycleStarted()) screen.onShown(session.link.status)
+        } else {
+            content.addView(if (Frame.twoPane(widthDp)) twoPane(s) else placeholder(s, getString(R.string.dta_sidecar_section_empty)))
+        }
+        renderTop(session.link.status, network?.model?.state)
+    }
+
+    private fun lifecycleStarted() = statusRegistration != null
+
+    private fun statusChanged(status: LinkStatus) {
+        renderTop(status, network?.model?.state)
+        network?.onStatus(status)
+    }
+
+    private fun renderTop(status: LinkStatus, list: NetworkListModel.State?) {
+        title.text = getString(R.string.dta_sidecar_top_title, session.appLabel, getString(section.title))
+        val count = list?.headline ?: "0 requests"
+        subtitle.text = when (status.state) {
+            LinkState.CONNECTING -> getString(R.string.dta_sidecar_state_connecting)
+            LinkState.RUNNING -> getString(R.string.dta_sidecar_state_running, if (section == Section.NETWORK) count else "connected")
+            LinkState.NOT_RUNNING -> getString(R.string.dta_sidecar_state_not_running, count.removeSuffix(" requests").removeSuffix(" request"))
+            LinkState.PAUSED -> getString(R.string.dta_sidecar_state_paused)
+            LinkState.INCOMPATIBLE -> getString(R.string.dta_sidecar_state_incompatible)
+        }
     }
 
     private fun twoPane(s: Section): View = LinearLayout(this).apply {

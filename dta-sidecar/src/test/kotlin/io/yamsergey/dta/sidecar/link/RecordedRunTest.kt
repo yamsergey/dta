@@ -104,4 +104,16 @@ class RecordedRunTest {
         File(scripts, "a1.json").writeText("""{"name":"n"}""")
         assertTrue(RecordedRun.scriptsIn(dir).single().enabled, "enabled when the file does not say")
     }
+
+    @Test
+    fun `the first page of a thousand recorded requests is read inside the budget`() {
+        segment(0, *(1..1000).map { http("r1-1:$it", status = 200) }.toTypedArray())
+        val run = RecordedRun.open(dir)!!
+        val started = System.nanoTime()
+        val page = run.list(limit = 200)
+        val ms = (System.nanoTime() - started) / 1_000_000
+        assertEquals(200, page.entries.size)
+        assertTrue(ms < 1_000, "first page took $ms ms (budget 1000)")
+        println("RecordedRun first page of 1000: $ms ms")
+    }
 }

@@ -40,7 +40,7 @@ class PreSelection private constructor(val sql: String, val args: List<Any?>) {
 
         /** As NetworkFilterEval reads a status: HTTP codes and classes, HTTP and socket states, socket close codes. */
         private fun status(status: String): Pair<String, List<Any?>>? = when {
-            status == "failed" || status == "pending" -> "kind IN ('http','ws-connection')" to emptyList()
+            status == "failed" || status == "pending" || status == "error" -> "kind IN ('http','ws-connection')" to emptyList()
             status == "open" || status == "closed" || status == "connecting" -> "kind = 'ws-connection'" to emptyList()
             status.length == 3 && status.endsWith("xx") && status[0].isDigit() ->
                 "kind = 'http' AND status BETWEEN ? AND ?" to listOf(status[0].digitToInt() * 100, status[0].digitToInt() * 100 + 99)

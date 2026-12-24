@@ -243,6 +243,8 @@ class HostIndexTest {
         NetworkQuery(limit = 7, order = Order.OLDEST_FIRST),
         NetworkQuery(filter = NetworkFilter(status = "4xx")),
         NetworkQuery(filter = NetworkFilter(status = "500")),
+        NetworkQuery(filter = NetworkFilter(status = "error")),
+        NetworkQuery(limit = 20, q = "status:error"),
         NetworkQuery(filter = NetworkFilter(method = "POST", runs = RunScope.CURRENT)),
         NetworkQuery(filter = NetworkFilter(url = "x/2")),
         NetworkQuery(filter = NetworkFilter(kinds = listOf(EntryKind.WS_CONNECTION))),

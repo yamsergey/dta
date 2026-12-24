@@ -1,0 +1,239 @@
+package io.yamsergey.dta.sidecar.ui.network
+
+import io.yamsergey.dta.present.network.EntryKind
+import io.yamsergey.dta.present.network.EntryRow
+import io.yamsergey.dta.present.network.EntryRows
+import io.yamsergey.dta.protocol.network.EntryKind as WireKind
+import io.yamsergey.dta.protocol.network.FeedBatch
+import io.yamsergey.dta.protocol.network.FeedEnded
+import io.yamsergey.dta.protocol.network.NetworkEntry
+import io.yamsergey.dta.protocol.network.NetworkFilter
+import io.yamsergey.dta.protocol.network.NetworkQuery
+import io.yamsergey.dta.protocol.network.QueryLine
+import io.yamsergey.dta.protocol.network.RunScope
+import io.yamsergey.dta.protocol.network.WsMessageEntry
+import io.yamsergey.dta.protocol.rpc.DtaJson
+import io.yamsergey.dta.sidecar.link.FeedListener
+import io.yamsergey.dta.sidecar.link.NetworkApi
+import kotlinx.serialization.json.jsonObject
+import java.util.TimeZone
+
+/**
+ * The network list (feature 081, US1): pages from `network_list` (the same query language as the plugin and the CLI,
+ * passed unchanged), more on scroll, live inserts from the app's feed. Plain Kotlin, no views: the screen reads
+ * [state] and is told through [onChange]. Calls block; the screen runs them off the main thread, one at a time.
+ */
+class NetworkListModel(
+    private val api: NetworkApi,
+    private val pageSize: Int = PAGE,
+    private val zone: TimeZone = TimeZone.getDefault(),
+    /** Runs a task later on the thread that makes the model's calls. A feed event arrives on the connection's reader thread, which is the one that delivers the answer a blocked call waits for: it must not wait for the model. */
+    private val post: (() -> Unit) -> Unit = { it() },
+) {
+    /** One-tap filters; each is one word of the query line. */
+    enum class Chip(val label: String, val word: String) {
+        ERRORS("Errors", "status:error"),
+        SLOW("Slow", "duration:>1s"),
+        WEBSOCKET("WebSocket", "kind:ws-connection"),
+        CHANGED("Changed", "has:intervention"),
+    }
+
+    /** A row as the screen draws it: the plugin's row ([EntryRows]) in the sidecar's words. */
+    class Item(val entry: NetworkEntry, val row: EntryRow) {
+        val id: String get() = entry.id
+        val status: String get() = row.outcome.text
+
+        /** The status column's own word, short enough for it: the code, "WS" for a socket, "…" while pending. */
+        val statusCell: String
+            get() = when {
+                row.kind == EntryKind.WS_CONNECTION -> "WS"
+                status == "pending" -> "…"
+                status == "process ended" -> "ended"
+                else -> status
+            }
+        val method: String get() = row.label
+        val path: String get() = row.path
+        val source: String get() = listOfNotNull(row.host, libraryName(entry.library)).joinToString(" · ")
+        val time: String get() = row.time
+        val timing: String get() = row.timing
+
+        /** What a rule or script did, in its own words ("delayed 1.5 s"); null when nothing touched the entry. */
+        val changed: String? get() = entry.interventions.firstOrNull()?.let { first ->
+            (first.description ?: first.scriptName ?: "scripted") + if (entry.interventions.size > 1) " +${entry.interventions.size - 1}" else ""
+        }
+    }
+
+    data class State(
+        val items: List<Item> = emptyList(),
+        val search: String = "",
+        val chips: Set<Chip> = emptySet(),
+        val hasMore: Boolean = false,
+        /** Entries the app holds (the page's coverage); null before the first answer. */
+        val stored: Long? = null,
+        val error: String? = null,
+        /** What is wrong in the query line; nothing was asked for it. */
+        val problem: String? = null,
+        /** The answers come from the app's files, not from the running app. */
+        val recorded: Boolean = false,
+        val loaded: Boolean = false,
+    ) {
+        val filtered: Boolean get() = search.isNotBlank() || chips.isNotEmpty()
+
+        /** "3 requests"; "200 shown · more" when the app has more (it counts no matches, and its stored count includes socket messages). */
+        val count: String
+            get() = when {
+                filtered || hasMore -> "${items.size} shown" + if (hasMore) " · more" else ""
+                else -> if (items.size == 1) "1 request" else "${items.size} requests"
+            }
+
+        /** The top bar's count: "3 requests", "200+ requests" while more follow. */
+        val headline: String
+            get() = if (items.size == 1 && !hasMore) "1 request" else "${items.size}${if (hasMore) "+" else ""} requests"
+    }
+
+    @Volatile
+    var state = State()
+        private set
+
+    /** Called after every change of [state], on whatever thread made it. */
+    var onChange: () -> Unit = {}
+
+    private var cursor: String? = null
+    private var feed: AutoCloseable? = null
+    private var live = false
+
+    /** The query line the app is asked: chips first, then the search as typed; null when there is none. */
+    fun line(): String? {
+        val s = state
+        val words = s.chips.sortedBy { it.ordinal }.map { it.word }
+        return (words + listOfNotNull(s.search.takeIf { it.isNotBlank() })).joinToString(" ").ifEmpty { null }
+    }
+
+    @Synchronized
+    fun setSearch(text: String) {
+        state = state.copy(search = text)
+        refresh()
+    }
+
+    @Synchronized
+    fun toggle(chip: Chip) {
+        state = state.copy(chips = if (chip in state.chips) state.chips - chip else state.chips + chip)
+        refresh()
+    }
+
+    /** The first page again, newest first. What is shown stays when the call fails, with the failure stated. */
+    @Synchronized
+    fun refresh() {
+        val line = line()
+        val problem = problemOf(line)
+        if (problem != null) { state = state.copy(problem = problem, error = null); onChange(); return }
+        try {
+            val page = api.list(query(line, null))
+            cursor = page.next
+            state = state.copy(items = page.entries.map(::item), hasMore = page.next != null, stored = page.coverage.stored.toLong(),
+                error = null, problem = null, recorded = api.recorded, loaded = true)
+        } catch (e: Exception) {
+            state = state.copy(error = failure("read the list", e), problem = null, recorded = api.recorded, loaded = true)
+        }
+        onChange()
+    }
+
+    /** The next page after the last row; nothing is asked when there is no more. */
+    @Synchronized
+    fun loadMore() {
+        val before = cursor ?: return
+        if (!state.hasMore) return
+        try {
+            val page = api.list(query(line(), before))
+            cursor = page.next
+            val known = state.items.map { it.id }.toSet()
+            state = state.copy(items = state.items + page.entries.filter { it.id !in known }.map(::item), hasMore = page.next != null, error = null)
+        } catch (e: Exception) {
+            state = state.copy(error = failure("read more", e))
+        }
+        onChange()
+    }
+
+    /** Follows the app's feed: new requests appear on top, updates replace their row. Nothing to follow when recorded. */
+    @Synchronized
+    fun startLive() {
+        live = true
+        openFeed()
+        // The feed starts from now: what was written between the list's read and the feed opening comes with this read.
+        if (feed != null) refresh()
+    }
+
+    @Synchronized
+    fun stopLive() {
+        live = false
+        feed?.let { runCatching { it.close() } }
+        feed = null
+    }
+
+    private fun openFeed() {
+        feed?.let { runCatching { it.close() } }
+        feed = null
+        if (!live) return
+        feed = try {
+            api.openFeed(object : FeedListener {
+                override fun onBatch(batch: FeedBatch) = post { this@NetworkListModel.onFeed(batch.records) }
+                override fun onEnded(ended: FeedEnded) = post { this@NetworkListModel.feedEnded() }
+            })
+        } catch (e: Exception) {
+            state = state.copy(error = failure("follow the app", e))
+            onChange()
+            null
+        }
+    }
+
+    /** Records the app wrote: unfiltered, they join the list here; with a search the sidekick is asked again, not guessed. */
+    @Synchronized
+    fun onFeed(records: List<NetworkEntry>) {
+        if (records.isEmpty()) return
+        if (state.filtered) { refresh(); return }
+        val items = state.items.toMutableList()
+        var changed = false
+        for (record in records) {
+            // A socket's messages live inside its connection; the connection's own record carries the count.
+            if (record is WsMessageEntry || record.id.isEmpty()) continue
+            val shown = record.summary()
+            val at = items.indexOfFirst { it.id == record.id }
+            when {
+                at >= 0 -> { items[at] = item(shown); changed = true }
+                else -> {
+                    // Older than what is loaded: it comes with its page.
+                    val position = items.indexOfFirst { it.entry.timeMs < record.timeMs }
+                    if (position >= 0) { items.add(position, item(shown)); changed = true }
+                    else if (!state.hasMore) { items.add(item(shown)); changed = true }
+                }
+            }
+        }
+        if (changed) { state = state.copy(items = items, stored = state.stored?.plus(records.count { r -> r !is WsMessageEntry && state.items.none { it.id == r.id } })); onChange() }
+    }
+
+    @Synchronized
+    private fun feedEnded() {
+        refresh()
+        openFeed()
+    }
+
+    private fun item(entry: NetworkEntry) = Item(entry, EntryRows.of(DtaJson.encodeToJsonElement(NetworkEntry.serializer(), entry).jsonObject, zone))
+
+    private fun query(line: String?, before: String?) =
+        NetworkQuery(filter = NetworkFilter(kinds = listOf(WireKind.HTTP, WireKind.WS_CONNECTION), runs = RunScope.CURRENT), limit = pageSize, before = before, q = line)
+
+    private fun problemOf(line: String?): String? {
+        val text = line ?: return null
+        val parsed = QueryLine.parse(text)
+        return parsed.problems.firstOrNull()?.let { "${text.substring(it.start, it.end)}: ${it.message}" }
+    }
+
+    companion object {
+        const val PAGE = 200
+
+        /** "okhttp3" reads as "okhttp"; the socket libraries keep their names. */
+        fun libraryName(library: String): String = library.removeSuffix("3").removeSuffix("-ws").ifEmpty { library }
+
+        fun failure(what: String, e: Exception): String = "Couldn't $what: ${e.message ?: e.javaClass.simpleName}"
+    }
+}

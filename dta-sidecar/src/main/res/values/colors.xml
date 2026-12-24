@@ -1,11 +1,23 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="dta_sidecar_background">#FFFFFF</color>
-    <color name="dta_sidecar_surface">#F5F6F8</color>
-    <color name="dta_sidecar_bar">#FFFFFF</color>
-    <color name="dta_sidecar_divider">#DFE1E5</color>
-    <color name="dta_sidecar_text">#1E1F22</color>
-    <color name="dta_sidecar_text_muted">#6C707E</color>
-    <color name="dta_sidecar_accent">#3574F0</color>
+    <!-- Light: the approved Material 3 look. -->
+    <color name="dta_sidecar_background">#F6FAF6</color>
+    <color name="dta_sidecar_surface">#EEF3EE</color>
+    <color name="dta_sidecar_surface2">#E6ECE7</color>
+    <color name="dta_sidecar_surface3">#DDE4DE</color>
+    <color name="dta_sidecar_bar">#EEF3EE</color>
+    <color name="dta_sidecar_divider">#E6ECE7</color>
+    <color name="dta_sidecar_outline">#C1C9C2</color>
+    <color name="dta_sidecar_text">#171D19</color>
+    <color name="dta_sidecar_text_muted">#424A44</color>
+    <color name="dta_sidecar_accent">#006D3A</color>
+    <color name="dta_sidecar_on_accent">#FFFFFF</color>
+    <color name="dta_sidecar_accent_container">#99F6B9</color>
+    <color name="dta_sidecar_error">#BA1A1A</color>
+    <color name="dta_sidecar_warn">#8A5A00</color>
+    <color name="dta_sidecar_key">#1A5FB4</color>
+    <color name="dta_sidecar_string">#8A5A00</color>
+    <color name="dta_sidecar_number">#7B2FA8</color>
+    <color name="dta_sidecar_socket">#1A5FB4</color>
     <color name="dta_sidecar_icon_background">#1E1F22</color>
 </resources>

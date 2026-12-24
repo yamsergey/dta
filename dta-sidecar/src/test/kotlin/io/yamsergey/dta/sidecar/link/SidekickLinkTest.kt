@@ -100,6 +100,8 @@ class SidekickLinkTest {
 
     private fun app() = FakeApp().also { apps += it }
 
+    private var onMain = { false }
+
     private fun link(opener: SocketOpener, recorded: () -> RecordedRun? = { null }, helloTimeoutMs: Long = 400) =
         SidekickLink(
             packageName = pkg,
@@ -112,6 +114,7 @@ class SidekickLinkTest {
             helloTimeoutMs = helloTimeoutMs,
             retryMs = 5_000,
             onStatus = { seen += it.state },
+            onMainThread = { onMain() },
         ).also { links += it }
 
     @AfterTest
@@ -220,6 +223,19 @@ class SidekickLinkTest {
     }
 
     @Test
+    fun `a retry of a paused or stopped app does not flash connecting`() {
+        val a = app().also { it.answers = false }
+        processes += pkg
+        val l = link(a.opener(), helloTimeoutMs = 100)
+        l.screenShown()
+        assertEquals(listOf(LinkState.CONNECTING, LinkState.PAUSED), seen)
+        clock.advance(5_000)
+        clock.advance(5_000)
+        assertEquals(listOf(LinkState.CONNECTING, LinkState.PAUSED), seen.filterIndexed { i, s -> i < 2 || s != LinkState.PAUSED }.take(2), "the first attempt says connecting")
+        assertTrue(seen.drop(2).none { it == LinkState.CONNECTING }, "retries keep the state they had: $seen")
+    }
+
+    @Test
     fun `an app that starts while the screen is shown is found by the next retry`() {
         val a = app()
         val l = link(a.opener())
@@ -278,6 +294,72 @@ class SidekickLinkTest {
         old.close()
         assertEquals(LinkState.INCOMPATIBLE, l.status.state)
         assertNotNull(l.status.reason)
+    }
+
+    @Test
+    fun `a call that gets no answer means Android froze the app so the link is paused, closed, and the recorded run stands in`() {
+        val a = app()
+        a.registry.register("hang") { Thread.sleep(1_500); JsonPrimitive("late") }
+        processes += pkg
+        val recorded = RecordedRun.empty()
+        val l = link(a.opener(), recorded = { recorded })
+        l.connect()
+        assertEquals(LinkState.RUNNING, l.status.state)
+        a.answers = false // frozen: it answers no new connection either
+        val failure = assertFailsWith<NotRunningException> { l.call("hang", timeoutMs = 150) }
+        assertEquals(LinkState.PAUSED, failure.status.state)
+        assertEquals(LinkState.PAUSED, l.status.state)
+        assertNotNull(l.status.reason, "says why: the new connection got no hello")
+        assertSame(recorded, l.recordedRun(), "what the app recorded stands in")
+        assertEquals(LinkState.PAUSED, seen.last())
+        // Nothing to call on: the next call says so at once instead of waiting again.
+        val started = System.nanoTime()
+        assertFailsWith<NotRunningException> { l.call("echo", timeoutMs = 5_000) }
+        assertTrue((System.nanoTime() - started) / 1_000_000 < 1_000)
+    }
+
+    @Test
+    fun `a slow answer from an app that still says hello is not a freeze`() {
+        val a = app()
+        a.registry.register("slow") { Thread.sleep(800); JsonPrimitive("late") }
+        processes += pkg
+        val l = link(a.opener(), helloTimeoutMs = 400)
+        l.connect()
+        val busy = assertFailsWith<AppBusyException> { l.call("slow", timeoutMs = 150) }
+        assertTrue(busy.message!!.contains("still running"), busy.message)
+        assertEquals(LinkState.RUNNING, l.status.state, "a new connection got hello: the app is alive")
+        assertEquals("empty", (l.call("echo").result as JsonPrimitive).content, "and it is called again at once")
+    }
+
+    @Test
+    fun `a paused link is tried again while a screen is shown and running again when the app answers`() {
+        val a = app()
+        a.registry.register("hang") { Thread.sleep(1_500); JsonPrimitive("late") }
+        processes += pkg
+        val l = link(a.opener())
+        l.connect()
+        l.screenShown()
+        a.answers = false
+        assertFailsWith<NotRunningException> { l.call("hang", timeoutMs = 150) }
+        assertEquals(LinkState.PAUSED, l.status.state)
+        assertTrue(clock.pending.isNotEmpty(), "a retry is queued while the screen is shown")
+        a.answers = true
+        clock.advance(5_000)
+        assertEquals(LinkState.RUNNING, l.status.state)
+        assertEquals("empty", (l.call("echo").result as JsonPrimitive).content)
+    }
+
+    @Test
+    fun `a call on the main thread is refused, never made`() {
+        val a = app()
+        processes += pkg
+        val l = link(a.opener())
+        l.connect()
+        onMain = { true }
+        val e = assertFailsWith<IllegalStateException> { l.call("echo") }
+        assertTrue(e.message!!.contains("main thread"), e.message)
+        onMain = { false }
+        assertEquals("empty", (l.call("echo").result as JsonPrimitive).content)
     }
 
     private fun waitFor(timeoutMs: Long = 3_000, condition: () -> Boolean) {

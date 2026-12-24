@@ -1,0 +1,142 @@
+package io.yamsergey.dta.sidecar.ui.network
+
+import android.app.Dialog
+import android.content.Context
+import android.content.Intent
+import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
+import android.view.Gravity
+import android.view.ViewGroup
+import android.view.Window
+import android.widget.LinearLayout
+import android.widget.TextView
+import android.widget.Toast
+import io.yamsergey.dta.protocol.network.BodyInfo
+import io.yamsergey.dta.protocol.network.BodyPart
+import io.yamsergey.dta.sidecar.SidecarSession
+import io.yamsergey.dta.sidecar.ui.Ui
+
+/**
+ * Share (feature 081, FR-013): cURL, the request and response as text, or the HAR of this run, through the system
+ * share menu. Secrets are masked unless the person turns that off here; the HAR's size is stated. The work runs on the
+ * session's worker; a failure is stated in the sheet.
+ */
+class ShareSheet(
+    private val context: Context,
+    private val session: SidecarSession,
+    private val view: EntryView,
+    /** "14 requests": what the run holds, for the HAR line. */
+    private val runCount: String,
+) {
+    private val ui = Ui(context)
+    private val share = ShareModel(session.network, session.settings, io.yamsergey.dta.sidekick.BuildConfig.BUILD, SidecarShareProvider.directory(context))
+    private val dialog = Dialog(context)
+    private val status = ui.label("", 12.5f, ui.muted)
+
+    fun show() {
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        val column = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(ui.dp(16), ui.dp(12), ui.dp(16), ui.dp(16))
+            background = ui.rounded(ui.surface, 24)
+            addView(ui.label("Share", 18f, ui.text, bold = true).apply { setPadding(0, 0, 0, ui.dp(4)) })
+            if (!view.isSocket) {
+                addView(option("cURL", view.entry.let { (it as? io.yamsergey.dta.protocol.network.HttpEntry)?.let { e -> "curl -X ${e.method} '${e.url.take(60)}'" } ?: "" }) { inBackground { shareCurl() } })
+                addView(option("Request and response as text", "headers and bodies") { inBackground { shareText() } })
+            }
+            addView(option("HAR of this run", "$runCount · opens in browser DevTools") { inBackground { shareHar() } })
+            addView(status.apply { setPadding(0, ui.dp(8), 0, ui.dp(4)) })
+            addView(maskLine())
+        }
+        dialog.setContentView(column)
+        dialog.window?.apply {
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            setGravity(Gravity.BOTTOM)
+        }
+        dialog.show()
+    }
+
+    private fun option(title: String, sub: String, onClick: () -> Unit) = LinearLayout(context).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(0, ui.dp(10), 0, ui.dp(10))
+        isClickable = true
+        addView(ui.label(title, 15f, ui.text, bold = true))
+        addView(ui.label(sub, 12f, ui.muted, mono = true, lines = 1))
+        setOnClickListener { onClick() }
+    }
+
+    private fun maskLine(): TextView = ui.label("", 12f, ui.muted).apply {
+        fun paint() {
+            text = if (session.settings.maskSecretsInShare) "Tokens, cookies and keys are masked. Tap here to turn masking off." else "Masking is off: what you share has secrets as they were sent. Tap here to turn it on."
+        }
+        paint()
+        isClickable = true
+        setOnClickListener { session.settings.maskSecretsInShare = !session.settings.maskSecretsInShare; paint() }
+    }
+
+    // Not named `run`: inside a view's `apply { }` that would be the standard library's run, on the main thread.
+    private fun inBackground(work: () -> Unit) {
+        status.text = "Preparing…"
+        session.worker.execute {
+            try { work() } catch (e: Exception) { session.runOnMain { status.text = "Couldn't share: ${e.message ?: e.javaClass.simpleName}" } }
+        }
+    }
+
+    private fun bodyText(part: BodyPart, info: BodyInfo?): String? {
+        info ?: return null
+        val model = BodyModel(session.network, view.entry.id, part, info)
+        var content = model.read()
+        var reads = 0
+        while (content is BodyContent.Text && content.leftOut > 0 && reads++ < MAX_READS) content = model.readMore()
+        return when (content) {
+            is BodyContent.Text -> content.text + if (content.leftOut > 0) "\n[${content.leftOut} bytes left out]" else ""
+            else -> null
+        }
+    }
+
+    private fun shareCurl() {
+        val e = view.entry as io.yamsergey.dta.protocol.network.HttpEntry
+        val out = share.curl(view, bodyText(BodyPart.REQUEST, e.requestBody))
+        send(out.text, out.masked, "cURL")
+    }
+
+    private fun shareText() {
+        val e = view.entry as io.yamsergey.dta.protocol.network.HttpEntry
+        val out = share.text(view, bodyText(BodyPart.REQUEST, e.requestBody), bodyText(BodyPart.RESPONSE, e.responseBody))
+        send(out.text, out.masked, "Request and response")
+    }
+
+    private fun send(text: String, masked: Int, subject: String) = session.runOnMain {
+        dialog.dismiss()
+        if (masked > 0) Toast.makeText(context, "$masked secret${if (masked == 1) "" else "s"} masked", Toast.LENGTH_SHORT).show()
+        val intent = Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_TEXT, text); putExtra(Intent.EXTRA_SUBJECT, subject) }
+        context.startActivity(Intent.createChooser(intent, "Share").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+
+    private fun shareHar() {
+        val har = share.har()
+        session.runOnMain {
+            dialog.dismiss()
+            val note = buildString {
+                append(har.summary)
+                if (har.redacted) append(" · ${har.masked} secret${if (har.masked == 1) "" else "s"} masked") else append(" · not masked")
+                if (har.bodiesOmitted > 0) append(" · ${har.bodiesOmitted} bod${if (har.bodiesOmitted == 1) "y" else "ies"} left out")
+            }
+            Toast.makeText(context, note, Toast.LENGTH_LONG).show()
+            val uri = SidecarShareProvider.uriOf(context, har.file)
+            val intent = Intent(Intent.ACTION_SEND).apply {
+                type = "application/json"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                putExtra(Intent.EXTRA_SUBJECT, "DTA run (HAR)")
+                clipData = android.content.ClipData.newRawUri("HAR", uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            context.startActivity(Intent.createChooser(intent, "Share HAR").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+        }
+    }
+
+    companion object {
+        private const val MAX_READS = 32
+    }
+}

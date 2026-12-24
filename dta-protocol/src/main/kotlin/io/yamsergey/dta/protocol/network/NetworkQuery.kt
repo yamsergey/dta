@@ -39,7 +39,7 @@ data class NetworkFilter(
     val url: String? = null,
     /** HTTP method, case-insensitive. */
     val method: String? = null,
-    /** `200`, `4xx`, `5xx`, `failed`, `pending`. */
+    /** `200`, `4xx`, `5xx`, `failed`, `pending`, or `error` (4xx, 5xx or failed; a socket: failed or closed 1006). */
     val status: String? = null,
     val kinds: List<EntryKind>? = null,
     val sinceMs: Long? = null,
@@ -177,7 +177,7 @@ data class NetworkQuery(
         /** Feature 071: what the line says about `run:all` while the switch is off (research R11, board 5). */
         const val RUN_ALL_HINT = "run:all reads only this run while Archive is off."
         const val MAX_LIMIT = 1000
-        private val STATUS = Regex("""[1-5]\d\d|[1-5]xx|failed|pending""")
+        private val STATUS = Regex("""[1-5]\d\d|[1-5]xx|failed|error|pending""")
 
         /** Null params are the defaults; malformed ones throw [InvalidParamsException]. */
         fun parse(params: JsonObject?): NetworkQuery {
@@ -200,7 +200,7 @@ data class NetworkQuery(
             }
             query.filter?.status?.let { status ->
                 if (!STATUS.matches(status)) {
-                    throw InvalidParamsException("unknown status '$status'; valid values: an exact code (200), a class (4xx), failed, pending")
+                    throw InvalidParamsException("unknown status '$status'; valid values: an exact code (200), a class (4xx), failed, error, pending")
                 }
             }
             return query

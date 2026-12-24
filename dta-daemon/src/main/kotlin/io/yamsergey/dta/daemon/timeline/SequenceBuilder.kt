@@ -425,6 +425,7 @@ class SequenceBuilder {
 
     private fun statusMatches(x: Exchange, status: String): Boolean = when {
         status == "failed" -> x.failed
+        status == "error" -> x.failed || (x.status ?: 0) >= 400
         status == "pending" -> !x.failed && x.status == null
         status.endsWith("xx") -> x.status?.let { it / 100 == status[0].digitToInt() } == true
         else -> x.status == status.toIntOrNull()

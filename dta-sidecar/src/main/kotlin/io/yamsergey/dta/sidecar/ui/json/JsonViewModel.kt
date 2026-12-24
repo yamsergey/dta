@@ -1,0 +1,115 @@
+package io.yamsergey.dta.sidecar.ui.json
+
+import io.yamsergey.dta.present.network.DataGraph
+import io.yamsergey.dta.present.network.DataNode
+import io.yamsergey.dta.present.network.DataTrees
+import io.yamsergey.dta.present.network.GraphLayout
+import io.yamsergey.dta.present.network.PrettyJson
+import io.yamsergey.dta.sidecar.settings.JsonMode
+import io.yamsergey.dta.sidecar.settings.SidecarSettings
+
+/** Where the whole graph sits in a view: [scale] and the offset of its top left corner, so it fits and is centred. */
+data class Fit(val scale: Float, val dx: Float, val dy: Float)
+
+/**
+ * A JSON value in three modes (feature 081, FR-020), as in the plugin: Formatted, Tree with counts and summaries,
+ * Graph with a card per object or array. The mode is remembered; a scalar (or text that is not JSON) has Formatted
+ * only. [measure] gives a text's width in pixels for the graph's cards (`Paint.measureText` on the phone).
+ */
+class JsonViewModel(
+    private val text: String,
+    private val settings: SidecarSettings,
+    private val measure: (String) -> Int,
+) {
+    /** The value as a tree; null when [text] is not an object or an array. */
+    val root: DataNode? = DataTrees.json(text) ?: DataTrees.jsonLines(text)
+
+    val modes: List<JsonMode> = if (root == null) listOf(JsonMode.FORMATTED) else JsonMode.entries
+
+    var mode: JsonMode = settings.jsonMode.takeIf { it in modes } ?: JsonMode.FORMATTED
+        private set
+
+    /** The text indented; as it came when it does not parse. */
+    val formatted: String by lazy { PrettyJson.format(text) ?: text }
+
+    /** A mode the value has is chosen and remembered; one it has not is ignored. */
+    fun select(next: JsonMode) {
+        if (next !in modes) return
+        mode = next
+        settings.jsonMode = next
+    }
+
+    // ---- Tree
+
+    /** One visible row of the tree. */
+    data class TreeRow(val node: DataNode, val depth: Int, val expanded: Boolean)
+
+    private val open = LinkedHashSet<String>().also { s -> root?.let { s += it.path } }
+
+    fun treeRows(): List<TreeRow> {
+        val top = root ?: return emptyList()
+        val rows = ArrayList<TreeRow>()
+        fun walk(node: DataNode, depth: Int) {
+            val expanded = node.path in open
+            rows += TreeRow(node, depth, expanded)
+            if (expanded) node.children.forEach { walk(it, depth + 1) }
+        }
+        walk(top, 0)
+        return rows
+    }
+
+    fun toggle(path: String) {
+        if (!open.add(path)) open.remove(path)
+    }
+
+    fun expandAll() {
+        open.clear()
+        fun walk(node: DataNode) { if (node.container) { open += node.path; node.children.forEach(::walk) } }
+        root?.let(::walk)
+    }
+
+    fun collapseAll() {
+        open.clear()
+    }
+
+    /** The whole value of [node], never the cut preview. */
+    fun copyValue(node: DataNode): String = node.copyValue
+
+    fun copyPath(node: DataNode): String = node.path
+
+    // ---- Graph
+
+    private var cards: Set<String>? = null
+
+    private fun shown(): Set<String> = cards ?: (root?.let { GraphLayout.defaultExpanded(it) } ?: emptySet()).also { cards = it }
+
+    fun graph(): DataGraph = GraphLayout.layout(requireNotNull(root) { "not a JSON object or array" }, shown(), measure)
+
+    /** Opens or closes the card below a row (and the cards under it). */
+    fun toggleCard(path: String) {
+        cards = GraphLayout.toggle(shown(), path)
+    }
+
+    /** "+N more" on a card: all its rows. */
+    fun showAllRows(path: String) {
+        cards = shown() + GraphLayout.moreKey(path)
+    }
+
+    /** Every card open, up to the card limit; true when the limit stopped it (the view says so). */
+    fun expandAllCards(): Boolean {
+        val expansion = GraphLayout.expandAll(root ?: return false)
+        cards = expansion.paths
+        return expansion.truncated
+    }
+
+    /** The scale and offset that put the whole graph inside a view of the given size, never larger than 1:1. */
+    fun fit(viewWidth: Int, viewHeight: Int, margin: Int): Fit {
+        val g = graph()
+        val scale = minOf((viewWidth - 2f * margin) / g.width, (viewHeight - 2f * margin) / g.height, 1f).coerceAtLeast(MIN_SCALE)
+        return Fit(scale, (viewWidth - g.width * scale) / 2f, (viewHeight - g.height * scale) / 2f)
+    }
+
+    companion object {
+        const val MIN_SCALE = 0.02f
+    }
+}

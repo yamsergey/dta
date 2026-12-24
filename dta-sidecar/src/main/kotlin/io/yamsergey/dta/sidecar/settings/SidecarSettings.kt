@@ -1,0 +1,59 @@
+package io.yamsergey.dta.sidecar.settings
+
+import android.content.Context
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import java.io.File
+
+/** How a JSON value is shown; the last one chosen is remembered. */
+enum class JsonMode(val wire: String) {
+    FORMATTED("formatted"), TREE("tree"), GRAPH("graph");
+
+    companion object {
+        fun of(wire: String?): JsonMode = entries.firstOrNull { it.wire == wire } ?: FORMATTED
+    }
+}
+
+/**
+ * The sidecar's few settings (data-model "Sidecar settings"), one small file under the app's `no_backup/dta/sidecar/`:
+ * the notification, masking in Share, and the JSON mode last used. Written whole and renamed into place, so a crash
+ * leaves the old file. Read in the sidecar's process only.
+ */
+class SidecarSettings(private val file: File) {
+    @Serializable
+    private data class Stored(val notificationOn: Boolean = true, val maskSecretsInShare: Boolean = true, val jsonMode: String = JsonMode.FORMATTED.wire)
+
+    private var stored: Stored = read()
+
+    var notificationOn: Boolean
+        get() = stored.notificationOn
+        set(value) = write(stored.copy(notificationOn = value))
+
+    /** Share masks tokens, cookies and keys unless this is off. */
+    var maskSecretsInShare: Boolean
+        get() = stored.maskSecretsInShare
+        set(value) = write(stored.copy(maskSecretsInShare = value))
+
+    var jsonMode: JsonMode
+        get() = JsonMode.of(stored.jsonMode)
+        set(value) = write(stored.copy(jsonMode = value.wire))
+
+    private fun read(): Stored = runCatching { json.decodeFromString(Stored.serializer(), file.readText()) }.getOrDefault(Stored())
+
+    @Synchronized
+    private fun write(next: Stored) {
+        stored = next
+        runCatching {
+            file.parentFile?.mkdirs()
+            val tmp = File(file.parentFile, file.name + ".tmp")
+            tmp.writeText(json.encodeToString(Stored.serializer(), next))
+            if (!tmp.renameTo(file)) { file.writeText(tmp.readText()); tmp.delete() }
+        }
+    }
+
+    companion object {
+        private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+
+        fun of(context: Context): SidecarSettings = SidecarSettings(File(context.noBackupFilesDir, "dta/sidecar/settings.json"))
+    }
+}

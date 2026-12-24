@@ -57,7 +57,7 @@ object QueryLine {
         KeyInfo("body", "text in a body: request, response or message (case ignored); /regex/ for a pattern", ALL),
         KeyInfo("url", "text in the URL (a message: its socket's)", ALL),
         KeyInfo("host", "the URL's host; *.example.com takes subdomains", ALL),
-        KeyInfo("status", "HTTP 200, 4xx, failed, pending; socket open, closed, connecting, a close code", setOf(EntryKind.HTTP, EntryKind.WS_CONNECTION)),
+        KeyInfo("status", "HTTP 200, 4xx, failed, pending, error (4xx, 5xx or failed); socket open, closed, connecting, a close code, error (failed or closed 1006)", setOf(EntryKind.HTTP, EntryKind.WS_CONNECTION)),
         KeyInfo("method", "HTTP method", HTTP_ONLY),
         KeyInfo("header", "a header by name, or name=text in its value (HTTP, socket handshake)", setOf(EntryKind.HTTP, EntryKind.WS_CONNECTION)),
         KeyInfo("req", "text or /regex/ in the HTTP request body", HTTP_ONLY),
@@ -86,7 +86,7 @@ object QueryLine {
     val METHODS = setOf("GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS")
     private val NOT_NEGATABLE = setOf("run", "since", "until", "has", "typos", "redacted")
     private val FINGERPRINT = Regex("""#?([0-9a-fA-F]{12})""")
-    private val STATUS = Regex("""[1-5]\d\d|[1-5]xx|failed|pending|open|closed|connecting|[1-4]\d\d\d""")
+    private val STATUS = Regex("""[1-5]\d\d|[1-5]xx|failed|error|pending|open|closed|connecting|[1-4]\d\d\d""")
     private val BOUND = Regex("""(>=|<=|>|<)(\d+)([a-z]*)""")
     private val RELATIVE = Regex("""(\d+)([smhd])""")
     private val WS = listOf(EntryKind.WS_CONNECTION, EntryKind.WS_MESSAGE)
@@ -148,7 +148,7 @@ object QueryLine {
             }
             val one: NetworkFilter = when (key) {
                 "method" -> NetworkFilter(method = value.uppercase())
-                "status" -> if (STATUS.matches(value)) NetworkFilter(status = value) else { problem("status: takes a code (200), a class (4xx), failed, pending, or for sockets open, closed, connecting, a close code (1006); was '$value'"); continue }
+                "status" -> if (STATUS.matches(value)) NetworkFilter(status = value) else { problem("status: takes a code (200), a class (4xx), failed, error, pending, or for sockets open, closed, connecting, a close code (1006); was '$value'"); continue }
                 "dir" -> when (value) { "sent" -> NetworkFilter(direction = Direction.OUT); "received" -> NetworkFilter(direction = Direction.IN); else -> { problem("dir: takes sent or received; was '$value'"); continue } }
                 "frame" -> when (value) { "text" -> NetworkFilter(frame = MessageOpcode.TEXT); "binary" -> NetworkFilter(frame = MessageOpcode.BINARY); else -> { problem("frame: takes text or binary; was '$value'"); continue } }
                 "type" -> NetworkFilter(envelopeType = value)

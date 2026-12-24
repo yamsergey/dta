@@ -23,9 +23,9 @@ class RecordedRun private constructor(
     /** One page: [more] entries are left after it; [next] continues it; [lost] segments vanished while reading (said, not hidden). */
     class Page(val entries: List<NetworkEntry>, val total: Int, val next: String?, val more: Int, val lost: List<Int> = emptyList())
 
-    /** Entries after [before] (the `next` of the previous page), at most [limit]. */
-    fun list(limit: Int, before: String? = null): Page {
-        val reader = reader ?: return Page(emptyList(), 0, null, 0)
+    /** Every entry as it was last recorded, in the order it was first recorded, and the segments that vanished while reading. */
+    fun all(): Pair<List<NetworkEntry>, List<Int>> {
+        val reader = reader ?: return emptyList<NetworkEntry>() to emptyList()
         val latest = LinkedHashMap<String, NetworkEntry>()
         val lost = ArrayList<Int>()
         var cursor: String? = null
@@ -36,7 +36,18 @@ class RecordedRun private constructor(
             if (page.end) break
             cursor = page.next
         }
-        val all = latest.values.toList().asReversed()
+        return latest.values.toList() to lost.distinct()
+    }
+
+    /** The stored file of one body (`bodies/<runId>_<seq>.<part>`), or null when the app did not keep it. */
+    fun bodyFile(id: String, part: io.yamsergey.dta.protocol.network.BodyPart): File? =
+        root?.let { File(File(it, "bodies"), "${id.replace(':', '_')}.${part.name.lowercase()}") }?.takeIf { it.isFile }
+
+    /** Entries after [before] (the `next` of the previous page), at most [limit]. */
+    fun list(limit: Int, before: String? = null): Page {
+        if (reader == null) return Page(emptyList(), 0, null, 0)
+        val (recorded, lost) = all()
+        val all = recorded.asReversed()
         val start = if (before == null) 0 else {
             val at = all.indexOfFirst { it.id == before }
             require(at >= 0) { "unknown cursor '$before'; it may have been evicted or cleared" }
@@ -44,7 +55,7 @@ class RecordedRun private constructor(
         }
         val page = all.drop(start).take(limit)
         val left = all.size - start - page.size
-        return Page(page, all.size, if (left > 0) page.last().id else null, left.coerceAtLeast(0), lost.distinct())
+        return Page(page, all.size, if (left > 0) page.last().id else null, left.coerceAtLeast(0), lost)
     }
 
     /** The app's scripts in run order, rules among them; read-only. */
