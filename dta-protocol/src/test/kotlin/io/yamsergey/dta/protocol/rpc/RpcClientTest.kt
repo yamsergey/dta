@@ -22,7 +22,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
-/** [RpcClient] against a real [ServerSession] over loopback TCP (feature 081, contracts/wire-client.md). */
+/** [RpcClient] against a real [ServerSession] over loopback TCP (feature 081, the wire client). */
 class RpcClientTest {
 
     private class Server(protocolVersion: Int = PROTOCOL_VERSION) : AutoCloseable {

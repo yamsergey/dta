@@ -18,6 +18,8 @@ class InvalidParamsException(message: String) : Exception(message)
 class RpcContext internal constructor(
     val params: JsonObject?,
     private val eventSender: (String, JsonElement?) -> Long,
+    /** The connection this request came on (feature 081): state a method keeps per session is keyed by it. */
+    val sessionId: Long = 0,
 ) {
     internal val binaries = mutableListOf<ByteArray>()
     internal val degradations = mutableListOf<DegradationMarker>()
@@ -68,6 +70,7 @@ class RpcConnection(
     private val registry: MethodRegistry,
     private val sendText: (String) -> Unit,
     private val sendBinary: (ByteArray) -> Unit = {},
+    private val sessionId: Long = 0,
 ) {
     private val eventSeq = AtomicLong(0)
 
@@ -102,7 +105,7 @@ class RpcConnection(
     }
 
     private fun run(request: Request, handler: MethodHandler) {
-        val context = RpcContext(request.params, ::sendEvent)
+        val context = RpcContext(request.params, ::sendEvent, sessionId)
         val response = try {
             val result = handler(context) ?: buildJsonObject { }
             Response(

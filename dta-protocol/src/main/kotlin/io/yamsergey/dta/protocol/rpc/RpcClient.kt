@@ -36,7 +36,7 @@ class RpcReply(
 )
 
 /**
- * The client half of the DTA channel (feature 081, contracts/wire-client.md): hello on start, ids from a
+ * The client half of the DTA channel (feature 081, the wire client): hello on start, ids from a
  * counter, a pending map, a timeout per call, events to a listener, binary attachments reassembled per
  * request id. Runs over any pair of streams (the daemon's adb-forwarded TCP socket, the sidecar's
  * `LocalSocket`). No third-party library: JDK threads and futures only (Android API 24 safe).

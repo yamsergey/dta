@@ -25,8 +25,10 @@ class ServerSession(
     private val sendText: (String) -> Unit,
     private val requestClose: (code: Int, reason: String) -> Unit = { _, _ -> },
     sendBinary: (ByteArray) -> Unit = {},
+    /** Told to every method handler of this session; unique per process unless given. */
+    val sessionId: Long = nextSessionId.incrementAndGet(),
 ) {
-    private val rpc = RpcConnection(registry, sendText, sendBinary)
+    private val rpc = RpcConnection(registry, sendText, sendBinary, sessionId)
 
     @Volatile
     var helloCompleted: Boolean = false
@@ -122,6 +124,8 @@ class ServerSession(
     private fun send(response: Response) =
         sendText(DtaJson.encodeToString(Message.serializer(), response))
 }
+
+private val nextSessionId = java.util.concurrent.atomic.AtomicLong()
 
 /** Thin adapter: one ServerSession per accepted WebSocket connection. */
 class ServerSessionConnectionListener(

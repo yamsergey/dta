@@ -15,7 +15,7 @@ import kotlin.test.assertIs
 import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 
-/** The client half against the real server half over piped streams (feature 081, contracts/wire-client.md). */
+/** The client half against the real server half over piped streams (feature 081, the wire client). */
 class ClientServerLoopbackTest {
 
     private class Recorder : WebSocketConnection.Listener {
