@@ -129,6 +129,18 @@ function onRequest(req){ if(!match(req)) return; }"""
         assertEquals("3 scripts · 1 on", texts(p).first { it.endsWith(" on") })
     }
 
+    fun testAFailedActionIsStatedAndTheNextOneThatWorksClearsIt() {
+        val p = panel()
+        val before = daemon.ops.scripts
+        daemon.ops.scripts = emptyList()
+        // The script is gone at the app: turning it on fails and says so.
+        switchOf(p, delay.id).doClick()
+        until("the failure is stated") { all(p).filterIsInstance<JLabel>().any { it.foreground == io.yamsergey.dta.studio.ui.DtaColors.of("status-server") && it.text.orEmpty().contains(delay.id.take(4)) || (it.foreground == io.yamsergey.dta.studio.ui.DtaColors.of("status-server") && !it.text.isNullOrEmpty()) } }
+        daemon.ops.scripts = before
+        button(p, "Turn all rules off").doClick()
+        until("the next action that works clears it") { all(p).filterIsInstance<JLabel>().none { it.foreground == io.yamsergey.dta.studio.ui.DtaColors.of("status-server") && !it.text.isNullOrEmpty() } }
+    }
+
     fun testSelectingARowShowsWhatThatScriptChanged() {
         val p = panel()
         until("first script's changes") { daemon.ops.queries.any { it.second.q == "script:${user.id} run:current" } }

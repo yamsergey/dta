@@ -226,7 +226,7 @@ class ScriptPanel(
         scope.launch {
             val failure = runCatching { ids.forEach { id -> client.call("network.script.enable", JsonObject(params + mapOf("id" to JsonPrimitive(id), "off" to JsonPrimitive(true)))) } }.exceptionOrNull()
             withContext(Dispatchers.Main) {
-                failure?.let { showError(it.message ?: it.javaClass.simpleName, null, null) }
+                if (failure != null) showError(failure.message ?: failure.javaClass.simpleName, null, null) else showError(null, null, null)
                 refresh()
             }
         }
@@ -474,7 +474,8 @@ class ScriptPanel(
         scope.launch {
             val result = runCatching { client.call(operation, p) }
             withContext(Dispatchers.Main) {
-                result.onSuccess { then(it.result) }.onFailure { onError(it.message ?: it.javaClass.simpleName) }
+                // A failed action says so until the next one that works.
+                result.onSuccess { showError(null, null, null); then(it.result) }.onFailure { onError(it.message ?: it.javaClass.simpleName) }
             }
         }
     }
