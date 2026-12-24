@@ -18,9 +18,8 @@ object TimelineOffText {
         if (connected) "Recording starts now and at every start of the app." else "Recording starts when an app with DTA connects, and at every start of the app."
 
     /**
-     * The switch is on and nothing is recorded: no app chosen yet (it records from when one connects), or an app whose read is done and
-     * holds nothing, with no filter or error to explain an empty list.
+     * The switch is on and nothing is recorded: no app chosen yet (it records from when one connects), or an app with nothing read or recorded, with no filter or error to explain an empty list.
      */
     fun waiting(app: String?, pageTotal: Int?, events: Int, query: String, startMs: Long?, loading: Boolean, error: Boolean): Boolean =
-        !error && (app == null || (pageTotal == 0 && events == 0 && query.isBlank() && startMs == null && !loading))
+        !error && (app == null || ((pageTotal ?: 0) == 0 && events == 0 && query.isBlank() && startMs == null && !loading))
 }

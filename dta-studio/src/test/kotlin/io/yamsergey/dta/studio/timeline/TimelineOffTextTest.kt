@@ -39,13 +39,13 @@ class TimelineOffTextTest {
     }
 
     @Test
-    fun `waiting is no app yet, or an app with a finished read and nothing recorded, without a filter or an error`() {
+    fun `waiting is no app yet, or an app with nothing read or recorded, without a filter or an error`() {
         fun w(app: String? = "x.y", total: Int? = 0, events: Int = 0, query: String = "", startMs: Long? = null, loading: Boolean = false, error: Boolean = false) =
             TimelineOffText.waiting(app, total, events, query, startMs, loading, error)
         assertTrue(w())
         assertTrue(w(app = null, total = null))
         assertFalse(w(app = null, error = true))
-        assertFalse(w(total = null))
+        assertTrue(w(total = null)) // nothing read yet is nothing recorded
         assertFalse(w(total = 3))
         assertFalse(w(events = 1))
         assertFalse(w(query = "status:5xx"))
