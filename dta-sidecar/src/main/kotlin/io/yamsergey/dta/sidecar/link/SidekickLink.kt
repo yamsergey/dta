@@ -9,6 +9,7 @@ import io.yamsergey.dta.protocol.rpc.HelloResult
 import io.yamsergey.dta.protocol.rpc.RpcClient
 import io.yamsergey.dta.protocol.rpc.RpcErrorException
 import io.yamsergey.dta.protocol.rpc.RpcReply
+import io.yamsergey.dta.protocol.rpc.RpcTimeoutException
 import kotlinx.serialization.json.JsonObject
 import java.io.Closeable
 import java.io.File
@@ -151,10 +152,34 @@ class SidekickLink(
         afterAttempt()
     }
 
-    /** Calls the sidekick; [NotRunningException] when the link is not running. */
+    /**
+     * Calls the sidekick; [NotRunningException] when the link is not running. A call that gets no answer in time means
+     * Android froze the app after the connection was made: the link becomes `paused`, its connection is closed, the
+     * recorded run stands in and the retries go on while a screen is shown.
+     */
     fun call(method: String, params: JsonObject? = null, timeoutMs: Long = 10_000): RpcReply {
         val c = synchronized(state) { client }?.takeIf { it.isOpen } ?: throw NotRunningException(status)
-        return c.call(method, params, timeoutMs)
+        try {
+            return c.call(method, params, timeoutMs)
+        } catch (e: RpcTimeoutException) {
+            paused(c, e.message ?: "no answer in time")
+            throw NotRunningException(status)
+        }
+    }
+
+    private fun paused(timedOut: RpcClient, reason: String) {
+        val s: LinkSocket?
+        synchronized(state) {
+            if (client !== timedOut || closed) return
+            client = null
+            s = socket
+            socket = null
+            generation++
+        }
+        runCatching { timedOut.close() }
+        runCatching { s?.close?.invoke() }
+        publish(LinkStatus(LinkState.PAUSED, reason))
+        afterAttempt()
     }
 
     /** The recorded run while the app is not running or paused; null while it answers or before it is known. */

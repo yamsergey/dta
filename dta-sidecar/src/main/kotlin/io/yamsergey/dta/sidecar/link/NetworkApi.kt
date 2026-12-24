@@ -77,15 +77,15 @@ class LinkNetworkApi(
     override val recorded: Boolean get() = false
 
     override fun list(query: NetworkQuery): NetworkPage =
-        DtaJson.decodeFromJsonElement(NetworkPage.serializer(), call("network_list", query.toJson(), 30_000).result)
+        DtaJson.decodeFromJsonElement(NetworkPage.serializer(), call("network_list", query.toJson(), CALL_MS).result)
 
     override fun entry(id: String): NetworkEntryDetail =
-        DtaJson.decodeFromJsonElement(NetworkEntryDetail.serializer(), call("network_entry", buildJsonObject { put("id", id) }, 30_000).result)
+        DtaJson.decodeFromJsonElement(NetworkEntryDetail.serializer(), call("network_entry", buildJsonObject { put("id", id) }, CALL_MS).result)
 
     override fun bodyRange(id: String, part: BodyPart, offset: Long, length: Long): BodyChunk {
         val reply = call("network_body_range", buildJsonObject {
             put("id", id); put("part", wire(part)); put("offset", offset); put("length", length)
-        }, 30_000)
+        }, BODY_MS)
         val range = DtaJson.decodeFromJsonElement(BodyRangeResult.serializer(), reply.result)
         val out = java.io.ByteArrayOutputStream()
         reply.binaries.forEach { out.write(it) }
@@ -114,18 +114,18 @@ class LinkNetworkApi(
         }
         try {
             repeat(MAX_ANCHORS) {
-                val identity = DtaJson.decodeFromJsonElement(JournalIdentityResult.serializer(), call("network_identity", null, 30_000).result)
+                val identity = DtaJson.decodeFromJsonElement(JournalIdentityResult.serializer(), call("network_identity", null, CALL_MS).result)
                 if (!identity.persisted) { registration.close(); return null }
                 var after = "0:0"
                 while (true) {
                     val page = DtaJson.decodeFromJsonElement(JournalPageResult.serializer(), call("network_journal", buildJsonObject {
                         put("after", after); put("limit", ANCHOR_PAGE)
-                    }, 60_000).result)
+                    }, BODY_MS).result)
                     after = page.next
                     if (page.end) break
                 }
                 val opened = DtaJson.decodeFromJsonElement(FeedOpenResult.serializer(),
-                    call("network_feed_open", DtaJson.encodeToJsonElement(FeedOpenParams.serializer(), FeedOpenParams(identity.journalId, after)) as JsonObject, 30_000).result)
+                    call("network_feed_open", DtaJson.encodeToJsonElement(FeedOpenParams.serializer(), FeedOpenParams(identity.journalId, after)) as JsonObject, CALL_MS).result)
                 val id = opened.subscription
                 if (id != null) {
                     synchronized(lock) {
@@ -150,6 +150,9 @@ class LinkNetworkApi(
     }
 
     companion object {
+        /** A live app answers a list in milliseconds; none in this time means Android froze it. */
+        private const val CALL_MS = 8_000L
+        private const val BODY_MS = 20_000L
         private const val MAX_ANCHORS = 3
         private const val ANCHOR_PAGE = 5_000
 

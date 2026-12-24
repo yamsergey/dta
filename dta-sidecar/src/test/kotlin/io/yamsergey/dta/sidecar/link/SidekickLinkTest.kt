@@ -281,7 +281,7 @@ class SidekickLinkTest {
     }
 
     @Test
-    fun `a call that gets no answer means Android froze the app: paused, the connection closed, the recorded run stands in`() {
+    fun `a call that gets no answer means Android froze the app so the link is paused, closed, and the recorded run stands in`() {
         val a = app()
         a.registry.register("hang") { Thread.sleep(1_500); JsonPrimitive("late") }
         processes += pkg
