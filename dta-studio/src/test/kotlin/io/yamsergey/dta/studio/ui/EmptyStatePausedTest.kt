@@ -148,9 +148,10 @@ class EmptyStatePausedTest : BasePlatformTestCase() {
             for (y in 0 until n) for (x in 0 until n) if ((image.getRGB(x, y) ushr 24) > 40) { x0 = minOf(x0, x); y0 = minOf(y0, y); x1 = maxOf(x1, x); y1 = maxOf(y1, y) }
             return intArrayOf(x0, y0, x1, y1)
         }
-        // scaled by 1: the loaded icon itself can report 1 px before its first paint (headless CI); a scaled copy reports the art's size
-        val big = com.intellij.util.IconUtil.scale(com.intellij.openapi.util.IconLoader.getIcon("/icons/mascot.svg", EmptyState::class.java.classLoader), null, 1f)
-        assertEquals("the art's own size", 96, big.iconWidth)
+        // the loaded icon itself can report 1 px before its first paint (headless CI), and a scale by 1 returns it as is:
+        // the reference is the art scaled to 144 px (1.5x), a copy that reports its size
+        val big = com.intellij.util.IconUtil.scale(com.intellij.openapi.util.IconLoader.getIcon("/icons/mascot.svg", EmptyState::class.java.classLoader), null, 1.5f)
+        assertEquals("the reference art's size", 144, big.iconWidth)
         val e = EmptyState("The app is paused.", mascot = true)
         e.setSize(420, 600)
         e.dispatchEvent(java.awt.event.ComponentEvent(e, java.awt.event.ComponentEvent.COMPONENT_RESIZED))
@@ -158,8 +159,8 @@ class EmptyStatePausedTest : BasePlatformTestCase() {
         assertEquals(64, small.iconWidth)
         val b = box(big); val s = box(small)
         for (k in 0..3) {
-            val want = Math.round(b[k] * 64f / 96f)
-            assertTrue("edge $k: 96 px box ${b.toList()}, 64 px box ${s.toList()}", Math.abs(s[k] - want) <= 2)
+            val want = Math.round(b[k] * 64f / 144f)
+            assertTrue("edge $k: 144 px box ${b.toList()}, 64 px box ${s.toList()}", Math.abs(s[k] - want) <= 2)
         }
     }
 }
