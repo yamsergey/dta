@@ -127,10 +127,10 @@ intellijPlatform {
             untilBuild = provider { null }
         }
         changeNotes = providers.provider {
-            "<p>DTA ${project.version}, the first release of the rewrite: Network (HTTP and WebSocket in one live list, " +
-                "search and saved filters, history kept while DTA runs or on disk), Data, Runtime, Links, Layout, Script and " +
-                "Timeline; DTA added to debug builds run from the IDE; DTA's tools served to agents over HTTP, with secrets " +
-                "masked by default. Nothing of 0.9 works with it: update the CLI and the sidekick too.</p>"
+            "<p>DTA ${project.version}: the Timeline tab is always there. The Timeline stays off by default (recording adds a " +
+                "little work to the app on every tap); while it is off, the tab has a Turn On button. Update the CLI and " +
+                "the sidekick together. All notes: " +
+                "<a href=\"https://github.com/yamsergey/dta/releases/tag/${project.version}\">release ${project.version}</a>.</p>"
         }
     }
 
