@@ -215,6 +215,17 @@ class NetworkListModelTest {
     }
 
     @Test
+    fun `the list is read again once the feed is open so nothing between the two is missed`() {
+        val api = FakeNetworkApi(newestFirst(2))
+        val m = model(api)
+        m.refresh()
+        val before = api.queries.size
+        m.startLive()
+        assertEquals(1, api.feedOpened)
+        assertEquals(before + 1, api.queries.size)
+    }
+
+    @Test
     fun `socket messages never join the list on their own`() {
         val api = FakeNetworkApi(newestFirst(1))
         val m = model(api)
