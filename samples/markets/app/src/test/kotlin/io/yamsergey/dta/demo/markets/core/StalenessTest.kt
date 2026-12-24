@@ -33,6 +33,13 @@ class StalenessTest {
     assertTrue(Staleness.isDelayed(ageMs = 3_500, usualGapMs = null))
   }
 
+  @Test fun `a stream with a heartbeat is delayed by a gap of two seconds`() {
+    // the socket's own thresholds: floor 1.5 s, four usual gaps
+    assertTrue(Staleness.isDelayed(ageMs = 2_000, usualGapMs = 300, floorMs = 1_500, factor = 4))
+    assertFalse(Staleness.isDelayed(ageMs = 1_200, usualGapMs = 300, floorMs = 1_500, factor = 4))
+    assertFalse(Staleness.isDelayed(ageMs = 2_000, usualGapMs = 600, floorMs = 1_500, factor = 4))
+  }
+
   @Test fun `usual gap is the median of the last gaps`() {
     val gaps = UsualGap(window = 5)
     assertEquals(null, gaps.usualMs)

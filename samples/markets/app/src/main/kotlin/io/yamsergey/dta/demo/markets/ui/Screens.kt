@@ -226,7 +226,7 @@ private fun MarketsScreen(model: MarketsModel, now: Long, offline: Boolean, watc
   var query by rememberSaveable { mutableStateOf("") }
   var filter by rememberSaveable { mutableStateOf("Watchlist") }
 
-  val pairs = pairsF.data ?: emptyList()
+  val pairs = (pairsF.data ?: emptyList()).sortedBy { MarketsModel.DEFAULT_SYMBOLS.indexOf(it.symbol).let { i -> if (i < 0) 99 else i } }
   val q = quotes(model, pairs, tickersF.data, tickersF.dataAt, live)
   val stale = offline || live.status == LiveStatus.RECONNECTING || live.status == LiveStatus.OFFLINE
   val delayed = model.live.delayed(now)
@@ -330,7 +330,7 @@ private fun WatchlistScreen(model: MarketsModel, now: Long, offline: Boolean) {
   val watchlist by model.prefs.watchlist.collectAsState()
   val alerts by model.prefs.alerts.collectAsState()
   val sparks by model.sparks.collectAsState()
-  val pairs = (pairsF.data ?: emptyList()).filter { it.symbol in watchlist }
+  val pairs = (pairsF.data ?: emptyList()).filter { it.symbol in watchlist }.sortedBy { MarketsModel.DEFAULT_SYMBOLS.indexOf(it.symbol).let { i -> if (i < 0) 99 else i } }
   val q = quotes(model, pairsF.data, tickersF.data, tickersF.dataAt, live)
   val stale = offline || live.status == LiveStatus.RECONNECTING || live.status == LiveStatus.OFFLINE
   LazyColumn(Modifier.fillMaxSize()) {

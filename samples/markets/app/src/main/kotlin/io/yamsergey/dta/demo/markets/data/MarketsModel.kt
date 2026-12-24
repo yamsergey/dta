@@ -48,7 +48,7 @@ class MarketsModel(context: Context) {
     scope.launch {
       pairs.load("/0/public/AssetPairs?pair=$PAIR_QUERY")
       pairs.state.first { !it.running }
-      val symbols = pairs.state.value.data?.map { it.symbol } ?: DEFAULT_SYMBOLS
+      val symbols = pairs.state.value.data?.map { it.symbol }?.sortedBy { DEFAULT_SYMBOLS.indexOf(it).let { i -> if (i < 0) 99 else i } } ?: DEFAULT_SYMBOLS
       live.start(symbols)
       refresh()
       loadSparks(pairs.state.value.data.orEmpty())

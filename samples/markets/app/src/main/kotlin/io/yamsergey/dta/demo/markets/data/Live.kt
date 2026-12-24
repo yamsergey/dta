@@ -141,8 +141,16 @@ class Live(private val net: Net, private val scope: CoroutineScope) {
 
   private fun message(text: String) {
     val now = System.currentTimeMillis()
+    // Every message counts for the stream's pulse, the exchange's heartbeat (about one a second) included.
+    val before = state.value.lastMessageAt
+    if (before > 0) {
+      lastGap = now - before
+      recentGaps.add(lastGap)
+      baseline.add(lastGap)
+    }
+    rate.add(now)
     when (val m = Kraken.parseSocket(text)) {
-      is Kraken.Socket.Other -> return
+      is Kraken.Socket.Other -> Unit
       is Kraken.Socket.Ticker -> state.update {
         it.copy(ticks = it.ticks + (m.symbol to LiveTick(m.last, m.changePct, m.high, m.low, m.volume, m.vwap, m.bid, m.ask, now)))
       }
@@ -155,13 +163,6 @@ class Live(private val net: Net, private val scope: CoroutineScope) {
         it.copy(trades = it.trades + (m.symbol to (m.trades.sortedByDescending { t -> t.timeMs } + it.trades[m.symbol].orEmpty()).take(12)))
       }
     }
-    val before = state.value.lastMessageAt
-    if (before > 0) {
-      lastGap = now - before
-      recentGaps.add(lastGap)
-      baseline.add(lastGap)
-    }
-    rate.add(now)
     state.update { it.copy(lastMessageAt = now, attempt = 0) }
   }
 
@@ -169,7 +170,7 @@ class Live(private val net: Net, private val scope: CoroutineScope) {
   fun delayed(now: Long): Boolean {
     val s = state.value
     if (s.status != LiveStatus.LIVE || s.lastMessageAt == 0L) return false
-    return Staleness.isDelayed(maxOf(now - s.lastMessageAt, lastGap), baseline.usualMs, floorMs = 1_500)
+    return Staleness.isDelayed(maxOf(now - s.lastMessageAt, lastGap), baseline.usualMs, floorMs = 1_500, factor = 4)
   }
 
   fun line(now: Long): NetLine {
