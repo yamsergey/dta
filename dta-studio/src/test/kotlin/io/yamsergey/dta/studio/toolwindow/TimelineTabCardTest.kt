@@ -26,11 +26,11 @@ class TimelineTabCardTest : BasePlatformTestCase() {
         return TimelinePanel(timeline, scope, {}, {}, {}, { _, _, _ -> }, turnOn = turnOn, switchOn = on)
     }
 
-    fun `test off shows the off card, on shows the timeline, off again shows the off card`() {
+    fun `test off shows the off card, on shows the wait, off again shows the off card`() {
         val p = panel(on = false)
         assertEquals("off", p.card)
         p.showSwitch(true)
-        assertEquals("body", p.card) // no app chosen: the tab's own "Choose an app" line, not the wait
+        assertEquals("waiting", p.card) // no app yet: it records when one connects; the wait says so
         p.showSwitch(false)
         assertEquals("off", p.card)
     }
