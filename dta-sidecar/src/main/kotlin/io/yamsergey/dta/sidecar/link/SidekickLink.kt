@@ -122,7 +122,8 @@ class SidekickLink(
     private fun connectOnce() {
         if (synchronized(state) { closed }) return
         if (status.state == LinkState.RUNNING && client?.isOpen == true) return
-        publish(LinkStatus(LinkState.CONNECTING))
+        // The first attempt says connecting; a retry of a paused or stopped app keeps what it said (no flicker every 5 s).
+        if (status.state == LinkState.CONNECTING || status.state == LinkState.INCOMPATIBLE) publish(LinkStatus(LinkState.CONNECTING))
         if (packageName !in processes.running()) {
             publish(LinkStatus(LinkState.NOT_RUNNING, "$packageName is not running"))
             afterAttempt()
