@@ -3,6 +3,7 @@ package io.yamsergey.dta.sidecar.link
 import android.content.Context
 import android.net.LocalSocket
 import android.net.LocalSocketAddress
+import android.os.Looper
 import io.yamsergey.dta.protocol.rpc.ErrorCodes
 import io.yamsergey.dta.protocol.rpc.Event
 import io.yamsergey.dta.protocol.rpc.HelloResult
@@ -85,6 +86,8 @@ class SidekickLink(
     private val retryMs: Long = RETRY_MS,
     private val onStatus: (LinkStatus) -> Unit = {},
     private val onEvent: (Event) -> Unit = {},
+    /** Whether the caller is the main thread: a call there would freeze the screen, so it is refused (found as an ANR on the device). */
+    private val onMainThread: () -> Boolean = { Looper.getMainLooper()?.let { it === Looper.myLooper() } == true },
 ) : Closeable {
 
     @Volatile var status: LinkStatus = LinkStatus(LinkState.CONNECTING)
@@ -162,6 +165,7 @@ class SidekickLink(
      * recorded run stands in and the retries go on while a screen is shown.
      */
     fun call(method: String, params: JsonObject? = null, timeoutMs: Long = 10_000): RpcReply {
+        check(!onMainThread()) { "call($method) on the main thread: calls to the app run on the session's worker" }
         val c = synchronized(state) { client }?.takeIf { it.isOpen } ?: throw NotRunningException(status)
         try {
             return c.call(method, params, timeoutMs)
