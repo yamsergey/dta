@@ -169,6 +169,14 @@ class ShareTest {
     }
 
     @Test
+    fun `the HAR is of the app's current run, as the list is`() {
+        val a = api(post())
+        share(a).har()
+        assertTrue(a.queries.isNotEmpty())
+        assertTrue(a.queries.all { it.filter?.runs == io.yamsergey.dta.protocol.network.RunScope.CURRENT }, a.queries.toString())
+    }
+
+    @Test
     fun `an empty run shares nothing and says so`() {
         val har = share(FakeNetworkApi(emptyList())).har()
         assertEquals(0, har.entries)
