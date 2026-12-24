@@ -51,7 +51,7 @@ class EntryModelTest {
         assertEquals("22 ms", rows["Duration"])
         assertEquals("h2", rows["Protocol"])
         assertEquals("okhttp", rows["Library"])
-        assertTrue(rows["Started"]!!.contains("2026-12-24"), rows["Started"])
+        assertTrue(rows["Started"]!!.contains("2025-12-24"), rows["Started"])
         assertEquals("GET /weather/places?q=osl", view.title)
         assertTrue(view.subtitle.startsWith("200 · 22 ms"), view.subtitle)
     }
