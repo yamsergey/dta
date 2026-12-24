@@ -39,7 +39,7 @@ data class NetworkFilter(
     val url: String? = null,
     /** HTTP method, case-insensitive. */
     val method: String? = null,
-    /** `200`, `4xx`, `5xx`, `failed`, `pending`. */
+    /** `200`, `4xx`, `5xx`, `failed`, `pending`, or `error` (4xx, 5xx or failed; a socket: failed or closed 1006). */
     val status: String? = null,
     val kinds: List<EntryKind>? = null,
     val sinceMs: Long? = null,

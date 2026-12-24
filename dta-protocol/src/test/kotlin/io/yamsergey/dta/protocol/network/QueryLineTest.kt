@@ -139,4 +139,12 @@ class QueryLineTest {
         assertEquals("status:error oslo", QueryLine.render(p))
         NetworkQuery.parse(kotlinx.serialization.json.buildJsonObject { put("filter", kotlinx.serialization.json.buildJsonObject { put("status", kotlinx.serialization.json.JsonPrimitive("error")) }) })
     }
+
+    @Test
+    fun `status error with another status word follows the rule for repeated status words`() {
+        val p = parse("status:error status:5xx")
+        assertEquals(1, p.problems.size)
+        assertEquals(true, p.problems[0].message.contains("given twice"), p.problems[0].message)
+        assertEquals(NetworkFilter(status = "error"), parse("status:error -status:404").filter.copy(exclude = null))
+    }
 }
