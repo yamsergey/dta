@@ -6,7 +6,7 @@ import kotlin.math.max
 
 /** How old a price is and when a stream counts as delayed. */
 object Staleness {
-  private const val DELAYED_FLOOR_MS = 3_000L
+  const val DELAYED_FLOOR_MS = 3_000L
   private const val DELAYED_FACTOR = 8
 
   fun ageText(ageMs: Long): String = when {
@@ -23,8 +23,9 @@ object Staleness {
     return String.format(Locale.ROOT, "as of %02d:%02d:%02d", s / 3600, s / 60 % 60, s % 60)
   }
 
-  /** Silent for more than eight usual gaps, and never before 3 s. */
-  fun isDelayed(ageMs: Long, usualGapMs: Long?): Boolean = ageMs > max(DELAYED_FLOOR_MS, (usualGapMs ?: 0) * DELAYED_FACTOR)
+  /** Silent for more than eight usual gaps, and never before the floor (3 s unless the caller knows better). */
+  fun isDelayed(ageMs: Long, usualGapMs: Long?, floorMs: Long = DELAYED_FLOOR_MS): Boolean =
+    ageMs > max(floorMs, (usualGapMs ?: 0) * DELAYED_FACTOR)
 }
 
 /** The usual gap between messages: the median of the last few. */

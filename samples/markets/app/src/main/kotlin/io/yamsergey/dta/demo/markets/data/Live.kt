@@ -1,0 +1,198 @@
+package io.yamsergey.dta.demo.markets.data
+
+import io.yamsergey.dta.demo.markets.core.Failure
+import io.yamsergey.dta.demo.markets.core.Kraken
+import io.yamsergey.dta.demo.markets.core.Level
+import io.yamsergey.dta.demo.markets.core.NetLine
+import io.yamsergey.dta.demo.markets.core.NetworkLine
+import io.yamsergey.dta.demo.markets.core.OrderBook
+import io.yamsergey.dta.demo.markets.core.Rate
+import io.yamsergey.dta.demo.markets.core.RetryPolicy
+import io.yamsergey.dta.demo.markets.core.Staleness
+import io.yamsergey.dta.demo.markets.core.Trade
+import io.yamsergey.dta.demo.markets.core.UsualGap
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
+
+data class LiveTick(
+  val last: Double, val changePct: Double, val high: Double, val low: Double, val volume: Double, val vwap: Double,
+  val bid: Double, val ask: Double, val at: Long,
+)
+
+data class LiveBook(val bids: List<Level>, val asks: List<Level>, val spread: Double?, val at: Long)
+
+enum class LiveStatus { CONNECTING, LIVE, RECONNECTING, OFFLINE }
+
+data class LiveState(
+  val status: LiveStatus = LiveStatus.CONNECTING,
+  /** Close code of the last connection that ended: 1006 for a connection that dropped. */
+  val closeCode: Int? = null,
+  val attempt: Int = 0,
+  val nextAt: Long? = null,
+  val lastMessageAt: Long = 0,
+  val ticks: Map<String, LiveTick> = emptyMap(),
+  val book: Map<String, LiveBook> = emptyMap(),
+  val trades: Map<String, List<Trade>> = emptyMap(),
+)
+
+/**
+ * The one WebSocket of the app: tickers of every pair, the book and trades of the pair that is open. When it ends it
+ * connects again after a growing pause (2, 4, 8, 16, 30 s) and says why and when.
+ */
+class Live(private val net: Net, private val scope: CoroutineScope) {
+  val state = MutableStateFlow(LiveState())
+
+  private val rate = Rate(windowMs = 5_000)
+  private val recentGaps = UsualGap(window = 10)
+  private val baseline = Baseline()
+  private var socket: WebSocket? = null
+  private var generation = 0
+  private var symbols: List<String> = emptyList()
+  private var openPair: String? = null
+  private val books = HashMap<String, OrderBook>()
+  private var reconnectJob: Job? = null
+  private var lastGap = 0L
+
+  fun start(symbols: List<String>) {
+    this.symbols = symbols
+    connect()
+  }
+
+  /** The pair screen opened (or closed: null): the book and trades of that pair only. */
+  fun watch(symbol: String?) {
+    val old = openPair
+    openPair = symbol
+    val ws = socket ?: return
+    if (state.value.status != LiveStatus.LIVE) return
+    if (old != null && old != symbol) {
+      for (channel in listOf("book", "trade")) ws.send(Kraken.subscribe(channel, listOf(old)).replace("\"subscribe\"", "\"unsubscribe\""))
+    }
+    if (symbol != null && old != symbol) subscribeDetail(ws, symbol)
+  }
+
+  fun reconnectNow() {
+    reconnectJob?.cancel()
+    socket?.cancel()
+    connect()
+  }
+
+  private fun subscribeDetail(ws: WebSocket, symbol: String) {
+    ws.send(Kraken.subscribe("book", listOf(symbol), depth = 10))
+    ws.send(Kraken.subscribe("trade", listOf(symbol)))
+  }
+
+  private fun connect() {
+    val mine = ++generation
+    state.update { it.copy(status = if (it.attempt == 0) LiveStatus.CONNECTING else LiveStatus.RECONNECTING, nextAt = null) }
+    socket = net.client.newWebSocket(
+      Request.Builder().url(Kraken.SOCKET).header("User-Agent", "dta-demo-markets").build(),
+      object : WebSocketListener() {
+        override fun onOpen(webSocket: WebSocket, response: Response) {
+          if (mine != generation) return
+          net.succeeded()
+          webSocket.send(Kraken.subscribe("ticker", symbols))
+          openPair?.let { subscribeDetail(webSocket, it) }
+          state.update { it.copy(status = LiveStatus.LIVE, closeCode = null, nextAt = null) }
+        }
+
+        override fun onMessage(webSocket: WebSocket, text: String) {
+          if (mine != generation) return
+          message(text)
+        }
+
+        override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+          webSocket.close(code, null)
+        }
+
+        override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+          if (mine == generation) ended(code, Failure.Kind.DROPPED)
+        }
+
+        override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+          // A connection that breaks without a close frame is code 1006, the same as a browser says.
+          if (mine == generation) ended(1006, Failure.kindOf(t))
+        }
+      },
+    )
+  }
+
+  private fun ended(code: Int, kind: Failure.Kind) {
+    val offline = net.failed(kind)
+    val attempt = state.value.attempt + 1
+    val wait = RetryPolicy.reconnectDelayMs(attempt)
+    val at = System.currentTimeMillis() + wait
+    state.update {
+      it.copy(status = if (offline) LiveStatus.OFFLINE else LiveStatus.RECONNECTING, closeCode = code, attempt = attempt, nextAt = at)
+    }
+    reconnectJob?.cancel()
+    reconnectJob = scope.launch {
+      delay(wait)
+      connect()
+    }
+  }
+
+  private fun message(text: String) {
+    val now = System.currentTimeMillis()
+    when (val m = Kraken.parseSocket(text)) {
+      is Kraken.Socket.Other -> return
+      is Kraken.Socket.Ticker -> state.update {
+        it.copy(ticks = it.ticks + (m.symbol to LiveTick(m.last, m.changePct, m.high, m.low, m.volume, m.vwap, m.bid, m.ask, now)))
+      }
+      is Kraken.Socket.Book -> {
+        val book = books.getOrPut(m.symbol) { OrderBook(depth = 10) }
+        if (m.snapshot) book.snapshot(m.bids, m.asks) else book.update(m.bids, m.asks)
+        state.update { it.copy(book = it.book + (m.symbol to LiveBook(book.bids(), book.asks(), book.spread(), now))) }
+      }
+      is Kraken.Socket.Trades -> state.update {
+        it.copy(trades = it.trades + (m.symbol to (m.trades.sortedByDescending { t -> t.timeMs } + it.trades[m.symbol].orEmpty()).take(12)))
+      }
+    }
+    val before = state.value.lastMessageAt
+    if (before > 0) {
+      lastGap = now - before
+      recentGaps.add(lastGap)
+      baseline.add(lastGap)
+    }
+    rate.add(now)
+    state.update { it.copy(lastMessageAt = now, attempt = 0) }
+  }
+
+  /** The stream is much slower than it usually is: a delay or a pause (FR-075), not a closed connection. */
+  fun delayed(now: Long): Boolean {
+    val s = state.value
+    if (s.status != LiveStatus.LIVE || s.lastMessageAt == 0L) return false
+    return Staleness.isDelayed(maxOf(now - s.lastMessageAt, lastGap), baseline.usualMs, floorMs = 1_500)
+  }
+
+  fun line(now: Long): NetLine {
+    val s = state.value
+    val age = if (s.lastMessageAt == 0L) 0 else now - s.lastMessageAt
+    val late = delayed(now)
+    return NetworkLine.socket(rate.perSecond(now), age, if (late) baseline.usualMs else null)
+  }
+}
+
+/** The stream's usual gap while it was healthy: the median of the first gaps, nudged by faster ones, never by slower ones. */
+class Baseline {
+  private val first = ArrayList<Long>()
+  var usualMs: Long? = null
+    private set
+
+  fun add(gapMs: Long) {
+    val usual = usualMs
+    if (usual == null) {
+      first += gapMs
+      if (first.size >= 20) usualMs = first.sorted()[first.size / 2]
+    } else if (gapMs < usual * 3) {
+      usualMs = (usual * 0.9 + gapMs * 0.1).toLong()
+    }
+  }
+}
