@@ -18,7 +18,8 @@ class Notifier(
 
     class State(val requests: Int, val errors: Int, val last: Last?)
 
-    class Content(val title: String, val text: String?, val actions: List<Action>, val ongoing: Boolean = false)
+    /** [captureId]: the capture "Open" shows (the Layout screen) instead of Network. */
+    class Content(val title: String, val text: String?, val actions: List<Action>, val ongoing: Boolean = false, val captureId: String? = null)
 
     private var shown = false
     private var lastPostAt = Long.MIN_VALUE / 2
@@ -49,9 +50,16 @@ class Notifier(
 
     /** "Screen captured · Open": at once, the counts come back with the next update. */
     @Synchronized
-    fun captured() {
+    fun captured(captureId: String) {
         if (!allowed()) return
-        send(Content("Screen captured · Open", null, listOf(Action.OPEN)))
+        send(Content("Screen captured · Open", null, listOf(Action.OPEN), captureId = captureId))
+    }
+
+    /** The capture from the notification did not work: the reason, at once. */
+    @Synchronized
+    fun failed(reason: String) {
+        if (!allowed()) return
+        send(Content("Screen not captured", reason, listOf(Action.OPEN)))
     }
 
     /** The app's process ends or the notification was turned off. */

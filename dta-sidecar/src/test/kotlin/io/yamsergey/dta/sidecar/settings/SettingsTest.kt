@@ -50,4 +50,15 @@ class SettingsTest {
         SidecarSettings(file).notificationOn = false
         assertFalse(SidecarSettings.fresh(file).notificationOn)
     }
+
+    @Test
+    fun `two writers do not undo each other`() {
+        val sidecar = SidecarSettings(file)
+        val app = SidecarSettings(file)
+        app.notificationOn = false
+        sidecar.maskSecretsInShare = false
+        val read = SidecarSettings(file)
+        assertFalse(read.notificationOn, "the app's change survived the sidecar's later write")
+        assertFalse(read.maskSecretsInShare)
+    }
 }

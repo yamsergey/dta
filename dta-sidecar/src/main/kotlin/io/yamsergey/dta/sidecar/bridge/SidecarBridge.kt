@@ -18,9 +18,23 @@ import java.util.concurrent.Executors
  */
 class SidecarBridge private constructor(private val app: Application) {
     private val main = Handler(Looper.getMainLooper())
-    private val io = Executors.newSingleThreadExecutor { r -> Thread(r, "dta-sidecar-capture").apply { isDaemon = true } }
+    private val pool = Executors.newSingleThreadExecutor { r -> Thread(r, "dta-sidecar-capture").apply { isDaemon = true } }
 
     val store = CaptureStore(captureDir(app))
+    private val settingsFile = File(app.noBackupFilesDir, "dta/sidecar/settings.json")
+    private val poster = NotificationPoster(app)
+    private val counter = RequestCounter()
+    private var lastVersion = -1
+    @Volatile private var live: Pair<io.yamsergey.dta.sidekick.network.store.NetworkStore, io.yamsergey.dta.sidekick.network.store.NetworkStore.LiveHandle>? = null
+    private val ticker = java.util.concurrent.Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "dta-sidecar-notify").apply { isDaemon = true } }
+
+    val notifier = Notifier(
+        systemEnabled = { poster.systemEnabled },
+        settingOn = { settingsFile.let { io.yamsergey.dta.sidecar.settings.SidecarSettings.fresh(it).notificationOn } },
+        clock = System::currentTimeMillis,
+        post = poster::post,
+        cancel = poster::cancel,
+    )
 
     val coordinator = CaptureCoordinator(
         capturer = { LayoutCapturer(app).capture() },
@@ -28,10 +42,47 @@ class SidecarBridge private constructor(private val app: Application) {
         start = { id -> startSidecar(app, id) },
         schedule = { delay, task -> val r = Runnable { task.run() }; main.postDelayed(r, delay); AutoCloseable { main.removeCallbacks(r) } },
         clock = System::currentTimeMillis,
-        work = { io.execute(it) },
+        work = { pool.execute(it) },
     )
 
+    /** The notification counter: follows what the sidekick's store records from now on (in this process, no socket), and posts when it moved. */
+    private fun tick() {
+        try {
+            val allowed = poster.systemEnabled && io.yamsergey.dta.sidecar.settings.SidecarSettings.fresh(settingsFile).notificationOn
+            if (!allowed) {
+                live?.let { (store, handle) -> store.stopLive(handle); live = null }
+                notifier.update(counter.state())
+                return
+            }
+            if (live == null) {
+                val store = io.yamsergey.dta.sidekick.network.NetworkRuntime.store
+                val started = store?.startLive(FROM_NOW, 1_000) { entry, _, _ -> counter.accept(entry) }
+                if (store != null && started != null) live = store to started.handle
+            }
+            if (counter.version != lastVersion) { lastVersion = counter.version; notifier.update(counter.state()) } else notifier.flush()
+        } catch (_: Throwable) {
+            // The notification is a convenience: it never takes the app down.
+        }
+    }
+
+    /** "Capture screen" from the notification: what is open now; the notification then says so (or why not). */
+    fun captureFromNotification(done: () -> Unit) {
+        pool.execute {
+            try {
+                val r = coordinator.captureNow()
+                if (r.id != null) notifier.captured(r.id) else notifier.failed(r.error ?: "The capture failed")
+            } finally { done() }
+        }
+    }
+
+    /** The switch in the sidecar's settings: kept in the settings file and applied at once. */
+    fun setNotification(on: Boolean) {
+        io.yamsergey.dta.sidecar.settings.SidecarSettings.fresh(settingsFile).notificationOn = on
+        ticker.execute { if (on) tick() else { notifier.clear(); tick() } }
+    }
+
     private fun install() {
+        ticker.scheduleWithFixedDelay({ tick() }, 1, 2, java.util.concurrent.TimeUnit.SECONDS)
         app.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
             override fun onActivityResumed(activity: Activity) {
                 val decor = activity.window?.decorView ?: return
@@ -58,6 +109,8 @@ class SidecarBridge private constructor(private val app: Application) {
 
     companion object {
         private const val SETTLE_MS = 250L
+        /** A journal position past any segment: the feed starts with the next record written. */
+        private const val FROM_NOW = "${Int.MAX_VALUE}:0"
 
         @Volatile private var instance: SidecarBridge? = null
 

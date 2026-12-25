@@ -17,7 +17,8 @@ enum class JsonMode(val wire: String) {
 /**
  * The sidecar's few settings (data-model "Sidecar settings"), one small file under the app's `no_backup/dta/sidecar/`:
  * the notification, masking in Share, and the JSON mode last used. Written whole and renamed into place, so a crash
- * leaves the old file. Read in the sidecar's process only.
+ * leaves the old file. The app's process changes the notification switch, the sidecar's process the rest: each change starts from
+ * the file as it is, so one never undoes the other.
  */
 class SidecarSettings(private val file: File) {
     @Serializable
@@ -27,20 +28,25 @@ class SidecarSettings(private val file: File) {
 
     var notificationOn: Boolean
         get() = stored.notificationOn
-        set(value) = write(stored.copy(notificationOn = value))
+        set(value) = update { it.copy(notificationOn = value) }
 
     /** Share masks tokens, cookies and keys unless this is off. */
     var maskSecretsInShare: Boolean
         get() = stored.maskSecretsInShare
-        set(value) = write(stored.copy(maskSecretsInShare = value))
+        set(value) = update { it.copy(maskSecretsInShare = value) }
 
     var jsonMode: JsonMode
         get() = JsonMode.of(stored.jsonMode)
-        set(value) = write(stored.copy(jsonMode = value.wire))
+        set(value) = update { it.copy(jsonMode = value.wire) }
 
     private fun read(): Stored = runCatching { json.decodeFromString(Stored.serializer(), file.readText()) }.getOrDefault(Stored())
 
+    /** Two processes write this file (the app's, for the notification; the sidecar's, for the rest): a change starts from what the file holds now. */
     @Synchronized
+    private fun update(change: (Stored) -> Stored) {
+        write(change(read()))
+    }
+
     private fun write(next: Stored) {
         stored = next
         runCatching {

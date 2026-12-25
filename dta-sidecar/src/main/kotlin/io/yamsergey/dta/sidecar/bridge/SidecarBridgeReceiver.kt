@@ -4,7 +4,12 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 
-/** Notification actions land here, in the app's own process (feature 081); the actions arrive with the notification step. Not exported. */
+/** The notification's "Capture screen" lands here, in the app's own process (feature 081). Not exported; any other action is ignored. */
 class SidecarBridgeReceiver : BroadcastReceiver() {
-    override fun onReceive(context: Context, intent: Intent) = Unit
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action != NotificationPoster.ACTION_CAPTURE) return
+        val bridge = SidecarBridge.get() ?: return
+        val pending = goAsync()
+        bridge.captureFromNotification { pending.finish() }
+    }
 }

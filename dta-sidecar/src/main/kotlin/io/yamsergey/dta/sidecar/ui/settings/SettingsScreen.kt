@@ -1,0 +1,96 @@
+package io.yamsergey.dta.sidecar.ui.settings
+
+import android.app.NotificationManager
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.Switch
+import android.widget.Toast
+import io.yamsergey.dta.sidecar.SidecarSession
+import io.yamsergey.dta.sidecar.settings.SidecarSettings
+import io.yamsergey.dta.sidecar.ui.Ui
+import java.io.File
+
+/**
+ * Settings (feature 081, US7): the notification, masking of secrets in Share, and the line about what the computer adds. The
+ * notification switch is applied by the app's own process (the bridge keeps it and the file); the sidecar never asks the system for
+ * the permission to notify and says so when it is off there.
+ */
+class SettingsScreen(private val context: Context, private val session: SidecarSession) {
+    private val ui = Ui(context)
+    private val column = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; setPadding(ui.dp(4), ui.dp(4), ui.dp(4), ui.dp(24)) }
+    private val file = File(context.noBackupFilesDir, "dta/sidecar/settings.json")
+
+    val view: View = ScrollView(context).apply { addView(column) }
+
+    init { render() }
+
+    private fun render() {
+        column.removeAllViews()
+        val settings = SidecarSettings.fresh(file)
+        val systemOn = context.getSystemService(NotificationManager::class.java)?.areNotificationsEnabled() == true
+        column.addView(toggle("Notification", if (systemOn) "Counts and the last request, with Capture screen. Removed when the app ends." else "Off for this app in the system settings. DTA never asks for that permission; allow it there to see the notification.", settings.notificationOn) { on ->
+            session.worker.execute {
+                try {
+                    // A closed app is never started by the sidecar: its process is asked only when it is there.
+                    if (session.link.status.state == io.yamsergey.dta.sidecar.link.LinkState.NOT_RUNNING) throw IllegalStateException("not running")
+                    context.contentResolver.call(Uri.parse("content://${context.packageName}.dta-sidecar-bridge"), "notification", null, android.os.Bundle().apply { putBoolean("on", on) })
+                } catch (_: Exception) {
+                    // The app is not running: the switch is kept in the file and applies when it starts.
+                    SidecarSettings.fresh(file).notificationOn = on
+                }
+                session.runOnMain { render() }
+            }
+        })
+        column.addView(toggle("Mask secrets in Share", if (settings.maskSecretsInShare) "Tokens, cookies and keys are masked in what you share." else "Secrets are shared as they were sent.", settings.maskSecretsInShare) { on ->
+            session.settings.maskSecretsInShare = on
+            render()
+        })
+        column.addView(ui.label("On your computer", 13f, ui.accent, bold = true).apply { setPadding(ui.dp(16), ui.dp(20), ui.dp(16), ui.dp(4)) })
+        column.addView(ui.label("Also Timeline, the heap and your own scripts.", 13f, ui.text).apply { setPadding(ui.dp(16), 0, ui.dp(16), ui.dp(6)) })
+        column.addView(link("Android Studio plugin", "https://plugins.jetbrains.com/plugin/31236") { open("https://plugins.jetbrains.com/plugin/31236") })
+        column.addView(link("brew install dta", "Tap to copy") { copy("brew install dta") })
+    }
+
+    private fun toggle(title: String, sub: String, on: Boolean, change: (Boolean) -> Unit): View = LinearLayout(context).apply {
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        setPadding(ui.dp(16), ui.dp(12), ui.dp(16), ui.dp(12))
+        addView(LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(ui.label(title, 15f, ui.text, bold = true))
+            addView(ui.label(sub, 12.5f, ui.muted))
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        addView(Switch(context).apply {
+            isChecked = on
+            contentDescription = title
+            setOnCheckedChangeListener { _, checked -> if (checked != on) change(checked) }
+        })
+    }
+
+    private fun link(text: String, sub: String, onClick: () -> Unit): View = LinearLayout(context).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(ui.dp(16), ui.dp(8), ui.dp(16), ui.dp(8))
+        isClickable = true
+        addView(ui.label(text, 14f, ui.accent, mono = text.startsWith("brew")))
+        addView(ui.label(sub, 12f, ui.muted, lines = 1))
+        setOnClickListener { onClick() }
+    }
+
+    private fun open(url: String) {
+        try { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        catch (_: Exception) { Toast.makeText(context, "No app to open the link", Toast.LENGTH_SHORT).show() }
+    }
+
+    private fun copy(text: String) {
+        (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("DTA", text))
+        Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show()
+    }
+}

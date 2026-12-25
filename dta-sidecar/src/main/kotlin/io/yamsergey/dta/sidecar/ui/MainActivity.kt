@@ -89,6 +89,7 @@ class MainActivity : Activity() {
 
     @Deprecated("Back closes an open entry first.")
     override fun onBackPressed() {
+        if (closeSettings()) return
         if (network?.onBack() == true || data?.onBack() == true || viewModels?.onBack() == true) return
         @Suppress("DEPRECATION")
         super.onBackPressed()
@@ -129,13 +130,42 @@ class MainActivity : Activity() {
     }
 
     private fun topBar(): View = LinearLayout(this).apply {
-        orientation = LinearLayout.VERTICAL
+        orientation = LinearLayout.HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
         setBackgroundColor(color(R.color.dta_sidecar_background))
-        setPadding(dp(16), dp(10), dp(16), dp(8))
+        setPadding(dp(16), dp(10), dp(8), dp(8))
         title = ui.label("", 18f, ui.text, bold = true)
         subtitle = ui.label("", 12f, ui.muted)
-        addView(title)
-        addView(subtitle)
+        addView(LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(title)
+            addView(subtitle)
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        addView(ui.label("⚙", 20f, ui.muted).apply {
+            gravity = Gravity.CENTER
+            contentDescription = "Settings"
+            isClickable = true
+            setOnClickListener { openSettings() }
+        }, LinearLayout.LayoutParams(dp(44), dp(44)))
+    }
+
+    private var settingsOpen = false
+
+    private fun openSettings() {
+        if (settingsOpen) return
+        settingsOpen = true
+        network?.onHidden()
+        content.removeAllViews()
+        content.addView(io.yamsergey.dta.sidecar.ui.settings.SettingsScreen(this, session).view)
+        title.text = getString(R.string.dta_sidecar_top_title, session.appLabel, "Settings")
+        subtitle.text = "notification · sharing · your computer"
+    }
+
+    private fun closeSettings(): Boolean {
+        if (!settingsOpen) return false
+        settingsOpen = false
+        show(section)
+        return true
     }
 
     private fun bottomBar(): View = LinearLayout(this).apply {
@@ -158,6 +188,7 @@ class MainActivity : Activity() {
     }
 
     private fun show(s: Section) {
+        settingsOpen = false
         if (s != section) { network?.onHidden(); network = null; data = null; viewModels = null; layout = null }
         section = s
         tabs.forEach { (key, tab) ->
@@ -210,6 +241,7 @@ class MainActivity : Activity() {
     }
 
     private fun renderTop(status: LinkStatus, list: NetworkListModel.State?) {
+        if (settingsOpen) return
         title.text = getString(R.string.dta_sidecar_top_title, session.appLabel, getString(section.title))
         val count = list?.headline ?: "0 requests"
         if (section == Section.LAYOUT) { subtitle.text = layoutLine; return }

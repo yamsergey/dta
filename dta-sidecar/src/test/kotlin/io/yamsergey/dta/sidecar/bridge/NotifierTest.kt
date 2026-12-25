@@ -84,8 +84,9 @@ class NotifierTest {
     @Test
     fun `after a capture it says so at once and the counts return with the next update`() {
         notifier.update(state)
-        notifier.captured()
+        notifier.captured("c1")
         assertEquals("Screen captured · Open", posted.last().title)
+        assertEquals("c1", posted.last().captureId)
         assertEquals(listOf(Notifier.Action.OPEN), posted.last().actions)
         now += 2_000
         notifier.update(state)
@@ -97,5 +98,12 @@ class NotifierTest {
         notifier.update(state)
         notifier.clear()
         assertEquals(1, cancels)
+    }
+
+    @Test
+    fun `a capture that failed says why`() {
+        notifier.failed("no window")
+        assertEquals("Screen not captured", posted.single().title)
+        assertEquals("no window", posted.single().text)
     }
 }
