@@ -5,23 +5,19 @@ import android.view.Gravity
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.LinearLayout
-import android.widget.ListView
 import io.yamsergey.dta.present.network.NodeKind
 import io.yamsergey.dta.sidecar.SidecarSession
 import io.yamsergey.dta.sidecar.ui.Ui
 import io.yamsergey.dta.sidecar.ui.data.EditValueSheet
-import io.yamsergey.dta.sidecar.ui.json.JsonTreeAdapter
-import io.yamsergey.dta.sidecar.ui.json.NodeSheet
 
-/** One ViewModel's state as a tree with the read time and ↻; a pencil on a value that can be set opens [EditValueSheet]. */
+/** One ViewModel's state in the JSON viewer (Formatted / Tree / Graph, the mode remembered) with the read time and ↻; a pencil on a value that can be set opens [EditValueSheet]. */
 class StateScreen(private val context: Context, private val session: SidecarSession, id: String, name: String, private val onClose: () -> Unit) {
     private val ui = Ui(context)
-    private val model = StateModel(session.runtime, id)
+    private val model = StateModel(session.runtime, id, settings = session.settings)
     private val title = ui.label(name, 16f, ui.text, bold = true, lines = 1)
     private val read = ui.label("", 12f, ui.muted)
     private val body = FrameLayout(context)
     private val problem = ui.label("", 12.5f, ui.error)
-    private var adapter: JsonTreeAdapter? = null
 
     val view = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
@@ -48,11 +44,14 @@ class StateScreen(private val context: Context, private val session: SidecarSess
         problem.text = s.error ?: s.needsApp.orEmpty()
         val json = s.json ?: return
         body.removeAllViews()
-        val tree = JsonTreeAdapter(context, ui, json, { node -> NodeSheet(context, ui, json, node).show() },
-            editable = { n -> n.kind != NodeKind.OBJECT && n.kind != NodeKind.ARRAY && model.whyNotEditable(n.path) == null },
-            onEdit = { n -> edit(n.path, n.key, n.kind.name.lowercase(), n.copyValue) })
-        adapter = tree
-        body.addView(ListView(context).apply { adapter = tree; divider = null }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        body.addView(
+            io.yamsergey.dta.sidecar.ui.json.JsonView(
+                context, json, fill = true,
+                editable = { n -> n.kind != NodeKind.OBJECT && n.kind != NodeKind.ARRAY && model.whyNotEditable(n.path) == null },
+                onEdit = { n -> edit(n.path, n.key, n.kind.name.lowercase(), n.copyValue) },
+            ),
+            FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT),
+        )
     }
 
     private fun edit(path: String, key: String, type: String, current: String) {

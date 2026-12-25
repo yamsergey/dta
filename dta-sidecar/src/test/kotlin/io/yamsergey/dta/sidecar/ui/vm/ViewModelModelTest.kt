@@ -172,4 +172,21 @@ class ViewModelModelTest {
         assertTrue(m.state.error!!.contains("the ViewModel is gone"), m.state.error)
         assertTrue(m.state.json != null)
     }
+
+    @Test
+    fun `the state has the three JSON modes of a network body and the chosen one is remembered across reads`() {
+        val dir = java.nio.file.Files.createTempDirectory("dta-vm-settings").toFile()
+        try {
+            val settings = io.yamsergey.dta.sidecar.settings.SidecarSettings(java.io.File(dir, "settings.json"))
+            val a = api()
+            val m = StateModel(a, "vm1", utc, { 1_766_580_245_000L }, settings = settings); m.load()
+            val json = m.state.json!!
+            assertEquals(io.yamsergey.dta.sidecar.settings.JsonMode.entries, json.modes, "Formatted, Tree and Graph")
+            json.select(io.yamsergey.dta.sidecar.settings.JsonMode.GRAPH)
+            m.load()
+            assertEquals(io.yamsergey.dta.sidecar.settings.JsonMode.GRAPH, m.state.json!!.mode, "still Graph after reading again")
+            val other = StateModel(a, "vm1", utc, { 1_766_580_245_000L }, settings = io.yamsergey.dta.sidecar.settings.SidecarSettings(java.io.File(dir, "settings.json"))); other.load()
+            assertEquals(io.yamsergey.dta.sidecar.settings.JsonMode.GRAPH, other.state.json!!.mode, "and in a later session, as for Network bodies")
+        } finally { dir.deleteRecursively() }
+    }
 }

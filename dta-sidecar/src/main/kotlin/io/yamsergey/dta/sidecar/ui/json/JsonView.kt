@@ -17,7 +17,15 @@ import io.yamsergey.dta.sidecar.ui.Ui
  * then Formatted text, the Tree or the Graph. Tree and Graph sit in a viewport of their own so a long value scrolls
  * (and pans) inside the entry's page.
  */
-class JsonView(private val context: Context, private val model: JsonViewModel) : LinearLayout(context) {
+class JsonView(
+    private val context: Context,
+    private val model: JsonViewModel,
+    /** A screen of its own (a ViewModel's state): Tree and Graph fill the height instead of a viewport inside a page. */
+    private val fill: Boolean = false,
+    /** Tree rows with a pencil (a ViewModel's simple values), as [JsonTreeAdapter] takes them. */
+    private val editable: (io.yamsergey.dta.present.network.DataNode) -> Boolean = { false },
+    private val onEdit: (io.yamsergey.dta.present.network.DataNode) -> Unit = {},
+) : LinearLayout(context) {
     private val ui = Ui(context)
     private val stage = FrameLayout(context)
     private val actions = LinearLayout(context)
@@ -33,7 +41,7 @@ class JsonView(private val context: Context, private val model: JsonViewModel) :
         addView(actions, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         note.visibility = View.GONE
         addView(note, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-        addView(stage, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        addView(stage, if (fill) LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f) else LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         show()
     }
 
@@ -45,11 +53,14 @@ class JsonView(private val context: Context, private val model: JsonViewModel) :
         tree = null
         graph = null
         when (model.mode) {
-            JsonMode.FORMATTED -> stage.addView(ui.label(highlight(model.formatted), 12.5f, ui.text, mono = true).apply { setTextIsSelectable(true) })
+            JsonMode.FORMATTED -> {
+                val text = ui.label(highlight(model.formatted), 12.5f, ui.text, mono = true).apply { setTextIsSelectable(true) }
+                if (fill) stage.addView(android.widget.ScrollView(context).apply { addView(text) }) else stage.addView(text)
+            }
             JsonMode.TREE -> {
                 actions.addView(ui.button("Expand all", tonal = true) { model.expandAll(); tree?.refresh() }, small())
                 actions.addView(ui.button("Collapse all", tonal = true) { model.collapseAll(); tree?.refresh() }, small())
-                val adapter = JsonTreeAdapter(context, ui, model, onMore = { node -> NodeSheet(context, ui, model, node).show() })
+                val adapter = JsonTreeAdapter(context, ui, model, onMore = { node -> NodeSheet(context, ui, model, node).show() }, editable = editable, onEdit = onEdit)
                 tree = adapter
                 val list = ListView(context).apply { this.adapter = adapter; divider = null }
                 stage.addView(list, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, viewport()))
@@ -67,7 +78,7 @@ class JsonView(private val context: Context, private val model: JsonViewModel) :
 
     private fun small() = LayoutParams(LayoutParams.WRAP_CONTENT, ui.dp(36)).apply { rightMargin = ui.dp(8); topMargin = ui.dp(6); bottomMargin = ui.dp(6) }
 
-    private fun viewport(): Int = minOf((context.resources.displayMetrics.heightPixels * 0.5f).toInt(), ui.dp(460))
+    private fun viewport(): Int = if (fill) ViewGroup.LayoutParams.MATCH_PARENT else minOf((context.resources.displayMetrics.heightPixels * 0.5f).toInt(), ui.dp(460))
 
     private fun renderModeBar() {
         modeBar.removeAllViews()

@@ -83,6 +83,8 @@ class StateModel(
     private val zone: TimeZone = TimeZone.getDefault(),
     private val now: () -> Long = System::currentTimeMillis,
     private val measure: (String) -> Int = { it.length * 7 },
+    /** The JSON mode last chosen (shared with Network bodies); null: not remembered. */
+    private val settings: io.yamsergey.dta.sidecar.settings.SidecarSettings? = null,
 ) {
     data class State(
         val title: String = "",
@@ -112,7 +114,7 @@ class StateModel(
             val part = api.viewModel(id)
             val tree = JsonObject(part.children.associate { (it.name ?: it.path) to (it.value ?: JsonPrimitive(it.short ?: it.type)) })
             props = part.children.map { Prop(it.name ?: it.path, it.editable, it.note) }
-            state = State(part.name, "read " + Clock.time(now(), zone).take(8), JsonViewModel(tree.toString(), null, measure).also { it.expandAll() }, loaded = true)
+            state = State(part.name, "read " + Clock.time(now(), zone).take(8), JsonViewModel(tree.toString(), settings, measure).also { it.expandAll() }, loaded = true)
         } catch (e: Exception) {
             state = state.copy(error = failure("read the state", e), loaded = true)
         }
