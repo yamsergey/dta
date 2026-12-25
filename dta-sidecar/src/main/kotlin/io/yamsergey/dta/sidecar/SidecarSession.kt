@@ -16,6 +16,11 @@ import io.yamsergey.dta.sidecar.link.LinkStatus
 import io.yamsergey.dta.sidecar.link.NetworkApi
 import io.yamsergey.dta.sidecar.link.RecordedNetworkApi
 import io.yamsergey.dta.sidecar.link.RecordedRun
+import io.yamsergey.dta.sidecar.link.LinkScriptsApi
+import io.yamsergey.dta.sidecar.link.RecordedScriptsApi
+import io.yamsergey.dta.sidecar.link.ScriptsApi
+import io.yamsergey.dta.protocol.network.ScriptInfo
+import io.yamsergey.dta.protocol.network.ScriptOrigin
 import io.yamsergey.dta.sidecar.link.SidekickLink
 import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
@@ -53,6 +58,21 @@ class SidecarSession private constructor(val context: Context) {
         override fun entry(id: String): NetworkEntryDetail = current.entry(id)
         override fun bodyRange(id: String, part: BodyPart, offset: Long, length: Long): BodyChunk = current.bodyRange(id, part, offset, length)
         override fun openFeed(listener: FeedListener): AutoCloseable? = current.openFeed(listener)
+    }
+
+    private val liveScripts = LinkScriptsApi({ method, params, timeout -> link.call(method, params, timeout) }, events)
+    private val recordedScripts = RecordedScriptsApi { link.recordedRun()?.scripts() ?: RecordedRun.scriptsIn(root) }
+
+    /** The running app's scripts (rules among them), or the stored ones read-only while it is not running. */
+    val scripts: ScriptsApi = object : ScriptsApi {
+        private val current: ScriptsApi get() = if (link.status.state == LinkState.RUNNING) liveScripts else recordedScripts
+        override val recorded: Boolean get() = current.recorded
+        override fun list(): List<ScriptInfo> = current.list()
+        override fun source(id: String): String? = current.source(id)
+        override fun set(name: String, source: String, origin: ScriptOrigin): ScriptInfo = current.set(name, source, origin)
+        override fun enable(id: String, on: Boolean): ScriptInfo = current.enable(id, on)
+        override fun remove(id: String) = current.remove(id)
+        override fun onChanged(listener: (List<ScriptInfo>) -> Unit): AutoCloseable? = current.onChanged(listener)
     }
 
     val settings = io.yamsergey.dta.sidecar.settings.SidecarSettings.of(context)

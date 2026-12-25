@@ -43,6 +43,7 @@ class MainActivity : Activity() {
         section = Section.of(savedInstanceState?.getString(STATE_SECTION)) ?: Section.of(intent?.getStringExtra(EXTRA_SCREEN)) ?: Section.NETWORK
         setContentView(build())
         show(section)
+        if (intent?.getStringExtra(EXTRA_SCREEN) == "rules") network?.openRules()
     }
 
     override fun onResume() {
@@ -65,6 +66,7 @@ class MainActivity : Activity() {
         super.onNewIntent(intent)
         setIntent(intent)
         Section.of(intent.getStringExtra(EXTRA_SCREEN))?.let(::show)
+        if (intent.getStringExtra(EXTRA_SCREEN) == "rules") network?.openRules()
     }
 
     @Deprecated("Back closes an open entry first.")

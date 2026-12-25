@@ -28,6 +28,10 @@ import io.yamsergey.dta.sidecar.link.LinkState
 import io.yamsergey.dta.sidecar.link.LinkStatus
 import io.yamsergey.dta.sidecar.ui.Frame
 import io.yamsergey.dta.sidecar.ui.Ui
+import io.yamsergey.dta.sidecar.ui.rules.AddRuleModel
+import io.yamsergey.dta.sidecar.ui.rules.AddRuleSheet
+import io.yamsergey.dta.sidecar.ui.rules.RulesModel
+import io.yamsergey.dta.sidecar.ui.rules.RulesScreen
 
 /**
  * The Network section (feature 081, US1): the list with search and chips, and the entry beside it from 600 dp wide or
@@ -39,6 +43,11 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
     private val twoPane = Frame.twoPane(widthDp)
     val model = NetworkListModel(session.network, post = { task -> session.worker.execute(task) })
 
+    /** The app's rules (US3): the bar under the chips says how many are on, the Rules screen lists them. */
+    val rules = RulesModel(session.scripts, context.getString(R.string.dta_sidecar_note_not_running, session.appLabel), post = { task -> session.worker.execute(task) })
+    private val rulesHost = FrameLayout(context)
+    private var rulesScreen: RulesScreen? = null
+
     val view: View
     private val list = ListView(context)
     private val adapter = Rows()
@@ -48,7 +57,7 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
     private val problem = ui.label("", 12f, ui.error)
     private val note = ui.note("")
     private val empty = ui.label("", 14f, ui.muted)
-    private val rulesBar = ui.label("", 13f, ui.text)  // "N rules on · kinds" lands here with the rules (a later step)
+    private val rulesBar = ui.label("", 13f, ui.text)
     private val detailHost = FrameLayout(context)
     private val listPane = LinearLayout(context)
     private var selected: String? = null
@@ -59,6 +68,14 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
 
     init {
         model.onChange = { main.post { render() } }
+        rules.onChange = { main.post { renderRules() } }
+        rulesBar.apply {
+            background = ui.rounded(ui.container, 12)
+            setPadding(ui.dp(12), ui.dp(8), ui.dp(12), ui.dp(8))
+            isClickable = true
+            setOnClickListener { openRules() }
+        }
+        rulesHost.visibility = View.GONE
         listPane.orientation = LinearLayout.VERTICAL
         note.visibility = View.GONE
         listPane.addView(note, margins())
@@ -105,7 +122,7 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
             FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
         listPane.addView(listFrame, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
-        view = if (twoPane) {
+        val inner = if (twoPane) {
             LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
                 addView(listPane, LinearLayout.LayoutParams(ui.dp(380), ViewGroup.LayoutParams.MATCH_PARENT))
@@ -119,6 +136,10 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
                 detailHost.setBackgroundColor(ui.color(R.color.dta_sidecar_background))
                 detailHost.visibility = View.GONE
             }
+        }
+        view = FrameLayout(context).apply {
+            addView(inner, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            addView(rulesHost, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         }
         detailHost.isClickable = true
         showPlaceholder()
@@ -139,12 +160,13 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
     private fun refreshAndFollow(status: LinkStatus) {
         model.refresh()
         if (status.state == LinkState.RUNNING && model.state.error == null) model.startLive() else model.stopLive()
+        rules.start()
     }
 
     fun onHidden() {
         retry?.let(main::removeCallbacks)
         retry = null
-        session.worker.execute { model.stopLive() }
+        session.worker.execute { model.stopLive(); rules.stop() }
     }
 
     private var retry: Runnable? = null
@@ -165,6 +187,7 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
 
     /** Back closes the entry on a phone; false when there is nothing to close. */
     fun onBack(): Boolean {
+        if (rulesHost.visibility == View.VISIBLE) { closeRules(); return true }
         if (!twoPane && showingDetail) { closeDetail(); return true }
         return false
     }
@@ -215,6 +238,20 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
         empty.visibility = if (empty.text.isEmpty()) View.GONE else View.VISIBLE
         subtitleListener?.invoke(s)
         retryIfBusy(s)
+        refreshRulesSoon()
+    }
+
+    private var rulesRefresh: Runnable? = null
+
+    /**
+     * The sidekick pushes a change of the list of scripts, not a rule's hit count: while a rule is on, an entry that
+     * arrives or changes may be its hit, so the rules are read again, once in a moment (this also turns a next-request rule off).
+     */
+    private fun refreshRulesSoon() {
+        if (rules.state.bar == null || rulesRefresh != null || session.link.status.state != LinkState.RUNNING) return
+        val task = Runnable { rulesRefresh = null; session.worker.execute { rules.refresh() } }
+        rulesRefresh = task
+        main.postDelayed(task, RULES_REFRESH_MS)
     }
 
     /** The top bar's count is told whenever the list changes. */
@@ -231,13 +268,48 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
         selected = id
         adapter.notifyDataSetChanged()
         val item = model.state.items.firstOrNull { it.id == id } ?: return
-        val screen = EntryScreen(context, session, item, twoPane, { model.state.headline }) { closeDetail() }
+        val screen = EntryScreen(context, session, item, twoPane, { model.state.headline }, onAddRule = ::addRuleFor) { closeDetail() }
         detail = screen
         detailHost.removeAllViews()
         detailHost.addView(screen.view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         detailHost.visibility = View.VISIBLE
         showingDetail = true
         screen.load()
+    }
+
+    /** The rules bar and the Rules screen follow the rules model. */
+    private fun renderRules() {
+        val bar = rules.state.bar
+        rulesBar.text = bar?.let { "⏱ $it  ›" }.orEmpty()
+        rulesBar.visibility = if (bar == null) View.GONE else View.VISIBLE
+        rulesScreen?.render()
+    }
+
+    /** Opens the Rules screen over the list (the "Rules" shortcut and the bar). */
+    fun openRules() {
+        val screen = rulesScreen ?: RulesScreen(context, session, rules, { session.link.status.state == LinkState.RUNNING }) { closeRules() }.also { rulesScreen = it }
+        rulesHost.removeAllViews()
+        rulesHost.addView(screen.view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        rulesHost.visibility = View.VISIBLE
+        screen.render()
+        session.worker.execute { rules.refresh() }
+    }
+
+    private fun closeRules() {
+        rulesHost.visibility = View.GONE
+        rulesHost.removeAllViews()
+        rulesScreen = null
+    }
+
+    /** Add rule from an entry: a request offers request rules, a WebSocket offers socket rules. */
+    private fun addRuleFor(v: EntryView) {
+        val entry = v.entry
+        val (model, from) = when (entry) {
+            is io.yamsergey.dta.protocol.network.HttpEntry -> AddRuleModel.forHttp(entry.method, entry.url) to "${entry.method} ${entry.url}"
+            is io.yamsergey.dta.protocol.network.WsConnectionEntry -> AddRuleModel.forSocket(entry.url) to entry.url
+            else -> { android.widget.Toast.makeText(context, "Rules apply to a request or a WebSocket connection.", android.widget.Toast.LENGTH_SHORT).show(); return }
+        }
+        AddRuleSheet(context, session, rules, model, from.take(80)).show()
     }
 
     private fun closeDetail() {
@@ -250,7 +322,7 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
     }
 
     /** The list's rows, recycled by the ListView. */
-    private companion object { const val RETRY_MS = 3_000L }
+    private companion object { const val RETRY_MS = 3_000L; const val RULES_REFRESH_MS = 800L }
 
     private inner class Rows : BaseAdapter() {
         override fun getCount() = model.state.items.size
