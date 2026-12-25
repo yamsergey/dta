@@ -131,9 +131,10 @@
 
 /* ============================================================================
    Light mode — opt in with data-theme="light" (or .theme-light) on <html>.
-   Same roles, same rules. Ground is warm paper, not #fff, for the same reason
-   the dark ground isn't #000. The signals are re-cut darker: Latte Green #40a02b on Mantle
-   is 1.3:1 and would read as a highlighter, not as evidence.
+   Same roles, same rules. Latte Mantle ground, Base surfaces. Latte Green on
+   Mantle is 2.7:1, so text green is cut darker (#2a771a, 4.6:1); the Peach caution
+   text likewise (#c24e00). Overlay1 is too pale for captions here, so faint ink
+   steps down to Subtext0.
    ========================================================================= */
 [data-theme="light"], .theme-light {
   --color-ground:      #e6e9ef;   /* Catppuccin Latte Mantle */

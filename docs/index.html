@@ -135,6 +135,10 @@ pre { background: var(--color-inset); border: var(--border); border-radius: var(
   padding: 14px 16px; overflow-x: auto; font-size: var(--text-sm); line-height: 1.7;
   color: var(--color-ink); }
 pre .c { color: var(--color-ink-faint); }
+pre .pr { color: var(--color-signal); }
+pre .mt, pre .kw { color: var(--code-keyword); }
+pre .ok { color: var(--color-signal); }
+pre .wn { color: var(--color-caution); }
 .clients { display: flex; gap: 10px; flex-wrap: wrap; margin-top: var(--space-4); }
 
 /* footer ------------------------------------------------------------------ */
@@ -251,11 +255,11 @@ pre.term { font-size: 12.5px; line-height: 1.5; overflow-x: auto; white-space: p
     <figure class="clip">
       <div class="clip-head"><span class="step">network</span>
         <span class="what">three searches, the short one answers last</span></div>
-<pre class="term"><span class="c">$</span> dta network list --url /weather/places
-r1798099806693-26220:4  09:10:19.764  &lt;&gt;  GET  127.0.0.1:8090/weather/places?q=osl  200  20 ms · 104 B
-r1798099806693-26220:3  09:10:19.269  &lt;&gt;  GET  127.0.0.1:8090/weather/places?q=os  200  283 ms · 232 B
-r1798099806693-26220:2  09:10:18.924  &lt;&gt;  GET  127.0.0.1:8090/weather/places?q=o  200  1.6 s · 730 B  * scripted
-r1798099806693-26220:1  09:10:08.766  &lt;&gt;  GET  127.0.0.1:8090/weather/places  200  51 ms · 841 B
+<pre class="term"><span class="pr">$</span> dta network list --url /weather/places
+r1798099806693-26220:4  09:10:19.764  &lt;&gt;  <span class="mt">GET</span>  127.0.0.1:8090/weather/places?q=osl  <span class="ok">200</span>  20 ms · 104 B
+r1798099806693-26220:3  09:10:19.269  &lt;&gt;  <span class="mt">GET</span>  127.0.0.1:8090/weather/places?q=os  <span class="ok">200</span>  283 ms · 232 B
+r1798099806693-26220:2  09:10:18.924  &lt;&gt;  <span class="mt">GET</span>  127.0.0.1:8090/weather/places?q=o  <span class="ok">200</span>  1.6 s · 730 B  <span class="wn">* scripted</span>
+r1798099806693-26220:1  09:10:08.766  &lt;&gt;  <span class="mt">GET</span>  127.0.0.1:8090/weather/places  <span class="ok">200</span>  51 ms · 841 B
 4 shown · 4 in this run · earlier runs are in the archive (--archive includes them)</pre>
       <figcaption>The request for <code>?q=o</code> went out first and came back last; a script delayed it by 1.5 s to make the race happen every time.</figcaption>
     </figure>
@@ -263,8 +267,8 @@ r1798099806693-26220:1  09:10:08.766  &lt;&gt;  GET  127.0.0.1:8090/weather/plac
     <figure class="clip">
       <div class="clip-head"><span class="step">entry</span>
         <span class="what">what the script did, and who asked</span></div>
-<pre class="term"><span class="c">$</span> dta network entry r1798099806693-26220:2
-r1798099806693-26220:2  09:10:18.924  &lt;&gt;  GET  127.0.0.1:8090/weather/places?q=o  200  1.6 s · 730 B  * scripted
+<pre class="term"><span class="pr">$</span> dta network entry r1798099806693-26220:2
+r1798099806693-26220:2  09:10:18.924  &lt;&gt;  <span class="mt">GET</span>  127.0.0.1:8090/weather/places?q=o  <span class="ok">200</span>  1.6 s · 730 B  <span class="wn">* scripted</span>
 * script be54bb2bcc0f changed nothing, delayed 1518 ms — delay the answer to ?q=o by 1.5 s
 library okhttp3  run r1798099806693-26220
 Request headers
@@ -290,7 +294,7 @@ Initiator  thread main  enqueue
     <figure class="clip">
       <div class="clip-head"><span class="step">layout</span>
         <span class="what">the field says &ldquo;osl&rdquo;, the list says Oslo</span></div>
-<pre class="term"><span class="c">$</span> dta layout --text osl
+<pre class="term"><span class="pr">$</span> dta layout --text osl
 Screen 1080×2400 px · io.yamsergey.dta.apps.weather.hilt.MainActivity · source sidekick · detail semantic · 595 ms on the app&#x27;s main thread
 3 matches
 DecorView › LinearLayout › FrameLayout › ComposeView › AndroidComposeView › Composable › NavDisplay › Scaffold › LazyColumn
@@ -422,7 +426,7 @@ dta --help</pre>
 
     <h3 style="font-size:var(--text-md);margin:var(--space-5) 0 var(--space-2);color:var(--color-ink)">Or declare the sidekick yourself</h3>
 <pre><span class="c">// build.gradle.kts — debug only, never shipped</span>
-debugImplementation("io.github.yamsergey:dta-sidekick:1.0.2")</pre>
+<span class="kw">debugImplementation</span>(<span class="ok">"io.github.yamsergey:dta-sidekick:1.0.2"</span>)</pre>
     <p style="font-size:var(--text-sm);color:var(--color-ink-dim);margin-top:var(--space-2)">
       It starts itself through AndroidX Startup — there is nothing to call. The plugin and
       <code>dta run</code> add it for you if you would rather not touch the build file.</p>
