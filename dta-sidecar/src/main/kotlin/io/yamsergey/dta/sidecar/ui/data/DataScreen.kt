@@ -22,6 +22,9 @@ class DataScreen(private val context: Context, private val session: SidecarSessi
     private val model = DataListModel(session.data, session.appLabel)
     private val frame = FrameLayout(context)
     private val stack = ArrayList<Level>()
+    private val root = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+
+    private fun rootView(): View = ScrollView(context).apply { addView(root) }
 
     /** One level of the stack: its view and how to read it again. */
     private class Level(val title: String, val view: View, val reload: () -> Unit)
@@ -37,9 +40,6 @@ class DataScreen(private val context: Context, private val session: SidecarSessi
         frame.addView(stack[0].view)
         renderRoot()
     }
-
-    private val root = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
-    private fun rootView(): View = ScrollView(context).apply { addView(root) }
 
     fun onShown(status: LinkStatus) {
         if (status.state == LinkState.CONNECTING) return
