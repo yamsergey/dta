@@ -8,7 +8,9 @@ import android.text.InputType
 import android.text.SpannableString
 import android.text.Spanned
 import android.text.TextWatcher
+import android.text.style.AbsoluteSizeSpan
 import android.text.style.ForegroundColorSpan
+import android.text.style.TypefaceSpan
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -28,6 +30,7 @@ import io.yamsergey.dta.sidecar.link.LinkState
 import io.yamsergey.dta.sidecar.link.LinkStatus
 import io.yamsergey.dta.sidecar.ui.Frame
 import io.yamsergey.dta.sidecar.ui.Ui
+import io.yamsergey.dta.sidecar.ui.kit.searchBar
 import io.yamsergey.dta.sidecar.ui.rules.AddRuleModel
 import io.yamsergey.dta.sidecar.ui.rules.AddRuleSheet
 import io.yamsergey.dta.sidecar.ui.rules.RulesModel
@@ -70,8 +73,12 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
         model.onChange = { main.post { render() } }
         rules.onChange = { main.post { renderRules() } }
         rulesBar.apply {
-            background = ui.rounded(ui.container, 12)
-            setPadding(ui.dp(12), ui.dp(8), ui.dp(12), ui.dp(8))
+            setTextColor(ui.onContainer)
+            background = ui.pressable(ui.container, 12)
+            setPadding(ui.dp(16), ui.dp(12), ui.dp(12), ui.dp(12))
+            gravity = Gravity.CENTER_VERTICAL
+            compoundDrawablePadding = ui.dp(12)
+            setCompoundDrawablesRelative(ui.icon(R.drawable.dta_sidecar_ic_schedule, ui.onContainer), null, ui.icon(R.drawable.dta_sidecar_ic_chevron_right, ui.onContainer), null)
             isClickable = true
             setOnClickListener { openRules() }
         }
@@ -83,22 +90,19 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
             hint = context.getString(R.string.dta_sidecar_search_hint)
             setHintTextColor(ui.muted)
             setTextColor(ui.text)
-            textSize = 14f
             isSingleLine = true
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
             imeOptions = EditorInfo.IME_ACTION_SEARCH
-            background = ui.rounded(ui.surface2, 21)
-            setPadding(ui.dp(16), 0, ui.dp(16), 0)
             addTextChangedListener(object : TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, st: Int, c: Int, a: Int) {}
                 override fun onTextChanged(s: CharSequence?, st: Int, b: Int, c: Int) {}
                 override fun afterTextChanged(s: Editable?) = searchChanged(s?.toString().orEmpty())
             })
         }
-        listPane.addView(search, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ui.dp(42)).apply { setMargins(ui.dp(12), ui.dp(6), ui.dp(12), ui.dp(4)) })
+        listPane.addView(ui.searchBar(search), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ui.dp(56)).apply { setMargins(ui.dp(16), ui.dp(4), ui.dp(16), ui.dp(8)) })
         val chipScroll = HorizontalScrollView(context).apply { isHorizontalScrollBarEnabled = false; addView(chips) }
         chips.orientation = LinearLayout.HORIZONTAL
-        chips.setPadding(ui.dp(12), ui.dp(4), ui.dp(12), ui.dp(8))
+        chips.setPadding(ui.dp(16), ui.dp(4), ui.dp(16), ui.dp(8))
         listPane.addView(chipScroll, ui.matchWidth())
         rulesBar.visibility = View.GONE
         listPane.addView(rulesBar, margins())
@@ -147,7 +151,7 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
         render()
     }
 
-    private fun margins() = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(ui.dp(12), ui.dp(4), ui.dp(12), ui.dp(6)) }
+    private fun margins() = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(ui.dp(16), ui.dp(4), ui.dp(16), ui.dp(8)) }
 
     /** The screen is in front: read the list and follow the app (or read what it recorded). */
     fun onShown(status: LinkStatus) {
@@ -221,7 +225,7 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
         }
     }
 
-    private fun chipParams() = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ui.dp(28)).apply { rightMargin = ui.dp(6) }
+    private fun chipParams() = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ui.chipHeight).apply { rightMargin = ui.dp(8) }
 
     private fun render() {
         val s = model.state
@@ -261,13 +265,14 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
         detailHost.addView(screen.view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         detailHost.visibility = View.VISIBLE
         showingDetail = true
+        if (!twoPane) session.onPushed?.invoke(true)
         screen.load()
     }
 
     /** The rules bar and the Rules screen follow the rules model. */
     private fun renderRules() {
         val bar = rules.state.bar
-        rulesBar.text = bar?.let { "⏱ $it  ›" }.orEmpty()
+        rulesBar.text = bar.orEmpty()
         rulesBar.visibility = if (bar == null) View.GONE else View.VISIBLE
         rulesScreen?.render()
     }
@@ -278,12 +283,14 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
         rulesHost.removeAllViews()
         rulesHost.addView(screen.view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         rulesHost.visibility = View.VISIBLE
+        session.onPushed?.invoke(true)
         screen.render()
         session.worker.execute { rules.refresh() }
     }
 
     private fun closeRules() {
         rulesHost.visibility = View.GONE
+        if (!(showingDetail && !twoPane)) session.onPushed?.invoke(false)
         rulesHost.removeAllViews()
         rulesScreen = null
     }
@@ -304,7 +311,7 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
         selected = null
         showingDetail = false
         showPlaceholder()
-        if (!twoPane) detailHost.visibility = View.GONE
+        if (!twoPane) { detailHost.visibility = View.GONE; if (rulesHost.visibility != View.VISIBLE) session.onPushed?.invoke(false) }
         adapter.notifyDataSetChanged()
     }
 
@@ -324,46 +331,62 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
     }
 }
 
-/** One request row: status, method and path (the query in its own colour), host and library, time, duration and size, ✎. */
+/**
+ * One request row (Material 3 two-line list item, 72 dp): a 40 dp status badge (2xx Green, 4xx Peach, 5xx and failures Red,
+ * WebSocket Blue, on a tint of the same colour), the method and path (the path in monospace, the query in its own colour),
+ * host and library, and the time, duration and size on the right. A selected row is on the accent container with a 4 dp accent
+ * bar at its edge.
+ */
 class RowView(context: Context, private val ui: Ui) : LinearLayout(context) {
-    private val status = ui.label("", 13f, ui.accent, mono = true, bold = true).apply { gravity = Gravity.CENTER }
-    private val path = ui.label("", 13f, ui.text, mono = true, lines = 1)
-    private val source = ui.label("", 12f, ui.muted, lines = 1)
+    private val bar = View(context)
+    private val status = ui.label("", 13f, ui.statusOk, bold = true).apply { gravity = Gravity.CENTER }
+    private val path = ui.label("", 16f, ui.text, lines = 1)
+    private val source = ui.label("", 14f, ui.muted, lines = 1)
     // No ellipsis on these two: in a wrapped column a recycled row would keep the width of its last text.
     private val time = ui.label("", 12f, ui.muted).apply { gravity = Gravity.END }
     private val timing = ui.label("", 12f, ui.muted).apply { gravity = Gravity.END }
 
     init {
         orientation = HORIZONTAL
-        setPadding(ui.dp(14), ui.dp(9), ui.dp(14), ui.dp(9))
-        addView(status, LayoutParams(ui.dp(44), LayoutParams.WRAP_CONTENT).apply { rightMargin = ui.dp(10) })
+        gravity = Gravity.CENTER_VERTICAL
+        minimumHeight = ui.dp(72)
+        setPadding(0, ui.dp(8), ui.dp(16), ui.dp(8))
+        addView(bar, LayoutParams(ui.dp(4), ui.dp(40)).apply { rightMargin = ui.dp(12) })
+        addView(status, LayoutParams(ui.dp(40), ui.dp(40)).apply { rightMargin = ui.dp(12) })
         addView(LinearLayout(context).apply { orientation = VERTICAL; addView(path); addView(source) }, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
-        addView(LinearLayout(context).apply { orientation = VERTICAL; addView(time); addView(timing) }, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { leftMargin = ui.dp(10) })
+        addView(LinearLayout(context).apply { orientation = VERTICAL; addView(time); addView(timing) }, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { leftMargin = ui.dp(12) })
     }
 
     fun bind(item: NetworkListModel.Item, selected: Boolean) {
         val socket = item.row.kind == EntryKind.WS_CONNECTION
         status.text = item.statusCell
-        status.textSize = if (item.statusCell.length > 3 && item.statusCell != "WS") 11f else 13f
-        status.setTextColor(when {
-            socket -> ui.socket
-            item.row.outcome.token == "status-server" -> ui.error
-            item.row.outcome.token == "status-client" -> ui.warn
+        status.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, if (item.statusCell.length > 3 && item.statusCell != "WS") 11f else 13f)
+        val tone = when {
+            socket -> ui.statusSocket
+            item.row.outcome.token == "status-server" -> ui.statusServer
+            item.row.outcome.token == "status-client" -> ui.statusClient
             item.status == "pending" -> ui.muted
-            item.row.outcome.statement != null -> ui.error
-            else -> ui.accent
-        })
+            item.row.outcome.statement != null -> ui.statusServer
+            else -> ui.statusOk
+        }
+        status.setTextColor(tone)
+        status.background = ui.rounded((tone and 0x00FFFFFF) or 0x29000000, 12)
         path.text = pathText(item)
         source.text = if (socket) listOf(item.timing, item.status.removePrefix("101 · ")).filter { it.isNotEmpty() }.joinToString(" · ") else item.source
         time.text = item.time
         timing.text = if (socket) item.status.removePrefix("101 · ") else item.timing
-        setBackgroundColor(if (selected) ui.surface2 else 0)
+        bar.setBackgroundColor(if (selected) ui.accent else 0)
+        background = ui.pressable(if (selected) ui.container else 0, 0)
     }
 
     private fun pathText(item: NetworkListModel.Item): CharSequence {
-        val full = (if (item.row.kind == EntryKind.WS_CONNECTION) "" else item.method + " ") + item.path
+        val method = if (item.row.kind == EntryKind.WS_CONNECTION) "" else item.method + " "
+        val full = method + item.path
         val changed = item.changed?.let { "  ✎ $it" }.orEmpty()
         val s = SpannableString(full + changed)
+        // The URL is code: monospace at 13 sp; the method stays in the text face.
+        s.setSpan(TypefaceSpan("monospace"), method.length, full.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        s.setSpan(AbsoluteSizeSpan(13, true), method.length, full.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         val q = full.indexOf('?')
         if (q >= 0) s.setSpan(ForegroundColorSpan(ui.string), q, full.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         if (changed.isNotEmpty()) s.setSpan(ForegroundColorSpan(ui.warn), full.length, s.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)

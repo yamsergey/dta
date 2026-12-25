@@ -31,38 +31,40 @@ class EntryScreen(
     private val onClose: () -> Unit,
 ) {
     private val ui = Ui(context)
-    private val title = ui.label(item.method + " " + item.path, 16f, ui.text, bold = true, lines = 2)
-    private val subtitle = ui.label("", 12f, ui.muted, lines = 1)
-    private val tabs = LinearLayout(context)
+    private val bar = io.yamsergey.dta.sidecar.ui.kit.TopAppBar(ui)
+    private val tabs = io.yamsergey.dta.sidecar.ui.kit.Tabs(ui) { showTab(it) }
     private val body = FrameLayout(context)
     private val actions = LinearLayout(context)
     private var loaded: EntryView? = null
     private var tab = 0
     private var shown: String? = null
+    private var heading = item.method + " " + item.path
+
+    // The header of a phone is the screen's own top app bar (the activity's steps aside); beside the list it is two lines of text.
+    private val twoPaneTitle = ui.label(heading, 16f, ui.text, bold = true, lines = 2)
+    private val twoPaneSubtitle = ui.label("", 12f, ui.muted, lines = 1)
 
     val view: View = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
-        val top = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(ui.dp(8), ui.dp(8), ui.dp(12), ui.dp(4))
-            if (!twoPane) addView(ui.label("←", 22f, ui.muted).apply {
-                gravity = Gravity.CENTER
-                contentDescription = "Back"
-                isClickable = true
-                setOnClickListener { onClose() }
-            }, LinearLayout.LayoutParams(ui.dp(40), ui.dp(40)))
-            addView(LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; addView(title); addView(subtitle) },
-                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = if (twoPane) ui.dp(8) else 0 })
+        setBackgroundColor(ui.background)
+        if (twoPane) {
+            addView(LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(ui.dp(16), ui.dp(12), ui.dp(16), ui.dp(8))
+                addView(twoPaneTitle)
+                addView(twoPaneSubtitle)
+            }, ui.matchWidth())
+        } else {
+            bar.title(heading)
+            bar.onBack { onClose() }
+            addView(bar.view, ui.matchWidth())
         }
-        addView(top, ui.matchWidth())
-        tabs.orientation = LinearLayout.HORIZONTAL
-        addView(tabs, ui.matchWidth())
-        addView(ui.divider())
+        addView(tabs.view, ui.matchWidth())
         addView(body, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         addView(ui.divider())
         actions.orientation = LinearLayout.HORIZONTAL
-        actions.setPadding(ui.dp(12), ui.dp(10), ui.dp(12), ui.dp(10))
+        actions.gravity = Gravity.CENTER_VERTICAL
+        actions.setPadding(ui.dp(16), ui.dp(12), ui.dp(16), ui.dp(12))
         addView(actions, ui.matchWidth())
     }
 
@@ -73,7 +75,7 @@ class EntryScreen(
         session.worker.execute {
             val result = runCatching { EntryModel.load(session.network, item.id) }
             session.runOnMain {
-                result.onSuccess { loaded = it; if (it.focusMessageId != null || it.initialTab != 0) title.text = it.title; subtitle.text = it.subtitle; tab = it.initialTab; renderTabs(); showTab(it.initialTab) }
+                result.onSuccess { loaded = it; if (it.focusMessageId != null || it.initialTab != 0) { heading = it.title; twoPaneTitle.text = it.title }; setSubtitle(it.subtitle); tab = it.initialTab; showTab(it.initialTab) }
                     .onFailure { fail(it.message ?: it.javaClass.simpleName) }
             }
         }
@@ -86,23 +88,14 @@ class EntryScreen(
 
     private fun tabNames(v: EntryView) = if (v.isSocket) listOf("Overview", "Handshake", "Messages") else listOf("Overview", "Request", "Response")
 
-    private fun renderTabs() {
-        val v = loaded ?: return
-        tabs.removeAllViews()
-        tabNames(v).forEachIndexed { i, name ->
-            tabs.addView(ui.label(name, 13f, if (i == tab) ui.accent else ui.muted, bold = true).apply {
-                gravity = Gravity.CENTER
-                setPadding(0, ui.dp(10), 0, ui.dp(10))
-                isClickable = true
-                setOnClickListener { showTab(i) }
-            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        }
+    private fun setSubtitle(text: String) {
+        if (twoPane) twoPaneSubtitle.text = text else bar.title(heading, text)
     }
 
     private fun showTab(i: Int) {
         val v = loaded ?: return
         tab = i
-        renderTabs()
+        tabs.set(tabNames(v), i)
         val column = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; setPadding(0, ui.dp(4), 0, ui.dp(16)) }
         shown = null
         when {
@@ -206,7 +199,7 @@ class EntryScreen(
 
     private fun renderActions(v: EntryView) {
         actions.removeAllViews()
-        actions.addView(ui.button("⏱ Add rule", tonal = true) { onAddRule(v) })
+        actions.addView(ui.button("Add rule", tonal = true, icon = io.yamsergey.dta.sidecar.R.drawable.dta_sidecar_ic_schedule) { onAddRule(v) })
         actions.addView(View(context), LinearLayout.LayoutParams(0, 1, 1f))
         actions.addView(ui.button("Share") { ShareSheet(context, session, v, runCount()).show() }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = ui.dp(8) })
         actions.addView(ui.button("Copy") { copy(v) })

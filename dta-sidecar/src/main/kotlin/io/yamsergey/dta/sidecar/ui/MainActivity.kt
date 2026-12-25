@@ -2,15 +2,12 @@ package io.yamsergey.dta.sidecar.ui
 
 import android.app.Activity
 import android.content.res.Configuration
-import android.graphics.Typeface
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
-import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.TextView
 import io.yamsergey.dta.sidecar.R
 import io.yamsergey.dta.sidecar.SidecarSession
 import io.yamsergey.dta.sidecar.link.LinkState
@@ -30,9 +27,10 @@ class MainActivity : Activity() {
     private lateinit var content: FrameLayout
     private lateinit var session: SidecarSession
     private lateinit var ui: Ui
-    private lateinit var title: TextView
-    private lateinit var subtitle: TextView
-    private val tabs = LinkedHashMap<Section, LinearLayout>()
+    private lateinit var bar: io.yamsergey.dta.sidecar.ui.kit.TopAppBar
+    private lateinit var nav: io.yamsergey.dta.sidecar.ui.kit.NavBar
+    private var title = ""
+    private var subtitleText = ""
     private var network: NetworkScreen? = null
     private var data: io.yamsergey.dta.sidecar.ui.data.DataScreen? = null
     private var viewModels: io.yamsergey.dta.sidecar.ui.vm.ViewModelsScreen? = null
@@ -121,32 +119,16 @@ class MainActivity : Activity() {
             setBackgroundColor(color(R.color.dta_sidecar_background))
             fitsSystemWindows = true
         }
-        root.addView(topBar(), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        bar = io.yamsergey.dta.sidecar.ui.kit.TopAppBar(ui)
+        bar.actions(io.yamsergey.dta.sidecar.ui.kit.TopAppBar.Action(R.drawable.dta_sidecar_ic_settings, "Settings") { openSettings() })
+        root.addView(bar.view, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         content = FrameLayout(this)
         root.addView(content, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-        root.addView(divider())
-        root.addView(bottomBar(), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        nav = io.yamsergey.dta.sidecar.ui.kit.NavBar(ui, Section.entries.map { io.yamsergey.dta.sidecar.ui.kit.NavBar.Item(it.icon, getString(it.title)) }) { show(Section.entries[it]) }
+        root.addView(nav.view, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        // A screen pushed over a section (an entry, the rules, a table) brings its own top bar: this one steps aside.
+        session.onPushed = { on -> session.runOnMain { bar.view.visibility = if (on) View.GONE else View.VISIBLE } }
         return root
-    }
-
-    private fun topBar(): View = LinearLayout(this).apply {
-        orientation = LinearLayout.HORIZONTAL
-        gravity = Gravity.CENTER_VERTICAL
-        setBackgroundColor(color(R.color.dta_sidecar_background))
-        setPadding(dp(16), dp(10), dp(8), dp(8))
-        title = ui.label("", 18f, ui.text, bold = true)
-        subtitle = ui.label("", 12f, ui.muted)
-        addView(LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            addView(title)
-            addView(subtitle)
-        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        addView(ui.label("⚙", 20f, ui.muted).apply {
-            gravity = Gravity.CENTER
-            contentDescription = "Settings"
-            isClickable = true
-            setOnClickListener { openSettings() }
-        }, LinearLayout.LayoutParams(dp(44), dp(44)))
     }
 
     private var settingsOpen = false
@@ -157,46 +139,32 @@ class MainActivity : Activity() {
         network?.onHidden()
         content.removeAllViews()
         content.addView(io.yamsergey.dta.sidecar.ui.settings.SettingsScreen(this, session).view)
-        title.text = getString(R.string.dta_sidecar_top_title, session.appLabel, "Settings")
-        subtitle.text = "notification · sharing · your computer"
+        bar.view.visibility = View.VISIBLE
+        bar.title("Settings")
+        bar.onBack { closeSettings() }
+        bar.actions()
+        nav.select(-1)
     }
 
     private fun closeSettings(): Boolean {
         if (!settingsOpen) return false
         settingsOpen = false
+        bar.onBack(null)
+        bar.actions(io.yamsergey.dta.sidecar.ui.kit.TopAppBar.Action(R.drawable.dta_sidecar_ic_settings, "Settings") { openSettings() })
         show(section)
         return true
     }
 
-    private fun bottomBar(): View = LinearLayout(this).apply {
-        orientation = LinearLayout.HORIZONTAL
-        setBackgroundColor(color(R.color.dta_sidecar_bar))
-        Section.entries.forEach { s ->
-            val tab = LinearLayout(context).apply {
-                orientation = LinearLayout.VERTICAL
-                gravity = Gravity.CENTER
-                setPadding(0, dp(8), 0, dp(8))
-                isClickable = true
-                contentDescription = getString(s.title)
-                setOnClickListener { show(s) }
-                addView(ImageView(context).apply { setImageResource(s.icon) }, LinearLayout.LayoutParams(dp(24), dp(24)))
-                addView(TextView(context).apply { setText(s.title); textSize = 12f; gravity = Gravity.CENTER })
-            }
-            tabs[s] = tab
-            addView(tab, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        }
-    }
-
     private fun show(s: Section) {
-        settingsOpen = false
+        if (settingsOpen) {
+            settingsOpen = false
+            bar.onBack(null)
+            bar.actions(io.yamsergey.dta.sidecar.ui.kit.TopAppBar.Action(R.drawable.dta_sidecar_ic_settings, "Settings") { openSettings() })
+        }
         if (s != section) { network?.onHidden(); network = null; data = null; viewModels = null; layout = null }
         section = s
-        tabs.forEach { (key, tab) ->
-            val color = color(if (key == s) R.color.dta_sidecar_accent else R.color.dta_sidecar_text_muted)
-            tab.getChildAt(0).let { (it as ImageView).setColorFilter(color) }
-            (tab.getChildAt(1) as TextView).setTextColor(color)
-            tab.isSelected = key == s
-        }
+        nav.select(Section.entries.indexOf(s))
+        session.onPushed?.invoke(false)
         content.removeAllViews()
         val widthDp = (resources.displayMetrics.widthPixels / resources.displayMetrics.density).toInt()
         if (s == Section.NETWORK) {
@@ -242,16 +210,17 @@ class MainActivity : Activity() {
 
     private fun renderTop(status: LinkStatus, list: NetworkListModel.State?) {
         if (settingsOpen) return
-        title.text = getString(R.string.dta_sidecar_top_title, session.appLabel, getString(section.title))
+        title = getString(R.string.dta_sidecar_top_title, session.appLabel, getString(section.title))
         val count = list?.headline ?: "0 requests"
-        if (section == Section.LAYOUT) { subtitle.text = layoutLine; return }
-        subtitle.text = when (status.state) {
+        if (section == Section.LAYOUT) { subtitleText = layoutLine; bar.title(title, subtitleText); return }
+        subtitleText = when (status.state) {
             LinkState.CONNECTING -> getString(R.string.dta_sidecar_state_connecting)
             LinkState.RUNNING -> getString(R.string.dta_sidecar_state_running, when (section) { Section.NETWORK -> count; Section.DATA, Section.VIEWMODELS -> dataCount.ifEmpty { "connected" }; else -> "connected" })
             LinkState.NOT_RUNNING -> if (section == Section.DATA || section == Section.VIEWMODELS) "○ not running" + if (section == Section.DATA) " · ${dataCount.ifEmpty { "from files" }}" else "" else getString(R.string.dta_sidecar_state_not_running, count.removeSuffix(" requests").removeSuffix(" request"))
             LinkState.PAUSED -> getString(R.string.dta_sidecar_state_paused)
             LinkState.INCOMPATIBLE -> getString(R.string.dta_sidecar_state_incompatible)
         }
+        bar.title(title, subtitleText)
     }
 
     private fun divider(): View = View(this).apply {

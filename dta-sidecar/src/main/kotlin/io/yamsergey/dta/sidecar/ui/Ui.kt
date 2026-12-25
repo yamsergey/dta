@@ -160,10 +160,15 @@ class Ui(val context: Context) {
     }
 
     /** A button: 40 dp, fully rounded; [fill] is the main action, [tonal] the quiet one, else outlined. */
-    fun button(label: String, fill: Boolean = false, tonal: Boolean = false, onClick: () -> Unit): TextView =
-        label(label, 14f, if (fill) onAccent else if (tonal) onContainer else accent, bold = true).apply {
+    fun button(label: String, fill: Boolean = false, tonal: Boolean = false, icon: Int? = null, onClick: () -> Unit): TextView {
+        val ink = if (fill) onAccent else if (tonal) onContainer else accent
+        return label(label, 14f, ink, bold = true).apply {
             gravity = Gravity.CENTER
-            setPadding(dp(24), 0, dp(24), 0)
+            setPadding(dp(if (icon != null) 16 else 24), 0, dp(24), 0)
+            if (icon != null) {
+                setCompoundDrawablesRelative(icon(icon, ink, 18), null, null, null)
+                compoundDrawablePadding = dp(8)
+            }
             minHeight = dp(40)
             background = when {
                 fill -> pressable(accent, 20)
@@ -173,6 +178,7 @@ class Ui(val context: Context) {
             isClickable = true
             setOnClickListener { onClick() }
         }
+    }
 
     fun divider(): View = View(context).apply {
         setBackgroundColor(color(R.color.dta_sidecar_divider))

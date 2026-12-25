@@ -102,6 +102,9 @@ class SidecarSession private constructor(val context: Context) {
         return AutoCloseable { listeners -= listener }
     }
 
+    /** Told by a screen when it is pushed over its section (true) and when it goes (false): the activity's top bar steps aside. */
+    @Volatile var onPushed: ((Boolean) -> Unit)? = null
+
     fun runOnMain(block: () -> Unit) { main.post(block) }
 
     companion object {
