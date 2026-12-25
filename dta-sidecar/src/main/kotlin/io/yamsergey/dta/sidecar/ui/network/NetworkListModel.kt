@@ -40,6 +40,7 @@ class NetworkListModel(
     enum class Chip(val label: String, val word: String) {
         ERRORS("Errors", "status:error"),
         SLOW("Slow", "duration:>1s"),
+        HTTP("HTTP", "kind:http"),
         WEBSOCKET("WebSocket", "kind:ws"),
         CHANGED("Changed", "has:intervention"),
     }
@@ -159,7 +160,9 @@ class NetworkListModel(
 
     @Synchronized
     fun toggle(chip: Chip) {
-        state = state.copy(chips = if (chip in state.chips) state.chips - chip else state.chips + chip)
+        // HTTP and WebSocket are one choice of kind (the line takes one kind: word): turning one on turns the other off.
+        val other = when (chip) { Chip.HTTP -> Chip.WEBSOCKET; Chip.WEBSOCKET -> Chip.HTTP; else -> null }
+        state = state.copy(chips = if (chip in state.chips) state.chips - chip else state.chips + chip - setOfNotNull(other))
         refresh()
     }
 
