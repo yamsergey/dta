@@ -91,6 +91,12 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
     private var pendingSearch: Runnable? = null
     @Volatile private var searchGeneration = 0
     private var showingDetail = false
+    private var retry: Runnable? = null
+    private var chipsShown: Set<NetworkListModel.Chip>? = null
+    /** What the ListView draws: replaced here, on the main thread, never by the worker (a count that changes under the ListView crashes it). */
+    private val snapshot = RowsSnapshot<NetworkListModel.Item>()
+    /** The top bar's count is told whenever the list changes. */
+    var subtitleListener: ((NetworkListModel.State) -> Unit)? = null
 
     init {
         model.onChange = { renderGate.request() }
@@ -199,8 +205,6 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
         session.worker.execute { model.stopLive(); rules.stop() }
     }
 
-    private var retry: Runnable? = null
-
     /** The app is running but did not answer (reading its history after a start): ask again in a moment, not once and never. */
     private fun retryIfBusy(s: NetworkListModel.State) {
         if (s.error == null || retry != null || session.link.status.state != LinkState.RUNNING) return
@@ -242,8 +246,6 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
         main.postDelayed(task, 300)
     }
 
-    private var chipsShown: Set<NetworkListModel.Chip>? = null
-
     private fun renderChips() {
         // Only when the chips changed: rebuilding them per record is main-thread work for nothing.
         if (chipsShown == model.state.chips && chips.childCount > 0) return
@@ -257,9 +259,6 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
     }
 
     private fun chipParams() = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ui.chipHeight).apply { rightMargin = ui.dp(8) }
-
-    /** What the ListView draws: replaced here, on the main thread, never by the worker (a count that changes under the ListView crashes it). */
-    private val snapshot = RowsSnapshot<NetworkListModel.Item>()
 
     private fun drawList(items: List<NetworkListModel.Item>) {
         val ids = items.map { it.id }
@@ -297,9 +296,6 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
         retryIfBusy(s)
     }
 
-
-    /** The top bar's count is told whenever the list changes. */
-    var subtitleListener: ((NetworkListModel.State) -> Unit)? = null
 
     private fun showPlaceholder() {
         detailHost.removeAllViews()
@@ -418,6 +414,11 @@ class RowView(context: Context, private val ui: Ui) : LinearLayout(context) {
     private val time = ui.label("", 12f, ui.muted).apply { gravity = Gravity.END }
     private val timing = ui.label("", 12f, ui.muted).apply { gravity = Gravity.END }
 
+    // What the recycled row shows now: only what changed is set again (new drawables and spans per bind made fast scrolling heavy).
+    private var shownTone = 0
+    private var shownSelected: Boolean? = null
+    private var shownMessage: Boolean? = null
+
     init {
         orientation = HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
@@ -458,11 +459,6 @@ class RowView(context: Context, private val ui: Ui) : LinearLayout(context) {
         timing.text = if (socket) item.status.removePrefix("101 · ") else item.timing
         paintSelection(selected)
     }
-
-    // What the recycled row shows now: only what changed is set again (new drawables and spans per bind made fast scrolling heavy).
-    private var shownTone = 0
-    private var shownSelected: Boolean? = null
-    private var shownMessage: Boolean? = null
 
     /** A socket message: ↓ received (blue) or ↑ sent (accent) in the badge, the payload in monospace, "WS /v2 · 310 B" and the time. */
     private fun bindMessage(item: NetworkListModel.Item, selected: Boolean) {
