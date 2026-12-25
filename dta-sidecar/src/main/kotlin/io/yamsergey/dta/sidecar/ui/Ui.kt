@@ -148,9 +148,21 @@ class Ui(val context: Context) {
             addView(label(name, 14f, if (on) onContainer else text, bold = true, lines = 1).apply {
                 gravity = Gravity.CENTER
                 setPadding(dp(8), 0, dp(8), 0)
-                if (on) {
-                    setCompoundDrawablesRelative(icon(R.drawable.dta_sidecar_ic_check, onContainer, 18), null, null, null)
+                val check = if (on) icon(R.drawable.dta_sidecar_ic_check, onContainer, 18) else null
+                if (check != null) {
+                    setCompoundDrawablesRelative(check, null, null, null)
                     compoundDrawablePadding = dp(6)
+                }
+                // Never cut: the label shrinks to its segment, and gives up the check mark before it is cut.
+                addOnLayoutChangeListener { v, l, _, r, _, _, _, _, _ ->
+                    val tv = v as TextView
+                    val room = (r - l - tv.paddingLeft - tv.paddingRight).toFloat()
+                    if (room <= 0f) return@addOnLayoutChangeListener
+                    val paint = android.graphics.Paint(tv.paint)
+                    val scaled = context.resources.displayMetrics.scaledDensity
+                    val f = io.yamsergey.dta.sidecar.ui.kit.FitText.fit(room, dp(24).toFloat(), { sp -> paint.textSize = sp * scaled; paint.measureText(tv.text.toString()) }, 14f, 10f)
+                    if (kotlin.math.abs(tv.textSize / scaled - f.sp) > 0.1f) tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, f.sp)
+                    if (check != null) tv.setCompoundDrawablesRelative(if (f.showCheck) check else null, null, null, null)
                 }
                 background = RippleDrawable(stateLayer(), if (on) GradientDrawable().apply { setColor(container) } else null, null)
                 isClickable = true
