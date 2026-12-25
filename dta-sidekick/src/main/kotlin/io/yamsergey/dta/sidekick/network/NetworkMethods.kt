@@ -153,7 +153,8 @@ class NetworkMethods(
     fun entry(params: JsonObject?): NetworkEntryDetail {
         val id = (params?.get("id") as? JsonPrimitive)?.takeIf { it.isString }?.content
             ?: throw InvalidParamsException("network_entry requires a string 'id'")
-        return view.entry(id)
+        // An entry of this run (a socket's messages included) is found among this run's entries: the earlier runs are not read for it.
+        return (if (id.substringBefore(':') == store.runId) currentRunView else view).entry(id)
     }
 
     /**

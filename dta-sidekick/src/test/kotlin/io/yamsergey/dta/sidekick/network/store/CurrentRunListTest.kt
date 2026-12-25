@@ -102,4 +102,22 @@ class CurrentRunListTest {
         assertTrue(page.degraded.orEmpty().any { it.reason == "network-history-loading" }, "the rest is stated as still loading: ${page.degraded}")
         release.countDown()
     }
+
+    @Test
+    fun `an entry of the current run, a socket with its messages included, is read without the earlier runs`() {
+        earlierRun(600)
+        val s = store(6)
+        assertTrue(s.awaitLoaded())
+        val ws = io.yamsergey.dta.protocol.network.WsConnectionEntry(s.nextId(), s.runId, now++, "okhttp3-ws", url = "wss://h/live", state = io.yamsergey.dta.protocol.network.WsState.OPEN, messageCount = 3)
+        s.upsert(ws)
+        repeat(3) { i ->
+            s.upsert(io.yamsergey.dta.protocol.network.WsMessageEntry(s.nextId(), s.runId, now++, "okhttp3-ws", connectionId = ws.id, direction = io.yamsergey.dta.protocol.network.Direction.IN,
+                opcode = io.yamsergey.dta.protocol.network.MessageOpcode.TEXT, payload = io.yamsergey.dta.protocol.network.BodyInfo(io.yamsergey.dta.protocol.network.BodyPart.MESSAGE, 2, completeness = io.yamsergey.dta.protocol.network.Completeness.COMPLETE, preview = "m$i")))
+        }
+        s.flush()
+        val before = s.linesReadForTest
+        val detail = call(s).entry(JsonObject(mapOf("id" to JsonPrimitive(ws.id))))
+        assertEquals(3, detail.messages?.size)
+        assertTrue(s.linesReadForTest - before <= 20, "read ${s.linesReadForTest - before} lines")
+    }
 }
