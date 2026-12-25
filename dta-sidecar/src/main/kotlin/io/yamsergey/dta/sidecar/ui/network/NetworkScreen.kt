@@ -87,6 +87,7 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
     private var pendingSearch: Runnable? = null
     @Volatile private var searchGeneration = 0
     private var showingDetail = false
+    private val history = DetailHistory<NetworkListModel.Item>()
     private var retry: Runnable? = null
     private var chipsShown: Set<NetworkListModel.Chip>? = null
     /** What the ListView draws: replaced here, on the main thread, never by the worker (a count that changes under the ListView crashes it). */
@@ -217,7 +218,8 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
     /** Back closes the entry on a phone; false when there is nothing to close. */
     fun onBack(): Boolean {
         if (rulesHost.visibility == View.VISIBLE) { closeRules(); return true }
-        if (!twoPane && showingDetail) { closeDetail(); return true }
+        // Two panes: the first Back clears the selection, the next one leaves.
+        if (showingDetail && (!twoPane || history.current != null)) { stepBack(); return true }
         return false
     }
 
@@ -300,20 +302,21 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
         selected = id
         adapter.notifyDataSetChanged()
         val item = model.state.items.firstOrNull { it.id == id } ?: return
+        history.open(item)
         show(item)
     }
 
     /** A message's "Connection ›": the connection's own detail, found in the list or read from the app. */
     private fun openConnection(id: String) {
-        model.state.items.firstOrNull { it.id == id }?.let { selected = id; adapter.notifyDataSetChanged(); show(it); return }
+        model.state.items.firstOrNull { it.id == id }?.let { selected = id; adapter.notifyDataSetChanged(); history.push(it); show(it); return }
         session.worker.execute {
             val entry = runCatching { session.network.entry(id, null, 1).entry }.getOrNull() ?: return@execute
-            main.post { selected = id; adapter.notifyDataSetChanged(); show(model.itemFor(entry)) }
+            main.post { val item = model.itemFor(entry); selected = id; adapter.notifyDataSetChanged(); history.push(item); show(item) }
         }
     }
 
     private fun show(item: NetworkListModel.Item) {
-        val screen = EntryScreen(context, session, item, twoPane, { model.state.headline }, onAddRule = ::addRuleFor, onClose = { closeDetail() }, onOpenConnection = ::openConnection)
+        val screen = EntryScreen(context, session, item, twoPane, { model.state.headline }, onAddRule = ::addRuleFor, onClose = { stepBack() }, onOpenConnection = ::openConnection)
         detail = screen
         detailHost.removeAllViews()
         detailHost.addView(screen.view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
@@ -366,7 +369,17 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
         AddRuleSheet(context, session, rules, model, from.take(80)).show()
     }
 
+    /** Back in the detail (the key, the gesture or the top bar's arrow): the page shown before, or the list. */
+    private fun stepBack() {
+        val previous = history.back()
+        if (previous == null) { closeDetail(); return }
+        selected = previous.id
+        adapter.notifyDataSetChanged()
+        show(previous)
+    }
+
     private fun closeDetail() {
+        history.clear()
         detail = null
         selected = null
         showingDetail = false
