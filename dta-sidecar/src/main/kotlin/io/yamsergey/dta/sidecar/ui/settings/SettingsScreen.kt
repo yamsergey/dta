@@ -57,6 +57,19 @@ class SettingsScreen(private val context: Context, private val session: SidecarS
         column.addView(ui.label("Also Timeline, the heap and your own scripts.", 13f, ui.text).apply { setPadding(ui.dp(16), 0, ui.dp(16), ui.dp(6)) })
         column.addView(link("Android Studio plugin", "https://plugins.jetbrains.com/plugin/31236") { open("https://plugins.jetbrains.com/plugin/31236") })
         column.addView(link("brew install dta", "Tap to copy") { copy("brew install dta") })
+        column.addView(ui.label("Troubleshooting", 14f, ui.accent, bold = true).apply { setPadding(ui.dp(16), ui.dp(20), ui.dp(16), ui.dp(4)) })
+        val crash = io.yamsergey.dta.sidecar.CrashLog.store(context).last()
+        val first = crash?.text?.lineSequence()?.firstOrNull { it.contains("Exception") || it.contains("Error") }.orEmpty().take(90)
+        column.addView(link("Last crash", if (crash == null) "None recorded" else "${io.yamsergey.dta.present.Clock.dateTime(crash.timeMs, java.util.TimeZone.getDefault())} · $first · tap to share") {
+            if (crash != null) share(crash.text)
+        })
+    }
+
+    /** The stack of the last crash, to whatever app the person picks (the sidecar's own process cannot be reached by adb on a phone). */
+    private fun share(text: String) {
+        val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_SUBJECT, "DTA sidecar crash").putExtra(Intent.EXTRA_TEXT, text.take(100_000))
+        try { context.startActivity(Intent.createChooser(send, "Share crash").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+        catch (_: Exception) { copy(text) }
     }
 
     private fun toggle(title: String, sub: String, on: Boolean, change: (Boolean) -> Unit): View = LinearLayout(context).apply {
