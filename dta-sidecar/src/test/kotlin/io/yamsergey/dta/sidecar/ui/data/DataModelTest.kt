@@ -1,0 +1,129 @@
+package io.yamsergey.dta.sidecar.ui.data
+
+import io.yamsergey.dta.protocol.data.Access
+import io.yamsergey.dta.protocol.data.PrefEntry
+import io.yamsergey.dta.protocol.data.PrefType
+import io.yamsergey.dta.protocol.data.StoreKind
+import io.yamsergey.dta.protocol.data.StoreList
+import io.yamsergey.dta.protocol.rpc.DegradationMarker
+import io.yamsergey.dta.sidecar.ui.data.FakeDataApi.Companion.store
+import kotlinx.serialization.json.JsonPrimitive
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/** Data on the phone (feature 081, US4): the stores by kind with "none" lines, keys with type and value, editing through the running app. */
+class DataModelTest {
+    private fun api(recorded: Boolean = false) = FakeDataApi(recorded).also {
+        it.stores = StoreList(listOf(
+            store(StoreKind.DATABASE, "weather.db", "room", entries = 4, size = 4096),
+            store(StoreKind.DATASTORE, "settings.preferences_pb", "preferences", entries = 2, size = 42),
+        ))
+        it.prefs["datastore:settings.preferences_pb"] = listOf(
+            PrefEntry("last_place", PrefType.STRING, JsonPrimitive("oslo")), PrefEntry("units", PrefType.STRING, JsonPrimitive("metric")), PrefEntry("count", PrefType.INT, JsonPrimitive(3)),
+        )
+    }
+
+    @Test
+    fun `stores are listed by kind and a kind with none says so`() {
+        val m = DataListModel(api(), "Weather")
+        m.load()
+        val groups = m.state.groups
+        assertEquals(listOf("Databases", "DataStore", "SharedPreferences"), groups.map { it.title })
+        assertEquals(listOf("weather.db"), groups[0].stores.map { it.name })
+        assertEquals("room · 4 tables · 4.0 KB", groups[0].stores[0].subtitle)
+        assertEquals("preferences · 2 keys · 42 B", groups[1].stores[0].subtitle)
+        assertTrue(groups[2].stores.isEmpty())
+        assertEquals("None in this app", groups[2].none)
+        assertNull(groups[0].none)
+    }
+
+    @Test
+    fun `a store that opens as keys or as tables and one that does not`() {
+        val a = api()
+        a.stores = StoreList(listOf(
+            store(StoreKind.DATABASE, "a.db", "sqlite"), store(StoreKind.PREFS, "p", "plain", entries = 1), store(StoreKind.DATASTORE, "s.pb", "proto"),
+            store(StoreKind.DATABASE, "enc.db", "sqlcipher", access = Access.UNREADABLE),
+        ))
+        val m = DataListModel(a, "Weather"); m.load()
+        val all = m.state.groups.flatMap { it.stores }.associateBy { it.name }
+        assertEquals(DataListModel.Opens.TABLES, all.getValue("a.db").opens)
+        assertEquals(DataListModel.Opens.KEYS, all.getValue("p").opens)
+        assertEquals(DataListModel.Opens.NOTHING, all.getValue("s.pb").opens)
+        assertEquals("Proto DataStore: use DTA on your computer.", all.getValue("s.pb").why)
+        assertEquals(DataListModel.Opens.NOTHING, all.getValue("enc.db").opens)
+    }
+
+    @Test
+    fun `what the app could not see is stated`() {
+        val a = api()
+        a.stores = a.stores.copy(completeness = listOf(DegradationMarker("data", "the app's live objects cannot be seen: files only")))
+        val m = DataListModel(a, "Weather"); m.load()
+        assertEquals(listOf("the app's live objects cannot be seen: files only"), m.state.notes)
+    }
+
+    @Test
+    fun `from files the list says why nothing can change`() {
+        val m = DataListModel(api(recorded = true), "Weather")
+        m.load()
+        assertTrue(m.state.recorded)
+        assertEquals("Weather isn't running: shown from its files, changes need the app running.", m.state.note)
+        val live = DataListModel(api(), "Weather"); live.load()
+        assertNull(live.state.note)
+    }
+
+    @Test
+    fun `a failure states what and why and keeps what was shown`() {
+        val a = api()
+        val m = DataListModel(a, "Weather"); m.load()
+        a.failure = IllegalStateException("the app is paused")
+        m.load()
+        assertTrue(m.state.error!!.contains("the app is paused"), m.state.error)
+        assertEquals(2, m.state.groups.flatMap { it.stores }.size)
+    }
+
+    @Test
+    fun `keys show their type and value`() {
+        val k = KeyValueModel(api(), "datastore:settings.preferences_pb")
+        k.load()
+        assertEquals(listOf("count", "last_place", "units"), k.state.rows.map { it.key }, "sorted by key")
+        val units = k.state.rows.first { it.key == "units" }
+        assertEquals("string", units.type)
+        assertEquals("\"metric\"", units.display)
+        assertEquals("metric", units.editText)
+        assertEquals("3", k.state.rows.first { it.key == "count" }.display)
+    }
+
+    @Test
+    fun `saving a value goes through the app with the key's own type and reloads`() {
+        val a = api()
+        val k = KeyValueModel(a, "datastore:settings.preferences_pb"); k.load()
+        val change = k.save("units", "imperial")
+        assertEquals(listOf(listOf("datastore:settings.preferences_pb", "units", "imperial", PrefType.STRING)), a.sets)
+        assertEquals("units = imperial (string)", change)
+        assertEquals("imperial", k.state.rows.first { it.key == "units" }.editText)
+    }
+
+    @Test
+    fun `a value that does not fit the type is refused with the type's words and nothing is sent`() {
+        val a = api()
+        val k = KeyValueModel(a, "datastore:settings.preferences_pb"); k.load()
+        val e = assertFailsWith<IllegalArgumentException> { k.save("count", "many") }
+        assertTrue(e.message!!.contains("int"), e.message)
+        assertTrue(a.sets.isEmpty())
+    }
+
+    @Test
+    fun `from files nothing can change and the reason is the app is not running`() {
+        val a = api(recorded = true)
+        val k = KeyValueModel(a, "datastore:settings.preferences_pb"); k.load()
+        assertTrue(k.state.readOnly)
+        val e = assertFailsWith<IllegalStateException> { k.save("units", "imperial") }
+        assertTrue(e.message!!.contains("isn't running"), e.message)
+        assertTrue(a.sets.isEmpty())
+        assertFalse(k.state.rows.any { it.editable })
+    }
+}
