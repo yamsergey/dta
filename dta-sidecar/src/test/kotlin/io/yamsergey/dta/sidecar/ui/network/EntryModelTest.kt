@@ -315,4 +315,37 @@ class EntryModelTest {
         assertEquals("Sent", v.overview.first { it.name == "Direction" }.value)
         assertEquals("↑ Sent", v.title)
     }
+
+    // ---- Odd messages must open (a crash was reported right after tapping a message row on a phone)
+
+    private fun odd(payload: BodyInfo, opcode: MessageOpcode = MessageOpcode.TEXT, url: String? = "wss://example.org/live/prices") =
+        WsMessageEntry("r1:15", "r1", 1_766_580_001_005, "okhttp3-ws", connectionId = "r1:9", url = url, direction = Direction.IN, opcode = opcode, payload = payload)
+
+    @Test
+    fun `a binary message opens`() {
+        val a = FakeNetworkApi(listOf<io.yamsergey.dta.protocol.network.NetworkEntry>(ws, odd(BodyInfo(BodyPart.MESSAGE, 2048, completeness = Completeness.COMPLETE, binary = true), MessageOpcode.BINARY)))
+        val v = EntryModel.load(a, "r1:15", utc)
+        assertTrue(v.isMessage)
+        assertEquals("binary", v.overview.first { it.name == "Type" }.value)
+    }
+
+    @Test
+    fun `an empty message and one with no preview open`() {
+        val a = FakeNetworkApi(listOf<io.yamsergey.dta.protocol.network.NetworkEntry>(ws, odd(BodyInfo(BodyPart.MESSAGE, 0, completeness = Completeness.COMPLETE))))
+        assertEquals("0 B", EntryModel.load(a, "r1:15", utc).overview.first { it.name == "Size" }.value)
+    }
+
+    @Test
+    fun `a huge message, a message with no url and a connection that is gone all open`() {
+        val a = FakeNetworkApi(listOf<io.yamsergey.dta.protocol.network.NetworkEntry>(odd(BodyInfo(BodyPart.MESSAGE, 900_000_000, completeness = Completeness.TRUNCATED, completenessReason = "the per-body bound was hit", preview = "x".repeat(50_000)), url = null)))
+        val v = EntryModel.load(a, "r1:15", utc)
+        assertEquals("r1:9", v.connectionId)
+        assertEquals("WS r1:9", v.connectionLabel, "no url and no connection: its id")
+    }
+
+    @Test
+    fun `a message of a text that is not JSON opens with no format rows`() {
+        val a = FakeNetworkApi(listOf<io.yamsergey.dta.protocol.network.NetworkEntry>(ws, odd(BodyInfo(BodyPart.MESSAGE, 9, completeness = Completeness.COMPLETE, preview = "not json!!"))))
+        assertTrue(EntryModel.load(a, "r1:15", utc).isMessage)
+    }
 }

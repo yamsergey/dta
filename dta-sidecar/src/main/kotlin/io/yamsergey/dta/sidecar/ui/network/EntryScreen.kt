@@ -94,7 +94,16 @@ class EntryScreen(
         if (twoPane) twoPaneSubtitle.text = text else bar.title(heading, text)
     }
 
+    /** Draws a tab; whatever goes wrong drawing it is stated in its place, never a crash of the whole sidecar. */
     private fun showTab(i: Int) {
+        try {
+            drawTab(i)
+        } catch (e: Exception) {
+            fail("Couldn't show this: ${e.javaClass.simpleName}${e.message?.let { ": $it" }.orEmpty()}")
+        }
+    }
+
+    private fun drawTab(i: Int) {
         val v = loaded ?: return
         tab = i
         tabs.view.visibility = if (v.isMessage) View.GONE else View.VISIBLE

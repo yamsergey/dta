@@ -45,7 +45,9 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
     private val main = Handler(Looper.getMainLooper())
 
     /** The list is drawn at most four times a second, however fast a socket writes. */
-    private val renderGate = RenderGate(250, System::currentTimeMillis, { delay, task -> main.postDelayed(task, delay) }) { render() }
+    private val renderGate = RenderGate(250, System::currentTimeMillis, { delay, task -> main.postDelayed(task, delay) }) {
+        try { render() } catch (e: Exception) { problem.text = "Couldn't draw the list: ${e.javaClass.simpleName}${e.message?.let { ": $it" }.orEmpty()}"; problem.visibility = View.VISIBLE }
+    }
     private val twoPane = Frame.twoPane(widthDp)
     val model = NetworkListModel(session.network, post = { task -> session.worker.execute(task) }, later = { delay, task -> main.postDelayed(task, delay) },
         saved = SavedChips(session.filters, session.savedOff))
@@ -134,7 +136,7 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
         list.apply {
             adapter = this@NetworkScreen.adapter
             divider = null
-            setOnItemClickListener { _, _, position, _ -> open(model.state.items.getOrNull(position)?.id) }
+            setOnItemClickListener { _, _, position, _ -> open(snapshot.getOrNull(position)?.id) }
             setOnScrollListener(object : AbsListView.OnScrollListener {
                 override fun onScrollStateChanged(v: AbsListView?, s: Int) {}
                 override fun onScroll(v: AbsListView?, first: Int, visible: Int, total: Int) {
@@ -256,11 +258,15 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
 
     private fun chipParams() = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ui.chipHeight).apply { rightMargin = ui.dp(8) }
 
+    /** What the ListView draws: replaced here, on the main thread, never by the worker (a count that changes under the ListView crashes it). */
+    private val snapshot = RowsSnapshot<NetworkListModel.Item>()
+
     private fun drawList(items: List<NetworkListModel.Item>) {
         val ids = items.map { it.id }
         val first = list.firstVisiblePosition
         val anchorId = if (first > 0) shownIds.getOrNull(first) else null
         val top = if (list.childCount > 0) list.getChildAt(0).top else 0
+        snapshot.publish(items)
         adapter.notifyDataSetChanged()
         if (anchorId != null) {
             val kept = LiveAnchor.keep(shownIds, ids, anchorId)
@@ -385,12 +391,12 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
     private companion object { const val RETRY_MS = 3_000L }
 
     private inner class Rows : BaseAdapter() {
-        override fun getCount() = model.state.items.size
-        override fun getItem(position: Int) = model.state.items[position]
+        override fun getCount() = snapshot.count
+        override fun getItem(position: Int) = snapshot.get(position)
         override fun getItemId(position: Int) = position.toLong()
         override fun getView(position: Int, convertView: View?, parent: ViewGroup?): View {
             val row = (convertView as? RowView) ?: RowView(context, ui)
-            val item = model.state.items[position]
+            val item = snapshot.get(position)
             row.bind(item, item.id == selected)
             return row
         }

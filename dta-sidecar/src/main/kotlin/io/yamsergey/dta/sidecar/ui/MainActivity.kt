@@ -40,6 +40,7 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        io.yamsergey.dta.sidecar.CrashLog.install(this)
         session = SidecarSession.get(this)
         keepAlive = io.yamsergey.dta.sidecar.link.KeepAlive(packageName, io.yamsergey.dta.sidecar.link.AppProcesses(this), io.yamsergey.dta.sidecar.link.KeepAliveBinding(this))
         night = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
