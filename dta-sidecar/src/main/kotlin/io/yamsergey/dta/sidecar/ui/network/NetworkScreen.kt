@@ -387,6 +387,11 @@ class RowView(context: Context, private val ui: Ui) : LinearLayout(context) {
     fun bind(item: NetworkListModel.Item, selected: Boolean) {
         if (item.isMessage) { bindMessage(item, selected); return }
         val socket = item.row.kind == EntryKind.WS_CONNECTION
+        if (shownMessage != false) {
+            path.typeface = android.graphics.Typeface.DEFAULT
+            path.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 16f)
+            shownMessage = false; shownTone = 0
+        }
         status.text = item.statusCell
         status.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, if (item.statusCell.length > 3 && item.statusCell != "WS") 11f else 13f)
         val tone = when {
@@ -397,28 +402,48 @@ class RowView(context: Context, private val ui: Ui) : LinearLayout(context) {
             item.row.outcome.statement != null -> ui.statusServer
             else -> ui.statusOk
         }
-        status.setTextColor(tone)
-        status.background = ui.rounded((tone and 0x00FFFFFF) or 0x29000000, 12)
+        if (tone != shownTone) {
+            status.setTextColor(tone)
+            status.background = ui.rounded((tone and 0x00FFFFFF) or 0x29000000, 12)
+            shownTone = tone
+        }
         path.text = pathText(item)
         source.text = if (socket) listOf(item.timing, item.status.removePrefix("101 · ")).filter { it.isNotEmpty() }.joinToString(" · ") else item.source
         time.text = item.time
         timing.text = if (socket) item.status.removePrefix("101 · ") else item.timing
-        bar.setBackgroundColor(if (selected) ui.accent else 0)
-        background = ui.pressable(if (selected) ui.container else 0, 0)
+        paintSelection(selected)
     }
+
+    // What the recycled row shows now: only what changed is set again (new drawables and spans per bind made fast scrolling heavy).
+    private var shownTone = 0
+    private var shownSelected: Boolean? = null
+    private var shownMessage: Boolean? = null
 
     /** A socket message: ↓ received (blue) or ↑ sent (accent) in the badge, the payload in monospace, "WS /v2 · 310 B" and the time. */
     private fun bindMessage(item: NetworkListModel.Item, selected: Boolean) {
         val tone = if (item.arrow == "↑") ui.accent else ui.statusSocket
+        if (shownMessage != true) {
+            status.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 18f)
+            path.typeface = android.graphics.Typeface.MONOSPACE
+            path.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 13f)
+            shownMessage = true; shownTone = 0
+        }
         status.text = item.arrow
-        status.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 18f)
-        status.setTextColor(tone)
-        status.background = ui.rounded((tone and 0x00FFFFFF) or 0x29000000, 12)
-        val text = item.preview
-        path.text = SpannableString(text).apply { setSpan(TypefaceSpan("monospace"), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE); setSpan(AbsoluteSizeSpan(13, true), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) }
+        if (tone != shownTone) {
+            status.setTextColor(tone)
+            status.background = ui.rounded((tone and 0x00FFFFFF) or 0x29000000, 12)
+            shownTone = tone
+        }
+        path.text = item.preview
         source.text = item.messageSource
         time.text = item.time
         timing.text = ""
+        paintSelection(selected)
+    }
+
+    private fun paintSelection(selected: Boolean) {
+        if (shownSelected == selected) return
+        shownSelected = selected
         bar.setBackgroundColor(if (selected) ui.accent else 0)
         background = ui.pressable(if (selected) ui.container else 0, 0)
     }
