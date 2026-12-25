@@ -94,6 +94,18 @@ class AppRunToolTest {
     }
 
     @Test
+    fun `sidecar reaches the request, off by default, and is refused without injection`() = runBlocking<Unit> {
+        val tool = AppRunTool(runner, projects = { listOf(File("/work/shop")) })
+        tool.invoke(JsonObject(emptyMap()))
+        tool.invoke(JsonObject(mapOf("sidecar" to JsonPrimitive(true))))
+        assertEquals(listOf(false, true), requests.map { it.sidecar })
+        val refused = tool.invoke(JsonObject(mapOf("sidecar" to JsonPrimitive(true), "noInject" to JsonPrimitive(true))))
+        assertTrue(refused.isError && "--sidecar needs DTA in the build" in refused.text, refused.text)
+        assertEquals(2, requests.size, "nothing ran")
+        assertTrue("sidecar" in (AppRunTool.INPUT_SCHEMA["properties"] as JsonObject))
+    }
+
+    @Test
     fun `noInstall builds only, alone or with noLaunch`() = runBlocking<Unit> {
         val tool = AppRunTool(runner, projects = { listOf(File("/work/shop")) })
         tool.invoke(JsonObject(mapOf("noInstall" to JsonPrimitive(true))))

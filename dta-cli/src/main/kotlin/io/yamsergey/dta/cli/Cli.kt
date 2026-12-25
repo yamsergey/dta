@@ -178,6 +178,7 @@ class Cli(
         private val noInstall by option("--no-install", help = "Build with DTA injected, do not install and so do not launch: no device needed").flag()
         private val noInject by option("--no-inject", help = "Build the project as it is, without adding DTA").flag()
         private val noTooling by option("--no-tooling", help = "Do not add Compose's tooling data library").flag()
+        private val sidecar by option("--sidecar", help = "Also add the on-device screen (dta-sidecar: a second icon with Network, Data, ViewModels and Layout on the phone) to this run's debug build").flag()
         private val reinstall by option("--reinstall", help = "Uninstall the app first; this deletes its data").flag()
         private val timeout by option("--timeout", help = "Seconds to wait for DTA to connect (default 30)").int().default(30)
         private val watch by option("--watch", help = "After DTA connects, show the network traffic live until interrupted").flag()
@@ -191,6 +192,7 @@ class Cli(
             if (buildOnly && (noLaunch || reinstall || watch)) throw UsageError("--build-only cannot be combined with --no-launch, --reinstall or --watch")
             if (noInstall && (reinstall || watch)) throw UsageError("--no-install cannot be combined with --reinstall or --watch")
             if (noLaunch && watch) throw UsageError("--watch needs the app launched; drop --no-launch")
+            if (sidecar && noInject) throw UsageError("--sidecar needs DTA in the build; drop --no-inject")
             if (timeout <= 0) throw UsageError("--timeout must be a positive number of seconds")
             val request = RunRequest(
                 project = project?.let { File(it).let { f -> if (f.isAbsolute) f else File(cwd, it) }.normalize() } ?: cwd,
@@ -206,6 +208,7 @@ class Cli(
                 },
                 inject = !noInject,
                 tooling = !noTooling,
+                sidecar = sidecar,
                 reinstall = reinstall,
                 timeout = timeout.seconds,
                 gradleArgs = gradleArgs,

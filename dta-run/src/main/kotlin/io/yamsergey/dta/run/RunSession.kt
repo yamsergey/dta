@@ -260,6 +260,7 @@ class RunSession(
             put("variant", request.variant)
             put("buildOnly", request.mode == RunMode.BUILD_ONLY)
             put("inject", request.inject)
+            put("sidecar", request.sidecar)
             put("reinstall", request.reinstall)
         }
 

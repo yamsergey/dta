@@ -57,6 +57,7 @@ class AppRunTool(private val runner: AppRunner, private val projects: () -> List
                 },
                 inject = !arguments.flag("noInject"),
                 tooling = !arguments.flag("noTooling"),
+                sidecar = arguments.flag("sidecar"),
                 reinstall = arguments.flag("reinstall"),
                 timeout = ((arguments["timeoutSeconds"] as? JsonPrimitive)?.intOrNull ?: 30).seconds,
                 gradleArgs = (arguments["gradleArgs"] as? JsonArray)?.map { (it as JsonPrimitive).content }.orEmpty(),
@@ -111,6 +112,7 @@ class AppRunTool(private val runner: AppRunner, private val projects: () -> List
                 prop("noInstall", "boolean", "Build with DTA injected, do not install and so do not launch: no device needed.")
                 prop("noInject", "boolean", "Build the project as it is, without adding DTA.")
                 prop("noTooling", "boolean", "Do not add Compose's tooling data library.")
+                prop("sidecar", "boolean", "Also add the on-device screen (dta-sidecar: a second icon with Network, Data, ViewModels and Layout on the phone) to this run's debug build. Needs DTA in the build.")
                 prop("reinstall", "boolean", "Uninstall the app first; this deletes its data.")
                 prop("timeoutSeconds", "integer", "Seconds to wait for DTA to connect. Default 30.")
                 putJsonObject("gradleArgs") {

@@ -4,6 +4,8 @@ import io.yamsergey.dta.cli.format.RunFormat
 import io.yamsergey.dta.cli.format.Style
 import io.yamsergey.dta.inject.InjectionOutcome
 import io.yamsergey.dta.inject.ProjectInjection
+import io.yamsergey.dta.inject.SidecarInjection
+import io.yamsergey.dta.inject.SidecarOutcome
 import io.yamsergey.dta.inject.ToolingInjection
 import io.yamsergey.dta.inject.ToolingOutcome
 import io.yamsergey.dta.run.DeviceSummary
@@ -162,5 +164,54 @@ class RunCommandTest {
         assertEquals("37", doc["device"]!!.jsonObject["api"]!!.jsonPrimitive.content)
         assertEquals("injected", doc["injection"]!!.jsonObject["outcome"]!!.jsonPrimitive.content)
         assertTrue(doc.containsKey("failure"), "null fields are present, as in the contract")
+    }
+
+    // --- the sidecar (081 FR-015) ---
+
+    @Test
+    fun `the sidecar is off unless --sidecar is given, for that run only`() {
+        cli("run")
+        assertFalse(invocation!!.request.sidecar)
+        cli("run", "--sidecar")
+        assertTrue(invocation!!.request.sidecar)
+        cli("run", "--build-only", "--sidecar")
+        assertTrue(invocation!!.request.sidecar && invocation!!.request.mode == RunMode.BUILD_ONLY)
+    }
+
+    @Test
+    fun `--sidecar without DTA in the build is refused before anything runs`() {
+        invocation = null
+        val err = ByteArrayOutputStream()
+        val code = Cli(runner = { _, _, _ -> 0 }, mcp = { 0 }, run = { invocation = it; 15 }, out = PrintStream(ByteArrayOutputStream()), err = PrintStream(err), cwd = cwd)
+            .run(arrayOf("run", "--no-inject", "--sidecar"))
+        assertEquals(ExitCodes.USAGE, code)
+        assertNull(invocation, "no run started")
+        assertTrue("--sidecar needs DTA in the build; drop --no-inject" in err.toString(), err.toString())
+    }
+
+    @Test
+    fun `--sidecar is in the run help`() {
+        val out = ByteArrayOutputStream()
+        Cli(runner = { _, _, _ -> 0 }, mcp = { 0 }, out = PrintStream(out)).run(arrayOf("run", "--help"))
+        assertTrue("--sidecar" in out.toString(), out.toString())
+    }
+
+    private fun withSidecar(outcome: SidecarOutcome, version: String? = null, reason: String? = null) =
+        connected.copy(injection = connected.injection!!.copy(tooling = null, sidecar = SidecarInjection(outcome, version, reason)))
+
+    private fun dtaRow(result: RunResult) = RunFormat(Style.PLAIN, sidekickVersion = "1.0.3").summary(result).lines().first { it.startsWith("DTA") && "injected" in it || "declared" in it }
+
+    @Test
+    fun `the DTA row says what became of the sidecar`() {
+        assertEquals("DTA      ok injected dta-sidekick 1.0.3 · dta-sidecar 1.0.3 (the \"DTA\" icon)", dtaRow(withSidecar(SidecarOutcome.INJECTED, "1.0.3")))
+        assertEquals("DTA      ok injected dta-sidekick 1.0.3 · dta-sidecar declared by the project", dtaRow(withSidecar(SidecarOutcome.PROJECT_PROVIDED, "1.0.1")))
+        val row = dtaRow(withSidecar(SidecarOutcome.UNRESOLVED, reason = "Could not find io.github.yamsergey:dta-sidecar:1.0.3."))
+        assertTrue(row.endsWith("· dta-sidecar not added: could not resolve io.github.yamsergey:dta-sidecar:1.0.3 (the build runs without it)"), row)
+    }
+
+    @Test
+    fun `without the sidecar the row says nothing of it`() {
+        assertFalse("sidecar" in dtaRow(withSidecar(SidecarOutcome.OFF)))
+        assertFalse("sidecar" in dtaRow(connected.copy(injection = connected.injection!!.copy(sidecar = null))))
     }
 }

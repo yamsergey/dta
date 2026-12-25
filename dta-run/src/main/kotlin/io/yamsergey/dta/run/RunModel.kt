@@ -22,6 +22,8 @@ data class RunRequest(
     val mode: RunMode = RunMode.RUN,
     val inject: Boolean = true,
     val tooling: Boolean = true,
+    /** 081: also add the on-device screen (`dta-sidecar`) to the debuggable builds of this run; off by default. */
+    val sidecar: Boolean = false,
     /** Uninstall first, which deletes the app's data. */
     val reinstall: Boolean = false,
     val timeout: Duration = 30.seconds,
@@ -29,6 +31,7 @@ data class RunRequest(
 ) {
     init {
         require(!(reinstall && mode == RunMode.BUILD_ONLY)) { "--reinstall installs; it cannot be combined with --build-only" }
+        require(!(sidecar && !inject)) { "--sidecar needs DTA in the build; drop --no-inject" }
         require(timeout.isPositive()) { "the timeout must be positive" }
     }
 }

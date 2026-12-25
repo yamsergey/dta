@@ -147,6 +147,22 @@ class RunSessionFailuresTest {
     }
 
     @Test
+    fun `--sidecar reaches the build in the run request, off by default`() = runBlocking<Unit> {
+        val off = Harness()
+        off.run(RunRequest(fakeProject()))
+        assertEquals(JsonPrimitive(false), off.gradle.request!!["sidecar"])
+        val on = Harness()
+        on.run(RunRequest(fakeProject(), sidecar = true))
+        assertEquals(JsonPrimitive(true), on.gradle.request!!["sidecar"])
+    }
+
+    @Test
+    fun `a sidecar request without injection is refused when the request is made`() {
+        val e = kotlin.test.assertFailsWith<IllegalArgumentException> { RunRequest(fakeProject(), inject = false, sidecar = true) }
+        assertTrue("--sidecar needs DTA in the build; drop --no-inject" in e.message!!, e.message)
+    }
+
+    @Test
     fun `--reinstall is passed to the build`() = runBlocking<Unit> {
         val h = Harness()
         h.run(RunRequest(fakeProject(), reinstall = true))

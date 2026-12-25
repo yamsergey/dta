@@ -1,6 +1,8 @@
 package io.yamsergey.dta.cli.format
 
+import io.yamsergey.dta.inject.InjectionConfig
 import io.yamsergey.dta.inject.InjectionOutcome
+import io.yamsergey.dta.inject.SidecarOutcome
 import io.yamsergey.dta.inject.ToolingOutcome
 import io.yamsergey.dta.present.StatementKind
 import io.yamsergey.dta.run.Phase
@@ -76,7 +78,15 @@ class RunFormat(private val style: Style, private val sidekickVersion: String) {
                 else -> ""
             }
         }.orEmpty()
-        return sidekick + tooling
+        val sidecar = injection.sidecar?.let { c ->
+            when (c.outcome) {
+                SidecarOutcome.INJECTED -> " · dta-sidecar ${c.version ?: sidekickVersion} (the \"DTA\" icon)"
+                SidecarOutcome.PROJECT_PROVIDED -> " · dta-sidecar declared by the project"
+                SidecarOutcome.UNRESOLVED -> " · dta-sidecar not added: could not resolve ${InjectionConfig.GROUP}:${InjectionConfig.SIDECAR_ARTIFACT}:$sidekickVersion (the build runs without it)"
+                SidecarOutcome.OFF -> ""
+            }
+        }.orEmpty()
+        return sidekick + tooling + sidecar
     }
 
     private fun phases(phases: Map<Phase, Long>) = phases.entries.joinToString(" · ") { "${it.key.name.lowercase()} ${seconds(it.value)}" }

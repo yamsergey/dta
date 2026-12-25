@@ -70,13 +70,13 @@ data class ProjectInjection(
     val outcome: InjectionOutcome,
     val reason: String? = null,
     val tooling: ToolingInjection? = null,
-    /** 081: the sidecar's outcome; null in a report from before the option (it reads as off). */
-    val sidecar: SidecarInjection? = null,
     val variants: List<VariantInfo> = emptyList(),
     /** `project-provided`: the version of the dta-sidekick the project declares. */
     val version: String? = null,
     /** `project-provided`: the release DTA would have added; differs from [version] = the project's own is out of step. */
     val expectedVersion: String? = null,
+    /** 081: the sidecar's outcome; null in a report from before the option (it reads as off). */
+    val sidecar: SidecarInjection? = null,
 )
 
 /** How run mode (`dta run`) resolved the module and variant to build. */
