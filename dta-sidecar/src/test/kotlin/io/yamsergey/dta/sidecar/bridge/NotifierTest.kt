@@ -90,6 +90,9 @@ class NotifierTest {
         assertEquals(listOf(Notifier.Action.OPEN), posted.last().actions)
         now += 2_000
         notifier.update(state)
+        assertEquals("Screen captured · Open", posted.last().title, "held for 10 s")
+        now += 8_000
+        notifier.flush()
         assertEquals("12 requests · 2 errors", posted.last().title)
     }
 

@@ -24,6 +24,7 @@ class Notifier(
     private var shown = false
     private var lastPostAt = Long.MIN_VALUE / 2
     private var latest: State? = null
+    private var heldUntil = Long.MIN_VALUE
 
     /** A newer state waits for its time. */
     @get:Synchronized val dirty: Boolean get() = pending
@@ -43,7 +44,7 @@ class Notifier(
         val state = latest ?: return
         if (!pending) return
         if (!allowed()) { remove(); pending = false; return }
-        if (clock() - lastPostAt < MIN_GAP_MS) return
+        if (clock() - lastPostAt < MIN_GAP_MS || clock() < heldUntil) return
         pending = false
         send(Content(title(state), state.last?.let(::line), listOf(Action.OPEN, Action.CAPTURE_SCREEN, Action.RULES)))
     }
@@ -52,6 +53,7 @@ class Notifier(
     @Synchronized
     fun captured(captureId: String) {
         if (!allowed()) return
+        heldUntil = clock() + HOLD_MS
         send(Content("Screen captured · Open", null, listOf(Action.OPEN), captureId = captureId))
     }
 
@@ -86,5 +88,8 @@ class Notifier(
 
     companion object {
         const val MIN_GAP_MS = 2_000L
+
+        /** "Screen captured · Open" stays this long before the counts come back. */
+        const val HOLD_MS = 10_000L
     }
 }

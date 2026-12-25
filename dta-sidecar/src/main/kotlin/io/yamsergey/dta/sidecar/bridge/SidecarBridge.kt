@@ -56,12 +56,22 @@ class SidecarBridge private constructor(private val app: Application) {
             }
             if (live == null) {
                 val store = io.yamsergey.dta.sidekick.network.NetworkRuntime.store
-                val started = store?.startLive(FROM_NOW, 1_000) { entry, _, _ -> counter.accept(entry) }
-                if (store != null && started != null) live = store to started.handle
+                if (store != null && store.isReading) {
+                    // The earlier runs are still being read (a long history takes a while): this run's entries are in memory, count those.
+                    store.currentRunSnapshot().forEach(counter::accept)
+                } else if (store != null) {
+                    val started = store.startLive(FROM_NOW, 1_000) { entry, _, _ -> counter.accept(entry) }
+                    if (started != null) {
+                        live = store to started.handle
+                        // What was written before the listener was there: this run's records (counting an entry twice changes nothing).
+                        store.currentRunSnapshot().forEach(counter::accept)
+                    }
+                }
             }
             if (counter.version != lastVersion) { lastVersion = counter.version; notifier.update(counter.state()) } else notifier.flush()
-        } catch (_: Throwable) {
+        } catch (e: Throwable) {
             // The notification is a convenience: it never takes the app down.
+            android.util.Log.w("DtaSidecar", "notification counter: ${e.javaClass.simpleName}: ${e.message}")
         }
     }
 

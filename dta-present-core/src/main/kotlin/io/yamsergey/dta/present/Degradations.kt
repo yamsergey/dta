@@ -59,6 +59,9 @@ object Degradations {
             "Older entries were removed by the history size limit.",
         Codes.NETWORK_HISTORY_NOT_PERSISTED to
             "The app could not write its network history to storage, so history is kept in memory only and ends with the process.",
+        Codes.NETWORK_HISTORY_LOADING to
+            "The app is still reading its earlier runs after a start, so this answer holds what is ready (the current run). Ask again in a " +
+            "moment for the whole history; the current run alone is complete now.",
         Codes.NETWORK_EVENTS_DROPPED to
             "Some entries arrived faster than the app could save them to storage: they are shown now, but will be missing " +
             "after the app restarts.",

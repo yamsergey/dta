@@ -19,6 +19,8 @@ class MainActivity : ComponentActivity() {
       override fun <T : ViewModel> create(modelClass: Class<T>): T = MarketsModel(applicationContext) as T
     })[MarketsModel::class.java]
     model.start()
+    // The demo asks once for the notification permission (the DTA sidecar never asks: it shows its notification only when the app has it).
+    if (android.os.Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 1)
     setContent { MarketsTheme { MarketsRoot(model) } }
   }
 }
