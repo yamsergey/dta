@@ -1,0 +1,118 @@
+package io.yamsergey.dta.sidecar.ui.kit
+
+import android.animation.ValueAnimator
+import android.app.Dialog
+import android.content.Context
+import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.GradientDrawable
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.VelocityTracker
+import android.view.View
+import android.view.ViewConfiguration
+import android.view.ViewGroup
+import android.view.Window
+import android.view.WindowManager
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import io.yamsergey.dta.sidecar.ui.Ui
+
+/**
+ * The Material 3 modal bottom sheet on a platform Dialog: surface colour, 28 dp top corners only, a 32x4 dp drag handle, a
+ * 32 % scrim, at most 640 dp wide, slides up, and is dragged down to dismiss (also by a drag that starts in its content when
+ * that is scrolled to the top). A tap on the scrim dismisses it. Use as a Dialog: `setContentView(content)` then `show()`.
+ */
+class SheetDialog(context: Context) : Dialog(context) {
+    private val ui = Ui(context)
+    private val sheet = SheetLayout(context)
+    private val host = FrameLayout(context)
+
+    init {
+        requestWindowFeature(Window.FEATURE_NO_TITLE)
+        sheet.orientation = LinearLayout.VERTICAL
+        val shape = GradientDrawable().apply {
+            setColor(ui.surface)
+            val r = ui.dp(28).toFloat()
+            cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
+        }
+        sheet.background = shape
+        sheet.isClickable = true
+        sheet.addView(View(context).apply {
+            background = GradientDrawable().apply { setColor(ui.outline); cornerRadius = ui.dp(2).toFloat() }
+        }, LinearLayout.LayoutParams(ui.dp(32), ui.dp(4)).apply { gravity = Gravity.CENTER_HORIZONTAL; topMargin = ui.dp(12); bottomMargin = ui.dp(12) })
+        host.setOnClickListener { dismissSheet() }
+        sheet.dismiss = ::dismissSheet
+        val width = minOf(context.resources.displayMetrics.widthPixels, ui.dp(640))
+        host.addView(sheet, FrameLayout.LayoutParams(width, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL))
+        super.setContentView(host)
+    }
+
+    override fun setContentView(view: View) {
+        // A column the screen drew keeps its own padding but not its own background: the sheet is the surface.
+        view.background = null
+        (view.parent as? ViewGroup)?.removeView(view)
+        sheet.addView(view, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+    }
+
+    override fun onStart() {
+        super.onStart()
+        window?.apply {
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+            setGravity(Gravity.BOTTOM)
+            addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            setDimAmount(0.32f)
+            setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        }
+        sheet.post {
+            sheet.translationY = sheet.height.toFloat()
+            sheet.animate().translationY(0f).setDuration(220).start()
+        }
+    }
+
+    private fun dismissSheet() {
+        sheet.animate().translationY(sheet.height.toFloat()).setDuration(180).withEndAction { super.dismiss() }.start()
+    }
+
+    /** Where the sheet lets a drag down take over from its content. */
+    private class SheetLayout(context: Context) : LinearLayout(context) {
+        var dismiss: () -> Unit = {}
+        private val slop = ViewConfiguration.get(context).scaledTouchSlop
+        private var downY = 0f
+        private var dragging = false
+        private var velocity: VelocityTracker? = null
+
+        private fun scrolledDown(): Boolean {
+            fun find(v: View): ScrollView? = if (v is ScrollView) v else if (v is ViewGroup) (0 until v.childCount).firstNotNullOfOrNull { find(v.getChildAt(it)) } else null
+            return find(this)?.canScrollVertically(-1) == true
+        }
+
+        override fun onInterceptTouchEvent(e: MotionEvent): Boolean {
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> { downY = e.rawY; dragging = false; velocity?.recycle(); velocity = VelocityTracker.obtain().also { it.addMovement(e) } }
+                MotionEvent.ACTION_MOVE -> {
+                    velocity?.addMovement(e)
+                    if (!dragging && e.rawY - downY > slop && !scrolledDown()) { dragging = true; return true }
+                }
+            }
+            return false
+        }
+
+        override fun onTouchEvent(e: MotionEvent): Boolean {
+            velocity?.addMovement(e)
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> { downY = e.rawY; return true }
+                MotionEvent.ACTION_MOVE -> { translationY = maxOf(0f, e.rawY - downY) }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    velocity?.computeCurrentVelocity(1000)
+                    val fast = (velocity?.yVelocity ?: 0f) > 1200f
+                    if (translationY > height / 3f || fast) dismiss() else animate().translationY(0f).setDuration(160).start()
+                    velocity?.recycle(); velocity = null; dragging = false
+                }
+            }
+            return true
+        }
+    }
+}
