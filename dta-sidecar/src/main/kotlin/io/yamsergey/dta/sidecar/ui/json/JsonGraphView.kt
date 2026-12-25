@@ -87,9 +87,29 @@ class JsonGraphView(
         if (needsFit && w > 0) { fit(); needsFit = false }
     }
 
+    private var panning = false
+    private var lastX = 0f
+    private var lastY = 0f
+
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        val phase = when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> { lastX = event.x; lastY = event.y; panning = false; GraphTouch.Phase.DOWN }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> GraphTouch.Phase.UP
+            else -> GraphTouch.Phase.MOVE
+        }
+        val g = graph()
+        val unit = density * zoom
+        val dx = event.x - lastX
+        val dy = event.y - lastY
+        lastX = event.x; lastY = event.y
+        // The page must not take the gesture: asked on touch down, kept while panning, pinching or with room to pan.
+        val claim = GraphTouch.disallowParent(
+            phase, scale.isInProgress || event.pointerCount > 1, panning,
+            GraphTouch.room(g.width * unit, width.toFloat()), GraphTouch.room(g.height * unit, height.toFloat()), dx, dy)
+        parent?.requestDisallowInterceptTouchEvent(claim)
         scale.onTouchEvent(event)
         if (!scale.isInProgress) pan.onTouchEvent(event)
+        if (phase == GraphTouch.Phase.MOVE && claim && (Math.abs(dx) > 0f || Math.abs(dy) > 0f)) panning = true
         return true
     }
 
