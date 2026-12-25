@@ -198,7 +198,7 @@ class MainActivity : Activity() {
         subtitle.text = when (status.state) {
             LinkState.CONNECTING -> getString(R.string.dta_sidecar_state_connecting)
             LinkState.RUNNING -> getString(R.string.dta_sidecar_state_running, when (section) { Section.NETWORK -> count; Section.DATA -> dataCount.ifEmpty { "connected" }; else -> "connected" })
-            LinkState.NOT_RUNNING -> getString(R.string.dta_sidecar_state_not_running, count.removeSuffix(" requests").removeSuffix(" request"))
+            LinkState.NOT_RUNNING -> if (section == Section.DATA) "○ not running · ${dataCount.ifEmpty { "from files" }}" else getString(R.string.dta_sidecar_state_not_running, count.removeSuffix(" requests").removeSuffix(" request"))
             LinkState.PAUSED -> getString(R.string.dta_sidecar_state_paused)
             LinkState.INCOMPATIBLE -> getString(R.string.dta_sidecar_state_incompatible)
         }
