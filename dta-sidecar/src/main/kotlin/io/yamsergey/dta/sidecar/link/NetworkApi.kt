@@ -46,7 +46,11 @@ interface NetworkApi {
 
     fun list(query: NetworkQuery): NetworkPage
 
-    fun entry(id: String): NetworkEntryDetail
+    /**
+     * One entry. A connection lists up to [limit] of its messages (all it keeps, up to 1000, without): with [around] a window — the message of
+     * that id in the middle, or "end" for the last ones. An older app ignores both and lists its first 1000.
+     */
+    fun entry(id: String, around: String? = null, limit: Int? = null): NetworkEntryDetail
 
     /** [length] bytes of a stored body from [offset]; fewer at its end. */
     fun bodyRange(id: String, part: BodyPart, offset: Long, length: Long): BodyChunk
@@ -79,8 +83,10 @@ class LinkNetworkApi(
     override fun list(query: NetworkQuery): NetworkPage =
         DtaJson.decodeFromJsonElement(NetworkPage.serializer(), call("network_list", query.toJson(), CALL_MS).result)
 
-    override fun entry(id: String): NetworkEntryDetail =
-        DtaJson.decodeFromJsonElement(NetworkEntryDetail.serializer(), call("network_entry", buildJsonObject { put("id", id) }, CALL_MS).result)
+    override fun entry(id: String, around: String?, limit: Int?): NetworkEntryDetail =
+        DtaJson.decodeFromJsonElement(NetworkEntryDetail.serializer(), call("network_entry", buildJsonObject {
+            put("id", id); around?.let { put("around", it) }; limit?.let { put("limit", it) }
+        }, CALL_MS).result)
 
     override fun bodyRange(id: String, part: BodyPart, offset: Long, length: Long): BodyChunk {
         val reply = call("network_body_range", buildJsonObject {
@@ -178,7 +184,7 @@ class RecordedNetworkApi(private val run: () -> RecordedRun?) : NetworkApi {
 
     override fun list(query: NetworkQuery): NetworkPage = view(run()).list(query)
 
-    override fun entry(id: String): NetworkEntryDetail = view(run()).entry(id)
+    override fun entry(id: String, around: String?, limit: Int?): NetworkEntryDetail = view(run()).entry(id, around, limit ?: NetworkEntryDetail.MAX_MESSAGES)
 
     override fun bodyRange(id: String, part: BodyPart, offset: Long, length: Long): BodyChunk {
         val recorded = run()

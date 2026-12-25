@@ -666,6 +666,8 @@ data class NetworkEntryDetail(
     val messages: List<WsMessageEntry>? = null,
     /** Messages beyond [MAX_MESSAGES] not included. */
     val messagesTruncated: Int? = null,
+    /** Messages before the first one listed that are not included: set when a window was asked for ([messagesTruncated] counts the ones after it). */
+    val messagesBefore: Int? = null,
     val redaction: RedactionInfo? = null,
     val degraded: List<DegradationMarker>? = null,
     /** Set when the entry comes from the archive (feature 011). */

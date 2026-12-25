@@ -55,7 +55,7 @@ class SidecarSession private constructor(val context: Context) {
         private val current: NetworkApi get() = if (link.status.state == LinkState.RUNNING) liveApi else recordedApi
         override val recorded: Boolean get() = current.recorded
         override fun list(query: NetworkQuery): NetworkPage = current.list(query)
-        override fun entry(id: String): NetworkEntryDetail = current.entry(id)
+        override fun entry(id: String, around: String?, limit: Int?): NetworkEntryDetail = current.entry(id, around, limit)
         override fun bodyRange(id: String, part: BodyPart, offset: Long, length: Long): BodyChunk = current.bodyRange(id, part, offset, length)
         override fun openFeed(listener: FeedListener): AutoCloseable? = current.openFeed(listener)
     }

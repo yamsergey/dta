@@ -154,7 +154,10 @@ class NetworkMethods(
         val id = (params?.get("id") as? JsonPrimitive)?.takeIf { it.isString }?.content
             ?: throw InvalidParamsException("network_entry requires a string 'id'")
         // An entry of this run (a socket's messages included) is found among this run's entries: the earlier runs are not read for it.
-        return (if (id.substringBefore(':') == store.runId) currentRunView else view).entry(id)
+        val around = (params?.get("around") as? JsonPrimitive)?.takeIf { it.isString }?.content
+        val limit = (params?.get("limit") as? JsonPrimitive)?.content?.let { it.toIntOrNull() ?: throw InvalidParamsException("limit is a whole number") }
+            ?: NetworkEntryDetail.MAX_MESSAGES
+        return (if (id.substringBefore(':') == store.runId) currentRunView else view).entry(id, around, limit)
     }
 
     /**

@@ -156,12 +156,27 @@ class EntryScreen(
 
     private var focusRow: View? = null
 
+    /** The messages drawn: a page around the focused one or the latest, grown by "Earlier" and "Later" (all 1000 as views took seconds). */
+    private var window: MessageWindow? = null
+    private var windowOf: EntryView? = null
+    private var scrolledFor: EntryView? = null
+
+    private fun windowFor(v: EntryView): MessageWindow {
+        if (windowOf !== v || window == null) {
+            windowOf = v
+            window = MessageWindow(v.messages.size, v.messages.indexOfFirst { it.id == v.focusMessageId }.takeIf { it >= 0 })
+        }
+        return window!!
+    }
+
     private fun messages(column: LinearLayout, v: EntryView) {
         focusRow = null
         v.focusNote?.let { column.addView(ui.note(it), margins()) }
         v.messagesNote?.let { column.addView(ui.note(it), margins()) }
         if (v.messages.isEmpty()) column.addView(ui.label("No messages yet.", 13f, ui.muted).apply { setPadding(ui.dp(16), ui.dp(8), ui.dp(16), ui.dp(8)) })
-        v.messages.forEach { m ->
+        val w = windowFor(v)
+        if (w.hiddenBefore > 0) column.addView(ui.textButton("Earlier messages (${w.hiddenBefore})") { w.showEarlier(); showTab(tab) }, margins())
+        v.messages.slice(w.range).forEach { m ->
             val expanded = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
             val row = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -190,10 +205,11 @@ class EntryScreen(
             column.addView(expanded)
             if (m.id == v.focusMessageId) {
                 row.setBackgroundColor(ui.container)
-                focusRow = row
+                if (scrolledFor !== v) { focusRow = row; scrolledFor = v }
                 row.performClick()
             }
         }
+        if (w.hiddenAfter > 0) column.addView(ui.textButton("Later messages (${w.hiddenAfter})") { w.showLater(); showTab(tab) }, margins())
     }
 
     private fun margins() = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(ui.dp(12), ui.dp(4), ui.dp(12), ui.dp(4)) }

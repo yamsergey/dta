@@ -117,6 +117,41 @@ class NetworkMethodsTest {
     }
 
     @Test
+    fun `a connection's detail can be asked for a window of its messages around one of them`() {
+        // A phone draws a page of a busy socket, not all of it, and a message past the 1000th had no way to be opened.
+        val conn = recorder.wsStarted("okhttp3-ws", "ws://h/ws", emptyList(), initiator)
+        val ids = (1..30).map { recorder.wsMessage(conn, Direction.IN, MessageOpcode.TEXT, "m$it".toByteArray(), null)!! }
+
+        val around = methods.entry(params("""{"id":"$conn","around":"${ids[14]}","limit":10}"""))
+        assertEquals(ids.subList(9, 19), around.messages!!.map { it.id }, "five before it, itself, four after")
+        assertEquals(9, around.messagesBefore)
+        assertEquals(11, around.messagesTruncated)
+
+        val start = methods.entry(params("""{"id":"$conn","around":"${ids[1]}","limit":10}"""))
+        assertEquals(ids.subList(0, 10), start.messages!!.map { it.id })
+        assertNull(start.messagesBefore)
+        assertEquals(20, start.messagesTruncated)
+
+        val end = methods.entry(params("""{"id":"$conn","around":"end","limit":10}"""))
+        assertEquals(ids.subList(20, 30), end.messages!!.map { it.id })
+        assertEquals(20, end.messagesBefore)
+        assertNull(end.messagesTruncated)
+
+        val first = methods.entry(params("""{"id":"$conn","limit":10}"""))
+        assertEquals(ids.subList(0, 10), first.messages!!.map { it.id }, "without around: the first ones, as before")
+        assertNull(first.messagesBefore)
+    }
+
+    @Test
+    fun `a window that names no message of the connection is an error and a bad limit too`() {
+        val conn = recorder.wsStarted("okhttp3-ws", "ws://h/ws", emptyList(), initiator)
+        recorder.wsMessage(conn, Direction.IN, MessageOpcode.TEXT, "a".toByteArray(), null)
+        val e = assertFailsWith<InvalidParamsException> { methods.entry(params("""{"id":"$conn","around":"r0-0:99"}""")) }
+        assertTrue("around" in e.message!!, e.message)
+        assertFailsWith<InvalidParamsException> { methods.entry(params("""{"id":"$conn","limit":0}""")) }
+    }
+
+    @Test
     fun `clear empties history and states when`() {
         recorder.httpStarted("okhttp3", "GET", "http://h/a", emptyList(), initiator)
         val result = methods.clear()

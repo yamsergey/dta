@@ -40,8 +40,12 @@ class FakeNetworkApi(
             coverage = Coverage(searched = entries.size, stored = stored ?: entries.size, persisted = true))
     }
 
-    override fun entry(id: String): NetworkEntryDetail {
+    /** What each entry read asked for: id, around, limit. */
+    val entryCalls = mutableListOf<Triple<String, String?, Int?>>()
+
+    override fun entry(id: String, around: String?, limit: Int?): NetworkEntryDetail {
         failure?.let { throw it }
+        entryCalls += Triple(id, around, limit)
         return details[id] ?: NetworkEntryDetail(entries.first { it.id == id })
     }
 

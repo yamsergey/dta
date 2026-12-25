@@ -273,7 +273,12 @@ class NetworkHistoryView private constructor(
         search?.truncated?.takeIf { it > 0 }?.let { "bodies stored cut, searched as far as stored ($it)" },
     ).ifEmpty { null }
 
-    fun entry(id: String): NetworkEntryDetail = sources.open(null).use { src ->
+    /**
+     * One entry. A connection lists its first [limit] messages, or with [around] a window of [limit] messages: around the message of that id,
+     * or the last ones for "end" (a busy socket keeps thousands; a phone draws a page and a message past the 1000th had no way to be opened).
+     */
+    fun entry(id: String, around: String? = null, limit: Int = NetworkEntryDetail.MAX_MESSAGES): NetworkEntryDetail = sources.open(null).use { src ->
+        if (limit < 1) throw InvalidParamsException("limit is 1 or more (messages to list)")
         val ctx = context()
         val entry = src.byId(id) ?: throw InvalidParamsException(
             "unknown entry id $id; it may have been evicted (earliest stored: ${ctx.coverage.earliestMs?.let(::iso) ?: "nothing stored"}); list entries with network list or network search for a valid id",
@@ -281,11 +286,23 @@ class NetworkHistoryView private constructor(
         if (entry !is WsConnectionEntry) {
             return@use NetworkEntryDetail(entry = entry.withSocketUrl(src), degraded = degradations(ctx, listOf(entry)))
         }
-        val messages = src.messagesOf(id).map { it.copy(url = it.url ?: entry.url) }
+        val all = src.messagesOf(id).map { it.copy(url = it.url ?: entry.url) }
+        val take = minOf(limit, NetworkEntryDetail.MAX_MESSAGES, all.size)
+        val start = when (around) {
+            null -> 0
+            "end" -> all.size - take
+            else -> {
+                val at = all.indexOfFirst { it.id == around }
+                if (at < 0) throw InvalidParamsException("around names no message of $id ('end' or the id of one of its messages)")
+                (at - take / 2).coerceIn(0, all.size - take)
+            }
+        }
+        val messages = all.subList(start, start + take)
         NetworkEntryDetail(
             entry = entry,
-            messages = messages.take(NetworkEntryDetail.MAX_MESSAGES),
-            messagesTruncated = (messages.size - NetworkEntryDetail.MAX_MESSAGES).takeIf { it > 0 },
+            messages = messages,
+            messagesTruncated = (all.size - start - take).takeIf { it > 0 },
+            messagesBefore = start.takeIf { it > 0 },
             degraded = degradations(ctx, listOf(entry) + messages),
         )
     }

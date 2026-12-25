@@ -52,9 +52,12 @@ object EntryModel {
     /** A socket's Messages tab. */
     const val MESSAGES_TAB = 2
 
-    fun load(api: NetworkApi, id: String, zone: TimeZone = TimeZone.getDefault()): EntryView {
+    /** Messages read at a time: a page is drawn, and a busy socket keeps thousands (a window read is one tenth of the whole). */
+    const val MESSAGE_WINDOW = 100
+
+    fun load(api: NetworkApi, id: String, zone: TimeZone = TimeZone.getDefault(), around: String? = null): EntryView {
         val detail = try {
-            api.entry(id)
+            api.entry(id, around ?: "end", MESSAGE_WINDOW)
         } catch (e: Exception) {
             throw EntryUnreadable("Couldn't read this request: ${e.message ?: e.javaClass.simpleName}")
         }
@@ -64,12 +67,12 @@ object EntryModel {
             is WsConnectionEntry -> socket(e, detail, interventions, zone)
             // A message row opens its connection, on Messages, at that message.
             is WsMessageEntry -> {
-                val view = load(api, e.connectionId, zone)
+                val view = load(api, e.connectionId, zone, around = e.id)
                 val listed = view.messages.any { it.id == e.id }
                 view.copy(
                     initialTab = MESSAGES_TAB,
                     focusMessageId = e.id.takeIf { listed },
-                    focusNote = if (listed) null else "This message isn't among the messages listed for its connection (the app answers with the first ${NetworkEntryDetail.MAX_MESSAGES}).",
+                    focusNote = if (listed) null else "This message isn't among the messages listed for its connection (the app answers with the first ${NetworkEntryDetail.MAX_MESSAGES}; it no longer keeps it, or is an older build).",
                 )
             }
             else -> throw EntryUnreadable("This kind of entry cannot be shown.")
@@ -114,8 +117,14 @@ object EntryModel {
             MessageRow(m.id, Clock.time(m.timeMs, zone), if (m.direction == Direction.OUT) "↑" else "↓",
                 m.payload.preview?.lineSequence()?.joinToString(" ") { it.trim() }?.take(200) ?: "binary", Units.bytes(m.payload.storedBytes), m.payload, m)
         }
-        val left = detail.messagesTruncated
-        val note = left?.takeIf { it > 0 }?.let { "$it more ${if (it == 1) "message isn't" else "messages aren't"} listed: the app keeps the first ${NetworkEntryDetail.MAX_MESSAGES} of a connection's messages in its answer." }
+        val before = detail.messagesBefore ?: 0
+        val after = detail.messagesTruncated ?: 0
+        val note = when {
+            before > 0 && after > 0 -> "$before earlier and $after later messages aren't loaded: this is a window of ${messages.size}."
+            before > 0 -> "$before earlier ${if (before == 1) "message isn't" else "messages aren't"} loaded: this is the last ${messages.size}."
+            after > 0 -> "$after more ${if (after == 1) "message isn't" else "messages aren't"} loaded: this is the first ${messages.size}."
+            else -> null
+        }
         return EntryView(
             entry = e, detail = detail, title = "WS " + e.url.substringAfter("://"), subtitle = "${e.state.name.lowercase()} · ${e.messageCount} messages", isSocket = true,
             overview = rows, interventions = interventions,

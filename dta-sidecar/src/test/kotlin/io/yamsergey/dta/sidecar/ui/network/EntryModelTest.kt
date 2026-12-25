@@ -218,7 +218,7 @@ class EntryModelTest {
         assertEquals(listOf("subscribe", "{\"p\":1}"), view.messages.map { it.preview })
         assertEquals(listOf("↑", "↓"), view.messages.map { it.arrow })
         assertEquals(listOf("upgrade"), view.request.headers.map { it.name })
-        assertEquals("1 more message isn't listed: the app keeps the first 1000 of a connection's messages in its answer.", view.messagesNote)
+        assertEquals("1 more message isn't loaded: this is the first 2.", view.messagesNote)
         assertEquals("open", view.overview.first { it.name == "State" }.value)
     }
 
@@ -268,5 +268,26 @@ class EntryModelTest {
         assertEquals(EntryModel.MESSAGES_TAB, view.initialTab)
         assertNull(view.focusMessageId)
         assertTrue(view.focusNote!!.contains("isn't among the messages listed"), view.focusNote)
+    }
+
+    @Test
+    fun `a connection is read as a window and a message row asks for the window around that message`() {
+        val a = socketApi(listOf(message(1, "one"), message(2, "two")))
+        EntryModel.load(a, "r1:9", utc)
+        EntryModel.load(a, "r1:12", utc)
+        // The message's own entry is read first, then its connection around it; a connection asks for the last messages.
+        assertEquals(Triple("r1:9", "end", EntryModel.MESSAGE_WINDOW), a.entryCalls[0])
+        assertEquals(Triple("r1:12", "end", EntryModel.MESSAGE_WINDOW), a.entryCalls[1])
+        assertEquals(Triple("r1:9", "r1:12", EntryModel.MESSAGE_WINDOW), a.entryCalls[2])
+    }
+
+    @Test
+    fun `what is not loaded before and after the window is said with the counts`() {
+        val a = socketApi(listOf(message(1, "one")))
+        a.details["r1:9"] = NetworkEntryDetail(ws, messages = listOf(message(1, "one")), messagesBefore = 40, messagesTruncated = 60)
+        val note = EntryModel.load(a, "r1:9", utc).messagesNote!!
+        assertTrue("40 earlier" in note && "60 later" in note, note)
+        a.details["r1:9"] = NetworkEntryDetail(ws, messages = listOf(message(1, "one")), messagesBefore = 5)
+        assertTrue("5 earlier" in EntryModel.load(a, "r1:9", utc).messagesNote!!)
     }
 }

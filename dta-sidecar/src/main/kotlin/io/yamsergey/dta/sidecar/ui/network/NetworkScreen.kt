@@ -44,7 +44,7 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
     private val ui = Ui(context)
     private val main = Handler(Looper.getMainLooper())
     private val twoPane = Frame.twoPane(widthDp)
-    val model = NetworkListModel(session.network, post = { task -> session.worker.execute(task) })
+    val model = NetworkListModel(session.network, post = { task -> session.worker.execute(task) }, later = { delay, task -> main.postDelayed(task, delay) })
 
     /** The app's rules (US3): the bar under the chips says how many are on, the Rules screen lists them. */
     val rules = RulesModel(session.scripts, context.getString(R.string.dta_sidecar_note_not_running, session.appLabel), post = { task -> session.worker.execute(task) })

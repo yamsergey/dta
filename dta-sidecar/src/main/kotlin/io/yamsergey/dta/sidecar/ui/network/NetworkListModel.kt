@@ -29,6 +29,9 @@ class NetworkListModel(
     private val zone: TimeZone = TimeZone.getDefault(),
     /** Runs a task later on the thread that makes the model's calls. A feed event arrives on the connection's reader thread, which is the one that delivers the answer a blocked call waits for: it must not wait for the model. */
     private val post: (() -> Unit) -> Unit = { it() },
+    private val clock: () -> Long = System::currentTimeMillis,
+    /** Runs a task after a delay without holding the worker (the screen's main-thread handler); the default runs it at once. */
+    private val later: (delayMs: Long, task: () -> Unit) -> Unit = { _, task -> task() },
 ) {
     /** One-tap filters; each is one word of the query line. */
     enum class Chip(val label: String, val word: String) {
@@ -124,6 +127,7 @@ class NetworkListModel(
     /** The first page again, newest first. What is shown stays when the call fails, with the failure stated. */
     @Synchronized
     fun refresh() {
+        lastRefreshAt = clock()
         val line = line()
         val problem = problemOf(line)
         if (problem != null) { state = state.copy(problem = problem, error = null); onChange(); return }
@@ -190,7 +194,7 @@ class NetworkListModel(
     @Synchronized
     fun onFeed(records: List<NetworkEntry>) {
         if (records.isEmpty()) return
-        if (state.filtered) { refresh(); return }
+        if (state.filtered) { refreshSoon(); return }
         val items = state.items.toMutableList()
         var changed = false
         for (record in records) {
@@ -209,6 +213,25 @@ class NetworkListModel(
             }
         }
         if (changed) { state = state.copy(items = items, stored = state.stored?.plus(records.count { r -> r !is WsMessageEntry && state.items.none { it.id == r.id } })); onChange() }
+    }
+
+    private var refreshQueued = false
+    private var lastRefreshAt = 0L
+
+    /**
+     * A live record with a search on: the list is read again, but one read at a time and not sooner than [REFRESH_GAP_MS] after the last. A busy
+     * socket wrote ten records a second; a read per record filled the one worker's queue and every other call (an entry, the ViewModels) waited behind it.
+     */
+    private fun refreshSoon() {
+        if (refreshQueued) return
+        refreshQueued = true
+        val wait = (REFRESH_GAP_MS - (clock() - lastRefreshAt)).coerceIn(0, REFRESH_GAP_MS)
+        later(wait) {
+            post {
+                synchronized(this) { refreshQueued = false }
+                if (synchronized(this) { live }) refresh()
+            }
+        }
     }
 
     @Synchronized
@@ -230,6 +253,9 @@ class NetworkListModel(
 
     companion object {
         const val PAGE = 200
+
+        /** Live records with a search on re-read the list at most this often. */
+        const val REFRESH_GAP_MS = 1_000L
 
         /** "okhttp3" reads as "okhttp"; the socket libraries keep their names. */
         fun libraryName(library: String): String = library.removeSuffix("3").removeSuffix("-ws").ifEmpty { library }

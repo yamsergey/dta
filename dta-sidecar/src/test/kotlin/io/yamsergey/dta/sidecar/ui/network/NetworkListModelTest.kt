@@ -297,4 +297,37 @@ class NetworkListModelTest {
         assertEquals(0, api.feedOpened)
         assertEquals(3, m.state.items.size)
     }
+
+    @Test
+    fun `with a search a flood of live records is read again at most once at a time and not faster than the gap`() {
+        // A socket writing ten messages a second with a search on queued a list read per batch behind the one worker: entries, ViewModels and every other call waited minutes.
+        val api = FakeNetworkApi(newestFirst(2))
+        val later = ArrayList<Pair<Long, () -> Unit>>()
+        var now = 10_000L
+        val m = NetworkListModel(api, 200, utc, clock = { now }, later = { delay, task -> later += delay to task })
+        m.setSearch("status:error")
+        m.startLive()
+        val before = api.queries.size
+        repeat(50) { n -> api.emit(http(100 + n, status = 503)); now += 20 }
+        assertEquals(1, later.size, "one read is waiting, the other 49 records only mark it")
+        assertTrue(later.single().first in 1..NetworkListModel.REFRESH_GAP_MS, "and not before the gap since the last read: ${later.single().first}")
+        later.single().second()
+        assertEquals(before + 1, api.queries.size)
+        api.emit(http(200, status = 503))
+        assertEquals(2, later.size, "after it ran the next record arms the next read")
+    }
+
+    @Test
+    fun `a read that is waiting comes back to nothing when the list is not followed any more`() {
+        val api = FakeNetworkApi(newestFirst(2))
+        val later = ArrayList<Pair<Long, () -> Unit>>()
+        val m = NetworkListModel(api, 200, utc, later = { delay, task -> later += delay to task })
+        m.setSearch("status:error")
+        m.startLive()
+        api.emit(http(3, status = 503))
+        m.stopLive()
+        val before = api.queries.size
+        later.forEach { it.second() }
+        assertEquals(before, api.queries.size)
+    }
 }
