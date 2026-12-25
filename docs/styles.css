@@ -24,7 +24,7 @@
 
   --color-ink:         #cdd6f4;   /* Text */  /* body */
   --color-ink-dim:     #a6adc8;   /* Subtext0 */  /* secondary */
-  --color-ink-faint:   #7f849c;   /* Overlay1 */  /* captions, metadata */
+  --color-ink-faint:   #9399b2;   /* Overlay2 (Overlay1 is 4.4:1 on surfaces) */  /* captions, metadata */
   --color-ink-ghost:   #6c7086;   /* Overlay0, furniture only */  /* page furniture */
 
   /* ---- signal: observed runtime truth -----------------------------------
@@ -133,8 +133,8 @@
    Light mode — opt in with data-theme="light" (or .theme-light) on <html>.
    Same roles, same rules. Latte Mantle ground, Base surfaces. Latte Green on
    Mantle is 2.7:1, so text green is cut darker (#2a771a, 4.6:1); the Peach caution
-   text likewise (#c24e00). Overlay1 is too pale for captions here, so faint ink
-   steps down to Subtext0.
+   text likewise (#a84300). Overlay1 is too pale for captions here, so faint ink
+   steps down to a shade between Subtext1 and Subtext0.
    ========================================================================= */
 [data-theme="light"], .theme-light {
   --color-ground:      #e6e9ef;   /* Catppuccin Latte Mantle */
@@ -145,7 +145,7 @@
 
   --color-ink:         #4c4f69;   /* Text */
   --color-ink-dim:     #5c5f77;   /* Subtext1 */
-  --color-ink-faint:   #6c6f85;   /* Subtext0 */
+  --color-ink-faint:   #62657b;   /* between Subtext1 and Subtext0, 4.7:1 on ground */
   --color-ink-ghost:   #9ca0b0;   /* Overlay0, furniture only */
 
   --color-signal:      #2a771a;   /* Green, cut darker for text: Latte #40a02b is 2.7:1 */
@@ -157,12 +157,12 @@
   --color-alert-wash:  rgba(210,15,57,0.08);
 
   --color-accent:      #8839ef;   /* Mauve */
-  --color-accent-dim:  rgba(136,57,239,0.9);
+  --color-accent-dim:  #8839ef;
   --color-accent-wash: rgba(136,57,239,0.10);
   --color-on-accent:   #eff1f5;
-  --color-caution:     #c24e00;   /* Peach cut darker for text; Latte #fe640b is 2.5:1 */
+  --color-caution:     #a84300;   /* Peach cut darker for text; Latte #fe640b is 2.5:1 */
   --code-keyword: #8839ef;
-  --code-number:  #c24e00;
+  --code-number:  #a84300;
   --code-fn:      #1e66f5;
 
   --color-dot:          #bcc0cc;
