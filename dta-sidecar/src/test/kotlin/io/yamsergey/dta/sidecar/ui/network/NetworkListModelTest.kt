@@ -172,6 +172,24 @@ class NetworkListModelTest {
     }
 
     @Test
+    fun `HTTP shows only requests and takes the place of WebSocket, as the plugin's kind choice does`() {
+        val api = FakeNetworkApi(newestFirst(2))
+        val m = model(api)
+        m.toggle(NetworkListModel.Chip.HTTP)
+        assertEquals("kind:http", api.queries.last().q)
+        assertEquals(null, m.state.problem)
+        m.toggle(NetworkListModel.Chip.WEBSOCKET)
+        assertEquals("kind:ws", api.queries.last().q)
+        assertEquals(setOf(NetworkListModel.Chip.WEBSOCKET), m.state.chips)
+        m.toggle(NetworkListModel.Chip.ERRORS)
+        m.toggle(NetworkListModel.Chip.HTTP)
+        assertEquals("status:error kind:http", api.queries.last().q)
+        assertEquals(setOf(NetworkListModel.Chip.ERRORS, NetworkListModel.Chip.HTTP), m.state.chips)
+        m.toggle(NetworkListModel.Chip.HTTP)
+        assertEquals("status:error", api.queries.last().q)
+    }
+
+    @Test
     fun `a line with a problem is stated and asks nothing`() {
         val api = FakeNetworkApi(newestFirst(2))
         val m = model(api)
