@@ -18,7 +18,7 @@ data class Fit(val scale: Float, val dx: Float, val dy: Float)
  */
 class JsonViewModel(
     private val text: String,
-    private val settings: SidecarSettings,
+    private val settings: SidecarSettings?,
     private val measure: (String) -> Int,
 ) {
     /** The value as a tree; null when [text] is not an object or an array. */
@@ -26,7 +26,7 @@ class JsonViewModel(
 
     val modes: List<JsonMode> = if (root == null) listOf(JsonMode.FORMATTED) else JsonMode.entries
 
-    var mode: JsonMode = settings.jsonMode.takeIf { it in modes } ?: JsonMode.FORMATTED
+    var mode: JsonMode = settings?.jsonMode?.takeIf { it in modes } ?: JsonMode.FORMATTED
         private set
 
     /** The text indented; as it came when it does not parse. */
@@ -36,7 +36,7 @@ class JsonViewModel(
     fun select(next: JsonMode) {
         if (next !in modes) return
         mode = next
-        settings.jsonMode = next
+        settings?.jsonMode = next
     }
 
     // ---- Tree

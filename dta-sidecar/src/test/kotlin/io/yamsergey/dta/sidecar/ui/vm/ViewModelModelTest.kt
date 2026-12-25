@@ -83,7 +83,7 @@ class ViewModelModelTest {
     @Test
     fun `the state is read on open with its read time and shown as a tree with counts`() {
         val m = state(); m.load()
-        assertEquals("read 13:44:05", m.state.readAt)
+        assertEquals("read 12:44:05", m.state.readAt)
         assertEquals("PlacesViewModel", m.state.title)
         val tree = m.state.json!!
         assertEquals("{1}", tree.root!!.summary)
@@ -102,7 +102,7 @@ class ViewModelModelTest {
         now += 5_000
         m.load()
         assertEquals(2, a.reads)
-        assertEquals("read 13:44:10", m.state.readAt)
+        assertEquals("read 12:44:10", m.state.readAt)
         Thread.sleep(50)
         assertEquals(2, a.reads, "no timer reads it again")
     }

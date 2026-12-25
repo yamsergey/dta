@@ -1,0 +1,157 @@
+package io.yamsergey.dta.sidecar.ui.vm
+
+import io.yamsergey.dta.present.Clock
+import io.yamsergey.dta.present.network.DataNode
+import io.yamsergey.dta.present.network.NodeKind
+import io.yamsergey.dta.protocol.data.ViewModelInfo
+import io.yamsergey.dta.sidecar.link.RuntimeApi
+import io.yamsergey.dta.sidecar.ui.json.JsonViewModel
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import java.util.TimeZone
+
+private fun failure(what: String, e: Exception) = "Couldn't $what: ${e.message ?: e.javaClass.simpleName}"
+
+/** The live ViewModels by the screen that owns them; the framework's (dependency injection, navigation, saved state) folded behind one line. */
+class ViewModelListModel(private val api: RuntimeApi, private val appLabel: String) {
+    class Item(val id: String, val name: String, val subtitle: String, val className: String)
+
+    class Group(val title: String, val items: List<Item>)
+
+    data class State(
+        val groups: List<Group> = emptyList(),
+        val framework: List<Item> = emptyList(),
+        val showFramework: Boolean = false,
+        val needsApp: String? = null,
+        val empty: String? = null,
+        val notes: List<String> = emptyList(),
+        val error: String? = null,
+        val loaded: Boolean = false,
+    ) {
+        val frameworkLine: String?
+            get() = framework.size.takeIf { it > 0 }?.let { n -> if (showFramework) "Hide $n framework ViewModels" else "Show $n framework ViewModels (Hilt, navigation, saved state)" }
+    }
+
+    @Volatile var state = State()
+        private set
+
+    var onChange: () -> Unit = {}
+
+    @Synchronized
+    fun load() {
+        if (!api.running) {
+            state = State(needsApp = "Open $appLabel to read its ViewModels.", loaded = true)
+            onChange(); return
+        }
+        try {
+            val list = api.viewModels()
+            val (framework, mine) = list.viewModels.partition { isFramework(it.className) }
+            val groups = mine.groupBy { it.owner ?: "No owner known" }.map { (owner, vms) -> Group(owner, vms.map(::item)) }
+            state = State(groups, framework.map(::item), state.showFramework, empty = if (list.viewModels.isEmpty()) list.note ?: "No ViewModels alive." else null,
+                notes = list.completeness.map { it.reason }, loaded = true)
+        } catch (e: Exception) {
+            state = state.copy(error = failure("read the ViewModels", e), loaded = true)
+        }
+        onChange()
+    }
+
+    @Synchronized
+    fun toggleFramework() {
+        state = state.copy(showFramework = !state.showFramework)
+        onChange()
+    }
+
+    private fun item(vm: ViewModelInfo) = Item(vm.id, vm.className.substringAfterLast('.'), vm.properties.take(2).joinToString(" · ") { "${it.path} ${it.type}" }, vm.className)
+
+    companion object {
+        private val FRAMEWORK = listOf("androidx.", "dagger.", "com.google.android.", "dagger/")
+
+        fun isFramework(className: String) = FRAMEWORK.any { className.startsWith(it) }
+    }
+}
+
+/**
+ * One ViewModel's state (feature 081, FR-051): read on open and on refresh only, with the read time, as a tree with each
+ * object's one-line summary; a simple value of an editable state holder can be set through `runtime_vm_set`.
+ */
+class StateModel(
+    private val api: RuntimeApi,
+    private val id: String,
+    private val zone: TimeZone = TimeZone.getDefault(),
+    private val now: () -> Long = System::currentTimeMillis,
+    private val measure: (String) -> Int = { it.length * 7 },
+) {
+    data class State(
+        val title: String = "",
+        val readAt: String? = null,
+        val json: JsonViewModel? = null,
+        val needsApp: String? = null,
+        val error: String? = null,
+        val loaded: Boolean = false,
+    )
+
+    private class Prop(val name: String, val editable: Boolean, val note: String?)
+
+    @Volatile var state = State()
+        private set
+
+    var onChange: () -> Unit = {}
+
+    private var props = emptyList<Prop>()
+
+    @Synchronized
+    fun load() {
+        if (!api.running) {
+            state = State(needsApp = "Open the app to read its ViewModels.", loaded = true)
+            onChange(); return
+        }
+        try {
+            val part = api.viewModel(id)
+            val tree = JsonObject(part.children.associate { (it.name ?: it.path) to (it.value ?: JsonPrimitive(it.short ?: it.type)) })
+            props = part.children.map { Prop(it.name ?: it.path, it.editable, it.note) }
+            state = State(part.name, "read " + Clock.time(now(), zone).take(8), JsonViewModel(tree.toString(), null, measure).also { it.expandAll() }, loaded = true)
+        } catch (e: Exception) {
+            state = state.copy(error = failure("read the state", e), loaded = true)
+        }
+        onChange()
+    }
+
+    private fun find(path: String): DataNode? {
+        fun walk(n: DataNode): DataNode? = if (n.path == path) n else n.children.firstNotNullOfOrNull(::walk)
+        return state.json?.root?.let(::walk)
+    }
+
+    /** Why [path] cannot be set, in words; null when it can. */
+    @Synchronized
+    fun whyNotEditable(path: String): String? {
+        val node = find(path) ?: return "This value is not in the state."
+        if (node.kind == NodeKind.OBJECT || node.kind == NodeKind.ARRAY) return "Only a simple value (text, number, true/false, null) can be set; this is an object or a list."
+        if ('[' in path) return "A value inside a list cannot be set here; set the state holder's own fields."
+        val top = path.removePrefix("$.").substringBefore('.')
+        val prop = props.firstOrNull { it.name == top }
+        if (prop != null && !prop.editable) return prop.note ?: "This property cannot be set."
+        return null
+    }
+
+    /** Sets the simple value at [path] ([text] is what the person typed); returns what changed. The state is read again. */
+    @Synchronized
+    fun set(path: String, text: String): String {
+        check(api.running) { "Open the app to read its ViewModels." }
+        whyNotEditable(path)?.let { throw IllegalStateException(it) }
+        val node = find(path)!!
+        val value: JsonElement = when (node.kind) {
+            NodeKind.STRING -> JsonPrimitive(text)
+            NodeKind.NUMBER -> text.toLongOrNull()?.let(::JsonPrimitive) ?: text.toDoubleOrNull()?.let(::JsonPrimitive) ?: throw IllegalArgumentException("${node.key} takes a number; got \"$text\"")
+            NodeKind.BOOLEAN -> when (text) { "true" -> JsonPrimitive(true); "false" -> JsonPrimitive(false); else -> throw IllegalArgumentException("${node.key} takes true or false; got \"$text\"") }
+            else -> (runCatching { Json.parseToJsonElement(text) }.getOrNull() as? JsonPrimitive) ?: throw IllegalArgumentException("${node.key} is null: give a JSON value (\"text\", 3, true, null); got \"$text\"")
+        }
+        val change = api.setProperty(id, path.removePrefix("$."), value).change
+        load()
+        return change
+    }
+
+    @Suppress("unused") private val unusedNull = JsonNull
+}
