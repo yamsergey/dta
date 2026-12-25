@@ -163,4 +163,18 @@ class LayoutModelTest {
         assertTrue(!m.hasImage)
         assertEquals("A secure window is on screen", m.imageNote)
     }
+
+    @Test
+    fun `what the capture could not give is stated in words`() {
+        val m = LayoutModel(capture().copy(degraded = listOf(io.yamsergey.dta.protocol.rpc.DegradationMarker("layout", "compose-tooling-absent"), io.yamsergey.dta.protocol.rpc.DegradationMarker("layout", "some-new-code"))))
+        assertTrue(m.notes[0].contains("ui-tooling-data"), m.notes.toString())
+        assertEquals("some new code", m.notes[1])
+    }
+
+    @Test
+    fun `the first three levels are open at the start, the fourth is listed closed`() {
+        val m = LayoutModel(capture())
+        assertEquals(listOf(0, 1, 2, 2, 3, 3), m.rows.map { it.depth })
+        assertTrue(m.rows.none { it.expanded && it.depth >= 3 })
+    }
 }

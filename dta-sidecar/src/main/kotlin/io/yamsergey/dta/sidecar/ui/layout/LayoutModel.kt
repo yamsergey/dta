@@ -32,9 +32,12 @@ class LayoutModel(val capture: LayoutCapture) {
     /** Why there is no picture ("a secure window is on screen"); null when there is one or nothing was asked for. */
     val imageNote: String? = capture.screenImage?.takeIf { it.state != ScreenImageState.PRESENT }?.let { it.reason ?: it.state.name.lowercase() }
 
+    /** What the capture could not give, in words (the sidekick's degradation markers), for the screen to state. */
+    val notes: List<String> = capture.degraded.orEmpty().map { noteOf(it.reason) }.distinct()
+
     init {
         capture.windows.forEachIndexed { w, window -> add(window.root, 0, -1, w) }
-        items.forEachIndexed { i, item -> if (item.depth < 1 && item.node.children.isNotEmpty()) opened += i }
+        items.forEachIndexed { i, item -> if (item.depth < OPEN_DEPTH && item.node.children.isNotEmpty()) opened += i }
     }
 
     private fun add(node: Node, depth: Int, parent: Int, window: Int) {
@@ -187,5 +190,16 @@ class LayoutModel(val capture: LayoutCapture) {
             is ComposeNode -> n.testTag?.let { "tag $it" } ?: ""
             else -> ""
         }
+    }
+
+    private fun noteOf(code: String): String = when (code) {
+        "compose-tooling-absent" -> "Composable names and code places are missing: the app needs androidx.compose.ui:ui-tooling-data (a debug dependency)."
+        "compose-source-info-missing" -> "Code places are missing: the app was built without Compose source information."
+        "screen-blocked" -> "A secure window is on screen: no picture was taken."
+        else -> code.replace('-', ' ')
+    }
+
+    private companion object {
+        const val OPEN_DEPTH = 3
     }
 }
