@@ -206,6 +206,8 @@ class NetworkStore(
     private val stateFileLock = Any()
     /** Open once the earlier runs are read (at once without storage). */
     private val loaded = java.util.concurrent.CountDownLatch(1)
+    /** Where this run's records begin in the journal: the segment after the last one the earlier runs left (set once they are read). */
+    @Volatile private var runStartSegment = -1
 
     /**
      * Only the small state file is read here: the store is made during the app's start, on its
@@ -222,6 +224,7 @@ class NetworkStore(
                     synchronized(writeLock) {
                         beforeLoad()
                         load()
+                        runStartSegment = lastSegmentIndex + 1
                     }
                 } catch (_: InterruptedException) {
                     return@thread
@@ -235,6 +238,7 @@ class NetworkStore(
             }
             else -> {
                 load()
+                runStartSegment = lastSegmentIndex + 1
                 loaded.countDown()
                 warnIfLarge()
             }
@@ -339,36 +343,57 @@ class NetworkStore(
     private class SnapshotCache(val journalId: String?, val entries: LinkedHashMap<String, NetworkEntry> = LinkedHashMap(), var cursor: String? = null)
 
     private var snapshotCache: java.lang.ref.SoftReference<SnapshotCache>? = null
+    private var runCache: java.lang.ref.SoftReference<SnapshotCache>? = null
     private val snapshotLock = Any()
 
     /**
      * Every stored entry in chronological order (a list call of the on-device clients builds on it). With storage it
      * reads the journal lines written since the previous snapshot, not the whole journal again: found on a device,
      * where a list took seconds on an 11 MB journal. A new journal (clear), a vanished segment or freed memory start
-     * over; entries evicted since are filtered out at every call.
+     * over; entries evicted since are filtered out at every call. While the earlier runs are still read only what is
+     * in memory is answered (this run's entries, which are all kept until then): the rest is not ready.
      */
     fun snapshot(): List<NetworkEntry> {
-        if (!persisted) return synchronized(lock) { entries.values.toList() }
+        if (!persisted || reading()) return synchronized(lock) { entries.values.toList() }
+        return cachedSnapshot(null, { snapshotCache }, { snapshotCache = it }, runOnly = false)
+    }
+
+    /**
+     * Feature 081: the entries of this run only, chronological. They are in memory while the earlier runs are read and then in
+     * the journal from [runStartSegment] on: the earlier runs' lines are never read for it (a first list over a 128 MB history took minutes).
+     */
+    fun currentRunSnapshot(): List<NetworkEntry> {
+        if (!persisted) return snapshot()
+        if (reading() || runStartSegment < 0) return synchronized(lock) { entries.values.filter { it.runId == runId } }
+        return cachedSnapshot("$runStartSegment:0", { runCache }, { runCache = it }, runOnly = true)
+    }
+
+    private fun cachedSnapshot(
+        startCursor: String?,
+        get: () -> java.lang.ref.SoftReference<SnapshotCache>?,
+        set: (java.lang.ref.SoftReference<SnapshotCache>) -> Unit,
+        runOnly: Boolean,
+    ): List<NetworkEntry> {
         flush()
         val all = LinkedHashMap<String, NetworkEntry>()
         val reader = reader
         val journalId = synchronized(lock) { state.journalId }
         if (reader == null) {
-            forEachRecord { _, entry -> if (!isEvicted(entry.id)) all[entry.id] = entry }
+            forEachRecord { _, entry -> if (!isEvicted(entry.id) && (!runOnly || entry.runId == runId)) all[entry.id] = entry }
         } else synchronized(snapshotLock) {
-            var cache = snapshotCache?.get()?.takeIf { it.journalId == journalId }
-            if (cache == null) { cache = SnapshotCache(journalId); snapshotCache = java.lang.ref.SoftReference(cache) }
+            var cache = get()?.get()?.takeIf { it.journalId == journalId }
+            if (cache == null) { cache = SnapshotCache(journalId, cursor = startCursor); set(java.lang.ref.SoftReference(cache)) }
             while (true) {
                 val page = reader.page(cache!!.cursor, SNAPSHOT_PAGE)
-                if (page.lost.isNotEmpty()) { cache = SnapshotCache(journalId); snapshotCache = java.lang.ref.SoftReference(cache); continue }
+                if (page.lost.isNotEmpty()) { cache = SnapshotCache(journalId, cursor = startCursor); set(java.lang.ref.SoftReference(cache)); continue }
                 linesReadForTest += page.records.size
                 page.records.forEach { cache.entries[it.id] = it }
                 cache.cursor = page.next
                 if (page.end) break
             }
-            cache!!.entries.values.forEach { e -> if (!isEvicted(e.id)) all[e.id] = e }
+            cache!!.entries.values.forEach { e -> if (!isEvicted(e.id) && (!runOnly || e.runId == runId)) all[e.id] = e }
         }
-        synchronized(lock) { entries.values.forEach { e -> if (!isEvicted(e.id)) all[e.id] = e } }
+        synchronized(lock) { entries.values.forEach { e -> if (!runOnly || e.runId == runId) all[e.id] = e } }
         return all.values.toList()
     }
 

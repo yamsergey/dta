@@ -36,6 +36,8 @@ object DegradationCodes {
     const val NETWORK_LIBRARY_PARTIAL = "network-library-partial"
     const val NETWORK_HISTORY_EVICTED = "network-history-evicted"
     const val NETWORK_HISTORY_NOT_PERSISTED = "network-history-not-persisted"
+    /** Feature 081: the earlier runs are still being read by the app; the answer holds what is ready (this run). */
+    const val NETWORK_HISTORY_LOADING = "network-history-loading"
     const val NETWORK_EVENTS_DROPPED = "network-events-dropped"
     const val NETWORK_INITIATOR_MISSING = "network-initiator-missing"
     const val NETWORK_BODY_INCOMPLETE = "network-body-incomplete"
