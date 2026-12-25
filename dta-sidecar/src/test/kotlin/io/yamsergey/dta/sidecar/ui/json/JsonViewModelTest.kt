@@ -153,6 +153,27 @@ class JsonViewModelTest {
     }
 
     @Test
+    fun `collapsing every card leaves the root card, and expanding all opens them again`() {
+        val m = model("""{"a":{"b":{"c":1}},"d":[1,2]}""")
+        m.expandAllCards()
+        assertEquals(4, m.graph().cards.size)
+        m.collapseAllCards()
+        assertEquals(listOf("$"), m.graph().cards.map { it.path }, "as in the plugin: the root card stays")
+        m.expandAllCards()
+        assertEquals(4, m.graph().cards.size)
+    }
+
+    @Test
+    fun `collapsing drops the selection of a card that is gone`() {
+        val m = model("""{"a":{"b":1}}""")
+        m.expandAllCards()
+        m.selectCard("$.a")
+        assertEquals("$.a", m.selectedCard)
+        m.collapseAllCards()
+        assertNull(m.selectedCard)
+    }
+
+    @Test
     fun `fit scales the whole graph into the view and centres it`() {
         val m = model((1..30).joinToString(",", "{", "}") { "\"key$it\":{\"v\":$it}" })
         val g = m.graph()

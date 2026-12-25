@@ -52,4 +52,13 @@ class MessageWindowTest {
         val w = MessageWindow(total = 0, focus = null, size = 50)
         assertEquals(0 until 0, w.range)
     }
+
+    @Test
+    fun `when older messages are loaded the window keeps what it showed and opens a page upwards`() {
+        val w = MessageWindow(total = 100, focus = null, size = 50)   // 50 until 100
+        val grown = w.loadedBefore(added = 80, newTotal = 180, size = 50)
+        // The same messages are now at 130 until 180; a page more above them.
+        assertEquals(80 until 180, grown.range)
+        assertEquals(80, grown.hiddenBefore)
+    }
 }

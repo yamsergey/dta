@@ -82,6 +82,14 @@ class JsonGraphView(
         invalidate()
     }
 
+    fun collapseAll() {
+        model.collapseAllCards()
+        say("")
+        laidOut = null
+        needsFit = true
+        invalidate()
+    }
+
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
         if (needsFit && w > 0) { fit(); needsFit = false }

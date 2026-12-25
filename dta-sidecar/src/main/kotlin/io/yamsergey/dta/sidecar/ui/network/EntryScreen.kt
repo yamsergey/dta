@@ -169,12 +169,31 @@ class EntryScreen(
         return window!!
     }
 
+    /** Reads a wider window of the connection off the main thread, keeping what the tab showed. */
+    private fun loadMore(v: EntryView) {
+        session.worker.execute {
+            val result = runCatching { EntryModel.more(session.network, v) }
+            session.runOnMain {
+                result.onSuccess { wider ->
+                    val added = wider.messages.indexOfFirst { it.id == v.messages.first().id }.coerceAtLeast(0)
+                    val old = window
+                    loaded = wider
+                    windowOf = wider
+                    window = old?.loadedBefore(added, wider.messages.size) ?: windowFor(wider)
+                    scrolledFor = wider
+                    showTab(tab)
+                }.onFailure { fail(it.message ?: it.javaClass.simpleName) }
+            }
+        }
+    }
+
     private fun messages(column: LinearLayout, v: EntryView) {
         focusRow = null
         v.focusNote?.let { column.addView(ui.note(it), margins()) }
         v.messagesNote?.let { column.addView(ui.note(it), margins()) }
         if (v.messages.isEmpty()) column.addView(ui.label("No messages yet.", 13f, ui.muted).apply { setPadding(ui.dp(16), ui.dp(8), ui.dp(16), ui.dp(8)) })
         val w = windowFor(v)
+        if (w.hiddenBefore == 0 && v.messagesBefore > 0) column.addView(ui.textButton("Earlier messages › (${v.messagesBefore} not loaded)") { loadMore(v) }, margins())
         if (w.hiddenBefore > 0) column.addView(ui.textButton("Earlier messages (${w.hiddenBefore})") { w.showEarlier(); showTab(tab) }, margins())
         v.messages.slice(w.range).forEach { m ->
             val expanded = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }

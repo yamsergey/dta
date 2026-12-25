@@ -22,6 +22,10 @@ class MessageWindow(private val total: Int, focus: Int?, private val size: Int =
         range = start until start + take
     }
 
+    /** The window over a list that gained [added] messages at its start: the same messages stay shown and a page more opens above them. */
+    fun loadedBefore(added: Int, newTotal: Int, size: Int = PAGE): MessageWindow =
+        MessageWindow(newTotal, focus = null, size = size).also { it.range = (range.first + added)..(range.last + added); it.showEarlier() }
+
     fun showEarlier() { range = maxOf(0, range.first - size) until range.last + 1 }
 
     fun showLater() { range = range.first until minOf(total, range.last + 1 + size) }

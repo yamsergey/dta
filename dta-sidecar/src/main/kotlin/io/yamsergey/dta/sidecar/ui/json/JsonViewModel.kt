@@ -112,6 +112,11 @@ class JsonViewModel(
         return expansion.truncated
     }
 
+    /** Every card closed but the root (as the plugin's Collapse all). */
+    fun collapseAllCards() {
+        cards = emptySet()
+    }
+
     /** The scale and offset that put the whole graph inside a view of the given size, never larger than 1:1. */
     fun fit(viewWidth: Int, viewHeight: Int, margin: Int): Fit {
         val g = graph()

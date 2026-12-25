@@ -70,6 +70,7 @@ class JsonView(
                 val g = JsonGraphView(context, ui, model) { why -> note.text = why; note.visibility = if (why.isEmpty()) View.GONE else View.VISIBLE }
                 graph = g
                 actions.addView(ui.textButton("Expand all") { g.expandAll() }, small())
+                actions.addView(ui.textButton("Collapse all") { g.collapseAll() }, small())
                 actions.addView(ui.textButton("Fit") { g.fit() }, small())
                 stage.addView(g, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, viewport()))
             }

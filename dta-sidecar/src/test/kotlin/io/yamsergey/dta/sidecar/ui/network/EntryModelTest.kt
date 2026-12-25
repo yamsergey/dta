@@ -218,7 +218,7 @@ class EntryModelTest {
         assertEquals(listOf("subscribe", "{\"p\":1}"), view.messages.map { it.preview })
         assertEquals(listOf("↑", "↓"), view.messages.map { it.arrow })
         assertEquals(listOf("upgrade"), view.request.headers.map { it.name })
-        assertEquals("1 more message isn't loaded: this is the first 2.", view.messagesNote)
+        assertEquals("Showing the first 2 of 3 messages.", view.messagesNote)
         assertEquals("open", view.overview.first { it.name == "State" }.value)
     }
 
@@ -282,12 +282,35 @@ class EntryModelTest {
     }
 
     @Test
-    fun `what is not loaded before and after the window is said with the counts`() {
+    fun `the header and the note give one count and state the cut`() {
+        val big = ws.copy(messageCount = 2537)
         val a = socketApi(listOf(message(1, "one")))
-        a.details["r1:9"] = NetworkEntryDetail(ws, messages = listOf(message(1, "one")), messagesBefore = 40, messagesTruncated = 60)
-        val note = EntryModel.load(a, "r1:9", utc).messagesNote!!
-        assertTrue("40 earlier" in note && "60 later" in note, note)
-        a.details["r1:9"] = NetworkEntryDetail(ws, messages = listOf(message(1, "one")), messagesBefore = 5)
-        assertTrue("5 earlier" in EntryModel.load(a, "r1:9", utc).messagesNote!!)
+        a.details["r1:9"] = NetworkEntryDetail(big, messages = listOf(message(1, "one")), messagesBefore = 2536)
+        val v = EntryModel.load(a, "r1:9", utc)
+        assertEquals("open · 2537 messages", v.subtitle)
+        assertEquals("Showing the last 1 of 2537 messages.", v.messagesNote)
+        assertEquals(2536, v.messagesBefore)
+        // The connection's counter says 2537, the app stores 39: say what the app kept, never a second total.
+        a.details["r1:9"] = NetworkEntryDetail(big, messages = (1..39).map { message(it % 10, "m$it") })
+        val kept = EntryModel.load(a, "r1:9", utc)
+        assertEquals("open · 2537 messages", kept.subtitle)
+        assertEquals("Showing all 39 the app kept, of 2537 messages.", kept.messagesNote)
+        // A window around the message that was opened.
+        a.details["r1:9"] = NetworkEntryDetail(big, messages = listOf(message(1, "one")), messagesBefore = 40, messagesTruncated = 60)
+        assertEquals("Showing 1 of 2537 messages around the one you opened.", EntryModel.load(a, "r1:9", utc).messagesNote)
+    }
+
+    @Test
+    fun `more messages widens the window upwards and keeps the focus`() {
+        val big = ws.copy(messageCount = 500)
+        val a = socketApi(listOf(message(1, "one")))
+        val first = message(5, "first loaded")
+        a.details["r1:9"] = NetworkEntryDetail(big, messages = listOf(first, message(6, "x")), messagesBefore = 300)
+        val v = EntryModel.load(a, "r1:9", utc)
+        EntryModel.more(a, v)
+        val call = a.entryCalls.last()
+        assertEquals("r1:9", call.first)
+        assertEquals(first.id, call.second, "around the first message it has")
+        assertEquals(2 * (2 + EntryModel.MESSAGE_WINDOW), call.third)
     }
 }

@@ -43,6 +43,9 @@ data class EntryView(
     val initialTab: Int = 0,
     /** The message a message row pointed at, when it is among [messages]. */
     val focusMessageId: String? = null,
+    /** Messages of the connection the app has that are not loaded, before and after the ones listed. */
+    val messagesBefore: Int = 0,
+    val messagesAfter: Int = 0,
     /** Why there is no message in focus although one was asked for. */
     val focusNote: String? = null,
 )
@@ -77,6 +80,18 @@ object EntryModel {
             }
             else -> throw EntryUnreadable("This kind of entry cannot be shown.")
         }
+    }
+
+    /** The same connection with a wider window: around its first loaded message, twice as many as it has now plus a page (the app answers up to 1000). */
+    fun more(api: NetworkApi, view: EntryView, zone: TimeZone = TimeZone.getDefault()): EntryView {
+        val first = view.messages.firstOrNull() ?: return view
+        val limit = minOf(NetworkEntryDetail.MAX_MESSAGES, 2 * (view.messages.size + MESSAGE_WINDOW))
+        val wider = try {
+            api.entry(view.entry.id, first.id, limit)
+        } catch (e: Exception) {
+            throw EntryUnreadable("Couldn't read more messages: ${e.message ?: e.javaClass.simpleName}")
+        }
+        return socket(wider.entry as WsConnectionEntry, wider, view.interventions, zone).copy(initialTab = view.initialTab, focusMessageId = view.focusMessageId)
     }
 
     private fun http(e: HttpEntry, detail: NetworkEntryDetail, interventions: List<String>, zone: TimeZone): EntryView {
@@ -119,14 +134,18 @@ object EntryModel {
         }
         val before = detail.messagesBefore ?: 0
         val after = detail.messagesTruncated ?: 0
+        // One count, the connection's own; what the app stored may be fewer.
+        val total = maxOf(e.messageCount, messages.size + before + after)
         val note = when {
-            before > 0 && after > 0 -> "$before earlier and $after later messages aren't loaded: this is a window of ${messages.size}."
-            before > 0 -> "$before earlier ${if (before == 1) "message isn't" else "messages aren't"} loaded: this is the last ${messages.size}."
-            after > 0 -> "$after more ${if (after == 1) "message isn't" else "messages aren't"} loaded: this is the first ${messages.size}."
+            before > 0 && after > 0 -> "Showing ${messages.size} of $total messages around the one you opened."
+            before > 0 -> "Showing the last ${messages.size} of $total messages."
+            after > 0 -> "Showing the first ${messages.size} of $total messages."
+            messages.size < total -> "Showing all ${messages.size} the app kept, of $total messages."
             else -> null
         }
         return EntryView(
-            entry = e, detail = detail, title = "WS " + e.url.substringAfter("://"), subtitle = "${e.state.name.lowercase()} · ${e.messageCount} messages", isSocket = true,
+            entry = e, detail = detail, title = "WS " + e.url.substringAfter("://"), subtitle = "${e.state.name.lowercase()} · $total messages", isSocket = true,
+            messagesBefore = before, messagesAfter = after,
             overview = rows, interventions = interventions,
             request = Side(e.handshakeHeaders.orEmpty().map { Row(it.name, it.value) }, null, null), response = null, messages = messages, messagesNote = note,
         )
