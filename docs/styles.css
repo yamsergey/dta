@@ -191,14 +191,14 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 
-::selection { background: var(--color-signal-wash); color: var(--color-signal); }
+::selection { background: var(--color-accent-wash); color: var(--color-accent); }
 
 :focus-visible {
-  outline: 2px solid var(--color-signal);
+  outline: 2px solid var(--color-accent);
   outline-offset: 2px;
 }
 
-a { color: var(--color-signal); text-decoration: none; }
+a { color: var(--color-accent); text-decoration: none; }
 a:hover { text-decoration: underline; }
 
 h1, h2, h3 {
@@ -225,7 +225,7 @@ table { font-variant-numeric: tabular-nums; }
   font-weight: var(--weight-mid);
   letter-spacing: var(--track-label);
   text-transform: uppercase;
-  color: var(--color-signal-dim);
+  color: var(--color-accent-dim);
 }
 .kicker-quiet { color: var(--color-ink-faint); }
 
@@ -375,7 +375,7 @@ table { font-variant-numeric: tabular-nums; }
 .s-body      { font-size: var(--stage-body); line-height: 1.4; }
 .s-kicker    { font-size: var(--stage-label); font-weight: var(--weight-mid);
                letter-spacing: var(--track-label); text-transform: uppercase;
-               color: var(--color-signal-dim); }
+               color: var(--color-accent-dim); }
 .s-kicker-quiet { color: var(--color-ink-faint); }
 .slide pre   { font-size: var(--stage-code); line-height: 1.55; }
 .slide pre.sm{ font-size: var(--stage-code-sm); line-height: 1.5; }
@@ -405,11 +405,11 @@ table { font-variant-numeric: tabular-nums; }
 .phases .done { color: var(--color-ink-faint); }
 .phases .done::before { background: var(--color-ink-faint); }
 /* the move happening on this slide */
-.phases .now { color: var(--color-signal); }
-.phases .now::before { background: var(--color-signal); box-shadow: 0 0 0 5px var(--color-signal-wash); }
+.phases .now { color: var(--color-accent); }
+.phases .now::before { background: var(--color-accent); box-shadow: 0 0 0 5px var(--color-accent-wash); }
 .slide-head .n { font-size: var(--stage-label); font-weight: var(--weight-mid);
                  letter-spacing: var(--track-label); text-transform: uppercase;
-                 color: var(--color-signal-dim); }
+                 color: var(--color-accent-dim); }
 .slide-head .t { font-size: var(--stage-body); color: var(--color-ink-dim); }
 .slide-head .tag { margin-left: auto; }
 
@@ -482,7 +482,7 @@ table { font-variant-numeric: tabular-nums; }
   border: 1px dashed var(--color-line-strong); border-radius: 12px;
   color: var(--color-ink-faint); text-align: center;
 }
-.media-missing b { color: var(--color-signal-dim); font-size: var(--stage-body);
+.media-missing b { color: var(--color-accent-dim); font-size: var(--stage-body);
                    font-weight: var(--weight-mid); }
 .media-missing span { font-size: var(--stage-code-sm); line-height: 1.5; max-width: 62%; }
 /* Status, not instructions: a play badge centred on the clip, which disappears
@@ -553,14 +553,14 @@ table { font-variant-numeric: tabular-nums; }
             white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #index li b { color: var(--color-ink-faint); font-weight: var(--weight-body);
               display: inline-block; width: 56px; }
-#index li.cur { color: var(--color-signal); }
+#index li.cur { color: var(--color-accent); }
 #index li:hover { color: var(--color-ink); }
 
 #help { position: absolute; inset: 0; background: var(--color-overlay); z-index: 65; display: none;
         padding: var(--space-9); align-items: center; justify-content: center; }
 #help.on { display: flex; }
 #help table { font-size: 30px; line-height: 2.1; color: var(--color-ink-dim); border-spacing: 60px 0; }
-#help td:first-child { color: var(--color-signal); text-align: right; }
+#help td:first-child { color: var(--color-accent); text-align: right; }
 
 #rehearse { position: absolute; left: 0; right: 0; bottom: 0; max-height: 42%; overflow: auto;
             background: var(--color-rehearse-bg); border-top: 1px solid var(--color-rehearse-line);
