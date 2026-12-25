@@ -57,11 +57,13 @@ class AddRuleSheet(
 
     private fun render() {
         column.removeAllViews()
+        addressField = null
         column.addView(ui.label("Add rule", 18f, ui.text, bold = true))
         from?.let { column.addView(ui.label(it, 12.5f, ui.muted, mono = true, lines = 1).apply { setPadding(0, ui.dp(2), 0, 0) }) }
         if (model.address == null || from == null) {
             column.addView(label("Address"))
             column.addView(EditText(context).apply {
+                addressField = this
                 hint = if (model.socket) "wss://host/path" else "https://host/path"
                 setHintTextColor(ui.muted)
                 setTextColor(ui.text)
@@ -182,7 +184,11 @@ class AddRuleSheet(
         }
     }
 
+    /** The address field while it is on screen: its text is read when the button is tapped (a button does not take focus from the field). */
+    private var addressField: EditText? = null
+
     private fun turnOn() {
+        addressField?.takeIf { it.isAttachedToWindow }?.let { f -> f.text.toString().trim().let { if (it != model.address) model.address = it } }
         val rule = model.rule()
         if (rule == null) { problem.text = if (model.address.isNullOrBlank() || model.targets.isEmpty()) "Give the address the rule is for." else "Choose a value."; problem.visibility = ViewGroup.VISIBLE; return }
         problem.text = ""
