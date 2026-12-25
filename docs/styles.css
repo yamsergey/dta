@@ -132,7 +132,7 @@
 /* ============================================================================
    Light mode — opt in with data-theme="light" (or .theme-light) on <html>.
    Same roles, same rules. Ground is warm paper, not #fff, for the same reason
-   the dark ground isn't #000. The signals are re-cut darker: #3dff8f on paper
+   the dark ground isn't #000. The signals are re-cut darker: Latte Green #40a02b on Mantle
    is 1.3:1 and would read as a highlighter, not as evidence.
    ========================================================================= */
 [data-theme="light"], .theme-light {
