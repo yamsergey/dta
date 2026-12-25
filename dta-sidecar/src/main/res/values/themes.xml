@@ -6,7 +6,7 @@
         <item name="android:textColorPrimary">@color/dta_sidecar_text</item>
         <item name="android:textColorSecondary">@color/dta_sidecar_text_muted</item>
         <item name="android:colorAccent">@color/dta_sidecar_accent</item>
-        <item name="android:statusBarColor">@color/dta_sidecar_bar</item>
+        <item name="android:statusBarColor">@color/dta_sidecar_background</item>
         <item name="android:navigationBarColor">@color/dta_sidecar_bar</item>
         <item name="android:windowLightStatusBar">true</item>
     </style>

@@ -1,23 +1,31 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Light: the approved Material 3 look. -->
-    <color name="dta_sidecar_background">#F6FAF6</color>
-    <color name="dta_sidecar_surface">#EEF3EE</color>
-    <color name="dta_sidecar_surface2">#E6ECE7</color>
-    <color name="dta_sidecar_surface3">#DDE4DE</color>
-    <color name="dta_sidecar_bar">#EEF3EE</color>
-    <color name="dta_sidecar_divider">#E6ECE7</color>
-    <color name="dta_sidecar_outline">#C1C9C2</color>
-    <color name="dta_sidecar_text">#171D19</color>
-    <color name="dta_sidecar_text_muted">#424A44</color>
-    <color name="dta_sidecar_accent">#006D3A</color>
+    <!-- Light: Catppuccin Latte (MIT) on Material 3 roles. Accent Mauve; statuses 2xx Green, 4xx Peach, 5xx Red, socket Blue.
+         Status and syntax colours are the Latte hues darkened where the pastel would not read on the light background. -->
+    <color name="dta_sidecar_background">#EFF1F5</color>
+    <color name="dta_sidecar_surface">#E6E9EF</color>
+    <color name="dta_sidecar_surface2">#DCE0E8</color>
+    <color name="dta_sidecar_surface3">#CCD0DA</color>
+    <color name="dta_sidecar_bar">#E6E9EF</color>
+    <color name="dta_sidecar_divider">#CCD0DA</color>
+    <color name="dta_sidecar_outline">#7C7F93</color>
+    <color name="dta_sidecar_text">#4C4F69</color>
+    <color name="dta_sidecar_text_muted">#5C5F77</color>
+    <color name="dta_sidecar_accent">#8839EF</color>
     <color name="dta_sidecar_on_accent">#FFFFFF</color>
-    <color name="dta_sidecar_accent_container">#99F6B9</color>
-    <color name="dta_sidecar_error">#BA1A1A</color>
-    <color name="dta_sidecar_warn">#8A5A00</color>
-    <color name="dta_sidecar_key">#1A5FB4</color>
-    <color name="dta_sidecar_string">#8A5A00</color>
-    <color name="dta_sidecar_number">#7B2FA8</color>
-    <color name="dta_sidecar_socket">#1A5FB4</color>
+    <color name="dta_sidecar_accent_container">#E3D4FB</color>
+    <color name="dta_sidecar_on_accent_container">#4A1D8F</color>
+    <color name="dta_sidecar_error">#C50D36</color>
+    <color name="dta_sidecar_warn">#A33E05</color>
+    <color name="dta_sidecar_status_ok">#2C701E</color>
+    <color name="dta_sidecar_status_client">#A33E05</color>
+    <color name="dta_sidecar_status_server">#C50D36</color>
+    <color name="dta_sidecar_status_socket">#1B5BDC</color>
+    <color name="dta_sidecar_key">#1952C8</color>
+    <color name="dta_sidecar_string">#2C701E</color>
+    <color name="dta_sidecar_number">#A33E05</color>
+    <color name="dta_sidecar_literal">#8839EF</color>
+    <color name="dta_sidecar_socket">#1B5BDC</color>
+    <color name="dta_sidecar_scrim">#000000</color>
     <color name="dta_sidecar_icon_background">#1E1F22</color>
 </resources>
