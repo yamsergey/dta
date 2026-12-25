@@ -47,6 +47,7 @@ class MainActivity : Activity() {
         ui = Ui(this)
         section = Section.of(savedInstanceState?.getString(STATE_SECTION)) ?: Section.of(intent?.getStringExtra(EXTRA_SCREEN)) ?: Section.NETWORK
         setContentView(build())
+        registerBack()
         show(section)
         if (intent?.getStringExtra(EXTRA_SCREEN) == "rules") network?.openRules()
     }
@@ -54,6 +55,7 @@ class MainActivity : Activity() {
     override fun onStart() {
         super.onStart()
         keepAlive.onStart()
+        if (backCallback == null) registerBack()
     }
 
     override fun onStop() {
@@ -86,10 +88,34 @@ class MainActivity : Activity() {
         if (intent.getStringExtra(EXTRA_SCREEN) == "rules") network?.openRules()
     }
 
-    @Deprecated("Back closes an open entry first.")
+    /**
+     * Back closes what is open first (settings, the rules, an entry, a table, a ViewModel's state), then leaves. Apps that target Android 16
+     * get predictive back and the system no longer calls onBackPressed(): from API 33 the activity registers its own callback.
+     */
+    private fun handleBack(): Boolean {
+        if (closeSettings()) return true
+        return network?.onBack() == true || data?.onBack() == true || viewModels?.onBack() == true
+    }
+
+    private var backCallback: Any? = null
+
+    private fun registerBack() {
+        if (android.os.Build.VERSION.SDK_INT < 33) return
+        val callback = android.window.OnBackInvokedCallback { if (!handleBack()) leave() }
+        onBackInvokedDispatcher.registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, callback)
+        backCallback = callback
+    }
+
+    /** Nothing left to close: what Back does in any app (the task goes back, or the activity finishes). */
+    private fun leave() {
+        if (android.os.Build.VERSION.SDK_INT >= 33) (backCallback as? android.window.OnBackInvokedCallback)?.let(onBackInvokedDispatcher::unregisterOnBackInvokedCallback)
+        backCallback = null
+        if (!moveTaskToBack(false)) finish()
+    }
+
+    @Deprecated("Android 13+ uses the OnBackInvokedCallback registered in onCreate; this serves older Android.")
     override fun onBackPressed() {
-        if (closeSettings()) return
-        if (network?.onBack() == true || data?.onBack() == true || viewModels?.onBack() == true) return
+        if (handleBack()) return
         @Suppress("DEPRECATION")
         super.onBackPressed()
     }
