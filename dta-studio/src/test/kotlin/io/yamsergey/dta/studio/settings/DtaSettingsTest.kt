@@ -72,6 +72,13 @@ class DtaSettingsTest : BasePlatformTestCase() {
             assertTrue(page.isModified)
             page.apply()
             assertTrue(settings.sidecar)
+            // The injected sidecar's icon is "DTA" (081 FR-070: only the app can name it "<App> · DTA").
+            fun texts(c: java.awt.Component): List<String> =
+                listOfNotNull((c as? javax.swing.JLabel)?.text, (c as? javax.swing.text.JTextComponent)?.text) +
+                    ((c as? java.awt.Container)?.components?.flatMap(::texts) ?: emptyList())
+            val comment = texts(root).single { "second icon" in it }
+            assertTrue(comment, "\"DTA\"" in comment || "&quot;DTA&quot;" in comment)
+            assertFalse(comment, "App" in comment)
             page.disposeUIResources()
         } finally {
             settings.enabled = before.first

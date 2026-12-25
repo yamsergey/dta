@@ -21,7 +21,7 @@ class InjectionConfigurable : BoundConfigurable("DTA") {
                 checkBox("Also add the on-device screen (sidecar)")
                     .bindSelected(InjectionSettings.get()::sidecar)
                     .enabledIf(inject.component.selected)
-                    .comment("The app gets a second icon, \"&lt;App&gt; · DTA\": Network, Data, ViewModels and Layout on the phone, without a computer. Debug builds only, like the rest. A project that declares dta-sidecar itself is left as it is.")
+                    .comment("The app gets a second icon, \"DTA\": Network, Data, ViewModels and Layout on the phone, without a computer. Debug builds only, like the rest. A project that declares dta-sidecar itself is left as it is.")
             }
         }
         row {
