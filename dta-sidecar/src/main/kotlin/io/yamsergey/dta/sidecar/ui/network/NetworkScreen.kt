@@ -56,6 +56,20 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
 
     val view: View
     private val list = ListView(context)
+
+    // Live rows arrive above a list the person has scrolled: the row on top stays where it is and the new ones are counted in a pill.
+    private var shownIds: List<String> = emptyList()
+    private var newRows = 0
+    private val newPill = ui.label("", 14f, ui.onContainer, bold = true).apply {
+        gravity = Gravity.CENTER
+        setPadding(ui.dp(16), 0, ui.dp(16), 0)
+        background = ui.pressable(ui.container, 20)
+        elevation = ui.dp(4).toFloat()
+        isClickable = true
+        visibility = View.GONE
+        setOnClickListener { list.setSelection(0); newRows = 0; visibility = View.GONE }
+    }
+
     private val adapter = Rows()
     private val search = EditText(context)
     private val chips = LinearLayout(context)
@@ -119,12 +133,14 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
             setOnScrollListener(object : AbsListView.OnScrollListener {
                 override fun onScrollStateChanged(v: AbsListView?, s: Int) {}
                 override fun onScroll(v: AbsListView?, first: Int, visible: Int, total: Int) {
+                    if (first == 0 && newRows > 0) { newRows = 0; newPill.visibility = View.GONE }
                     if (total > 0 && first + visible >= total - 5 && model.state.hasMore) session.worker.execute { model.loadMore() }
                 }
             })
         }
         val listFrame = FrameLayout(context)
         listFrame.addView(list, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        listFrame.addView(newPill, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ui.dp(40), Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = ui.dp(8) })
         listFrame.addView(empty.apply { gravity = Gravity.CENTER; setPadding(ui.dp(24), ui.dp(24), ui.dp(24), ui.dp(24)) },
             FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
         listPane.addView(listFrame, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
@@ -235,10 +251,25 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
 
     private fun chipParams() = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ui.chipHeight).apply { rightMargin = ui.dp(8) }
 
+    private fun drawList(items: List<NetworkListModel.Item>) {
+        val ids = items.map { it.id }
+        val first = list.firstVisiblePosition
+        val anchorId = if (first > 0) shownIds.getOrNull(first) else null
+        val top = if (list.childCount > 0) list.getChildAt(0).top else 0
+        adapter.notifyDataSetChanged()
+        if (anchorId != null) {
+            val kept = LiveAnchor.keep(shownIds, ids, anchorId)
+            if (kept != null) { list.setSelectionFromTop(kept.index, top); newRows += kept.added } else { list.setSelection(0); newRows = 0 }
+        } else newRows = 0
+        shownIds = ids
+        newPill.text = "$newRows new ↑"
+        newPill.visibility = if (newRows > 0) View.VISIBLE else View.GONE
+    }
+
     private fun render() {
         val s = model.state
         renderChips()
-        adapter.notifyDataSetChanged()
+        drawList(s.items)
         count.text = if (s.loaded) s.count else "Reading…"
         problem.text = s.problem ?: s.error ?: ""
         problem.visibility = if (s.problem != null || s.error != null) View.VISIBLE else View.GONE
