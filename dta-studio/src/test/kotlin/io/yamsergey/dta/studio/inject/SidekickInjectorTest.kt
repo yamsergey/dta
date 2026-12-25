@@ -22,6 +22,7 @@ class SidekickInjectorTest : BasePlatformTestCase() {
         try {
             InjectionSettings.get().enabled = true
             InjectionSettings.get().tooling = true
+            InjectionSettings.get().sidecar = false
         } finally {
             super.tearDown()
         }
@@ -44,6 +45,21 @@ class SidekickInjectorTest : BasePlatformTestCase() {
         assertTrue("-P${InjectionConfig.TOOLING_PROPERTY}=false" in configured())
         val restored = InjectionSettings().apply { loadState(InjectionSettings.get().state) }
         assertFalse(restored.tooling)
+    }
+
+    fun `test the sidecar is off by default, on adds the property, and the switch survives a restart`() {
+        assertFalse(InjectionSettings.get().sidecar)
+        assertTrue(configured().none { it.startsWith("-P${InjectionConfig.SIDECAR_PROPERTY}=") })
+        InjectionSettings.get().sidecar = true
+        assertTrue("-P${InjectionConfig.SIDECAR_PROPERTY}=true" in configured())
+        val restored = InjectionSettings().apply { loadState(InjectionSettings.get().state) }
+        assertTrue(restored.sidecar)
+    }
+
+    fun `test the sidecar needs the injection switch - with injection off nothing is passed, whatever the sidecar says`() {
+        InjectionSettings.get().sidecar = true
+        InjectionSettings.get().enabled = false
+        assertEquals(emptyList<String>(), configured())
     }
 
     fun `test off adds nothing`() {

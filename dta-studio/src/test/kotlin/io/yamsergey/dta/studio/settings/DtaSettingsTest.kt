@@ -47,4 +47,35 @@ class DtaSettingsTest : BasePlatformTestCase() {
             settings.timeline = before
         }
     }
+
+    fun `test the sidecar checkbox sits under the injection one, is off by default and follows it`() {
+        val settings = InjectionSettings.get()
+        val before = settings.enabled to settings.sidecar
+        try {
+            settings.enabled = true
+            settings.sidecar = false
+            val page = io.yamsergey.dta.studio.inject.InjectionConfigurable()
+            val root = page.createComponent()!!
+            fun boxes(c: java.awt.Component): List<javax.swing.JCheckBox> =
+                (if (c is javax.swing.JCheckBox) listOf(c) else emptyList()) + ((c as? java.awt.Container)?.components?.flatMap(::boxes) ?: emptyList())
+            val all = boxes(root)
+            val inject = all.single { it.text == "Add DTA to debug builds run from Android Studio" }
+            val sidecar = all.single { it.text == "Also add the on-device screen (sidecar)" }
+            assertTrue("directly after the injection checkbox", all.indexOf(sidecar) == all.indexOf(inject) + 1)
+            assertFalse(sidecar.isSelected)
+            assertTrue(sidecar.isEnabled)
+            inject.isSelected = false
+            assertFalse("disabled while the injection checkbox is off", sidecar.isEnabled)
+            inject.isSelected = true
+            assertTrue(sidecar.isEnabled)
+            sidecar.isSelected = true
+            assertTrue(page.isModified)
+            page.apply()
+            assertTrue(settings.sidecar)
+            page.disposeUIResources()
+        } finally {
+            settings.enabled = before.first
+            settings.sidecar = before.second
+        }
+    }
 }

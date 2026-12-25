@@ -1,6 +1,9 @@
 package io.yamsergey.dta.studio.inject
 
+import io.yamsergey.dta.inject.InjectionConfig
 import io.yamsergey.dta.inject.InjectionReport
+import io.yamsergey.dta.inject.ProjectInjection
+import io.yamsergey.dta.inject.SidecarOutcome
 import io.yamsergey.dta.present.context.ContextEvent
 import io.yamsergey.dta.inject.InjectionOutcome as Reported
 import io.yamsergey.dta.present.context.InjectionOutcome as Shown
@@ -27,10 +30,20 @@ object InjectionState {
                     "dependency from the app's build so DTA adds the matching one, or update it to $expected; then rebuild"
             }
             val named = if (projects.size > 1) "${own.path}: $text" else text
-            return ContextEvent.Injection(if (expected == null || expected == own.version) Shown.PROJECT_PROVIDED else Shown.PROJECT_VERSION_DIFFERS, named)
+            return ContextEvent.Injection(if (expected == null || expected == own.version) Shown.PROJECT_PROVIDED else Shown.PROJECT_VERSION_DIFFERS, named, sidecarOf(own, report.version))
         }
         val reason = shown.reason?.let { if (projects.size > 1) "${shown.path}: $it" else it }
-        return ContextEvent.Injection(shown.outcome.shown(), reason)
+        return ContextEvent.Injection(shown.outcome.shown(), reason, sidecarOf(shown, report.version))
+    }
+
+    /** 081: what became of the on-device screen for [project]; nothing when it was not asked for or never reported. */
+    private fun sidecarOf(project: ProjectInjection, version: String): String? = project.sidecar?.let { s ->
+        when (s.outcome) {
+            SidecarOutcome.INJECTED -> s.version ?: version
+            SidecarOutcome.PROJECT_PROVIDED -> "declared by the project"
+            SidecarOutcome.UNRESOLVED -> "not added: could not resolve ${InjectionConfig.GROUP}:${InjectionConfig.SIDECAR_ARTIFACT}:$version (the build runs without it)"
+            SidecarOutcome.OFF -> null
+        }
     }
 
     private fun Reported.shown(): Shown = when (this) {

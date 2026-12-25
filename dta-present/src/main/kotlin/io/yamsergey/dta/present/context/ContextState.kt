@@ -53,8 +53,8 @@ sealed interface ContextEvent {
     /** The selection an operation result reported. */
     data class Selected(val selection: SelectionStatement) : ContextEvent
     data class AppConnection(val event: AppConnectionEvent) : ContextEvent
-    /** [outcome] null: injection is on and no build has reported yet. */
-    data class Injection(val outcome: InjectionOutcome?, val reason: String?) : ContextEvent
+    /** [outcome] null: injection is on and no build has reported yet. [sidecar] (081): what became of the on-device screen, when it was asked for. */
+    data class Injection(val outcome: InjectionOutcome?, val reason: String?, val sidecar: String? = null) : ContextEvent
 }
 
 /**
@@ -77,6 +77,7 @@ data class ContextState(
     val daemon: DaemonInfo = DaemonInfo(),
     val injection: InjectionOutcome? = null,
     val injectionReason: String? = null,
+    val injectionSidecar: String? = null,
     val generation: Int = 0,
     /**
      * Feature 057 (US4): a package in front of the chosen app — a launcher, a system dialog, another
@@ -122,7 +123,7 @@ data class ContextState(
             val seen = copy(knownConnections = knownConnections + ((e.device to e.app) to e), appStates = marks)
             if (e.device != device || e.app != app) seen else seen.copy(connection = connectionOf(e.state), connectionReason = e.reason)
         }
-        is ContextEvent.Injection -> copy(injection = event.outcome, injectionReason = event.reason)
+        is ContextEvent.Injection -> copy(injection = event.outcome, injectionReason = event.reason, injectionSidecar = event.sidecar)
     }
 
     /** No daemon answers for the app any more: its connection is unknown (no DTA inside stays: it is the app's, not the daemon's). */
@@ -181,7 +182,8 @@ data class ContextState(
             InjectionOutcome.OFF -> "off"
             null -> "on — the last build has not been reported yet"
             InjectionOutcome.NOT_RUN -> "on — the last build did not run the DTA init script"
-            else -> "on — " + injection.name.lowercase().replace('_', '-') + (injectionReason?.let { ": $it" } ?: "")
+            else -> "on — " + injection.name.lowercase().replace('_', '-') + (injectionReason?.let { ": $it" } ?: "") +
+                (injectionSidecar?.let { " · dta-sidecar $it" } ?: "")
         }
 
     /** The app's connection at a glance; null until the daemon reports one. */

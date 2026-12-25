@@ -18,6 +18,8 @@ class InjectionSettings : SimplePersistentStateComponent<InjectionSettings.Optio
         var enabled by property(true)
         /** Compose's tooling data added where a Compose app lacks it (feature 010 US6). */
         var tooling by property(true)
+        /** Feature 081 (FR-015): also add the on-device screen (dta-sidecar) to debug builds; off by default. */
+        var sidecar by property(false)
         /** Feature 056: the Timeline feature; off by default. */
         var timeline by property(false)
         /** Feature 060: browser capture, each off by default (costly). */
@@ -41,6 +43,12 @@ class InjectionSettings : SimplePersistentStateComponent<InjectionSettings.Optio
         get() = state.tooling
         set(value) {
             state.tooling = value
+        }
+
+    var sidecar: Boolean
+        get() = state.sidecar
+        set(value) {
+            state.sidecar = value
         }
 
     private val timelineChanges = MutableStateFlow(false)

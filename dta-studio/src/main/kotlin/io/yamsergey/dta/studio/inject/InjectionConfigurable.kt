@@ -4,14 +4,25 @@ import com.intellij.openapi.options.BoundConfigurable
 import com.intellij.openapi.ui.DialogPanel
 import com.intellij.ui.dsl.builder.bindSelected
 import com.intellij.ui.dsl.builder.panel
+import com.intellij.ui.layout.selected
 
 /** Settings › Tools › DTA: the injection switches (009 FR-021, 010 FR-015) and the optional features (056). */
 class InjectionConfigurable : BoundConfigurable("DTA") {
     override fun createPanel(): DialogPanel = panel {
+        lateinit var inject: com.intellij.ui.dsl.builder.Cell<javax.swing.JCheckBox>
         row {
-            checkBox("Add DTA to debug builds run from Android Studio")
+            inject = checkBox("Add DTA to debug builds run from Android Studio")
                 .bindSelected(InjectionSettings.get()::enabled)
                 .comment("No project files change. Release builds never get DTA; a build where DTA cannot be added runs without it, and the DTA tool window says why.")
+        }
+        // Feature 081 (FR-015): an opt-in under the injection switch, disabled while that is off.
+        indent {
+            row {
+                checkBox("Also add the on-device screen (sidecar)")
+                    .bindSelected(InjectionSettings.get()::sidecar)
+                    .enabledIf(inject.component.selected)
+                    .comment("The app gets a second icon, \"&lt;App&gt; · DTA\": Network, Data, ViewModels and Layout on the phone, without a computer. Debug builds only, like the rest. A project that declares dta-sidecar itself is left as it is.")
+            }
         }
         row {
             checkBox("Add Compose tooling data where a Compose app lacks it")

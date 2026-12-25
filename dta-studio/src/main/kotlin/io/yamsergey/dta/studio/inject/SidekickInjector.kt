@@ -19,6 +19,8 @@ class SidekickInjector : GradleTaskManagerExtension {
         try {
             settings.withArguments("--init-script", InjectionFiles.script().path, "-P${InjectionConfig.REPORT_PROPERTY}=${InjectionFiles.report(project).path}")
             if (!InjectionSettings.get().tooling) settings.withArguments("-P${InjectionConfig.TOOLING_PROPERTY}=false")
+            // 081: the on-device screen, an opt-in under the same switch.
+            if (InjectionSettings.get().sidecar) settings.withArguments("-P${InjectionConfig.SIDECAR_PROPERTY}=true")
         } catch (e: Exception) {
             // Without the script the build runs as it would without DTA; the report's absence says so.
             LOG.warn("DTA injection: could not prepare the init script", e)

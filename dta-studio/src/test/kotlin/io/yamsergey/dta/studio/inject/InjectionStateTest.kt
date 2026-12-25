@@ -3,6 +3,8 @@ package io.yamsergey.dta.studio.inject
 import io.yamsergey.dta.inject.InjectionOutcome
 import io.yamsergey.dta.inject.InjectionReport
 import io.yamsergey.dta.inject.ProjectInjection
+import io.yamsergey.dta.inject.SidecarInjection
+import io.yamsergey.dta.inject.SidecarOutcome
 import kotlin.test.assertTrue
 import io.yamsergey.dta.present.context.ContextEvent
 import kotlin.test.Test
@@ -50,5 +52,23 @@ class InjectionStateTest {
         assertEquals(ContextEvent.Injection(Shown.UNSUPPORTED, ":wear: boom"), InjectionState.of(true, mixed, built = true))
         val fine = report(ProjectInjection(":app", InjectionOutcome.INJECTED), ProjectInjection(":wear", InjectionOutcome.INJECTED))
         assertEquals(ContextEvent.Injection(Shown.INJECTED, null), InjectionState.of(true, fine, built = true))
+    }
+
+    private fun withSidecar(outcome: SidecarOutcome, version: String? = null, reason: String? = null) =
+        InjectionState.of(true, report(ProjectInjection(":app", InjectionOutcome.INJECTED, sidecar = SidecarInjection(outcome, version, reason))), built = true)
+
+    @Test
+    fun `the sidecar's outcome is stated apart from the sidekick's`() {
+        assertEquals("1.0.3", withSidecar(SidecarOutcome.INJECTED, "1.0.3").sidecar)
+        assertEquals("declared by the project", withSidecar(SidecarOutcome.PROJECT_PROVIDED, "1.0.1").sidecar)
+        assertEquals("not added: could not resolve io.github.yamsergey:dta-sidecar:0.10.0 (the build runs without it)", withSidecar(SidecarOutcome.UNRESOLVED, reason = "Could not find x").sidecar)
+        assertEquals(Shown.INJECTED, withSidecar(SidecarOutcome.UNRESOLVED, reason = "x").outcome, "the sidekick's outcome stands")
+    }
+
+    @Test
+    fun `no sidecar to state when it was not asked for, was never reported, or the switch is off`() {
+        assertEquals(null, withSidecar(SidecarOutcome.OFF).sidecar)
+        assertEquals(null, InjectionState.of(true, report(ProjectInjection(":app", InjectionOutcome.INJECTED)), built = true).sidecar)
+        assertEquals(null, InjectionState.of(false, report(ProjectInjection(":app", InjectionOutcome.INJECTED, sidecar = SidecarInjection(SidecarOutcome.INJECTED, "1.0.3"))), built = true).sidecar)
     }
 }

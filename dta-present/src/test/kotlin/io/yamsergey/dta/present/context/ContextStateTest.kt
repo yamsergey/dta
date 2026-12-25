@@ -94,6 +94,9 @@ class ContextStateTest {
         assertEquals("off", ready(ContextEvent.Injection(InjectionOutcome.OFF, null)).injectionLine)
         assertEquals("on — injected", ready(ContextEvent.Injection(InjectionOutcome.INJECTED, null)).injectionLine)
         assertEquals("on — unresolved: Could not find x", ready(ContextEvent.Injection(InjectionOutcome.UNRESOLVED, "Could not find x")).injectionLine)
+        // 081: the sidecar is stated after the sidekick, only when there is something to say.
+        assertEquals("on — injected · dta-sidecar 1.0.3", ready(ContextEvent.Injection(InjectionOutcome.INJECTED, null, sidecar = "1.0.3")).injectionLine)
+        assertEquals("on — injected", ready(ContextEvent.Injection(InjectionOutcome.INJECTED, null, sidecar = null)).injectionLine)
     }
 
     @Test
