@@ -43,6 +43,8 @@ dependencies {
 
   // DTA, debug builds only: the sidekick (capture) and the sidecar (the on-device UI, "Markets · DTA").
   val dtaVersion = providers.gradleProperty("dtaVersion").get()
+  // Composable names and File.kt:line in DTA's Layout come from Compose tooling data (debug only).
+  debugImplementation(libs.androidx.compose.ui.tooling)
   debugImplementation("io.github.yamsergey:dta-sidekick:$dtaVersion")
   debugImplementation("io.github.yamsergey:dta-sidecar:$dtaVersion")
 
