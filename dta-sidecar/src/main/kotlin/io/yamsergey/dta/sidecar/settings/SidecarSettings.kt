@@ -54,6 +54,9 @@ class SidecarSettings(private val file: File) {
     companion object {
         private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
+        /** A reading of the file as it is now: the app's process asks again each time, the sidecar's process changes it. */
+        fun fresh(file: File): SidecarSettings = SidecarSettings(file)
+
         fun of(context: Context): SidecarSettings = SidecarSettings(File(context.noBackupFilesDir, "dta/sidecar/settings.json"))
     }
 }

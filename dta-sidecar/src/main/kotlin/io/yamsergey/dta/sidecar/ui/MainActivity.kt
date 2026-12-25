@@ -36,6 +36,8 @@ class MainActivity : Activity() {
     private var network: NetworkScreen? = null
     private var data: io.yamsergey.dta.sidecar.ui.data.DataScreen? = null
     private var viewModels: io.yamsergey.dta.sidecar.ui.vm.ViewModelsScreen? = null
+    private var layout: io.yamsergey.dta.sidecar.ui.layout.LayoutScreen? = null
+    private var layoutLine = "no capture yet"
     private var statusRegistration: AutoCloseable? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -106,6 +108,7 @@ class MainActivity : Activity() {
         network = null
         data = null
         viewModels = null
+        layout = null
         show(section)
         network?.onShown(session.link.status)
     }
@@ -155,7 +158,7 @@ class MainActivity : Activity() {
     }
 
     private fun show(s: Section) {
-        if (s != section) { network?.onHidden(); network = null; data = null; viewModels = null }
+        if (s != section) { network?.onHidden(); network = null; data = null; viewModels = null; layout = null }
         section = s
         tabs.forEach { (key, tab) ->
             val color = color(if (key == s) R.color.dta_sidecar_accent else R.color.dta_sidecar_text_muted)
@@ -185,7 +188,11 @@ class MainActivity : Activity() {
             content.addView(screen.view)
             if (lifecycleStarted()) screen.onShown(session.link.status)
         } else {
-            content.addView(if (Frame.twoPane(widthDp)) twoPane(s) else placeholder(s, getString(R.string.dta_sidecar_section_empty)))
+            val screen = io.yamsergey.dta.sidecar.ui.layout.LayoutScreen(this, session, widthDp)
+            screen.subtitleListener = { line -> layoutLine = line; renderTop(session.link.status, null) }
+            layout = screen
+            content.addView(screen.view)
+            screen.load(intent?.getStringExtra(EXTRA_CAPTURE)?.also { intent.removeExtra(EXTRA_CAPTURE) })
         }
         renderTop(session.link.status, network?.model?.state)
     }
@@ -205,6 +212,7 @@ class MainActivity : Activity() {
     private fun renderTop(status: LinkStatus, list: NetworkListModel.State?) {
         title.text = getString(R.string.dta_sidecar_top_title, session.appLabel, getString(section.title))
         val count = list?.headline ?: "0 requests"
+        if (section == Section.LAYOUT) { subtitle.text = layoutLine; return }
         subtitle.text = when (status.state) {
             LinkState.CONNECTING -> getString(R.string.dta_sidecar_state_connecting)
             LinkState.RUNNING -> getString(R.string.dta_sidecar_state_running, when (section) { Section.NETWORK -> count; Section.DATA, Section.VIEWMODELS -> dataCount.ifEmpty { "connected" }; else -> "connected" })
@@ -212,19 +220,6 @@ class MainActivity : Activity() {
             LinkState.PAUSED -> getString(R.string.dta_sidecar_state_paused)
             LinkState.INCOMPATIBLE -> getString(R.string.dta_sidecar_state_incompatible)
         }
-    }
-
-    private fun twoPane(s: Section): View = LinearLayout(this).apply {
-        orientation = LinearLayout.HORIZONTAL
-        addView(placeholder(s, getString(R.string.dta_sidecar_section_empty)), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
-        addView(View(context).apply { setBackgroundColor(color(R.color.dta_sidecar_divider)) }, LinearLayout.LayoutParams(dp(1), ViewGroup.LayoutParams.MATCH_PARENT))
-        addView(placeholder(s, ""), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.4f))
-    }
-
-    private fun placeholder(s: Section, text: String): View = TextView(this).apply {
-        this.text = if (text.isEmpty()) "" else getString(s.title) + "\n" + text
-        gravity = Gravity.CENTER
-        setTextColor(color(R.color.dta_sidecar_text_muted))
     }
 
     private fun divider(): View = View(this).apply {
@@ -237,6 +232,7 @@ class MainActivity : Activity() {
 
     companion object {
         const val EXTRA_SCREEN = "screen"
+        const val EXTRA_CAPTURE = "captureId"
         private const val STATE_SECTION = "section"
     }
 }

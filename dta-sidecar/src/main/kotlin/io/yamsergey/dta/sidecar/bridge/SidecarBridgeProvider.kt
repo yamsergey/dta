@@ -4,18 +4,30 @@ import android.content.ContentProvider
 import android.content.ContentValues
 import android.database.Cursor
 import android.net.Uri
+import android.os.Bundle
+import android.app.Application
 
 /**
  * The bridge's entry in the app's own process (feature 081, bridge contract): the sidecar's interface reaches it with
- * `ContentResolver.call`. Not exported. The calls (capture, notification) arrive with their steps; until then it
- * answers nothing and holds nothing.
+ * `ContentResolver.call`. Not exported. Calls: captureWhenShown, captureNow (notification arrives with its step).
  */
 class SidecarBridgeProvider : ContentProvider() {
     override fun onCreate(): Boolean {
+        (context?.applicationContext as? Application)?.let { SidecarBridge.install(it) }
         // Off the main thread: a binder call to the shortcut service has no place in the app's start.
         context?.applicationContext?.let { c -> Thread({ SidecarShortcuts.publish(c) }, "dta-sidecar-shortcuts").apply { isDaemon = true; start() } }
         return true
     }
+    /** The sidecar's calls (bridge contract): `captureWhenShown` and `captureNow`; anything else is refused by name. */
+    override fun call(method: String, arg: String?, extras: Bundle?): Bundle? {
+        val bridge = SidecarBridge.get() ?: return Bundle().apply { putString("error", "The bridge is not running in this process") }
+        return when (method) {
+            "captureWhenShown" -> Bundle().apply { putBoolean("pending", bridge.coordinator.captureWhenShown()) }
+            "captureNow" -> bridge.coordinator.captureNow().let { r -> Bundle().apply { r.id?.let { putString("captureId", it) }; r.error?.let { putString("error", it) } } }
+            else -> Bundle().apply { putString("error", "Unknown bridge call: $method") }
+        }
+    }
+
     override fun query(uri: Uri, projection: Array<out String>?, selection: String?, selectionArgs: Array<out String>?, sortOrder: String?): Cursor? = null
     override fun getType(uri: Uri): String? = null
     override fun insert(uri: Uri, values: ContentValues?): Uri? = null
