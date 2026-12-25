@@ -1,0 +1,196 @@
+package io.yamsergey.dta.sidecar.ui.rules
+
+import android.app.Dialog
+import android.content.Context
+import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
+import android.text.InputType
+import android.view.Gravity
+import android.view.ViewGroup
+import android.view.Window
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import io.yamsergey.dta.sidecar.SidecarSession
+import io.yamsergey.dta.sidecar.ui.Ui
+
+/**
+ * Add rule (feature 081, FR-030, FR-030a): what the rule applies to, what it does, the ready values or a custom one,
+ * and for how long; "Turn on" installs it as a rule script. Platform views in a sheet at the bottom of the screen.
+ */
+class AddRuleSheet(
+    private val context: Context,
+    private val session: SidecarSession,
+    private val rules: RulesModel,
+    private val model: AddRuleModel,
+    /** "GET /weather/places?q=osl" or "wss://…": what the rule was started from; null for a new rule. */
+    private val from: String?,
+    private val onDone: () -> Unit = {},
+) {
+    private val ui = Ui(context)
+    private val dialog = Dialog(context)
+    private val column = LinearLayout(context)
+    private val problem = ui.label("", 12.5f, ui.error)
+    private var customOpen = false
+
+    fun show() {
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        column.orientation = LinearLayout.VERTICAL
+        column.setPadding(ui.dp(16), ui.dp(10), ui.dp(16), ui.dp(16))
+        val sheet = ScrollView(context).apply {
+            background = ui.rounded(ui.surface, 24)
+            addView(column)
+        }
+        dialog.setContentView(sheet)
+        dialog.window?.apply {
+            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            setGravity(Gravity.BOTTOM)
+            setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        }
+        render()
+        dialog.show()
+    }
+
+    private fun label(text: String) = ui.label(text, 12f, ui.muted).apply { setPadding(0, ui.dp(12), 0, ui.dp(6)) }
+
+    private fun render() {
+        column.removeAllViews()
+        column.addView(ui.label("Add rule", 18f, ui.text, bold = true))
+        from?.let { column.addView(ui.label(it, 12.5f, ui.muted, mono = true, lines = 1).apply { setPadding(0, ui.dp(2), 0, 0) }) }
+        if (model.address == null || from == null) {
+            column.addView(label("Address"))
+            column.addView(EditText(context).apply {
+                hint = if (model.socket) "wss://host/path" else "https://host/path"
+                setHintTextColor(ui.muted)
+                setTextColor(ui.text)
+                textSize = 14f
+                isSingleLine = true
+                inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+                background = ui.rounded(ui.surface2, 8)
+                setPadding(ui.dp(12), ui.dp(8), ui.dp(12), ui.dp(8))
+                setText(model.address.orEmpty())
+                setOnFocusChangeListener { _, focused -> if (!focused) commitAddress(text.toString()) }
+                setOnEditorActionListener { _, _, _ -> commitAddress(text.toString()); true }
+            }, ui.matchWidth())
+        }
+        if (model.targetApplies && model.targets.isNotEmpty()) {
+            column.addView(label("Applies to"))
+            column.addView(segment(model.targets.map { it.label }, model.targetIndex) { model.targetIndex = it; render() })
+            column.addView(ui.label(model.targets[model.targetIndex.coerceIn(0, model.targets.lastIndex)].summary, 12.5f, ui.muted, mono = true, lines = 2).apply { setPadding(0, ui.dp(6), 0, 0) })
+        }
+        column.addView(label("Do"))
+        column.addView(flow(model.actions.map { a -> ui.chip(a.label, a.kind == model.kind) { model.select(a.kind); customOpen = false; render() } }))
+        val presets = model.presets()
+        if (presets.isNotEmpty()) {
+            column.addView(label(valueLabel()))
+            val chips = presets.mapIndexed { i, p -> ui.chip(p.label, !customOpen && model.chosen == i) { customOpen = false; model.choose(i); render() } } +
+                ui.chip("Custom…", customOpen) { customOpen = true; render() }
+            column.addView(flow(chips))
+            if (customOpen) column.addView(customField(), ui.matchWidth())
+        }
+        if (model.kind == AddRuleModel.Kind.ERROR) {
+            column.addView(label("Body"))
+            column.addView(EditText(context).apply {
+                setText(model.body)
+                setTextColor(ui.text)
+                textSize = 12.5f
+                typeface = android.graphics.Typeface.MONOSPACE
+                background = ui.rounded(ui.surface2, 8)
+                setPadding(ui.dp(12), ui.dp(8), ui.dp(12), ui.dp(8))
+                addTextChangedListener(object : android.text.TextWatcher {
+                    override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                    override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) { model.body = s?.toString().orEmpty() }
+                    override fun afterTextChanged(s: android.text.Editable?) {}
+                })
+            }, ui.matchWidth())
+        }
+        column.addView(label("For"))
+        column.addView(segment(model.durationLabels, if (model.duration == io.yamsergey.dta.present.core.rules.RuleDuration.NEXT_REQUEST) 0 else 1) {
+            model.duration = if (it == 0) io.yamsergey.dta.present.core.rules.RuleDuration.NEXT_REQUEST else io.yamsergey.dta.present.core.rules.RuleDuration.UNTIL_OFF
+            render()
+        })
+        column.addView(problem.apply { setPadding(0, ui.dp(8), 0, 0); visibility = if (text.isNullOrEmpty()) ViewGroup.GONE else ViewGroup.VISIBLE })
+        column.addView(ui.button("Turn on", fill = true) { turnOn() }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = ui.dp(14) })
+        column.addView(ui.label("A rule is a DTA script: Android Studio's Script tab shows it too.", 12f, ui.muted).apply { setPadding(0, ui.dp(10), 0, 0) })
+    }
+
+    private fun valueLabel() = when (model.kind) {
+        AddRuleModel.Kind.DELAY -> "Delay"
+        AddRuleModel.Kind.SLOW -> "Speed"
+        AddRuleModel.Kind.ERROR -> "Status"
+        AddRuleModel.Kind.FAIL -> "How"
+        AddRuleModel.Kind.DELAY_MESSAGES -> "Delay each incoming message"
+        AddRuleModel.Kind.PAUSE_STREAM -> "Hold back messages for"
+        else -> ""
+    }
+
+    private fun commitAddress(text: String) {
+        if (text.trim() == model.address) return
+        model.address = text.trim()
+        render()
+    }
+
+    private fun customField() = EditText(context).apply {
+        hint = when (model.kind) { AddRuleModel.Kind.SLOW -> "KB per second"; AddRuleModel.Kind.ERROR -> "Status, 100 to 599"; else -> "Seconds" }
+        setHintTextColor(ui.muted)
+        setTextColor(ui.text)
+        textSize = 14f
+        isSingleLine = true
+        inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+        background = ui.rounded(ui.surface2, 8)
+        setPadding(ui.dp(12), ui.dp(8), ui.dp(12), ui.dp(8))
+        addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) { model.custom(s?.toString().orEmpty()) }
+            override fun afterTextChanged(s: android.text.Editable?) {}
+        })
+        requestFocus()
+    }
+
+    private fun segment(labels: List<String>, selected: Int, onPick: (Int) -> Unit): LinearLayout = LinearLayout(context).apply {
+        orientation = LinearLayout.HORIZONTAL
+        background = ui.rounded(0, 20, ui.outline)
+        labels.forEachIndexed { i, text ->
+            addView(ui.label(text, 13f, if (i == selected) ui.text else ui.muted, lines = 1).apply {
+                gravity = Gravity.CENTER
+                setPadding(ui.dp(6), ui.dp(8), ui.dp(6), ui.dp(8))
+                if (i == selected) background = ui.rounded(ui.container, 20)
+                isClickable = true
+                contentDescription = text
+                setOnClickListener { onPick(i) }
+            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        }
+    }
+
+    /** Chips side by side, wrapping onto the next line. */
+    private fun flow(chips: List<TextView>): LinearLayout = LinearLayout(context).apply {
+        orientation = LinearLayout.VERTICAL
+        var line = LinearLayout(context).also { it.orientation = LinearLayout.HORIZONTAL; addView(it) }
+        var used = 0
+        val width = (context.resources.displayMetrics.widthPixels - ui.dp(32))
+        chips.forEach { chip ->
+            chip.measure(android.view.View.MeasureSpec.UNSPECIFIED, android.view.View.MeasureSpec.UNSPECIFIED)
+            val w = chip.measuredWidth + ui.dp(6)
+            if (used + w > width && used > 0) {
+                line = LinearLayout(context).also { it.orientation = LinearLayout.HORIZONTAL; addView(it, ui.matchWidth().apply { topMargin = ui.dp(6) }) }
+                used = 0
+            }
+            line.addView(chip, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ui.dp(28)).apply { rightMargin = ui.dp(6) })
+            used += w
+        }
+    }
+
+    private fun turnOn() {
+        val rule = model.rule()
+        if (rule == null) { problem.text = if (model.address.isNullOrBlank() || model.targets.isEmpty()) "Give the address the rule is for." else "Choose a value."; problem.visibility = ViewGroup.VISIBLE; return }
+        problem.text = ""
+        session.worker.execute {
+            val refused = rules.add(rule)
+            session.runOnMain {
+                if (refused == null) { dialog.dismiss(); onDone() } else { problem.text = refused; problem.visibility = ViewGroup.VISIBLE }
+            }
+        }
+    }
+}

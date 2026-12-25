@@ -1,0 +1,174 @@
+package io.yamsergey.dta.sidecar.ui.rules
+
+import io.yamsergey.dta.present.core.rules.FailMode
+import io.yamsergey.dta.present.core.rules.Rule
+import io.yamsergey.dta.present.core.rules.RuleAction
+import io.yamsergey.dta.present.core.rules.RuleDuration
+import io.yamsergey.dta.present.core.rules.RuleScripts
+import io.yamsergey.dta.present.core.rules.RuleTarget
+import io.yamsergey.dta.present.core.rules.TargetKind
+import io.yamsergey.dta.protocol.network.ScriptInfo
+import io.yamsergey.dta.protocol.network.ScriptOrigin
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/** The rules list and its actions (feature 081, US3), over canned scripts. */
+class RulesModelTest {
+
+    private val api = FakeScriptsApi()
+    private val note = "Weather isn't running. This is what was recorded; rules apply when it runs again."
+    private val model = RulesModel(api, note)
+    private val places = RuleTarget(TargetKind.PATH_ANY_QUERY, "http://127.0.0.1:8090/weather/places", "GET")
+    private val forecast = RuleTarget(TargetKind.EXACT_URL, "http://127.0.0.1:8090/weather/forecast/oslo", "GET")
+
+    private fun add(id: String, rule: Rule, enabled: Boolean = true, changes: Long = 0) = api.put(
+        ScriptInfo(id = id, name = RuleScripts.name(rule), origin = ScriptOrigin.RULE, enabled = enabled, persisted = true, changes = changes),
+        RuleScripts.generate(rule),
+    )
+
+    @Test
+    fun `rule rows say the action, the target, the duration and the hits`() {
+        add("a", Rule(places, RuleAction.Delay(1500)), changes = 3)
+        add("b", Rule(forecast, RuleAction.Error(503), RuleDuration.NEXT_REQUEST), changes = 1)
+        add("c", Rule(RuleTarget(TargetKind.HOST, "http://127.0.0.1:8090/"), RuleAction.Slow(51_200)), enabled = false)
+        model.refresh()
+        val rows = model.state.rows
+        assertEquals(listOf("Delay 1.5 s", "Error 503", "Slow network 50 KB/s"), rows.map { it.title })
+        assertEquals("GET /weather/places · 3 hits", rows[0].detail)
+        assertEquals("GET /weather/forecast/oslo · next request · 1 hit", rows[1].detail)
+        assertEquals("host 127.0.0.1:8090 · 0 hits", rows[2].detail)
+        assertEquals(listOf(true, false, false), rows.map { it.enabled }, "the next-request rule that acted is already off")
+    }
+
+    @Test
+    fun `only rules are listed, a script of the user or a rule without its header is not`() {
+        add("a", Rule(places, RuleAction.Delay(1500)))
+        api.put(ScriptInfo(id = "u", name = "mine", origin = ScriptOrigin.USER), "function onRequest(r){}")
+        api.put(ScriptInfo(id = "h", name = "hand edited", origin = ScriptOrigin.RULE), "function onRequest(r){}")
+        model.refresh()
+        assertEquals(listOf("a"), model.state.rows.map { it.id })
+    }
+
+    @Test
+    fun `the bar counts the rules that are on and names their kinds`() {
+        assertNull(model.state.bar, "no rule on: no bar")
+        add("a", Rule(places, RuleAction.Delay(1500)))
+        add("b", Rule(forecast, RuleAction.Error(503)))
+        add("c", Rule(places, RuleAction.Delay(3000)), enabled = false)
+        model.refresh()
+        assertEquals("2 rules on · delay, error", model.state.bar)
+        api.enable("b", false)
+        model.refresh()
+        assertEquals("1 rule on · delay", model.state.bar)
+    }
+
+    @Test
+    fun `a switch enables or disables the script`() {
+        add("a", Rule(places, RuleAction.Delay(1500)), enabled = false)
+        model.refresh()
+        assertNull(model.setEnabled("a", true))
+        assertEquals("enable a true", api.calls.last())
+        assertTrue(model.state.rows.single().enabled)
+        assertNull(model.setEnabled("a", false))
+        assertEquals("enable a false", api.calls.last())
+    }
+
+    @Test
+    fun `turn all off disables every rule that is on and nothing else`() {
+        add("a", Rule(places, RuleAction.Delay(1500)))
+        add("b", Rule(forecast, RuleAction.Error(503)))
+        add("c", Rule(places, RuleAction.Delay(3000)), enabled = false)
+        api.put(ScriptInfo(id = "u", name = "mine", origin = ScriptOrigin.USER), "function onRequest(r){}")
+        model.refresh()
+        api.calls.clear()
+        assertNull(model.turnAllOff())
+        assertEquals(listOf("enable a false", "enable b false"), api.calls)
+        assertTrue(api.scripts.getValue("u").enabled, "a script of the user is not a rule")
+        assertNull(model.state.bar)
+    }
+
+    @Test
+    fun `a rule for the next request is turned off after its first hit`() {
+        add("b", Rule(forecast, RuleAction.Error(503), RuleDuration.NEXT_REQUEST))
+        model.start()
+        assertTrue(model.state.rows.single().enabled)
+        api.hit("b")
+        assertFalse(api.scripts.getValue("b").enabled, "the sidecar turns it off")
+        assertEquals("enable b false", api.calls.last())
+        assertFalse(model.state.rows.single().enabled)
+    }
+
+    @Test
+    fun `a next request rule that already acted while the screen was closed is turned off when it is seen`() {
+        add("b", Rule(forecast, RuleAction.Error(503), RuleDuration.NEXT_REQUEST), changes = 1)
+        model.refresh()
+        assertFalse(api.scripts.getValue("b").enabled)
+    }
+
+    @Test
+    fun `turning a used next request rule on again lets it act once more`() {
+        add("b", Rule(forecast, RuleAction.Error(503), RuleDuration.NEXT_REQUEST), enabled = false, changes = 1)
+        model.start()
+        assertNull(model.setEnabled("b", true))
+        assertTrue(api.scripts.getValue("b").enabled, "its old hit does not turn it off at once")
+        api.hit("b")
+        assertFalse(api.scripts.getValue("b").enabled)
+    }
+
+    @Test
+    fun `the list follows the changes the app pushes`() {
+        model.start()
+        assertTrue(model.state.rows.isEmpty())
+        val info = api.set("Delay 1.5 s · /weather/places", RuleScripts.generate(Rule(places, RuleAction.Delay(1500))), ScriptOrigin.RULE)
+        assertEquals(listOf(info.id), model.state.rows.map { it.id })
+        assertEquals("1 rule on · delay", model.state.bar)
+        model.stop()
+        assertNull(api.listener, "the screen stopped following")
+    }
+
+    @Test
+    fun `adding a rule installs a script of origin rule with the preset's source and name`() {
+        val rule = Rule(places, RuleAction.Fail(FailMode.DROPPED))
+        assertNull(model.add(rule))
+        assertEquals("set ${RuleScripts.name(rule)}", api.calls.last())
+        val stored = api.scripts.values.single()
+        assertEquals(ScriptOrigin.RULE, stored.origin)
+        assertEquals(rule, RuleScripts.parse(api.sources.getValue(stored.id)))
+    }
+
+    @Test
+    fun `a removed rule leaves the list`() {
+        add("a", Rule(places, RuleAction.Delay(1500)))
+        model.refresh()
+        assertNull(model.remove("a"))
+        assertTrue(model.state.rows.isEmpty())
+    }
+
+    @Test
+    fun `when the app is not running the rules are shown, read only, and every change is refused with the note`() {
+        add("a", Rule(places, RuleAction.Delay(1500)))
+        api.recorded = true
+        val model = RulesModel(api, note)
+        model.refresh()
+        assertTrue(model.state.readOnly)
+        assertEquals(note, model.state.note)
+        assertEquals(note, model.setEnabled("a", false))
+        assertEquals(note, model.turnAllOff())
+        assertEquals(note, model.add(Rule(places, RuleAction.Delay(1500))))
+        assertEquals(note, model.remove("a"))
+        assertTrue(api.calls.isEmpty(), "nothing was asked of a stopped app: ${api.calls}")
+        assertNotNull(model.state.rows.singleOrNull())
+    }
+
+    @Test
+    fun `a failing call is told in words`() {
+        add("a", Rule(places, RuleAction.Delay(1500)))
+        model.refresh()
+        api.failure = IllegalStateException("the app did not answer")
+        assertEquals("the app did not answer", model.setEnabled("a", false))
+    }
+}

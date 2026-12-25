@@ -17,6 +17,9 @@ import kotlinx.serialization.json.put
  * Round trip: `parse(generate(rule)) == rule`. A source without a valid header is a user script.
  */
 object RuleScripts {
+    /** A timeout holds the call at least this long: well past any usual client timeout, so the client's own timer ends it. */
+    const val HOLD_MS = 60_000L
+
     const val HEADER = "// dta-rule "
     private const val VERSION = 1
     private val HEADER_LINE = Regex("""^\s*//\s*dta-rule\s+(\{.*\})\s*$""")
@@ -59,7 +62,7 @@ object RuleScripts {
         is RuleAction.Delay -> "delay ${seconds(action.ms)}"
         is RuleAction.Slow -> "slow network ${action.bytesPerSecond / 1024} KB/s"
         is RuleAction.Error -> "error ${action.status}"
-        is RuleAction.Fail -> if (action.mode == FailMode.TIMEOUT) "timeout after ${seconds(action.ms)}" else "connection dropped"
+        is RuleAction.Fail -> if (action.mode == FailMode.TIMEOUT) "timeout after ${seconds(maxOf(action.ms, HOLD_MS))}" else "connection dropped"
         RuleAction.Offline -> "offline"
         is RuleAction.DelayMessages -> "messages delayed ${seconds(action.ms)}"
         is RuleAction.PauseStream -> "stream paused ${seconds(action.ms)}"
@@ -124,7 +127,7 @@ object RuleScripts {
         }
         "fail" -> when (a.str("mode")) {
             "dropped" -> RuleAction.Fail(FailMode.DROPPED)
-            "timeout" -> RuleAction.Fail(FailMode.TIMEOUT, a.long("ms") ?: 10_000)
+            "timeout" -> RuleAction.Fail(FailMode.TIMEOUT, a.long("ms") ?: HOLD_MS)
             else -> null
         }
         "offline" -> RuleAction.Offline
@@ -174,7 +177,7 @@ object RuleScripts {
                 "function onRequest(req){ if(!match(req)) return;$gate $describe return respond({status:${a.status}, headers:{\"content-type\":${js(a.contentType)}}, body:${js(a.body)}}); }",
             )
             is RuleAction.Fail ->
-                if (a.mode == FailMode.TIMEOUT) listOf("function onRequest(req){ if(!match(req)) return;$gate sleep(${a.ms}); $describe return drop(); }")
+                if (a.mode == FailMode.TIMEOUT) listOf("function onRequest(req){ if(!match(req)) return;$gate sleep(${maxOf(a.ms, HOLD_MS)}); $describe return drop(); }")
                 else listOf("function onRequest(req){ if(!match(req)) return;$gate $describe return drop(); }")
             RuleAction.Offline -> {
                 val g = if (once) " if (state.get(\"done\")) return; state.set(\"done\", true);" else ""

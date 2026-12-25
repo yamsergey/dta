@@ -26,6 +26,8 @@ class EntryScreen(
     private val twoPane: Boolean,
     /** What the run holds, for Share's HAR line ("14 requests"). */
     private val runCount: () -> String,
+    /** Add rule: the rules sheet for this entry. */
+    private val onAddRule: (EntryView) -> Unit,
     private val onClose: () -> Unit,
 ) {
     private val ui = Ui(context)
@@ -192,6 +194,7 @@ class EntryScreen(
 
     private fun renderActions(v: EntryView) {
         actions.removeAllViews()
+        actions.addView(ui.button("⏱ Add rule", tonal = true) { onAddRule(v) })
         actions.addView(View(context), LinearLayout.LayoutParams(0, 1, 1f))
         actions.addView(ui.button("Share") { ShareSheet(context, session, v, runCount()).show() }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = ui.dp(8) })
         actions.addView(ui.button("Copy") { copy(v) })

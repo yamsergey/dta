@@ -129,6 +129,7 @@ dependencies {
     testImplementation(libs.compose.ui)
     testImplementation(libs.compose.ui.tooling.data)
     testImplementation(project(":dta-sidekick-shim"))
+    testImplementation(project(":dta-present-core")) // RuleScriptBehaviourTest runs the rule presets in the real script engine
     testImplementation(libs.okhttp)
     testImplementation(libs.koin.core)
     testImplementation(libs.metro.runtime)

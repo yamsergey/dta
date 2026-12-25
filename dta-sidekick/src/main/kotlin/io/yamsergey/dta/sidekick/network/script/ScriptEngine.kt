@@ -78,6 +78,23 @@ object ScriptEngine {
     }
 }
 
+/**
+ * Whether the call a script runs for has been cancelled (the app's own timeout or cancel): set by the library adapter around
+ * the handlers it runs on the app's thread, read by `sleep()`, so a held call ends when its client gives up.
+ */
+object CallAbort {
+    val current = ThreadLocal<(() -> Boolean)?>()
+
+    fun <T> around(cancelled: () -> Boolean, block: () -> T): T {
+        current.set(cancelled)
+        try {
+            return block()
+        } finally {
+            current.remove()
+        }
+    }
+}
+
 /** Per-call bookkeeping read by the global functions (sleep, throttle, description, log). */
 internal class CallState(val handler: ScriptHandler) {
     var delayNanos = 0L
@@ -121,7 +138,14 @@ internal class ScriptGlobals(
             if (ms > 0) {
                 val start = System.nanoTime()
                 try {
-                    Thread.sleep(ms)
+                    // In slices: a call its client has cancelled or timed out stops waiting.
+                    val cancelled = CallAbort.current.get()
+                    var left = ms
+                    while (left > 0 && cancelled?.invoke() != true) {
+                        val slice = minOf(left, 50L)
+                        Thread.sleep(slice)
+                        left -= slice
+                    }
                 } catch (_: InterruptedException) {
                     Thread.currentThread().interrupt()
                 }

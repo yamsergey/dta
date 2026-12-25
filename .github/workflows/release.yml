@@ -48,12 +48,20 @@ jobs:
           tar -C dta-cli/build/install -czf dta-cli-${{ github.ref_name }}.tar.gz dta
           (cd dta-cli/build/install && zip -qr ../../../dta-cli-${{ github.ref_name }}.zip dta)
 
+      - name: Build the demo app
+        # samples/markets is its own Gradle build: it takes the libraries of this tag from mavenLocal, where they are published first.
+        run: |
+          ./gradlew :dta-protocol:publishToMavenLocal :dta-present-core:publishToMavenLocal :dta-sidekick-rhino:publishToMavenLocal :dta-sidekick:publishToMavenLocal :dta-sidecar:publishToMavenLocal -PdtaVersion=${{ github.ref_name }} --no-configuration-cache
+          (cd samples/markets && ./gradlew testDebugUnitTest assembleDebug -PdtaVersion=${{ github.ref_name }})
+          cp samples/markets/app/build/outputs/apk/debug/app-debug.apk dta-demo-${{ github.ref_name }}.apk
+
       - name: GitHub release
         uses: softprops/action-gh-release@v1
         with:
           files: |
             dta-cli-${{ github.ref_name }}.tar.gz
             dta-cli-${{ github.ref_name }}.zip
+            dta-demo-${{ github.ref_name }}.apk
             dta-studio/build/distributions/dta-studio-${{ github.ref_name }}.zip
           body_path: docs/release-notes/${{ github.ref_name }}.md
           generate_release_notes: false
