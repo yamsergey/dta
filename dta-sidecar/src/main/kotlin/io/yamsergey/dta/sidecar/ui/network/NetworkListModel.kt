@@ -37,7 +37,7 @@ class NetworkListModel(
     enum class Chip(val label: String, val word: String) {
         ERRORS("Errors", "status:error"),
         SLOW("Slow", "duration:>1s"),
-        WEBSOCKET("WebSocket", "kind:ws-connection"),
+        WEBSOCKET("WebSocket", "kind:ws"),
         CHANGED("Changed", "has:intervention"),
     }
 
@@ -59,6 +59,16 @@ class NetworkListModel(
         val source: String get() = listOfNotNull(row.host, libraryName(entry.library)).joinToString(" · ")
         val time: String get() = row.time
         val timing: String get() = row.timing
+
+        /** A socket message is a row of its own (the plugin's list does the same). */
+        val isMessage: Boolean get() = entry is WsMessageEntry
+        val arrow: String get() = if (row.kind == EntryKind.WS_OUT) "↑" else "↓"
+
+        /** The payload on one line ("binary" for bytes). */
+        val preview: String get() = row.preview.orEmpty()
+
+        /** A message's second line: its socket and its size, "WS /v2 · 310 B". */
+        val messageSource: String get() = listOfNotNull("WS " + row.path.substringBefore('?'), row.size).joinToString(" · ")
 
         /** What a rule or script did, in its own words ("delayed 1.5 s"); null when nothing touched the entry. */
         val changed: String? get() = entry.interventions.firstOrNull()?.let { first ->
@@ -198,8 +208,7 @@ class NetworkListModel(
         val items = state.items.toMutableList()
         var changed = false
         for (record in records) {
-            // A socket's messages live inside its connection; the connection's own record carries the count.
-            if (record is WsMessageEntry || record.id.isEmpty()) continue
+            if (record.id.isEmpty()) continue
             val shown = record.summary()
             val at = items.indexOfFirst { it.id == record.id }
             when {
@@ -212,7 +221,13 @@ class NetworkListModel(
                 }
             }
         }
-        if (changed) { state = state.copy(items = items, stored = state.stored?.plus(records.count { r -> r !is WsMessageEntry && state.items.none { it.id == r.id } })); onChange() }
+        if (!changed) return
+        val dropped = items.size > MAX_ROWS
+        while (items.size > MAX_ROWS) items.removeAt(items.size - 1)
+        val added = records.count { r -> r.id.isNotEmpty() && state.items.none { it.id == r.id } }
+        state = state.copy(items = items, hasMore = state.hasMore || dropped, stored = state.stored?.plus(added))
+        if (dropped) cursor = items.last().id
+        onChange()
     }
 
     private var refreshQueued = false
@@ -243,7 +258,7 @@ class NetworkListModel(
     private fun item(entry: NetworkEntry) = Item(entry, EntryRows.of(DtaJson.encodeToJsonElement(NetworkEntry.serializer(), entry).jsonObject, zone))
 
     private fun query(line: String?, before: String?) =
-        NetworkQuery(filter = NetworkFilter(kinds = listOf(WireKind.HTTP, WireKind.WS_CONNECTION), runs = RunScope.CURRENT), limit = pageSize, before = before, q = line)
+        NetworkQuery(filter = NetworkFilter(kinds = listOf(WireKind.HTTP, WireKind.WS_CONNECTION, WireKind.WS_MESSAGE), runs = RunScope.CURRENT), limit = pageSize, before = before, q = line)
 
     private fun problemOf(line: String?): String? {
         val text = line ?: return null
@@ -253,6 +268,9 @@ class NetworkListModel(
 
     companion object {
         const val PAGE = 200
+
+        /** Rows kept in memory: a busy socket writes thousands of rows; the oldest go, and "more" reads them again from the app. */
+        const val MAX_ROWS = 3_000
 
         /** Live records with a search on re-read the list at most this often. */
         const val REFRESH_GAP_MS = 1_000L

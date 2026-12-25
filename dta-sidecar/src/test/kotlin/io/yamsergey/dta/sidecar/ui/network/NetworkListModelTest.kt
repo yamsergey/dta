@@ -19,6 +19,7 @@ import kotlinx.serialization.json.jsonObject
 import java.util.TimeZone
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -29,12 +30,12 @@ class NetworkListModelTest {
     private fun newestFirst(n: Int) = (n downTo 1).map { http(it) }
 
     @Test
-    fun `the first page asks for 200 newest first with http and socket connections`() {
+    fun `the first page asks for 200 newest first with http, socket connections and socket messages`() {
         val api = FakeNetworkApi(newestFirst(3))
         model(api).refresh()
         val q = api.queries.single()
         assertEquals(200, q.limit)
-        assertEquals(listOf(EntryKind.HTTP, EntryKind.WS_CONNECTION), q.filter?.kinds, "messages stay inside their connection")
+        assertEquals(listOf(EntryKind.HTTP, EntryKind.WS_CONNECTION, EntryKind.WS_MESSAGE), q.filter?.kinds, "a message is a row of its own")
         assertEquals(io.yamsergey.dta.protocol.network.RunScope.CURRENT, q.filter?.runs, "the app's current run, as the plugin's list without the archive")
         assertNull(q.q, "no search: no query line")
         assertNull(q.before)
@@ -162,11 +163,11 @@ class NetworkListModelTest {
         assertEquals("status:error duration:>1s", api.queries.last().q)
         m.toggle(NetworkListModel.Chip.WEBSOCKET)
         m.toggle(NetworkListModel.Chip.CHANGED)
-        assertEquals("status:error duration:>1s kind:ws-connection has:intervention", api.queries.last().q)
+        assertEquals("status:error duration:>1s kind:ws has:intervention", api.queries.last().q)
         m.setSearch("oslo")
-        assertEquals("status:error duration:>1s kind:ws-connection has:intervention oslo", api.queries.last().q)
+        assertEquals("status:error duration:>1s kind:ws has:intervention oslo", api.queries.last().q)
         m.toggle(NetworkListModel.Chip.ERRORS)
-        assertEquals("duration:>1s kind:ws-connection has:intervention oslo", api.queries.last().q)
+        assertEquals("duration:>1s kind:ws has:intervention oslo", api.queries.last().q)
         assertEquals(setOf(NetworkListModel.Chip.SLOW, NetworkListModel.Chip.WEBSOCKET, NetworkListModel.Chip.CHANGED), m.state.chips)
     }
 
@@ -242,16 +243,62 @@ class NetworkListModelTest {
         assertEquals(1, tasks.size - 1, "the end of a feed is handed over too")
     }
 
+    private fun wsMessage(n: Int, text: String, direction: Direction = Direction.IN, connection: String = "r1:9", timeMs: Long = 1_700_000_200_000 + n * 10L) =
+        WsMessageEntry("r1:$n", "r1", timeMs, "okhttp3-ws", connectionId = connection, url = "wss://ws.kraken.com/v2", direction = direction, opcode = MessageOpcode.TEXT,
+            payload = BodyInfo(BodyPart.MESSAGE, text.length.toLong(), completeness = Completeness.COMPLETE, preview = text))
+
     @Test
-    fun `socket messages never join the list on their own`() {
+    fun `the list asks for connections, requests and socket messages`() {
+        val api = FakeNetworkApi(newestFirst(1))
+        model(api).refresh()
+        assertEquals(setOf(io.yamsergey.dta.protocol.network.EntryKind.HTTP, io.yamsergey.dta.protocol.network.EntryKind.WS_CONNECTION, io.yamsergey.dta.protocol.network.EntryKind.WS_MESSAGE),
+            api.queries.last().filter!!.kinds!!.toSet())
+    }
+
+    @Test
+    fun `a socket message is its own row, in time order, with its direction, payload and socket`() {
         val api = FakeNetworkApi(newestFirst(1))
         val m = model(api)
         m.refresh()
         m.startLive()
-        val message = WsMessageEntry("r1:20", "r1", 1_700_000_200_000, "okhttp3-ws", connectionId = "r1:9", direction = Direction.IN, opcode = MessageOpcode.TEXT,
-            payload = BodyInfo(BodyPart.MESSAGE, 4, completeness = Completeness.COMPLETE, preview = "ping"))
-        api.emit(message)
-        assertEquals(listOf("r1:1"), m.state.items.map { it.id })
+        api.emit(wsMessage(30, """{"channel":"ticker"}""", Direction.IN), wsMessage(31, "subscribe", Direction.OUT))
+        val rows = m.state.items
+        assertEquals(listOf("r1:31", "r1:30", "r1:1"), rows.map { it.id }, "newest first")
+        val sent = rows.first { it.id == "r1:31" }
+        val received = rows.first { it.id == "r1:30" }
+        assertTrue(sent.isMessage && received.isMessage)
+        assertEquals("↑", sent.arrow)
+        assertEquals("↓", received.arrow)
+        assertEquals("""{"channel":"ticker"}""", received.preview)
+        assertEquals("WS /v2 · 20 B", received.messageSource)
+        assertFalse(rows.first { it.id == "r1:1" }.isMessage)
+    }
+
+    @Test
+    fun `a message of an earlier time goes where its time puts it, and a repeat replaces the row`() {
+        val api = FakeNetworkApi(newestFirst(1))
+        val m = model(api)
+        m.refresh()
+        m.startLive()
+        api.emit(wsMessage(30, "a", timeMs = 1_700_000_300_000), wsMessage(32, "c", timeMs = 1_700_000_500_000))
+        api.emit(wsMessage(31, "b", timeMs = 1_700_000_400_000))
+        assertEquals(listOf("r1:32", "r1:31", "r1:30"), m.state.items.map { it.id }.filter { it != "r1:1" })
+        api.emit(wsMessage(31, "b again", timeMs = 1_700_000_400_000))
+        assertEquals(1, m.state.items.count { it.id == "r1:31" })
+        assertEquals("b again", m.state.items.first { it.id == "r1:31" }.preview)
+    }
+
+    @Test
+    fun `the list keeps at most MAX_ROWS rows and says there is more when it dropped the oldest`() {
+        val api = FakeNetworkApi(newestFirst(1))
+        val m = model(api)
+        m.refresh()
+        m.startLive()
+        val many = (100 until 100 + NetworkListModel.MAX_ROWS + 50).map { wsMessage(it, "m$it", timeMs = 1_700_001_000_000L + it) }
+        api.emit(*many.toTypedArray())
+        assertEquals(NetworkListModel.MAX_ROWS, m.state.items.size)
+        assertEquals("r1:${100 + NetworkListModel.MAX_ROWS + 49}", m.state.items.first().id, "the newest stay")
+        assertTrue(m.state.hasMore)
     }
 
     @Test
