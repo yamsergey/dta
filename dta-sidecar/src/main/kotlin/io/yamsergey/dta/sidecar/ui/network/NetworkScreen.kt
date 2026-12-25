@@ -259,7 +259,20 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
         selected = id
         adapter.notifyDataSetChanged()
         val item = model.state.items.firstOrNull { it.id == id } ?: return
-        val screen = EntryScreen(context, session, item, twoPane, { model.state.headline }, onAddRule = ::addRuleFor) { closeDetail() }
+        show(item)
+    }
+
+    /** A message's "Connection ›": the connection's own detail, found in the list or read from the app. */
+    private fun openConnection(id: String) {
+        model.state.items.firstOrNull { it.id == id }?.let { selected = id; adapter.notifyDataSetChanged(); show(it); return }
+        session.worker.execute {
+            val entry = runCatching { session.network.entry(id, null, 1).entry }.getOrNull() ?: return@execute
+            main.post { selected = id; adapter.notifyDataSetChanged(); show(model.itemFor(entry)) }
+        }
+    }
+
+    private fun show(item: NetworkListModel.Item) {
+        val screen = EntryScreen(context, session, item, twoPane, { model.state.headline }, onAddRule = ::addRuleFor, onClose = { closeDetail() }, onOpenConnection = ::openConnection)
         detail = screen
         detailHost.removeAllViews()
         detailHost.addView(screen.view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
@@ -301,6 +314,11 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
         val (model, from) = when (entry) {
             is io.yamsergey.dta.protocol.network.HttpEntry -> AddRuleModel.forHttp(entry.method, entry.url) to "${entry.method} ${entry.url}"
             is io.yamsergey.dta.protocol.network.WsConnectionEntry -> AddRuleModel.forSocket(entry.url) to entry.url
+            // A message: the rules of its socket.
+            is io.yamsergey.dta.protocol.network.WsMessageEntry -> {
+                val url = entry.url ?: run { android.widget.Toast.makeText(context, "Open the connection to add a rule for its socket.", android.widget.Toast.LENGTH_SHORT).show(); return }
+                AddRuleModel.forSocket(url) to url
+            }
             else -> { android.widget.Toast.makeText(context, "Rules apply to a request or a WebSocket connection.", android.widget.Toast.LENGTH_SHORT).show(); return }
         }
         AddRuleSheet(context, session, rules, model, from.take(80)).show()

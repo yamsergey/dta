@@ -29,6 +29,8 @@ class EntryScreen(
     /** Add rule: the rules sheet for this entry. */
     private val onAddRule: (EntryView) -> Unit,
     private val onClose: () -> Unit,
+    /** A message's "Connection ›": opens the connection of that id. */
+    private val onOpenConnection: (String) -> Unit = {},
 ) {
     private val ui = Ui(context)
     private val bar = io.yamsergey.dta.sidecar.ui.kit.TopAppBar(ui)
@@ -75,7 +77,7 @@ class EntryScreen(
         session.worker.execute {
             val result = runCatching { EntryModel.load(session.network, item.id) }
             session.runOnMain {
-                result.onSuccess { loaded = it; if (it.focusMessageId != null || it.initialTab != 0) { heading = it.title; twoPaneTitle.text = it.title }; setSubtitle(it.subtitle); tab = it.initialTab; showTab(it.initialTab) }
+                result.onSuccess { loaded = it; if (it.isMessage) { heading = it.title; twoPaneTitle.text = it.title }; setSubtitle(it.subtitle); tab = 0; showTab(0) }
                     .onFailure { fail(it.message ?: it.javaClass.simpleName) }
             }
         }
@@ -86,7 +88,7 @@ class EntryScreen(
         body.addView(ui.label(message, 14f, ui.error).apply { setPadding(ui.dp(16), ui.dp(16), ui.dp(16), ui.dp(16)) })
     }
 
-    private fun tabNames(v: EntryView) = if (v.isSocket) listOf("Overview", "Handshake", "Messages") else listOf("Overview", "Request", "Response")
+    private fun tabNames(v: EntryView) = if (v.isMessage) listOf("Message") else if (v.isSocket) listOf("Overview", "Handshake", "Messages") else listOf("Overview", "Request", "Response")
 
     private fun setSubtitle(text: String) {
         if (twoPane) twoPaneSubtitle.text = text else bar.title(heading, text)
@@ -95,10 +97,12 @@ class EntryScreen(
     private fun showTab(i: Int) {
         val v = loaded ?: return
         tab = i
+        tabs.view.visibility = if (v.isMessage) View.GONE else View.VISIBLE
         tabs.set(tabNames(v), i)
         val column = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; setPadding(0, ui.dp(4), 0, ui.dp(16)) }
         shown = null
         when {
+            v.isMessage -> messagePage(column, v)
             i == 0 -> overview(column, v)
             v.isSocket && i == 1 -> side(column, v.request)
             v.isSocket -> messages(column, v)
@@ -108,8 +112,6 @@ class EntryScreen(
         body.removeAllViews()
         val scroller = ScrollView(context).apply { addView(column) }
         body.addView(scroller, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        // A message row opened this: the tab is scrolled to that message.
-        focusRow?.let { row -> scroller.post { scroller.scrollTo(0, (row.top - ui.dp(8)).coerceAtLeast(0)) } }
         renderActions(v)
     }
 
@@ -134,6 +136,34 @@ class EntryScreen(
         }
     }
 
+    /** A socket message: its facts, the link to its connection, and the payload as Formatted, Tree or Graph. */
+    private fun messagePage(column: LinearLayout, v: EntryView) {
+        rows(column, v.overview) { false }
+        v.connectionId?.let { id ->
+            column.addView(LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(ui.dp(16), ui.dp(10), ui.dp(16), ui.dp(10))
+                background = ui.pressable(0, 0)
+                isClickable = true
+                setOnClickListener { onOpenConnection(id) }
+                addView(ui.label("Connection", 14f, ui.muted), LinearLayout.LayoutParams(ui.dp(112), ViewGroup.LayoutParams.WRAP_CONTENT))
+                addView(ui.label((v.connectionLabel ?: id) + " ›", 14f, ui.accent, bold = true), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            }, ui.matchWidth())
+        }
+        val info = v.messageBody
+        if (info != null) {
+            column.addView(ui.label("Message", 12f, ui.muted).apply { setPadding(ui.dp(16), ui.dp(12), ui.dp(16), ui.dp(4)) })
+            val bodyView = BodyView(context, session, item.id, BodyPart.MESSAGE, info)
+            column.addView(bodyView.view, margins())
+            bodyView.load()
+            copyBody = { bodyView.text() }
+        } else {
+            column.addView(ui.label("No payload.", 13f, ui.muted).apply { setPadding(ui.dp(16), ui.dp(12), ui.dp(16), ui.dp(6)) })
+            copyBody = { null }
+        }
+    }
+
     private fun side(column: LinearLayout, s: Side) {
         s.note?.let { column.addView(ui.note(it), margins()) }
         if (s.headers.isEmpty()) column.addView(ui.label("No headers.", 13f, ui.muted).apply { setPadding(ui.dp(16), ui.dp(6), ui.dp(16), ui.dp(6)) })
@@ -154,17 +184,14 @@ class EntryScreen(
 
     private var copyBody: () -> String? = { null }
 
-    private var focusRow: View? = null
-
     /** The messages drawn: a page around the focused one or the latest, grown by "Earlier" and "Later" (all 1000 as views took seconds). */
     private var window: MessageWindow? = null
     private var windowOf: EntryView? = null
-    private var scrolledFor: EntryView? = null
 
     private fun windowFor(v: EntryView): MessageWindow {
         if (windowOf !== v || window == null) {
             windowOf = v
-            window = MessageWindow(v.messages.size, v.messages.indexOfFirst { it.id == v.focusMessageId }.takeIf { it >= 0 })
+            window = MessageWindow(v.messages.size, null)
         }
         return window!!
     }
@@ -180,7 +207,6 @@ class EntryScreen(
                     loaded = wider
                     windowOf = wider
                     window = old?.loadedBefore(added, wider.messages.size) ?: windowFor(wider)
-                    scrolledFor = wider
                     showTab(tab)
                 }.onFailure { fail(it.message ?: it.javaClass.simpleName) }
             }
@@ -188,8 +214,6 @@ class EntryScreen(
     }
 
     private fun messages(column: LinearLayout, v: EntryView) {
-        focusRow = null
-        v.focusNote?.let { column.addView(ui.note(it), margins()) }
         v.messagesNote?.let { column.addView(ui.note(it), margins()) }
         if (v.messages.isEmpty()) column.addView(ui.label("No messages yet.", 13f, ui.muted).apply { setPadding(ui.dp(16), ui.dp(8), ui.dp(16), ui.dp(8)) })
         val w = windowFor(v)
@@ -222,11 +246,6 @@ class EntryScreen(
             }
             column.addView(row)
             column.addView(expanded)
-            if (m.id == v.focusMessageId) {
-                row.setBackgroundColor(ui.container)
-                if (scrolledFor !== v) { focusRow = row; scrolledFor = v }
-                row.performClick()
-            }
         }
         if (w.hiddenAfter > 0) column.addView(ui.textButton("Later messages (${w.hiddenAfter})") { w.showLater(); showTab(tab) }, margins())
     }
@@ -242,7 +261,7 @@ class EntryScreen(
     }
 
     private fun copy(v: EntryView) {
-        val text = (if (tab == 0) shown else copyBody()) ?: shown ?: return
+        val text = (if (tab == 0 && !v.isMessage) shown else copyBody()) ?: shown ?: return
         (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("DTA", text))
         Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show()
     }

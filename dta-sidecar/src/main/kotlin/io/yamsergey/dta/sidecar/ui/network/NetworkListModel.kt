@@ -255,6 +255,9 @@ class NetworkListModel(
         openFeed()
     }
 
+    /** A row for an entry the list does not hold (a message's connection, opened from its link). */
+    fun itemFor(entry: NetworkEntry): Item = item(entry.summary())
+
     private fun item(entry: NetworkEntry) = Item(entry, EntryRows.of(DtaJson.encodeToJsonElement(NetworkEntry.serializer(), entry).jsonObject, zone))
 
     private fun query(line: String?, before: String?) =

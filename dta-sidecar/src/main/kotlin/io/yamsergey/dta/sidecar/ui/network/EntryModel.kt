@@ -2,6 +2,9 @@ package io.yamsergey.dta.sidecar.ui.network
 
 import io.yamsergey.dta.present.Clock
 import io.yamsergey.dta.present.Units
+import io.yamsergey.dta.present.network.EntryRows
+import io.yamsergey.dta.protocol.rpc.DtaJson
+import kotlinx.serialization.json.jsonObject
 import io.yamsergey.dta.protocol.network.BodyInfo
 import io.yamsergey.dta.protocol.network.BodyPart
 import io.yamsergey.dta.protocol.network.Direction
@@ -39,28 +42,26 @@ data class EntryView(
     val response: Side?,
     val messages: List<MessageRow>,
     val messagesNote: String?,
-    /** The tab to open on: Messages when a message row was opened. */
-    val initialTab: Int = 0,
-    /** The message a message row pointed at, when it is among [messages]. */
-    val focusMessageId: String? = null,
+    /** A socket message opened from its row: the page is the message itself. */
+    val isMessage: Boolean = false,
+    /** The message's connection (a link on the page) and how it reads: "WS /v2 · open". */
+    val connectionId: String? = null,
+    val connectionLabel: String? = null,
+    /** The message's payload, read by [BodyView] as Formatted, Tree or Graph. */
+    val messageBody: BodyInfo? = null,
     /** Messages of the connection the app has that are not loaded, before and after the ones listed. */
     val messagesBefore: Int = 0,
     val messagesAfter: Int = 0,
-    /** Why there is no message in focus although one was asked for. */
-    val focusNote: String? = null,
 )
 
 /** Reads an entry through `network_entry` into what the screen shows (feature 081, US1). */
 object EntryModel {
-    /** A socket's Messages tab. */
-    const val MESSAGES_TAB = 2
-
     /** Messages read at a time: a page is drawn, and a busy socket keeps thousands (a window read is one tenth of the whole). */
     const val MESSAGE_WINDOW = 100
 
-    fun load(api: NetworkApi, id: String, zone: TimeZone = TimeZone.getDefault(), around: String? = null): EntryView {
+    fun load(api: NetworkApi, id: String, zone: TimeZone = TimeZone.getDefault()): EntryView {
         val detail = try {
-            api.entry(id, around ?: "end", MESSAGE_WINDOW)
+            api.entry(id, "end", MESSAGE_WINDOW)
         } catch (e: Exception) {
             throw EntryUnreadable("Couldn't read this request: ${e.message ?: e.javaClass.simpleName}")
         }
@@ -68,16 +69,8 @@ object EntryModel {
         return when (val e = detail.entry) {
             is HttpEntry -> http(e, detail, interventions, zone)
             is WsConnectionEntry -> socket(e, detail, interventions, zone)
-            // A message row opens its connection, on Messages, at that message.
-            is WsMessageEntry -> {
-                val view = load(api, e.connectionId, zone, around = e.id)
-                val listed = view.messages.any { it.id == e.id }
-                view.copy(
-                    initialTab = MESSAGES_TAB,
-                    focusMessageId = e.id.takeIf { listed },
-                    focusNote = if (listed) null else "This message isn't among the messages listed for its connection (the app answers with the first ${NetworkEntryDetail.MAX_MESSAGES}; it no longer keeps it, or is an older build).",
-                )
-            }
+            // A message row opens the message itself; its connection is a link on the page (one look at it for the name and state, no messages).
+            is WsMessageEntry -> message(e, detail, interventions, runCatching { (api.entry(e.connectionId, null, 1).entry as? WsConnectionEntry) }.getOrNull(), zone)
             else -> throw EntryUnreadable("This kind of entry cannot be shown.")
         }
     }
@@ -91,7 +84,33 @@ object EntryModel {
         } catch (e: Exception) {
             throw EntryUnreadable("Couldn't read more messages: ${e.message ?: e.javaClass.simpleName}")
         }
-        return socket(wider.entry as WsConnectionEntry, wider, view.interventions, zone).copy(initialTab = view.initialTab, focusMessageId = view.focusMessageId)
+        return socket(wider.entry as WsConnectionEntry, wider, view.interventions, zone)
+    }
+
+    /** A socket message: direction, time, size and format (the app's rules for its URL), and where it came from. */
+    private fun message(m: WsMessageEntry, detail: NetworkEntryDetail, interventions: List<String>, connection: WsConnectionEntry?, zone: TimeZone): EntryView {
+        val row = EntryRows.of(DtaJson.encodeToJsonElement(NetworkEntry.serializer(), m).jsonObject, zone)
+        val sent = m.direction == Direction.OUT
+        val url = m.url ?: connection?.url
+        val where = "WS " + (url?.substringAfter("://")?.substringAfter('/', "")?.let { "/$it" } ?: m.connectionId)
+        val rows = buildList {
+            add(Row("Direction", if (sent) "Sent" else "Received"))
+            add(Row("Time", Clock.dateTime(m.timeMs, zone)))
+            add(Row("Size", Units.bytes(m.payload.storedBytes)))
+            row.envelope?.let { env ->
+                add(Row("Format", env.format))
+                env.kind?.let { add(Row("Kind", it)) }
+                env.topic?.let { add(Row("Topic", it)) }
+                env.id?.let { add(Row("Id", it)) }
+            }
+            add(Row("Type", m.opcode.name.lowercase()))
+            add(Row("Library", NetworkListModel.libraryName(m.library)))
+        }
+        return EntryView(
+            entry = m, detail = detail, title = (if (sent) "↑ Sent" else "↓ Received"), subtitle = "${Clock.time(m.timeMs, zone)} · ${Units.bytes(m.payload.storedBytes)}", isSocket = false,
+            overview = rows, interventions = interventions, request = Side(emptyList(), null, null), response = null, messages = emptyList(), messagesNote = null,
+            isMessage = true, connectionId = m.connectionId, connectionLabel = where + (connection?.let { " · " + it.state.name.lowercase() } ?: ""), messageBody = m.payload,
+        )
     }
 
     private fun http(e: HttpEntry, detail: NetworkEntryDetail, interventions: List<String>, zone: TimeZone): EntryView {

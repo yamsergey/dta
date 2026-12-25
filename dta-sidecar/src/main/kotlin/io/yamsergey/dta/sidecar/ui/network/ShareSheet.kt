@@ -39,7 +39,8 @@ class ShareSheet(
             setPadding(ui.dp(16), ui.dp(12), ui.dp(16), ui.dp(16))
             background = ui.rounded(ui.surface, 24)
             addView(ui.label("Share", 24f, ui.text).apply { setPadding(0, 0, 0, ui.dp(8)) })
-            if (!view.isSocket) {
+            if (view.isMessage) addView(option("Message as text", "details and payload") { inBackground { shareMessage() } })
+            if (!view.isSocket && !view.isMessage) {
                 addView(option("cURL", view.entry.let { (it as? io.yamsergey.dta.protocol.network.HttpEntry)?.let { e -> "curl -X ${e.method} '${e.url.take(60)}'" } ?: "" }) { inBackground { shareCurl() } })
                 addView(option("Request and response as text", "headers and bodies") { inBackground { shareText() } })
             }
@@ -93,6 +94,12 @@ class ShareSheet(
             is BodyContent.Text -> content.text + if (content.leftOut > 0) "\n[${content.leftOut} bytes left out]" else ""
             else -> null
         }
+    }
+
+    private fun shareMessage() {
+        val payload = bodyText(BodyPart.MESSAGE, view.messageBody)
+        val text = view.overview.joinToString("\n") { "${it.name}: ${it.value}" } + "\nConnection: ${view.connectionLabel ?: view.connectionId}" + (payload?.let { "\n\n$it" } ?: "")
+        send(text, 0, "WebSocket message")
     }
 
     private fun shareCurl() {

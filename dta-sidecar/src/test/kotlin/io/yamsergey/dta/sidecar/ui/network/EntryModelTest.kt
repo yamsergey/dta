@@ -22,6 +22,7 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /** An entry on the phone (feature 081, US1): Overview, Request, Response from `network_entry`; bodies by range pages with the left-out stated. */
@@ -230,55 +231,14 @@ class EntryModelTest {
         assertTrue(e.message!!.contains("evicted"), e.message)
     }
 
-    // ---- A message row opens its connection on Messages, at that message (user feedback on a phone)
+    // ---- A message row opens the message itself (the plugin's behaviour), with a link to its connection
 
     private val ws = WsConnectionEntry("r1:9", "r1", 1_766_580_000_000, "okhttp3-ws", url = "wss://example.org/live/prices", state = WsState.OPEN, messageCount = 3)
-    private fun message(n: Int, text: String) = WsMessageEntry("r1:1$n", "r1", 1_766_580_001_000 + n, "okhttp3-ws", connectionId = "r1:9", direction = Direction.IN, opcode = MessageOpcode.TEXT,
+    private fun message(n: Int, text: String) = WsMessageEntry("r1:1$n", "r1", 1_766_580_001_000 + n, "okhttp3-ws", connectionId = "r1:9", url = "wss://example.org/live/prices", direction = Direction.IN, opcode = MessageOpcode.TEXT,
         payload = BodyInfo(BodyPart.MESSAGE, text.length.toLong(), completeness = Completeness.COMPLETE, preview = text))
 
     private fun socketApi(listed: List<WsMessageEntry>, others: List<WsMessageEntry> = emptyList()) = FakeNetworkApi(listOf<io.yamsergey.dta.protocol.network.NetworkEntry>(ws) + listed + others).also {
         it.details["r1:9"] = NetworkEntryDetail(ws, messages = listed)
-    }
-
-    @Test
-    fun `a message id opens its connection on Messages and points at that message`() {
-        val a = socketApi(listOf(message(1, "one"), message(2, "two"), message(3, "three")))
-        val view = EntryModel.load(a, "r1:12", utc)
-        assertTrue(view.isSocket)
-        assertEquals("r1:9", view.entry.id, "the connection's detail")
-        assertEquals(EntryModel.MESSAGES_TAB, view.initialTab)
-        assertEquals("r1:12", view.focusMessageId)
-        assertEquals(1, view.messages.indexOfFirst { it.id == view.focusMessageId })
-        assertNull(view.focusNote)
-    }
-
-    @Test
-    fun `the connection's own row stays as it is, Overview with no message in focus`() {
-        val a = socketApi(listOf(message(1, "one")))
-        val view = EntryModel.load(a, "r1:9", utc)
-        assertEquals(0, view.initialTab)
-        assertNull(view.focusMessageId)
-    }
-
-    @Test
-    fun `a message the connection's answer does not list is said so, the tab still opens`() {
-        val late = message(7, "late")
-        val a = socketApi(listOf(message(1, "one")), others = listOf(late))
-        val view = EntryModel.load(a, "r1:17", utc)
-        assertEquals(EntryModel.MESSAGES_TAB, view.initialTab)
-        assertNull(view.focusMessageId)
-        assertTrue(view.focusNote!!.contains("isn't among the messages listed"), view.focusNote)
-    }
-
-    @Test
-    fun `a connection is read as a window and a message row asks for the window around that message`() {
-        val a = socketApi(listOf(message(1, "one"), message(2, "two")))
-        EntryModel.load(a, "r1:9", utc)
-        EntryModel.load(a, "r1:12", utc)
-        // The message's own entry is read first, then its connection around it; a connection asks for the last messages.
-        assertEquals(Triple("r1:9", "end", EntryModel.MESSAGE_WINDOW), a.entryCalls[0])
-        assertEquals(Triple("r1:12", "end", EntryModel.MESSAGE_WINDOW), a.entryCalls[1])
-        assertEquals(Triple("r1:9", "r1:12", EntryModel.MESSAGE_WINDOW), a.entryCalls[2])
     }
 
     @Test
@@ -312,5 +272,47 @@ class EntryModelTest {
         assertEquals("r1:9", call.first)
         assertEquals(first.id, call.second, "around the first message it has")
         assertEquals(2 * (2 + EntryModel.MESSAGE_WINDOW), call.third)
+    }
+
+    @Test
+    fun `a message id opens the message itself with its direction, time, size, format and a link to its connection`() {
+        val m = message(2, """{"channel":"ticker","type":"update"}""")
+        val a = socketApi(listOf(message(1, "one"), m))
+        val v = EntryModel.load(a, "r1:12", utc)
+        assertTrue(v.isMessage)
+        assertFalse(v.isSocket)
+        assertEquals("r1:12", v.entry.id, "the message, not its connection")
+        assertEquals("Received", v.overview.first { it.name == "Direction" }.value)
+        assertTrue(v.overview.any { it.name == "Time" })
+        assertEquals("36 B", v.overview.first { it.name == "Size" }.value)
+        assertTrue(v.overview.any { it.name == "Format" }, v.overview.toString())
+        assertEquals("ticker", v.overview.first { it.name == "Topic" }.value)
+        assertEquals("r1:9", v.connectionId)
+        assertEquals("WS /live/prices · open", v.connectionLabel)
+        assertEquals("↓ Received", v.title)
+        assertEquals(m.payload, v.messageBody)
+        assertTrue(v.messages.isEmpty(), "no list of messages: one message")
+        // Only the message and the one-message look at its connection are read, never the connection's messages.
+        assertEquals(listOf<Triple<String, String?, Int?>>(Triple("r1:12", "end", EntryModel.MESSAGE_WINDOW), Triple("r1:9", null, 1)), a.entryCalls)
+    }
+
+    @Test
+    fun `a message whose connection cannot be read still opens, with the socket's name from the message`() {
+        val a = socketApi(listOf(message(1, "one")))
+        a.details.remove("r1:9")
+        a.entries = a.entries.filter { it.id != "r1:9" }
+        val v = EntryModel.load(a, "r1:11", utc)
+        assertTrue(v.isMessage)
+        assertEquals("r1:9", v.connectionId)
+        assertEquals("WS /live/prices", v.connectionLabel, "no state when the connection is gone")
+    }
+
+    @Test
+    fun `a sent message says Sent and its arrow`() {
+        val out = message(3, "hi").copy(direction = Direction.OUT)
+        val a = socketApi(listOf(out))
+        val v = EntryModel.load(a, "r1:13", utc)
+        assertEquals("Sent", v.overview.first { it.name == "Direction" }.value)
+        assertEquals("↑ Sent", v.title)
     }
 }
