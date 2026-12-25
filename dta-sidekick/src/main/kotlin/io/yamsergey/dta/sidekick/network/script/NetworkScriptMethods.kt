@@ -32,8 +32,16 @@ class NetworkScriptMethods(
     private val store: ScriptStore,
     private val notReached: () -> List<String> = { emptyList() },
     private val publish: (String, JsonElement?) -> Unit = { _, _ -> },
+    /** Runs the coalesced push of hit counts off the app's network threads. */
+    private val scheduler: io.yamsergey.dta.sidekick.util.TaskScheduler = io.yamsergey.dta.sidekick.util.ThreadScheduler("dta-script-hits"),
     private val unavailable: () -> String?,
 ) {
+    private val hits = HitPush(scheduler) { changed() }
+
+    init {
+        runtime.onCounters = hits::poke
+    }
+
     fun install(registry: MethodRegistry) {
         registry.register("network_script_set") { ctx -> encode(set(ctx.params)) }
         registry.register("network_script_list") { DtaJson.encodeToJsonElement(ScriptList.serializer(), list()) }
@@ -139,5 +147,31 @@ class NetworkScriptMethods(
     companion object {
         const val MAX_SOURCE_CHARS = 1_000_000
         private val ID = Regex("[A-Za-z0-9_-]{1,64}")
+    }
+}
+
+/**
+ * Pushes the list again when a script's counters moved, so a rule's hit count follows without polling: one push per
+ * [MIN_GAP_MS] at most. The first hit is pushed at once, hits inside the gap by one push when it ends. The push runs on
+ * the scheduler's thread, never on the app's network thread that made the hit.
+ */
+internal class HitPush(private val scheduler: io.yamsergey.dta.sidekick.util.TaskScheduler, private val push: () -> Unit) {
+    private var lastPushMs = Long.MIN_VALUE
+    private var pending = false
+
+    fun poke() {
+        synchronized(this) {
+            if (pending) return
+            pending = true
+            val wait = if (lastPushMs == Long.MIN_VALUE) 0 else (lastPushMs + MIN_GAP_MS - scheduler.nowMs()).coerceAtLeast(0)
+            scheduler.schedule(wait) {
+                synchronized(this) { pending = false; lastPushMs = scheduler.nowMs() }
+                push()
+            }
+        }
+    }
+
+    private companion object {
+        const val MIN_GAP_MS = 500L
     }
 }

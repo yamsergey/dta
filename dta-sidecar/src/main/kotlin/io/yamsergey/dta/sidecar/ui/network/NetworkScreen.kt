@@ -238,21 +238,8 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
         empty.visibility = if (empty.text.isEmpty()) View.GONE else View.VISIBLE
         subtitleListener?.invoke(s)
         retryIfBusy(s)
-        refreshRulesSoon()
     }
 
-    private var rulesRefresh: Runnable? = null
-
-    /**
-     * The sidekick pushes a change of the list of scripts, not a rule's hit count: while a rule is on, an entry that
-     * arrives or changes may be its hit, so the rules are read again, once in a moment (this also turns a next-request rule off).
-     */
-    private fun refreshRulesSoon() {
-        if (rules.state.bar == null || rulesRefresh != null || session.link.status.state != LinkState.RUNNING) return
-        val task = Runnable { rulesRefresh = null; session.worker.execute { rules.refresh() } }
-        rulesRefresh = task
-        main.postDelayed(task, RULES_REFRESH_MS)
-    }
 
     /** The top bar's count is told whenever the list changes. */
     var subtitleListener: ((NetworkListModel.State) -> Unit)? = null
@@ -322,7 +309,7 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
     }
 
     /** The list's rows, recycled by the ListView. */
-    private companion object { const val RETRY_MS = 3_000L; const val RULES_REFRESH_MS = 800L }
+    private companion object { const val RETRY_MS = 3_000L }
 
     private inner class Rows : BaseAdapter() {
         override fun getCount() = model.state.items.size

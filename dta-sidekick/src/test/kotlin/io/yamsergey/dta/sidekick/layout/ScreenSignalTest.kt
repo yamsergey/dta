@@ -101,6 +101,9 @@ class ScreenSignalTest {
         val reasons = ScreenSignalCore.Reason.entries
         val marked = java.util.concurrent.ConcurrentHashMap<ScreenSignalCore.Reason, Long>()
         val stop = java.util.concurrent.atomic.AtomicBoolean(false)
+        // Every reason is marked at least once before the race starts: on a loaded machine the marker thread can start after
+        // the whole loop below has run (found by running this test under CPU load: "windows: marked null", 2 runs of 10).
+        val everyReasonMarked = java.util.concurrent.CountDownLatch(1)
         val marker = Thread {
             var i = 0
             while (!stop.get()) {
@@ -108,9 +111,11 @@ class ScreenSignalTest {
                 val at = stamp.incrementAndGet()
                 raced.mark(r, at)
                 marked.merge(r, at, ::maxOf)
+                if (i == reasons.size) everyReasonMarked.countDown()
             }
         }
         marker.start()
+        assertTrue(everyReasonMarked.await(10, java.util.concurrent.TimeUnit.SECONDS), "the marker thread did not run")
         val notices = ArrayList<io.yamsergey.dta.protocol.layout.LayoutChanged>()
         repeat(30_000) { time += 600; raced.lease(10_000); raced.tick()?.let(notices::add) }
         stop.set(true); marker.join()
