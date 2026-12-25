@@ -177,4 +177,10 @@ class LayoutModelTest {
         assertEquals(listOf(0, 1, 2, 2, 3, 3), m.rows.map { it.depth })
         assertTrue(m.rows.none { it.expanded && it.depth >= 3 })
     }
+
+    @Test
+    fun `the picture says it holds the app's own windows only, and nothing is said without a picture`() {
+        assertTrue(LayoutModel(capture()).pictureNote!!.contains("notification shade"))
+        assertNull(LayoutModel(capture(image = null)).pictureNote)
+    }
 }

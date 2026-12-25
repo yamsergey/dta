@@ -166,6 +166,7 @@ class LayoutScreen(private val context: Context, private val session: SidecarSes
             model.notes.forEach { n -> addView(ui.note(n), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(ui.dp(12), ui.dp(6), ui.dp(12), ui.dp(0)) }) }
             if (model.imageNote != null) addView(ui.note(model.imageNote!!), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(ui.dp(12), ui.dp(6), ui.dp(12), ui.dp(4)) })
             if (l.bitmap != null) addView(screenshot, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+            model.pictureNote?.let { n -> addView(ui.label(n, 11.5f, ui.muted).apply { setPadding(ui.dp(12), ui.dp(2), ui.dp(12), ui.dp(2)) }) }
             addView(infoBar, ui.matchWidth())
         }
         val right = LinearLayout(context).apply {

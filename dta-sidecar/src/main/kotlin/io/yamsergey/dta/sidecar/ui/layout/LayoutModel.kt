@@ -32,6 +32,9 @@ class LayoutModel(val capture: LayoutCapture) {
     /** Why there is no picture ("a secure window is on screen"); null when there is one or nothing was asked for. */
     val imageNote: String? = capture.screenImage?.takeIf { it.state != ScreenImageState.PRESENT }?.let { it.reason ?: it.state.name.lowercase() }
 
+    /** Said under the picture: what it holds and what it cannot (the app reads its own windows, nothing of the system's). */
+    val pictureNote: String? = if (image != null) "The picture holds the app's own windows. The notification shade, system dialogs and other apps are not in it." else null
+
     /** What the capture could not give, in words (the sidekick's degradation markers), for the screen to state. */
     val notes: List<String> = capture.degraded.orEmpty().map { noteOf(it.reason) }.distinct()
 
