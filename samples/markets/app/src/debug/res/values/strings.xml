@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The sidecar's launcher icon reads "<App> · DTA" (the library's default is just "DTA"). -->
+    <string name="dta_sidecar_launcher_label">Markets · DTA</string>
+</resources>

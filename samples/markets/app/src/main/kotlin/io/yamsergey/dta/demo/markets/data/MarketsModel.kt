@@ -1,6 +1,7 @@
 package io.yamsergey.dta.demo.markets.data
 
 import android.content.Context
+import androidx.lifecycle.ViewModel
 import io.yamsergey.dta.demo.markets.core.Candle
 import io.yamsergey.dta.demo.markets.core.Kraken
 import io.yamsergey.dta.demo.markets.core.MarketPair
@@ -9,6 +10,7 @@ import io.yamsergey.dta.demo.markets.core.Ticker
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -23,7 +25,7 @@ data class AlertHit(val symbol: String, val level: Double, val price: Double)
  * The state of the whole app, kept in one place: the public data of one exchange over HTTP (pairs, tickers, price history)
  * and over one WebSocket (live ticker, book, trades). Screens only read it.
  */
-class MarketsModel(context: Context) {
+class MarketsModel(context: Context) : ViewModel() {
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
   val prefs = Prefs(context.applicationContext)
   val net = Net { prefs.timeoutMs.value }
@@ -41,6 +43,10 @@ class MarketsModel(context: Context) {
   val alertHit = MutableStateFlow<AlertHit?>(null)
 
   private var started = false
+
+  override fun onCleared() {
+    scope.cancel()
+  }
 
   fun start() {
     if (started) return

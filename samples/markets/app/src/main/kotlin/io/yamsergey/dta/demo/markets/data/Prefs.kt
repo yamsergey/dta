@@ -5,7 +5,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 
 /** The app's own settings, watchlist and price alerts: this phone only, no account. */
 class Prefs(context: Context) {
-  private val sp = context.getSharedPreferences("markets", Context.MODE_PRIVATE)
+  private val sp = context.getSharedPreferences("markets", Context.MODE_PRIVATE).also { p ->
+    // Write the defaults once so the settings file exists from the first launch.
+    if (!p.contains("timeoutMs")) p.edit().putBoolean("showNetwork", true).putLong("timeoutMs", 10_000L).putStringSet("watchlist", DEFAULT_WATCHLIST).apply()
+  }
 
   val showNetwork = MutableStateFlow(sp.getBoolean("showNetwork", true))
   val timeoutMs = MutableStateFlow(sp.getLong("timeoutMs", 10_000L))
