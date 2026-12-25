@@ -9,6 +9,8 @@ package io.yamsergey.dta.inject
  * - Compose apps without Compose's tooling data get it too, in their own Compose version.
  * - Run mode (`dta run`) selects the module and variant and registers `dtaRun`.
  * - A project that declares the sidekick itself is left alone (`project-provided`).
+ * - Opt-in: `-Pdta.inject.sidecar=true` (or `"sidecar": true` in the run request) adds `dta-sidecar` the same
+ *   way, with its own outcome in the report (081 FR-015).
  * - The sidekick is resolved first in a detached configuration with the debug runtime's
  *   attributes; when that fails nothing is added (`unresolved`, with the cause).
  * - Every callback is guarded: an exception is reported (`unsupported`), never thrown.
@@ -59,6 +61,7 @@ import org.gradle.api.artifacts.ExternalModuleDependency
 import org.gradle.api.artifacts.result.UnresolvedDependencyResult
 
 def dtaCoordinate = '${config.coordinate}'
+def dtaSidecarCoordinate = '${config.sidecarCoordinate}'
 def dtaToolingOn = gradle.startParameter.projectProperties['${config.toolingProperty}'] != 'false'
 def dtaRunRequest = gradle.startParameter.projectProperties['${config.runProperty}']
 def dtaRunData = null
@@ -69,6 +72,8 @@ try {
 }
 // `dta run --no-inject`: select and build, but add nothing.
 def dtaSidekickOn = dtaRunData == null || dtaRunData.inject != false
+// The on-device screen is an opt-in: the IDE's property, or `dta run --sidecar` in the run request.
+def dtaSidecarOn = gradle.startParameter.projectProperties['${config.sidecarProperty}'] == 'true' || (dtaRunData != null && dtaRunData.sidecar == true)
 def dtaOutcomes = new java.util.concurrent.ConcurrentHashMap<String, Map>()
 def dtaVariants = new java.util.concurrent.ConcurrentHashMap<String, List>()
 
@@ -100,7 +105,7 @@ allprojects { project ->
         }
         project.afterEvaluate {
             try {
-                dtaOutcomes[project.path] = dtaInject(project, dtaCoordinate, dtaSidekickOn, dtaToolingOn, found)
+                dtaOutcomes[project.path] = dtaInject(project, dtaCoordinate, dtaSidekickOn, dtaToolingOn, found, dtaSidecarCoordinate, dtaSidecarOn)
             } catch (Throwable t) {
                 dtaOutcomes[project.path] = [outcome: 'unsupported', reason: t.toString()]
             }
@@ -116,7 +121,7 @@ gradle.projectsEvaluated {
         def projects = dtaOutcomes.collect { p, o ->
             def debuggable = o.debuggable ?: [:]
             def variants = (dtaVariants[p] ?: []).collect { v -> v + [debuggable: debuggable[v.buildType] == true] }.sort { it.name }
-            [path: p, outcome: o.outcome, reason: o.reason, version: o.version, expectedVersion: o.expectedVersion, tooling: o.tooling, variants: variants]
+            [path: p, outcome: o.outcome, reason: o.reason, version: o.version, expectedVersion: o.expectedVersion, tooling: o.tooling, sidecar: o.sidecar, variants: variants]
         }.sort { it.path }
         def run = null
         if (dtaRunRequest) run = dtaSelect(dtaRunData ?: [:], projects.collectEntries { [(it.path): it.variants] })
@@ -157,7 +162,7 @@ gradle.projectsEvaluated {
     }
 }
 
-def dtaInject(Project project, String coordinate, boolean sidekickOn, boolean toolingOn, List variants) {
+def dtaInject(Project project, String coordinate, boolean sidekickOn, boolean toolingOn, List variants, String sidecarCoordinate, boolean sidecarOn) {
     def android = project.extensions.getByName('android')
     def types = android.buildTypes.matching { it.debuggable }.collect { it }
     def result = [debuggable: android.buildTypes.collectEntries { [(it.name): it.debuggable == true] }]
@@ -187,11 +192,35 @@ def dtaInject(Project project, String coordinate, boolean sidekickOn, boolean to
         }
     }
     try {
+        result.sidecar = dtaInjectSidecar(project, sidecarCoordinate, sidekickOn && sidecarOn, types, runtime)
+    } catch (Throwable t) {
+        result.sidecar = [outcome: 'unresolved', version: null, reason: t.toString()]
+    }
+    try {
         result.tooling = toolingOn ? dtaTooling(project, android, types, runtime) : [outcome: 'off', version: null, reason: null]
     } catch (Throwable t) {
         result.tooling = [outcome: 'unresolved', version: null, reason: t.toString()]
     }
     return result
+}
+
+// The on-device screen (081): the same rules as the sidekick, apart from it. A project's own dta-sidecar is
+// left alone; one that cannot be resolved is skipped with the cause; release builds never see it.
+def dtaInjectSidecar(Project project, String coordinate, boolean on, List types, runtime) {
+    def declared = null
+    project.configurations.each { c ->
+        c.dependencies.each { d ->
+            if (declared == null && d.group == '${InjectionConfig.GROUP}' && d.name == '${InjectionConfig.SIDECAR_ARTIFACT}') declared = d
+        }
+    }
+    if (declared != null) return [outcome: 'project-provided', version: declared.version, reason: null]
+    if (!on) return [outcome: 'off', version: null, reason: null]$snapshotProjectSetup
+    def probe = project.configurations.detachedConfiguration(project.dependencies.create(coordinate))
+    dtaAttributes(probe, runtime)$snapshotProbe
+    def failed = probe.incoming.resolutionResult.allDependencies.find { it instanceof UnresolvedDependencyResult }
+    if (failed != null) return [outcome: 'unresolved', version: null, reason: dtaCause(failed.failure)]
+    types.each { bt -> project.dependencies.add(bt.name + 'Implementation', coordinate) }
+    return [outcome: 'injected', version: coordinate.substring(coordinate.lastIndexOf(':') + 1), reason: null]
 }
 
 // The runtime classpath of the build type's first variant: its attributes are what the probes resolve with.

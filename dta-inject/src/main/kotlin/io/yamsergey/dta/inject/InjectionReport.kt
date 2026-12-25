@@ -35,6 +35,22 @@ enum class ToolingOutcome {
     @SerialName("off") OFF,
 }
 
+/** What injection did about the on-device screen (081 FR-015) for one app project, apart from the sidekick's outcome. */
+@Serializable
+enum class SidecarOutcome {
+    /** Added to the debuggable build types, in the sidekick's version. */
+    @SerialName("injected") INJECTED,
+    /** The project declares dta-sidecar itself; nothing added. */
+    @SerialName("project-provided") PROJECT_PROVIDED,
+    /** It could not be resolved; nothing added, the build went on. */
+    @SerialName("unresolved") UNRESOLVED,
+    /** Not asked for (the default), or the sidekick is off. */
+    @SerialName("off") OFF,
+}
+
+@Serializable
+data class SidecarInjection(val outcome: SidecarOutcome, val version: String? = null, val reason: String? = null)
+
 @Serializable
 data class ToolingInjection(val outcome: ToolingOutcome, val version: String? = null, val reason: String? = null)
 
@@ -54,6 +70,8 @@ data class ProjectInjection(
     val outcome: InjectionOutcome,
     val reason: String? = null,
     val tooling: ToolingInjection? = null,
+    /** 081: the sidecar's outcome; null in a report from before the option (it reads as off). */
+    val sidecar: SidecarInjection? = null,
     val variants: List<VariantInfo> = emptyList(),
     /** `project-provided`: the version of the dta-sidekick the project declares. */
     val version: String? = null,

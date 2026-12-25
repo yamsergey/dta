@@ -84,4 +84,25 @@ class InjectionReportTest {
         assertEquals(setOf("io.example.shop.debug", "io.example.shop"), report.keep(home).map { it.nameWithoutExtension }.toSet())
         assertEquals(report, InjectionReport.parse(java.io.File(home, "injection/io.example.shop.debug.json").readText()))
     }
+
+    @Test
+    fun `the sidecar outcome is reported apart from the sidekick's, and an older report reads as none`() {
+        val p = InjectionReport.parse("""
+            {"version":"1.0.2","projects":[
+              {"path":":a","outcome":"injected","sidecar":{"outcome":"injected","version":"1.0.2"}},
+              {"path":":b","outcome":"injected","sidecar":{"outcome":"unresolved","reason":"Could not find io.github.yamsergey:dta-sidecar:1.0.2"}},
+              {"path":":c","outcome":"project-provided","sidecar":{"outcome":"project-provided","version":"1.0.1"}},
+              {"path":":d","outcome":"injected","sidecar":{"outcome":"off"}},
+              {"path":":e","outcome":"injected"}]}
+        """).projects
+        assertEquals(listOf(SidecarOutcome.INJECTED, SidecarOutcome.UNRESOLVED, SidecarOutcome.PROJECT_PROVIDED, SidecarOutcome.OFF, null), p.map { it.sidecar?.outcome })
+        assertEquals("1.0.2", p[0].sidecar!!.version)
+        assertEquals(InjectionOutcome.INJECTED, p[1].outcome, "the sidekick's outcome is not the sidecar's")
+        assertEquals(p[1], InjectionReport.parse(InjectionReport("1.0.2", listOf(p[1])).toJson()).projects.single())
+    }
+
+    @Test
+    fun `an unknown sidecar outcome is refused`() {
+        assertFailsWith<IllegalArgumentException> { InjectionReport.parse("""{"version":"1","projects":[{"path":":a","outcome":"injected","sidecar":{"outcome":"maybe"}}]}""") }
+    }
 }

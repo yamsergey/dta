@@ -112,4 +112,44 @@ class InitScriptTest {
     fun `a version that could break out of the script is refused`() {
         kotlin.test.assertFailsWith<IllegalArgumentException> { InjectionConfig("1.0'; evil()") }
     }
+
+    // --- the sidecar option (081 FR-015, injection contract) ---
+
+    @Test
+    fun `the sidecar has its own coordinate, property and resolution`() {
+        val config = InjectionConfig("0.10.0")
+        assertEquals("io.github.yamsergey:dta-sidecar:0.10.0", config.sidecarCoordinate)
+        assertEquals("dta.inject.sidecar", config.sidecarProperty)
+        assertTrue("def dtaSidecarCoordinate = 'io.github.yamsergey:dta-sidecar:0.10.0'" in release, release)
+        assertTrue("projectProperties['dta.inject.sidecar'] == 'true'" in release, "the IDE's switch")
+        assertTrue("dtaRunData.sidecar == true" in release, "dta run's switch, in the run request")
+    }
+
+    @Test
+    fun `the sidecar goes only where the sidekick goes - debuggable build types of applications - and is off unless asked`() {
+        val adds = Regex("""dependencies\.add\(([^,]+),""").findAll(release).map { it.groupValues[1] }.toSet()
+        assertEquals(setOf("bt.name + 'Implementation'"), adds, "the sidecar adds nothing to another configuration")
+        assertTrue("dtaSidecarOn && dtaSidekickOn" in release || "sidekickOn && sidecarOn" in release, "without the sidekick there is no sidecar")
+        assertTrue("if (!on) return [outcome: 'off'" in release, release)
+    }
+
+    @Test
+    fun `a sidecar that cannot be resolved is skipped with its cause, a declared one is left alone`() {
+        val block = release.substringAfter("def dtaInjectSidecar")
+        assertTrue("detachedConfiguration" in block && "UnresolvedDependencyResult" in block, block)
+        assertTrue("'unresolved'" in block && "'project-provided'" in block && "'injected'" in block && "'off'" in block, block)
+        assertTrue("d.name == '${InjectionConfig.SIDECAR_ARTIFACT}'" in block, "a project's own dta-sidecar")
+        assertTrue("catch (Throwable" in block, "the build never fails for it")
+    }
+
+    @Test
+    fun `the report carries the sidecar apart from the sidekick`() {
+        assertTrue("sidecar: o.sidecar" in release, release)
+    }
+
+    @Test
+    fun `a snapshot sidecar resolves like the snapshot sidekick`() {
+        assertTrue("def dtaSidecarCoordinate = 'io.github.yamsergey:dta-sidecar:0.10.0-SNAPSHOT'" in snapshot)
+        assertTrue("cacheChangingModulesFor" in snapshot.substringAfter("def dtaInjectSidecar") || "cacheChangingModulesFor" in snapshot)
+    }
 }
