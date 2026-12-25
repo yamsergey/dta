@@ -202,8 +202,8 @@ class EntryScreen(
         actions.removeAllViews()
         actions.addView(ui.button("Add rule", tonal = true, icon = io.yamsergey.dta.sidecar.R.drawable.dta_sidecar_ic_schedule) { onAddRule(v) })
         actions.addView(View(context), LinearLayout.LayoutParams(0, 1, 1f))
-        actions.addView(ui.button("Share") { ShareSheet(context, session, v, runCount()).show() }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = ui.dp(8) })
-        actions.addView(ui.button("Copy") { copy(v) })
+        actions.addView(ui.textButton("Share") { ShareSheet(context, session, v, runCount()).show() }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = ui.dp(4) })
+        actions.addView(ui.textButton("Copy") { copy(v) })
     }
 
     private fun copy(v: EntryView) {
