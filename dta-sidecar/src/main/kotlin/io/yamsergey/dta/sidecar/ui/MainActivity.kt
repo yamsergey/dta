@@ -163,6 +163,7 @@ class MainActivity : Activity() {
         }
         if (s != section) { network?.onHidden(); network = null; data = null; viewModels = null; layout = null }
         section = s
+        bar.actions(io.yamsergey.dta.sidecar.ui.kit.TopAppBar.Action(R.drawable.dta_sidecar_ic_settings, "Settings") { openSettings() })
         nav.select(Section.entries.indexOf(s))
         session.onPushed?.invoke(false)
         content.removeAllViews()
@@ -183,6 +184,9 @@ class MainActivity : Activity() {
         } else if (s == Section.VIEWMODELS) {
             val screen = io.yamsergey.dta.sidecar.ui.vm.ViewModelsScreen(this, session)
             screen.subtitleListener = { count -> dataCount = count; renderTop(session.link.status, null) }
+            bar.actions(
+                io.yamsergey.dta.sidecar.ui.kit.TopAppBar.Action(R.drawable.dta_sidecar_ic_refresh, "Read again") { screen.reload() },
+                io.yamsergey.dta.sidecar.ui.kit.TopAppBar.Action(R.drawable.dta_sidecar_ic_settings, "Settings") { openSettings() })
             viewModels = screen
             content.addView(screen.view)
             if (lifecycleStarted()) screen.onShown(session.link.status)

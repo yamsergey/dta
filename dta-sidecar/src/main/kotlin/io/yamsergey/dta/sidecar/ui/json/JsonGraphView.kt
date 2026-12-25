@@ -120,7 +120,10 @@ class JsonGraphView(
         val gx = (x - tx) / unit
         val gy = (y - ty) / unit
         val g = graph()
-        val card = g.cards.firstOrNull { gx >= it.x && gx <= it.x + it.width && gy >= it.y && gy <= it.y + it.height } ?: return
+        val card = g.cards.firstOrNull { gx >= it.x && gx <= it.x + it.width && gy >= it.y && gy <= it.y + it.height }
+        if (card == null) { model.selectCard(null); invalidate(); return }
+        model.selectCard(card.path)
+        invalidate()
         val index = ((gy - card.y - style.titleHeight) / style.rowHeight).toInt()
         val row = card.rows.getOrNull(index) ?: return
         when {
@@ -153,11 +156,15 @@ class JsonGraphView(
 
     private fun drawCard(canvas: Canvas, c: GraphCard) {
         val box = RectF(c.x.toFloat(), c.y.toFloat(), (c.x + c.width).toFloat(), (c.y + c.height).toFloat())
+        val picked = c.path == model.selectedCard
         fill.color = ui.surface; canvas.drawRoundRect(box, 10f, 10f, fill)
-        line.color = ui.outline; canvas.drawRoundRect(box, 10f, 10f, line)
-        fill.color = ui.surface2
+        line.color = if (picked) ui.accent else ui.outline
+        line.strokeWidth = if (picked) 3f else 1f
+        canvas.drawRoundRect(box, 10f, 10f, line)
+        line.strokeWidth = 1f
+        fill.color = if (picked) ui.container else ui.surface2
         canvas.drawRoundRect(RectF(box.left, box.top, box.right, box.top + style.titleHeight), 10f, 10f, fill)
-        text.color = ui.muted
+        text.color = if (picked) ui.onContainer else ui.muted
         canvas.drawText(c.title, box.left + style.padding, box.top + style.titleHeight - 8f, text)
         c.rows.forEachIndexed { i, r ->
             val base = box.top + style.titleHeight + i * style.rowHeight + style.rowHeight - 6f

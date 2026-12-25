@@ -38,11 +38,6 @@ class ViewModelsScreen(private val context: Context, private val session: Sideca
         frame.removeAllViews()
         frame.addView(LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            addView(LinearLayout(context).apply {
-                gravity = Gravity.END
-                setPadding(ui.dp(8), ui.dp(4), ui.dp(8), 0)
-                addView(ui.iconButton(io.yamsergey.dta.sidecar.R.drawable.dta_sidecar_ic_refresh, "Read again", ui.muted) { load() }, LinearLayout.LayoutParams(ui.dp(48), ui.dp(48)))
-            })
             addView(ScrollView(context).apply { addView(column) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         })
     }
@@ -59,6 +54,9 @@ class ViewModelsScreen(private val context: Context, private val session: Sideca
         showList()
         return true
     }
+
+    /** Read the ViewModels again (the top bar's refresh action). */
+    fun reload() = load()
 
     private fun load() { session.worker.execute { model.load() } }
 

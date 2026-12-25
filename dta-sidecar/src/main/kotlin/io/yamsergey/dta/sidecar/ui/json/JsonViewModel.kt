@@ -85,6 +85,16 @@ class JsonViewModel(
 
     fun graph(): DataGraph = GraphLayout.layout(requireNotNull(root) { "not a JSON object or array" }, shown(), measure)
 
+    private var picked: String? = null
+
+    /** The card the user tapped; dropped when it is no longer in the graph (its parent row was closed). */
+    val selectedCard: String? get() = picked?.takeIf { graph().card(it) != null }
+
+    /** Selects a card by its path; null clears. A path that is not a card of the graph selects nothing. */
+    fun selectCard(path: String?) {
+        picked = path?.takeIf { graph().card(it) != null }
+    }
+
     /** Opens or closes the card below a row (and the cards under it). */
     fun toggleCard(path: String) {
         cards = GraphLayout.toggle(shown(), path)

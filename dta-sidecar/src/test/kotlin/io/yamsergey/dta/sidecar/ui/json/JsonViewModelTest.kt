@@ -168,4 +168,26 @@ class JsonViewModelTest {
         val m = model("""{"a":1}""")
         assertEquals(1f, m.fit(2000, 2000, 10).scale)
     }
+
+    @Test
+    fun `a tapped graph card is selected until another is tapped or the blank is tapped`() {
+        val m = model()
+        assertNull(m.selectedCard)
+        m.selectCard("$.b")
+        assertEquals("$.b", m.selectedCard)
+        m.selectCard("$")
+        assertEquals("$", m.selectedCard)
+        m.selectCard(null)
+        assertNull(m.selectedCard)
+    }
+
+    @Test
+    fun `the selection of a card that is no longer shown is dropped`() {
+        val m = model()
+        m.selectCard("not-a-card")
+        assertNull(m.selectedCard, "only cards of the current graph can be selected")
+        m.selectCard("$.b")
+        m.toggleCard("$.b")
+        assertNull(m.selectedCard)
+    }
 }
