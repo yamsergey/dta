@@ -1,6 +1,6 @@
 /* ============================================================================
    DTA — design system
-   Dark, terminal-native. One stylesheet: tokens first, then the component layer.
+   Dark, terminal-native, in Catppuccin (Mocha dark, Latte light). One stylesheet: tokens first, then the component layer.
    Link this from every page and take every value from a var().
    ========================================================================= */
 
@@ -16,29 +16,45 @@
   /* ---- ground & ink -----------------------------------------------------
      A single dark ground with three inks. The ground is warm-neutral black,
      not pure #000 — pure black on a projector loses the panel edges. */
-  --color-ground:      #0d0d0d;
-  --color-surface:     #141414;   /* panels, cards, terminal bodies */
-  --color-inset:       #0a0a0a;   /* inputs and code wells inside a surface */
-  --color-line:        #2c2c2c;   /* default border */
-  --color-line-strong: #3c3c3c;   /* section divider */
+  --color-ground:      #181825;   /* Catppuccin Mocha Mantle */
+  --color-surface:     #1e1e2e;   /* Base */   /* panels, cards, terminal bodies */
+  --color-inset:       #11111b;   /* Crust */   /* inputs and code wells inside a surface */
+  --color-line:        #313244;   /* Surface0 */   /* default border */
+  --color-line-strong: #45475a;   /* Surface1 */   /* section divider */
 
-  --color-ink:         rgba(255,255,255,0.88);  /* body */
-  --color-ink-dim:     rgba(255,255,255,0.56);  /* secondary */
-  --color-ink-faint:   rgba(255,255,255,0.36);  /* captions, metadata */
-  --color-ink-ghost:   rgba(255,255,255,0.26);  /* page furniture */
+  --color-ink:         #cdd6f4;   /* Text */  /* body */
+  --color-ink-dim:     #a6adc8;   /* Subtext0 */  /* secondary */
+  --color-ink-faint:   #7f849c;   /* Overlay1 */  /* captions, metadata */
+  --color-ink-ghost:   #6c7086;   /* Overlay0, furniture only */  /* page furniture */
 
   /* ---- signal: observed runtime truth -----------------------------------
      Green marks something the machine actually saw — a captured status code,
      a real tool call, a value read off the device. Never decoration. */
-  --color-signal:      #3dff8f;
-  --color-signal-dim:  rgba(61,255,143,0.55);
-  --color-signal-wash: rgba(61,255,143,0.07);
+  --color-signal:      #a6e3a1;   /* Green */
+  --color-signal-dim:  rgba(166,227,161,0.62);
+  --color-signal-wash: rgba(166,227,161,0.09);
 
   /* ---- alert: live, risky, bounded --------------------------------------
      Red marks the live demo, a known limit, a caution. Nothing else. */
-  --color-alert:       #ff5f56;
-  --color-alert-dim:   rgba(255,95,86,0.55);
-  --color-alert-wash:  rgba(255,95,86,0.08);
+  --color-alert:       #f38ba8;   /* Red */
+  --color-alert-dim:   rgba(243,139,168,0.6);
+  --color-alert-wash:  rgba(243,139,168,0.09);
+
+  /* ---- accent: brand and action -----------------------------------------
+     Mauve marks what you can press or follow: links, the primary button, focus,
+     the label above a heading. Green stays for observed truth only. */
+  --color-accent:      #cba6f7;   /* Mauve */
+  --color-accent-dim:  rgba(203,166,247,0.85);
+  --color-accent-wash: rgba(203,166,247,0.12);
+  --color-on-accent:   #11111b;   /* Crust, text on an accent fill */
+
+  /* ---- caution: a known limit, a warning (Red stays for live and errors) -- */
+  --color-caution:     #fab387;   /* Peach */
+
+  /* ---- code syntax ------------------------------------------------------- */
+  --code-keyword: #cba6f7;   /* Mauve */
+  --code-number:  #fab387;   /* Peach */
+  --code-fn:      #89b4fa;   /* Blue */
 
   /* ---- type -------------------------------------------------------------
      One family, three roles. A devtool talks in the face its output is in. */
@@ -101,13 +117,13 @@
   --stage-margin-y: 96px;
 
   /* ---- themed furniture — values that used to be hard-coded ------------- */
-  --color-dot:          #2a2a2a;              /* terminal bar dots */
-  --color-icon-unlit:   rgba(255,255,255,0.30);
-  --color-overlay:      #080808;              /* index, help */
-  --color-rehearse-bg:  rgba(4,4,4,.96);
-  --color-rehearse-line:#262626;
-  --color-rehearse-ink: rgba(255,255,255,.72);
-  --color-media-bg:     #000;
+  --color-dot:          #45475a;              /* terminal bar dots */
+  --color-icon-unlit:   rgba(205,214,244,0.30);
+  --color-overlay:      #11111b;              /* index, help */
+  --color-rehearse-bg:  rgba(17,17,27,.96);
+  --color-rehearse-line:#313244;
+  --color-rehearse-ink: rgba(205,214,244,.72);
+  --color-media-bg:     #11111b;
   --color-bezel:        #1c1c1c;
   --shadow-device:      0 40px 120px rgba(0,0,0,.6);
   color-scheme: dark;
@@ -120,34 +136,43 @@
    is 1.3:1 and would read as a highlighter, not as evidence.
    ========================================================================= */
 [data-theme="light"], .theme-light {
-  --color-ground:      #f4f3f0;
-  --color-surface:     #fbfaf8;
-  --color-inset:       #eceae5;
-  --color-line:        #d8d5ce;
-  --color-line-strong: #bfbbb2;
+  --color-ground:      #e6e9ef;   /* Catppuccin Latte Mantle */
+  --color-surface:     #eff1f5;   /* Base */
+  --color-inset:       #dce0e8;   /* Crust */
+  --color-line:        #ccd0da;   /* Surface0 */
+  --color-line-strong: #bcc0cc;   /* Surface1 */
 
-  --color-ink:         #161615;   /* 16:1 */
-  --color-ink-dim:     #53514c;   /* 7.3:1 */
-  --color-ink-faint:   #6f6c66;   /* 4.8:1 */
-  --color-ink-ghost:   #9a968e;   /* furniture only */
+  --color-ink:         #4c4f69;   /* Text */
+  --color-ink-dim:     #5c5f77;   /* Subtext1 */
+  --color-ink-faint:   #6c6f85;   /* Subtext0 */
+  --color-ink-ghost:   #9ca0b0;   /* Overlay0, furniture only */
 
-  --color-signal:      #067a3c;   /* 5.2:1 on ground */
-  --color-signal-dim:  rgba(6,122,60,0.78);
-  --color-signal-wash: rgba(6,122,60,0.10);
+  --color-signal:      #2a771a;   /* Green, cut darker for text: Latte #40a02b is 2.7:1 */
+  --color-signal-dim:  rgba(42,119,26,0.78);
+  --color-signal-wash: rgba(42,119,26,0.10);
 
-  --color-alert:       #c4302a;   /* 5.0:1 on ground */
-  --color-alert-dim:   rgba(196,48,42,0.7);
-  --color-alert-wash:  rgba(196,48,42,0.08);
+  --color-alert:       #d20f39;   /* Red */
+  --color-alert-dim:   rgba(210,15,57,0.7);
+  --color-alert-wash:  rgba(210,15,57,0.08);
 
-  --color-dot:          #d2cec6;
-  --color-icon-unlit:   rgba(22,22,21,0.28);
-  --color-overlay:      #efede9;
-  --color-rehearse-bg:  rgba(250,249,246,.97);
-  --color-rehearse-line:#d8d5ce;
-  --color-rehearse-ink: rgba(22,22,21,.78);
-  --color-media-bg:     #e6e4df;
+  --color-accent:      #8839ef;   /* Mauve */
+  --color-accent-dim:  rgba(136,57,239,0.9);
+  --color-accent-wash: rgba(136,57,239,0.10);
+  --color-on-accent:   #eff1f5;
+  --color-caution:     #c24e00;   /* Peach cut darker for text; Latte #fe640b is 2.5:1 */
+  --code-keyword: #8839ef;
+  --code-number:  #c24e00;
+  --code-fn:      #1e66f5;
+
+  --color-dot:          #bcc0cc;
+  --color-icon-unlit:   rgba(76,79,105,0.28);
+  --color-overlay:      #dce0e8;
+  --color-rehearse-bg:  rgba(239,241,245,.97);
+  --color-rehearse-line:#ccd0da;
+  --color-rehearse-ink: rgba(76,79,105,.78);
+  --color-media-bg:     #dce0e8;
   --color-bezel:        #1c1c1c;
-  --shadow-device:      0 30px 90px rgba(40,34,20,.18);
+  --shadow-device:      0 30px 90px rgba(76,79,105,.18);
   color-scheme: light;
 }
 
