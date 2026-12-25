@@ -75,6 +75,21 @@ class SidecarSession private constructor(val context: Context) {
         override fun onChanged(listener: (List<ScriptInfo>) -> Unit): AutoCloseable? = current.onChanged(listener)
     }
 
+    private val liveData = io.yamsergey.dta.sidecar.link.LinkDataApi { method, params, timeout -> link.call(method, params, timeout) }
+    private val fileData = io.yamsergey.dta.sidecar.link.FileDataApi(context)
+
+    /** The running app's data through the link, or its files read-only while it is not running. */
+    val data: io.yamsergey.dta.sidecar.link.DataApi = object : io.yamsergey.dta.sidecar.link.DataApi {
+        private val current: io.yamsergey.dta.sidecar.link.DataApi get() = if (link.status.state == LinkState.RUNNING) liveData else fileData
+        override val recorded: Boolean get() = current.recorded
+        override fun list() = current.list()
+        override fun readPrefs(store: String) = current.readPrefs(store)
+        override fun setPref(store: String, key: String, value: String, type: io.yamsergey.dta.protocol.data.PrefType) = current.setPref(store, key, value, type)
+        override fun schema(store: String) = current.schema(store)
+        override fun query(store: String, sql: String, offset: Int, limit: Int) = current.query(store, sql, offset, limit)
+        override fun exec(store: String, sql: String) = current.exec(store, sql)
+    }
+
     val settings = io.yamsergey.dta.sidecar.settings.SidecarSettings.of(context)
 
     val appLabel: String = context.applicationInfo.loadLabel(context.packageManager).toString()

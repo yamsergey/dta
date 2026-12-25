@@ -102,7 +102,7 @@ class DataModelTest {
         val a = api()
         val k = KeyValueModel(a, "datastore:settings.preferences_pb"); k.load()
         val change = k.save("units", "imperial")
-        assertEquals(listOf(listOf("datastore:settings.preferences_pb", "units", "imperial", PrefType.STRING)), a.sets)
+        assertEquals<List<List<Any?>>>(listOf(listOf("datastore:settings.preferences_pb", "units", "imperial", PrefType.STRING)), a.sets)
         assertEquals("units = imperial (string)", change)
         assertEquals("imperial", k.state.rows.first { it.key == "units" }.editText)
     }
