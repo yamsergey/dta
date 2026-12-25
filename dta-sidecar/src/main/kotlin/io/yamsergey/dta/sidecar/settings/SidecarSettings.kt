@@ -22,7 +22,7 @@ enum class JsonMode(val wire: String) {
  */
 class SidecarSettings(private val file: File) {
     @Serializable
-    private data class Stored(val notificationOn: Boolean = true, val maskSecretsInShare: Boolean = true, val jsonMode: String = JsonMode.FORMATTED.wire)
+    private data class Stored(val notificationOn: Boolean = true, val maskSecretsInShare: Boolean = true, val jsonMode: String = JsonMode.FORMATTED.wire, val savedFiltersOff: List<String> = emptyList())
 
     private var stored: Stored = read()
 
@@ -38,6 +38,11 @@ class SidecarSettings(private val file: File) {
     var jsonMode: JsonMode
         get() = JsonMode.of(stored.jsonMode)
         set(value) = update { it.copy(jsonMode = value.wire) }
+
+    /** Saved filters from the computer that this phone has turned off (FR-014): never sent anywhere, kept apart from the synced file. */
+    var savedFiltersOff: Set<String>
+        get() = stored.savedFiltersOff.toSet()
+        set(value) = update { it.copy(savedFiltersOff = value.toList()) }
 
     private fun read(): Stored = runCatching { json.decodeFromString(Stored.serializer(), file.readText()) }.getOrDefault(Stored())
 

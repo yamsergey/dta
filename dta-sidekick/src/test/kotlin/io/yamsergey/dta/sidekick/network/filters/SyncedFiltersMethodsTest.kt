@@ -36,8 +36,8 @@ class SyncedFiltersMethodsTest {
 
     @Test
     fun `set stores the words with the given time, answers them and announces the change`() {
-        val stored = methods.set(params("""{"words":["-host:telemetry.example.test","-path:/health"],"syncedAtMs":1234}"""))
-        assertEquals(listOf("-host:telemetry.example.test", "-path:/health"), stored.words)
+        val stored = methods.set(params("""{"words":["-host:telemetry.example.test","-url:/health"],"syncedAtMs":1234}"""))
+        assertEquals(listOf("-host:telemetry.example.test", "-url:/health"), stored.words)
         assertEquals(1234L, stored.syncedAtMs)
         assertEquals(stored, SyncedFiltersStore(dir).read())
         assertEquals(FilterEvents.CHANGED, events.single().first)
@@ -51,16 +51,16 @@ class SyncedFiltersMethodsTest {
 
     @Test
     fun `a set replaces the whole set, so a filter removed on the computer is gone`() {
-        methods.set(params("""{"words":["-host:a.example.test","-path:/health"]}"""))
+        methods.set(params("""{"words":["-host:a.example.test","-url:/health"]}"""))
         now = 9_000
-        methods.set(params("""{"words":["-path:/health"]}"""))
-        assertEquals(listOf("-path:/health"), methods.get().words)
+        methods.set(params("""{"words":["-url:/health"]}"""))
+        assertEquals(listOf("-url:/health"), methods.get().words)
         assertEquals(9_000L, methods.get().syncedAtMs)
     }
 
     @Test
     fun `an empty set is a sync too`() {
-        methods.set(params("""{"words":["-path:/health"]}"""))
+        methods.set(params("""{"words":["-url:/health"]}"""))
         val cleared = methods.set(params("""{"words":[]}"""))
         assertEquals(emptyList(), cleared.words)
         assertEquals(5_000L, methods.get().syncedAtMs, "the time stays: the computer did sync")

@@ -11,6 +11,7 @@ import io.yamsergey.dta.protocol.network.NetworkFilter
 import io.yamsergey.dta.protocol.network.NetworkQuery
 import io.yamsergey.dta.protocol.network.QueryLine
 import io.yamsergey.dta.protocol.network.RunScope
+import io.yamsergey.dta.protocol.network.SavedFilters
 import io.yamsergey.dta.protocol.network.WsMessageEntry
 import io.yamsergey.dta.protocol.rpc.DtaJson
 import io.yamsergey.dta.sidecar.link.FeedListener
@@ -32,6 +33,8 @@ class NetworkListModel(
     private val clock: () -> Long = System::currentTimeMillis,
     /** Runs a task after a delay without holding the worker (the screen's main-thread handler); the default runs it at once. */
     private val later: (delayMs: Long, task: () -> Unit) -> Unit = { _, task -> task() },
+    /** The computer's saved filters (FR-014): applied to every read, shown as their own row; null when the screen has none. */
+    private val saved: SavedChips? = null,
 ) {
     /** One-tap filters; each is one word of the query line. */
     enum class Chip(val label: String, val word: String) {
@@ -89,12 +92,17 @@ class NetworkListModel(
         /** The answers come from the app's files, not from the running app. */
         val recorded: Boolean = false,
         val loaded: Boolean = false,
+        /** The row "From your computer"; null when no computer ever synced a filter. */
+        val saved: SavedChips.View? = null,
+        /** Why the filters from the computer could not be read (the list is then shown without them). */
+        val savedError: String? = null,
     ) {
-        val filtered: Boolean get() = search.isNotBlank() || chips.isNotEmpty()
+        val filtered: Boolean get() = search.isNotBlank() || chips.isNotEmpty() || (saved?.onCount ?: 0) > 0
 
         /** "3 requests"; "200 shown · more" when the app has more (it counts no matches, and its stored count includes socket messages). */
         val count: String
             get() = when {
+                saved != null -> "${items.size}${if (hasMore) "+" else ""} shown" + (stored?.let { " · $it in the history" } ?: "") + " · ${saved.summary}"
                 filtered || hasMore -> "${items.size} shown" + if (hasMore) " · more" else ""
                 items.any { it.isMessage } -> "${items.size} rows"
                 else -> if (items.size == 1) "1 request" else "${items.size} requests"
@@ -127,6 +135,22 @@ class NetworkListModel(
         return (words + listOfNotNull(s.search.takeIf { it.isNotBlank() })).joinToString(" ").ifEmpty { null }
     }
 
+    /** What the app is asked: the computer's saved filters that are on, then [line]; a key typed in the line wins over a saved one. */
+    private fun queryLine(): String? {
+        val typed = line()
+        val words = saved?.applied().orEmpty()
+        return if (words.isEmpty()) typed else SavedFilters.merge(words, typed).q
+    }
+
+    /** Turns one filter from the computer off or on on this phone only; asks the app again without or with it. */
+    @Synchronized
+    fun toggleSaved(word: String) {
+        val s = saved ?: return
+        s.toggle(word)
+        state = state.copy(saved = s.view)
+        refresh()
+    }
+
     @Synchronized
     fun setSearch(text: String) {
         state = state.copy(search = text)
@@ -143,11 +167,11 @@ class NetworkListModel(
     @Synchronized
     fun refresh() {
         lastRefreshAt = clock()
-        val line = line()
-        val problem = problemOf(line)
+        saved?.let { it.loadIfNeeded(); state = state.copy(saved = it.view, savedError = it.error) }
+        val problem = problemOf(line())
         if (problem != null) { state = state.copy(problem = problem, error = null); onChange(); return }
         try {
-            val page = api.list(query(line, null))
+            val page = api.list(query(queryLine(), null))
             cursor = page.next
             state = state.copy(items = page.entries.map(::item), hasMore = page.next != null, stored = page.coverage.stored.toLong(),
                 error = null, problem = null, recorded = api.recorded, loaded = true)
@@ -163,7 +187,7 @@ class NetworkListModel(
         val before = cursor ?: return
         if (!state.hasMore) return
         try {
-            val page = api.list(query(line(), before))
+            val page = api.list(query(queryLine(), before))
             cursor = page.next
             val known = state.items.map { it.id }.toSet()
             state = state.copy(items = state.items + page.entries.filter { it.id !in known }.map(::item), hasMore = page.next != null, error = null)
@@ -177,6 +201,7 @@ class NetworkListModel(
     @Synchronized
     fun startLive() {
         live = true
+        saved?.listen { post { synchronized(this) { state = state.copy(saved = saved.view, savedError = saved.error) }; if (live) refresh() } }
         openFeed()
         // The feed starts from now: what was written between the list's read and the feed opening comes with this read.
         if (feed != null) refresh()
@@ -185,6 +210,7 @@ class NetworkListModel(
     @Synchronized
     fun stopLive() {
         live = false
+        saved?.close()
         feed?.let { runCatching { it.close() } }
         feed = null
     }

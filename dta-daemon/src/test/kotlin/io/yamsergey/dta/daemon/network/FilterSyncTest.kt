@@ -45,7 +45,7 @@ class FilterSyncTest {
     private val a2 = ConnectionKey("phone", "app.a")
     private val b = ConnectionKey("emu", "app.b")
     private val apps = mutableMapOf<ConnectionKey, App?>(a to App("app.a"), a2 to App("app.a"), b to App("app.b"))
-    private val saved = mutableMapOf("app.a" to listOf("-host:x.example.test", "-path:/health"), "app.b" to emptyList())
+    private val saved = mutableMapOf("app.a" to listOf("-host:x.example.test", "-url:/health"), "app.b" to emptyList())
     private val lines = mutableListOf<String>()
     private var now = 7_000L
     private val sync = FilterSync(
@@ -60,7 +60,7 @@ class FilterSyncTest {
     fun `a new connection gets the app's whole set and the time`() = runBlocking {
         sync.connected(a)
         val app = apps[a]!!
-        assertEquals(listOf("-host:x.example.test", "-path:/health"), app.words(0))
+        assertEquals(listOf("-host:x.example.test", "-url:/health"), app.words(0))
         assertEquals("7000", app.calls[0]!!["syncedAtMs"]!!.jsonPrimitive.content)
         assertEquals(0, apps[b]!!.calls.size)
     }
@@ -73,10 +73,10 @@ class FilterSyncTest {
 
     @Test
     fun `a change reaches every connection of that app and no other`() = runBlocking {
-        saved["app.a"] = listOf("-path:/health")
+        saved["app.a"] = listOf("-url:/health")
         sync.changed("app.a")
-        assertEquals(listOf("-path:/health"), apps[a]!!.words(0))
-        assertEquals(listOf("-path:/health"), apps[a2]!!.words(0))
+        assertEquals(listOf("-url:/health"), apps[a]!!.words(0))
+        assertEquals(listOf("-url:/health"), apps[a2]!!.words(0))
         assertEquals(0, apps[b]!!.calls.size)
     }
 

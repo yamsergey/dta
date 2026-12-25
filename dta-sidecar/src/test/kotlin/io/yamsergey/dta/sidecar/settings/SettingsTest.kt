@@ -61,4 +61,18 @@ class SettingsTest {
         assertFalse(read.notificationOn, "the app's change survived the sidecar's later write")
         assertFalse(read.maskSecretsInShare)
     }
+
+    @Test
+    fun `the saved filters turned off on this phone are kept, apart from the other settings`() {
+        val s = SidecarSettings(file)
+        assertEquals(emptySet(), s.savedFiltersOff)
+        s.savedFiltersOff = setOf("-host:telemetry.example.test")
+        s.notificationOn = false
+        val again = SidecarSettings(file)
+        assertEquals(setOf("-host:telemetry.example.test"), again.savedFiltersOff)
+        assertFalse(again.notificationOn)
+        again.savedFiltersOff = emptySet()
+        assertEquals(emptySet(), SidecarSettings(file).savedFiltersOff)
+        assertFalse(SidecarSettings(file).notificationOn, "changing one does not undo another")
+    }
 }

@@ -389,4 +389,106 @@ class NetworkListModelTest {
         assertEquals("3 rows", m.state.count)
         assertEquals("3 rows", m.state.headline)
     }
+
+    // --- saved filters from the computer (feature 081 FR-014) ---
+
+    private val host = "-host:telemetry.example.test"
+    private val health = "-url:/health"
+    private fun withSaved(words: List<String>, api: FakeNetworkApi = FakeNetworkApi(newestFirst(3), stored = 412), off: Set<String> = emptySet(), post: (() -> Unit) -> Unit = { it() }): Triple<NetworkListModel, FakeNetworkApi, FakeFiltersApi> {
+        val filters = FakeFiltersApi(if (words.isEmpty()) io.yamsergey.dta.protocol.network.SyncedFilters() else io.yamsergey.dta.protocol.network.SyncedFilters(words, 1_000))
+        val chips = SavedChips(filters, MemoryOffStore(off))
+        return Triple(NetworkListModel(api, 200, utc, post = post, saved = chips), api, filters)
+    }
+
+    @Test
+    fun `saved filters are applied by default and the query line starts with them`() {
+        val (m, api, _) = withSaved(listOf(host, health))
+        m.refresh()
+        assertEquals("$host $health", api.queries.single().q)
+        assertEquals(listOf(host, health), m.state.saved!!.chips.map { it.word })
+    }
+
+    @Test
+    fun `they come before the typed search and the quick chips, and a key typed there wins`() {
+        val (m, api, _) = withSaved(listOf(host, "status:4xx"))
+        m.refresh()
+        m.toggle(NetworkListModel.Chip.SLOW)
+        m.setSearch("token status:5xx")
+        assertEquals("$host duration:>1s token status:5xx", api.queries.last().q, "the typed status wins over the saved one")
+    }
+
+    @Test
+    fun `turning one off asks again without it and asks nothing of the computer`() {
+        val (m, api, filters) = withSaved(listOf(host, health))
+        m.refresh()
+        val reads = filters.reads
+        m.toggleSaved(host)
+        assertEquals(health, api.queries.last().q)
+        assertEquals("1 saved filter on (1 off on this phone)", m.state.saved!!.summary)
+        m.toggleSaved(health)
+        assertNull(api.queries.last().q, "none on: nothing is added")
+        m.toggleSaved(host)
+        assertEquals(host, api.queries.last().q)
+        assertEquals(reads, filters.reads, "a tap reads nothing from the device")
+    }
+
+    @Test
+    fun `the count line is the plugin's`() {
+        val (m, _, _) = withSaved(listOf(host, health))
+        m.refresh()
+        assertEquals("3 shown · 412 in the history · 2 saved filters on", m.state.count)
+        m.toggleSaved(host)
+        assertEquals("3 shown · 412 in the history · 1 saved filter on (1 off on this phone)", m.state.count)
+    }
+
+    @Test
+    fun `without saved filters the count line is as it was`() {
+        val (m, _, _) = withSaved(emptyList(), FakeNetworkApi(newestFirst(3)))
+        m.refresh()
+        assertNull(m.state.saved)
+        assertEquals("3 requests", m.state.count)
+    }
+
+    @Test
+    fun `a sync pushed while the list is open redraws the row and asks again`() {
+        val (m, api, filters) = withSaved(listOf(host))
+        m.startLive()
+        val before = api.queries.size
+        filters.sync(listOf(host, health), at = 3_000)
+        assertEquals("$host $health", api.queries.last().q)
+        assertTrue(api.queries.size > before)
+        assertEquals(3_000L, m.state.saved!!.syncedAtMs)
+        m.stopLive()
+        assertFalse(filters.listening)
+    }
+
+    @Test
+    fun `live records are not inserted unfiltered while saved filters are on`() {
+        val later = ArrayList<Pair<Long, () -> Unit>>()
+        val api = FakeNetworkApi(newestFirst(3))
+        val filters = FakeFiltersApi(io.yamsergey.dta.protocol.network.SyncedFilters(listOf(host), 1))
+        val m = NetworkListModel(api, 200, utc, later = { d, t -> later += d to t }, saved = SavedChips(filters, MemoryOffStore()))
+        m.startLive()
+        val reads = api.queries.size
+        api.emit(http(9))
+        assertEquals(reads, api.queries.size, "not guessed into the list")
+        assertEquals(1, later.size, "the list is read again, once")
+    }
+
+    @Test
+    fun `a saved filter with a problem is not sent`() {
+        val (m, api, _) = withSaved(listOf("nosuchkey:1", health))
+        m.refresh()
+        assertEquals(health, api.queries.single().q)
+        assertEquals("3 shown · 412 in the history · 1 saved filter on (1 not applied)", m.state.count)
+    }
+
+    @Test
+    fun `a failed read of the synced filters is stated and the list still loads`() {
+        val (m, api, filters) = withSaved(listOf(host))
+        filters.failure = IllegalStateException("no answer")
+        m.refresh()
+        assertEquals(3, m.state.items.size)
+        assertTrue("no answer" in m.state.savedError.orEmpty(), "${m.state.savedError}")
+    }
 }

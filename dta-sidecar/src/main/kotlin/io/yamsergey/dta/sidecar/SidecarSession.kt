@@ -75,6 +75,23 @@ class SidecarSession private constructor(val context: Context) {
         override fun onChanged(listener: (List<ScriptInfo>) -> Unit): AutoCloseable? = current.onChanged(listener)
     }
 
+    private val liveFilters = io.yamsergey.dta.sidecar.link.LinkFiltersApi({ method, params, timeout -> link.call(method, params, timeout) }, events)
+    private val fileFilters = io.yamsergey.dta.sidecar.link.RecordedFiltersApi(root)
+
+    /** The computer's saved filters: through the link while the app runs, from the device's file while it does not. */
+    val filters: io.yamsergey.dta.sidecar.link.FiltersApi = object : io.yamsergey.dta.sidecar.link.FiltersApi {
+        private val current: io.yamsergey.dta.sidecar.link.FiltersApi get() = if (link.status.state == LinkState.RUNNING) liveFilters else fileFilters
+        override val recorded: Boolean get() = current.recorded
+        override fun read() = current.read()
+        override fun onChanged(listener: (io.yamsergey.dta.protocol.network.SyncedFilters) -> Unit) = liveFilters.onChanged(listener)
+    }
+
+    /** What this phone turned off of them: the sidecar's own file, never the computer's. */
+    val savedOff: io.yamsergey.dta.sidecar.ui.network.OffStore = object : io.yamsergey.dta.sidecar.ui.network.OffStore {
+        override fun read(): Set<String> = settings.savedFiltersOff
+        override fun write(words: Set<String>) { settings.savedFiltersOff = words }
+    }
+
     private val liveData = io.yamsergey.dta.sidecar.link.LinkDataApi { method, params, timeout -> link.call(method, params, timeout) }
     private val fileData = io.yamsergey.dta.sidecar.link.FileDataApi(context)
 
