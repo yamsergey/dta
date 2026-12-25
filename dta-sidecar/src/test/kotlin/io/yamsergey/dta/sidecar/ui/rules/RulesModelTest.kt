@@ -41,7 +41,7 @@ class RulesModelTest {
         assertEquals("GET /weather/places · 3 hits", rows[0].detail)
         assertEquals("GET /weather/forecast/oslo · next request · 1 hit", rows[1].detail)
         assertEquals("host 127.0.0.1:8090 · 0 hits", rows[2].detail)
-        assertEquals(listOf(true, true, false), rows.map { it.enabled })
+        assertEquals(listOf(true, false, false), rows.map { it.enabled }, "the next-request rule that acted is already off")
     }
 
     @Test
