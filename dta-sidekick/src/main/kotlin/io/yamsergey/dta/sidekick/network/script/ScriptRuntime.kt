@@ -78,6 +78,10 @@ class ScriptRuntime(
     @Volatile
     private var byId: Map<String, ScriptEntry> = emptyMap()
 
+    /** Told when a script's counters of changes or errors moved (the hit count of a rule); the owner of the push coalesces it. */
+    @Volatile
+    var onCounters: (() -> Unit)? = null
+
     /** Where the scripts' pushes go (feature 020): set once the process's WebSocket capture runs. */
     @Volatile
     var host: ScriptHost? = null
@@ -244,20 +248,24 @@ class ScriptRuntime(
 
     /** Counts one chain call per script that ran; errors go to the log with the entry they concern. */
     fun account(handler: ScriptHandler, result: ScriptResult<*>, entryId: String?) {
+        var moved = false
         for (part in result.parts) {
             val entry = byId[part.script.id] ?: continue
             val r = part.result
             entry.invocations.incrementAndGet()
             if (r.error != null) {
                 entry.errors.incrementAndGet()
+                moved = true
                 log(ScriptLogLevel.ERROR, handler, entryId, r.error, entry.id)
             } else if (r.effect != Effect.None || r.delayMs > 0 || r.throttleBytesPerSecond != null || r.closes.isNotEmpty()) {
                 entry.changes.incrementAndGet()
+                moved = true
             } else if (r.description != null) {
                 // Nothing on the entry to carry it: the words go to the log, with the entry they concern.
                 log(ScriptLogLevel.LOG, handler, entryId, "${r.description} (nothing changed)", entry.id)
             }
         }
+        if (moved) onCounters?.invoke()
     }
 
     fun log(level: ScriptLogLevel, handler: ScriptHandler?, entryId: String?, message: String, scriptId: String? = null) {
