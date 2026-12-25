@@ -66,6 +66,7 @@ class SheetDialog(context: Context) : Dialog(context) {
             setDimAmount(0.32f)
             setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
             // The gesture area below the sheet is the sheet's own surface.
+            addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
             navigationBarColor = ui.surface
         }
         sheet.post {
