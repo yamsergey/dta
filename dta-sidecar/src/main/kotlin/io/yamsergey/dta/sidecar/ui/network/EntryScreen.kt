@@ -113,20 +113,21 @@ class EntryScreen(
         renderActions(v)
     }
 
-    private fun rows(column: LinearLayout, list: List<Row>) {
+    /** Name and value lines; the value is code (monospace) only where it is a URL or a header, not "GET", "200" or a time. */
+    private fun rows(column: LinearLayout, list: List<Row>, code: (Row) -> Boolean = { true }) {
         list.forEach { r ->
             column.addView(LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
                 setPadding(ui.dp(16), ui.dp(3), ui.dp(16), ui.dp(3))
-                addView(ui.label(r.name, 13f, ui.muted), LinearLayout.LayoutParams(ui.dp(104), ViewGroup.LayoutParams.WRAP_CONTENT))
-                addView(ui.label(r.value, 12.5f, ui.text, mono = true).apply { setTextIsSelectable(true) }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                addView(ui.label(r.name, 14f, ui.muted), LinearLayout.LayoutParams(ui.dp(112), ViewGroup.LayoutParams.WRAP_CONTENT))
+                addView(ui.label(r.value, 14f, ui.text, mono = code(r)).apply { setTextIsSelectable(true) }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             })
         }
     }
 
     private fun overview(column: LinearLayout, v: EntryView) {
         shown = v.entry.let { (it as? io.yamsergey.dta.protocol.network.HttpEntry)?.url ?: (it as? io.yamsergey.dta.protocol.network.WsConnectionEntry)?.url }
-        rows(column, v.overview)
+        rows(column, v.overview) { it.name == "URL" }
         if (v.interventions.isNotEmpty()) {
             column.addView(ui.label("Changed by", 12f, ui.muted).apply { setPadding(ui.dp(16), ui.dp(12), ui.dp(16), ui.dp(4)) })
             v.interventions.forEach { column.addView(ui.label("✎ $it", 13f, ui.warn).apply { setPadding(ui.dp(16), ui.dp(2), ui.dp(16), ui.dp(2)) }) }
