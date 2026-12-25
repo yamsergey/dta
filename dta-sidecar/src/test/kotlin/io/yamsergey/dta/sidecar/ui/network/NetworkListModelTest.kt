@@ -389,4 +389,24 @@ class NetworkListModelTest {
         assertEquals("3 rows", m.state.count)
         assertEquals("3 rows", m.state.headline)
     }
+
+    @Test
+    fun `a batch of ten messages into a list of 3000 rows is cheap (measured, with a loose bound)`() {
+        val api = FakeNetworkApi(newestFirst(1))
+        val m = model(api)
+        m.refresh()
+        m.startLive()
+        api.emit(*(100 until 100 + NetworkListModel.MAX_ROWS).map { wsMessage(it, """{"channel":"ticker","n":$it}""", timeMs = 1_700_001_000_000L + it) }.toTypedArray())
+        assertEquals(NetworkListModel.MAX_ROWS, m.state.items.size)
+        var worst = 0L
+        repeat(20) { round ->
+            val batch = (0 until 10).map { wsMessage(10_000 + round * 10 + it, "x", timeMs = 1_700_002_000_000L + round * 10 + it) }
+            val t0 = System.nanoTime()
+            api.emit(*batch.toTypedArray())
+            worst = maxOf(worst, (System.nanoTime() - t0) / 1_000_000)
+        }
+        println("onFeed of 10 messages into 3000 rows: worst of 20 = $worst ms")
+        assertTrue(worst < 100, "worst $worst ms")
+        assertEquals(NetworkListModel.MAX_ROWS, m.state.items.size)
+    }
 }
