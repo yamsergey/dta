@@ -39,10 +39,19 @@ data class EntryView(
     val response: Side?,
     val messages: List<MessageRow>,
     val messagesNote: String?,
+    /** The tab to open on: Messages when a message row was opened. */
+    val initialTab: Int = 0,
+    /** The message a message row pointed at, when it is among [messages]. */
+    val focusMessageId: String? = null,
+    /** Why there is no message in focus although one was asked for. */
+    val focusNote: String? = null,
 )
 
 /** Reads an entry through `network_entry` into what the screen shows (feature 081, US1). */
 object EntryModel {
+    /** A socket's Messages tab. */
+    const val MESSAGES_TAB = 2
+
     fun load(api: NetworkApi, id: String, zone: TimeZone = TimeZone.getDefault()): EntryView {
         val detail = try {
             api.entry(id)
@@ -53,7 +62,17 @@ object EntryModel {
         return when (val e = detail.entry) {
             is HttpEntry -> http(e, detail, interventions, zone)
             is WsConnectionEntry -> socket(e, detail, interventions, zone)
-            else -> throw EntryUnreadable("This kind of entry is shown inside its connection.")
+            // A message row opens its connection, on Messages, at that message.
+            is WsMessageEntry -> {
+                val view = load(api, e.connectionId, zone)
+                val listed = view.messages.any { it.id == e.id }
+                view.copy(
+                    initialTab = MESSAGES_TAB,
+                    focusMessageId = e.id.takeIf { listed },
+                    focusNote = if (listed) null else "This message isn't among the messages listed for its connection (the app answers with the first ${NetworkEntryDetail.MAX_MESSAGES}).",
+                )
+            }
+            else -> throw EntryUnreadable("This kind of entry cannot be shown.")
         }
     }
 

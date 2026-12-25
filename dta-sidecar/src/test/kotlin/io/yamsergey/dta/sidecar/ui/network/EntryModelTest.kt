@@ -229,4 +229,44 @@ class EntryModelTest {
         val e = assertFailsWith<EntryUnreadable> { EntryModel.load(a, "r1:7", utc) }
         assertTrue(e.message!!.contains("evicted"), e.message)
     }
+
+    // ---- A message row opens its connection on Messages, at that message (user feedback on a phone)
+
+    private val ws = WsConnectionEntry("r1:9", "r1", 1_766_580_000_000, "okhttp3-ws", url = "wss://example.org/live/prices", state = WsState.OPEN, messageCount = 3)
+    private fun message(n: Int, text: String) = WsMessageEntry("r1:1$n", "r1", 1_766_580_001_000 + n, "okhttp3-ws", connectionId = "r1:9", direction = Direction.IN, opcode = MessageOpcode.TEXT,
+        payload = BodyInfo(BodyPart.MESSAGE, text.length.toLong(), completeness = Completeness.COMPLETE, preview = text))
+
+    private fun socketApi(listed: List<WsMessageEntry>, others: List<WsMessageEntry> = emptyList()) = FakeNetworkApi(listOf<io.yamsergey.dta.protocol.network.NetworkEntry>(ws) + listed + others).also {
+        it.details["r1:9"] = NetworkEntryDetail(ws, messages = listed)
+    }
+
+    @Test
+    fun `a message id opens its connection on Messages and points at that message`() {
+        val a = socketApi(listOf(message(1, "one"), message(2, "two"), message(3, "three")))
+        val view = EntryModel.load(a, "r1:12", utc)
+        assertTrue(view.isSocket)
+        assertEquals("r1:9", view.entry.id, "the connection's detail")
+        assertEquals(EntryModel.MESSAGES_TAB, view.initialTab)
+        assertEquals("r1:12", view.focusMessageId)
+        assertEquals(1, view.messages.indexOfFirst { it.id == view.focusMessageId })
+        assertNull(view.focusNote)
+    }
+
+    @Test
+    fun `the connection's own row stays as it is, Overview with no message in focus`() {
+        val a = socketApi(listOf(message(1, "one")))
+        val view = EntryModel.load(a, "r1:9", utc)
+        assertEquals(0, view.initialTab)
+        assertNull(view.focusMessageId)
+    }
+
+    @Test
+    fun `a message the connection's answer does not list is said so, the tab still opens`() {
+        val late = message(7, "late")
+        val a = socketApi(listOf(message(1, "one")), others = listOf(late))
+        val view = EntryModel.load(a, "r1:17", utc)
+        assertEquals(EntryModel.MESSAGES_TAB, view.initialTab)
+        assertNull(view.focusMessageId)
+        assertTrue(view.focusNote!!.contains("isn't among the messages listed"), view.focusNote)
+    }
 }

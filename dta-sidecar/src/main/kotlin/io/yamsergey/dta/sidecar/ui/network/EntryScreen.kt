@@ -73,7 +73,7 @@ class EntryScreen(
         session.worker.execute {
             val result = runCatching { EntryModel.load(session.network, item.id) }
             session.runOnMain {
-                result.onSuccess { loaded = it; subtitle.text = it.subtitle; renderTabs(); showTab(0) }
+                result.onSuccess { loaded = it; if (it.focusMessageId != null || it.initialTab != 0) title.text = it.title; subtitle.text = it.subtitle; tab = it.initialTab; renderTabs(); showTab(it.initialTab) }
                     .onFailure { fail(it.message ?: it.javaClass.simpleName) }
             }
         }
@@ -113,7 +113,10 @@ class EntryScreen(
             else -> v.response?.let { side(column, it) }
         }
         body.removeAllViews()
-        body.addView(ScrollView(context).apply { addView(column) }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        val scroller = ScrollView(context).apply { addView(column) }
+        body.addView(scroller, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        // A message row opened this: the tab is scrolled to that message.
+        focusRow?.let { row -> scroller.post { scroller.scrollTo(0, (row.top - ui.dp(8)).coerceAtLeast(0)) } }
         renderActions(v)
     }
 
@@ -157,7 +160,11 @@ class EntryScreen(
 
     private var copyBody: () -> String? = { null }
 
+    private var focusRow: View? = null
+
     private fun messages(column: LinearLayout, v: EntryView) {
+        focusRow = null
+        v.focusNote?.let { column.addView(ui.note(it), margins()) }
         v.messagesNote?.let { column.addView(ui.note(it), margins()) }
         if (v.messages.isEmpty()) column.addView(ui.label("No messages yet.", 13f, ui.muted).apply { setPadding(ui.dp(16), ui.dp(8), ui.dp(16), ui.dp(8)) })
         v.messages.forEach { m ->
@@ -187,6 +194,11 @@ class EntryScreen(
             }
             column.addView(row)
             column.addView(expanded)
+            if (m.id == v.focusMessageId) {
+                row.setBackgroundColor(ui.container)
+                focusRow = row
+                row.performClick()
+            }
         }
     }
 
