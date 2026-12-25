@@ -43,6 +43,9 @@ import io.yamsergey.dta.sidecar.ui.rules.RulesScreen
 class NetworkScreen(private val context: Context, private val session: SidecarSession, widthDp: Int) {
     private val ui = Ui(context)
     private val main = Handler(Looper.getMainLooper())
+
+    /** The list is drawn at most four times a second, however fast a socket writes. */
+    private val renderGate = RenderGate(250, System::currentTimeMillis, { delay, task -> main.postDelayed(task, delay) }) { render() }
     private val twoPane = Frame.twoPane(widthDp)
     val model = NetworkListModel(session.network, post = { task -> session.worker.execute(task) }, later = { delay, task -> main.postDelayed(task, delay) })
 
@@ -70,7 +73,7 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
     private var showingDetail = false
 
     init {
-        model.onChange = { main.post { render() } }
+        model.onChange = { renderGate.request() }
         rules.onChange = { main.post { renderRules() } }
         rulesBar.apply {
             setTextColor(ui.onContainer)
@@ -216,7 +219,12 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
         main.postDelayed(task, 300)
     }
 
+    private var chipsShown: Set<NetworkListModel.Chip>? = null
+
     private fun renderChips() {
+        // Only when the chips changed: rebuilding them per record is main-thread work for nothing.
+        if (chipsShown == model.state.chips && chips.childCount > 0) return
+        chipsShown = model.state.chips
         chips.removeAllViews()
         val all = ui.chip(context.getString(R.string.dta_sidecar_chip_all), model.state.chips.isEmpty()) { session.worker.execute { model.state.chips.forEach { model.toggle(it) } } }
         chips.addView(all, chipParams())
