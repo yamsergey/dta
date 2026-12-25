@@ -34,6 +34,7 @@ class MainActivity : Activity() {
     private lateinit var subtitle: TextView
     private val tabs = LinkedHashMap<Section, LinearLayout>()
     private var network: NetworkScreen? = null
+    private var data: io.yamsergey.dta.sidecar.ui.data.DataScreen? = null
     private var statusRegistration: AutoCloseable? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -64,6 +65,7 @@ class MainActivity : Activity() {
         session.link.screenShown()
         statusChanged(session.link.status)
         network?.onShown(session.link.status)
+        data?.onShown(session.link.status)
     }
 
     override fun onPause() {
@@ -83,7 +85,7 @@ class MainActivity : Activity() {
 
     @Deprecated("Back closes an open entry first.")
     override fun onBackPressed() {
-        if (network?.onBack() == true) return
+        if (network?.onBack() == true || data?.onBack() == true) return
         @Suppress("DEPRECATION")
         super.onBackPressed()
     }
@@ -100,6 +102,7 @@ class MainActivity : Activity() {
         ui = Ui(this)
         network?.onHidden()
         network = null
+        data = null
         show(section)
         network?.onShown(session.link.status)
     }
@@ -149,7 +152,7 @@ class MainActivity : Activity() {
     }
 
     private fun show(s: Section) {
-        if (s != section) { network?.onHidden(); network = null }
+        if (s != section) { network?.onHidden(); network = null; data = null }
         section = s
         tabs.forEach { (key, tab) ->
             val color = color(if (key == s) R.color.dta_sidecar_accent else R.color.dta_sidecar_text_muted)
@@ -166,11 +169,19 @@ class MainActivity : Activity() {
             content.addView(screen.view)
             screen.renderNote(session.link.status)
             if (lifecycleStarted()) screen.onShown(session.link.status)
+        } else if (s == Section.DATA) {
+            val screen = io.yamsergey.dta.sidecar.ui.data.DataScreen(this, session, widthDp)
+            screen.subtitleListener = { count -> dataCount = count; renderTop(session.link.status, null) }
+            data = screen
+            content.addView(screen.view)
+            if (lifecycleStarted()) screen.onShown(session.link.status)
         } else {
             content.addView(if (Frame.twoPane(widthDp)) twoPane(s) else placeholder(s, getString(R.string.dta_sidecar_section_empty)))
         }
         renderTop(session.link.status, network?.model?.state)
     }
+
+    private var dataCount = ""
 
     private fun lifecycleStarted() = statusRegistration != null
 
@@ -178,6 +189,7 @@ class MainActivity : Activity() {
         keepAlive.refresh()
         renderTop(status, network?.model?.state)
         network?.onStatus(status)
+        data?.onStatus(status)
     }
 
     private fun renderTop(status: LinkStatus, list: NetworkListModel.State?) {
@@ -185,7 +197,7 @@ class MainActivity : Activity() {
         val count = list?.headline ?: "0 requests"
         subtitle.text = when (status.state) {
             LinkState.CONNECTING -> getString(R.string.dta_sidecar_state_connecting)
-            LinkState.RUNNING -> getString(R.string.dta_sidecar_state_running, if (section == Section.NETWORK) count else "connected")
+            LinkState.RUNNING -> getString(R.string.dta_sidecar_state_running, when (section) { Section.NETWORK -> count; Section.DATA -> dataCount.ifEmpty { "connected" }; else -> "connected" })
             LinkState.NOT_RUNNING -> getString(R.string.dta_sidecar_state_not_running, count.removeSuffix(" requests").removeSuffix(" request"))
             LinkState.PAUSED -> getString(R.string.dta_sidecar_state_paused)
             LinkState.INCOMPATIBLE -> getString(R.string.dta_sidecar_state_incompatible)

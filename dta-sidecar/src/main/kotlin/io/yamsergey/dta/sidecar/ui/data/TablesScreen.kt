@@ -1,0 +1,37 @@
+package io.yamsergey.dta.sidecar.ui.data
+
+import android.content.Context
+import android.view.ViewGroup
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import io.yamsergey.dta.sidecar.SidecarSession
+import io.yamsergey.dta.sidecar.ui.Ui
+
+/** The tables of one database with their row counts; a tap opens [TableScreen]. */
+class TablesScreen(private val context: Context, private val session: SidecarSession, store: String, private val open: (String) -> Unit) {
+    private val ui = Ui(context)
+    private val model = TablesModel(session.data, store)
+    private val column = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+    val view = ScrollView(context).apply { addView(column) }
+
+    fun load() {
+        session.worker.execute { model.load(); session.runOnMain { render() } }
+    }
+
+    private fun render() {
+        val s = model.state
+        column.removeAllViews()
+        s.error?.let { column.addView(ui.label(it, 13f, ui.error).apply { setPadding(ui.dp(16), ui.dp(8), ui.dp(16), ui.dp(8)) }) }
+        if (s.loaded && s.tables.isEmpty() && s.error == null) column.addView(ui.label("No tables.", 13f, ui.muted).apply { setPadding(ui.dp(16), ui.dp(12), ui.dp(16), ui.dp(12)) })
+        s.tables.forEach { t ->
+            column.addView(LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(ui.dp(16), ui.dp(12), ui.dp(16), ui.dp(12))
+                isClickable = true
+                addView(ui.label(t.name, 15f, ui.text, bold = true))
+                addView(ui.label(t.subtitle, 12f, ui.muted, mono = true))
+                setOnClickListener { open(t.name) }
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
+    }
+}
