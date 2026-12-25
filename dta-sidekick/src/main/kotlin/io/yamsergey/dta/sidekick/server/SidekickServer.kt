@@ -126,6 +126,7 @@ object SidekickServer {
             NetworkScriptMethods(NetworkRuntime.scripts, NetworkRuntime.scriptStore, notReached = { NetworkRuntime.scriptGaps() }, publish = { name, data -> sessions.publish(name, data) }) {
                 if (io.yamsergey.dta.sidekick.hooks.HookAttach.attached) null else io.yamsergey.dta.sidekick.hooks.HookAttach.reason
             }.install(this)
+            io.yamsergey.dta.sidekick.network.filters.SyncedFiltersMethods(NetworkRuntime.syncedFilters, publish = { name, data -> sessions.publish(name, data) }).install(this)
             io.yamsergey.dta.sidekick.network.WsPushMethods({ NetworkRuntime.injector }) {
                 if (io.yamsergey.dta.sidekick.hooks.HookAttach.attached) null else io.yamsergey.dta.sidekick.hooks.HookAttach.reason
             }.install(this)

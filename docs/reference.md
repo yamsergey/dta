@@ -276,6 +276,9 @@ dta daemon status | stop
   - Requirements: API 28+ and a debuggable app; otherwise the capability says
     why. Reductions use nine `network-*` degradation codes.
 
+- **saved network filters on the device** (feature 081): while a computer client is connected to an app, the daemon copies that
+  app's saved filters (043) one way onto the device so the on-device sidecar applies them. Methods: `network_filters_set`
+  (`words`: the whole set, `syncedAtMs`), `network_filters_get`; the event `network.filters.changed`.
 - **network script** (feature 005, a list since protocol 4): the app's JavaScript scripts, run in list order, intervene in
   the traffic network capture sees — delay, rewrite, mock, drop, throttle, for
   HTTP (OkHttp, `HttpURLConnection`) and WebSocket (all three libraries).

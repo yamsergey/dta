@@ -50,6 +50,11 @@ object NetworkRuntime {
     var scriptStore: ScriptStore = ScriptStore(null)
         private set
 
+    /** The computer's saved filters, as synced onto this device (feature 081 FR-014); the folder is set at [start]. */
+    @Volatile
+    var syncedFilters: io.yamsergey.dta.sidekick.network.filters.SyncedFiltersStore = io.yamsergey.dta.sidekick.network.filters.SyncedFiltersStore(null)
+        private set
+
     @Volatile
     private var libraries: List<LibraryState> = NetworkLibraries.ALL.map { LibraryState(it, present = false, installFailure = null) }
 
@@ -58,6 +63,7 @@ object NetworkRuntime {
         if (store != null) return
         val root = File(context.noBackupFilesDir, "dta/network")
         scriptStore = ScriptStore(root)
+        syncedFilters = io.yamsergey.dta.sidekick.network.filters.SyncedFiltersStore(root)
         val created = NetworkStore(StorageDir(root), pid = Process.myPid(), warn = { android.util.Log.w("DTA", it) })
         val recorder = NetworkRecorder(created, observe = { entry ->
             io.yamsergey.dta.sidekick.ui.UiRuntime.observe(entry)
