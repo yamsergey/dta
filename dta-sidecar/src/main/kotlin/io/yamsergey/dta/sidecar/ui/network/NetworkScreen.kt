@@ -316,7 +316,8 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
             is io.yamsergey.dta.protocol.network.WsConnectionEntry -> AddRuleModel.forSocket(entry.url) to entry.url
             // A message: the rules of its socket.
             is io.yamsergey.dta.protocol.network.WsMessageEntry -> {
-                val url = entry.url ?: run { android.widget.Toast.makeText(context, "Open the connection to add a rule for its socket.", android.widget.Toast.LENGTH_SHORT).show(); return }
+                val url = entry.url
+                if (url == null) { android.widget.Toast.makeText(context, "Open the connection to add a rule for its socket.", android.widget.Toast.LENGTH_SHORT).show(); return }
                 AddRuleModel.forSocket(url) to url
             }
             else -> { android.widget.Toast.makeText(context, "Rules apply to a request or a WebSocket connection.", android.widget.Toast.LENGTH_SHORT).show(); return }
