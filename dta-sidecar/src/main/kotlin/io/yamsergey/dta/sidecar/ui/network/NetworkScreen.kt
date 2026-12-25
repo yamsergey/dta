@@ -358,6 +358,7 @@ class RowView(context: Context, private val ui: Ui) : LinearLayout(context) {
     }
 
     fun bind(item: NetworkListModel.Item, selected: Boolean) {
+        if (item.isMessage) { bindMessage(item, selected); return }
         val socket = item.row.kind == EntryKind.WS_CONNECTION
         status.text = item.statusCell
         status.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, if (item.statusCell.length > 3 && item.statusCell != "WS") 11f else 13f)
@@ -375,6 +376,22 @@ class RowView(context: Context, private val ui: Ui) : LinearLayout(context) {
         source.text = if (socket) listOf(item.timing, item.status.removePrefix("101 · ")).filter { it.isNotEmpty() }.joinToString(" · ") else item.source
         time.text = item.time
         timing.text = if (socket) item.status.removePrefix("101 · ") else item.timing
+        bar.setBackgroundColor(if (selected) ui.accent else 0)
+        background = ui.pressable(if (selected) ui.container else 0, 0)
+    }
+
+    /** A socket message: ↓ received (blue) or ↑ sent (accent) in the badge, the payload in monospace, "WS /v2 · 310 B" and the time. */
+    private fun bindMessage(item: NetworkListModel.Item, selected: Boolean) {
+        val tone = if (item.arrow == "↑") ui.accent else ui.statusSocket
+        status.text = item.arrow
+        status.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 18f)
+        status.setTextColor(tone)
+        status.background = ui.rounded((tone and 0x00FFFFFF) or 0x29000000, 12)
+        val text = item.preview
+        path.text = SpannableString(text).apply { setSpan(TypefaceSpan("monospace"), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE); setSpan(AbsoluteSizeSpan(13, true), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) }
+        source.text = item.messageSource
+        time.text = item.time
+        timing.text = ""
         bar.setBackgroundColor(if (selected) ui.accent else 0)
         background = ui.pressable(if (selected) ui.container else 0, 0)
     }
