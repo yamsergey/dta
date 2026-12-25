@@ -190,7 +190,7 @@ class LayoutScreen(private val context: Context, private val session: SidecarSes
     private fun treeBar(model: LayoutModel): View = LinearLayout(context).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
-        setPadding(ui.dp(8), ui.dp(4), ui.dp(12), ui.dp(4))
+        setPadding(ui.dp(4), ui.dp(4), ui.dp(16), ui.dp(4))
         addView(ui.textButton("Expand all") { model.expandAll(); refresh() }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ui.dp(40)))
         addView(ui.textButton("Collapse all") { model.collapseAll(); refresh() }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ui.dp(40)))
         addView(View(context), LinearLayout.LayoutParams(0, 1, 1f))
