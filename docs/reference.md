@@ -37,12 +37,14 @@ dta run                           # build the debug variant with DTA, install, l
 dta run --variant freeDebug       # any debuggable variant; release is refused
 dta run --module :app --activity .DeepLinkActivity
 dta run --watch                   # then show the network traffic, from the app's start
+dta run --sidecar                 # also add the on-device screen (dta-sidecar), for this run only
 dta run --build-only              # CI: build with DTA injected, no device
 dta run --no-launch --no-install  # the same: build with DTA injected, no install, no device
 dta run -- --offline              # Gradle arguments after --
 ```
 
 - It runs the project's own Gradle wrapper once, with an init script that adds `dta-sidekick` (and, for Compose apps without it, Compose's tooling data, so Layout has source lines; `--no-tooling` turns that off) to debuggable build types only. No project file is created or changed.
+- `--sidecar` (off by default) also adds `dta-sidecar`, the on-device screen (the app gets a second icon with Network, Data, ViewModels and Layout on the phone), in the same version and to the same debuggable build types; the DTA row says `dta-sidecar <version>`, `dta-sidecar declared by the project` (a project's own dependency is left alone) or `dta-sidecar not added: could not resolve <coordinate>` (the build runs without it). It needs DTA in the build: `--sidecar --no-inject` is refused. The plugin has the same choice, off by default, under "Add DTA to debug builds" in Settings › Tools › DTA. The MCP tool `app_run` takes `sidecar: true`.
 - It prints each step (resolve, build and install, launch, connect) and ends with `DTA connected`, or with the step that failed, its cause and the next step. The full Gradle output is in `$DTA_HOME/logs/`.
 - An install refused because another signature is installed is never resolved silently: `--reinstall` uninstalls first (after the new build is packaged), which deletes the app's data.
 - Exit codes: 0 connected (or built/installed), 2 usage, 3 no device, 4 version conflict, 10 project (no app module, choose `--module`/`--variant`, not debuggable), 11 build, 12 install, 13 launch, 14 not connected in time, 15 ran without DTA.
