@@ -17,4 +17,15 @@ object FitText {
         }
         return Fit(minSp, false)
     }
+
+    class Common(val sp: Float, val checks: List<Boolean>)
+
+    /**
+     * One size for all segments of a control: the smallest any of them needs; each keeps its check mark (a segment with [checkWidth] 0 has none)
+     * only if its label still fits with it at that size.
+     */
+    fun common(rooms: List<Float>, checkWidths: List<Float>, widthsAt: List<(Float) -> Float>, maxSp: Float, minSp: Float): Common {
+        val sp = rooms.indices.minOfOrNull { fit(rooms[it], checkWidths[it], widthsAt[it], maxSp, minSp).sp } ?: maxSp
+        return Common(sp, rooms.indices.map { checkWidths[it] > 0f && widthsAt[it](sp) + checkWidths[it] <= rooms[it] })
+    }
 }

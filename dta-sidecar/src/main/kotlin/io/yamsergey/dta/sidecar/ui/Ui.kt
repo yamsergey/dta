@@ -140,27 +140,18 @@ class Ui(val context: Context) {
         orientation = LinearLayout.HORIZONTAL
         background = rounded(0, 20, outline)
         clipToOutline = true
+        val segments = ArrayList<TextView>()
+        val checkIcon = icon(R.drawable.dta_sidecar_ic_check, onContainer, 18)
         labels.forEachIndexed { i, name ->
             val on = i == selected
             if (i > 0) addView(View(context).apply { setBackgroundColor(outline) }, LinearLayout.LayoutParams(dp(1), ViewGroup.LayoutParams.MATCH_PARENT))
             addView(label(name, 14f, if (on) onContainer else text, bold = true, lines = 1).apply {
+                segments += this
                 gravity = Gravity.CENTER
                 setPadding(dp(8), 0, dp(8), 0)
-                val check = if (on) icon(R.drawable.dta_sidecar_ic_check, onContainer, 18) else null
-                if (check != null) {
-                    setCompoundDrawablesRelative(check, null, null, null)
+                if (on) {
+                    setCompoundDrawablesRelative(checkIcon, null, null, null)
                     compoundDrawablePadding = dp(6)
-                }
-                // Never cut: the label shrinks to its segment, and gives up the check mark before it is cut.
-                addOnLayoutChangeListener { v, l, _, r, _, _, _, _, _ ->
-                    val tv = v as TextView
-                    val room = (r - l - tv.paddingLeft - tv.paddingRight).toFloat()
-                    if (room <= 0f) return@addOnLayoutChangeListener
-                    val paint = android.graphics.Paint(tv.paint)
-                    val scaled = context.resources.displayMetrics.scaledDensity
-                    val f = io.yamsergey.dta.sidecar.ui.kit.FitText.fit(room, dp(24).toFloat(), { sp -> paint.textSize = sp * scaled; paint.measureText(tv.text.toString()) }, 14f, 10f)
-                    if (kotlin.math.abs(tv.textSize / scaled - f.sp) > 0.1f) tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, f.sp)
-                    if (check != null) tv.setCompoundDrawablesRelative(if (f.showCheck) check else null, null, null, null)
                 }
                 background = RippleDrawable(stateLayer(), if (on) GradientDrawable().apply { setColor(container) } else null, null)
                 isClickable = true
@@ -168,6 +159,19 @@ class Ui(val context: Context) {
                 isSelected = on
                 setOnClickListener { onPick(i) }
             }, LinearLayout.LayoutParams(0, dp(40), 1f))
+        }
+        // Never cut, and one look: every label has the smallest size any of them needs, and the selected one keeps its check only if it still fits.
+        addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            val scaled = context.resources.displayMetrics.scaledDensity
+            val rooms = segments.map { (it.width - it.paddingLeft - it.paddingRight).toFloat() }
+            if (rooms.any { it <= 0f }) return@addOnLayoutChangeListener
+            val paints = segments.map { android.graphics.Paint(it.paint) }
+            val widths = segments.mapIndexed { i, tv -> { sp: Float -> paints[i].textSize = sp * scaled; paints[i].measureText(tv.text.toString()) } }
+            val c = io.yamsergey.dta.sidecar.ui.kit.FitText.common(rooms, segments.indices.map { if (it == selected) dp(24).toFloat() else 0f }, widths, 14f, 10f)
+            segments.forEachIndexed { i, tv ->
+                if (kotlin.math.abs(tv.textSize / scaled - c.sp) > 0.1f) tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, c.sp)
+                if (i == selected) tv.setCompoundDrawablesRelative(if (c.checks[i]) checkIcon else null, null, null, null)
+            }
         }
     }
 
