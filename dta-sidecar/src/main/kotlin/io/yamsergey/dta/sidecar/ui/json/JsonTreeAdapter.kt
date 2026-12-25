@@ -19,6 +19,9 @@ class JsonTreeAdapter(
     private val ui: Ui,
     private val model: JsonViewModel,
     private val onMore: (DataNode) -> Unit,
+    /** Rows that can be changed get a pencil (a ViewModel's state); null: none. */
+    private val editable: ((DataNode) -> Boolean)? = null,
+    private val onEdit: ((DataNode) -> Unit)? = null,
 ) : BaseAdapter() {
     private var rows = model.treeRows()
 
@@ -42,6 +45,7 @@ class JsonTreeAdapter(
         private val glyph = ui.label("", 12.5f, ui.muted, mono = true).apply { gravity = Gravity.CENTER }
         private val key = ui.label("", 12.5f, ui.key, mono = true)
         private val value = ui.label("", 12.5f, ui.text, mono = true, lines = 1)
+        private val edit = ui.label("✎", 15f, ui.muted).apply { gravity = Gravity.CENTER; contentDescription = "Edit"; isClickable = true }
         private val more = ui.label("⋯", 16f, ui.muted).apply { gravity = Gravity.CENTER; contentDescription = "Copy"; isClickable = true }
         private var node: DataNode? = null
 
@@ -52,13 +56,16 @@ class JsonTreeAdapter(
             addView(glyph, LayoutParams(ui.dp(18), LayoutParams.WRAP_CONTENT))
             addView(key, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { rightMargin = ui.dp(8) })
             addView(value, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+            addView(edit, LayoutParams(ui.dp(36), ui.dp(34)))
             addView(more, LayoutParams(ui.dp(36), ui.dp(34)))
+            edit.setOnClickListener { node?.let { n -> onEdit?.invoke(n) } }
             more.setOnClickListener { node?.let(onMore) }
             setOnClickListener { node?.takeIf { it.container }?.let { model.toggle(it.path); refresh() } }
         }
 
         fun bind(row: JsonViewModel.TreeRow) {
             node = row.node
+            edit.visibility = if (editable?.invoke(row.node) == true) android.view.View.VISIBLE else android.view.View.GONE
             setPadding(ui.dp(8 + 14 * row.depth), 0, ui.dp(4), 0)
             glyph.text = if (row.node.container) (if (row.expanded) "▾" else "▸") else ""
             key.text = row.node.key

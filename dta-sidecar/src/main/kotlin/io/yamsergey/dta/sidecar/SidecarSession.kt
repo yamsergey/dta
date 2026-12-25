@@ -90,6 +90,9 @@ class SidecarSession private constructor(val context: Context) {
         override fun exec(store: String, sql: String) = current.exec(store, sql)
     }
 
+    /** The running app's ViewModels; none to read while it is not running. */
+    val runtime: io.yamsergey.dta.sidecar.link.RuntimeApi = io.yamsergey.dta.sidecar.link.LinkRuntimeApi({ method, params, timeout -> link.call(method, params, timeout) }, { link.status.state == LinkState.RUNNING })
+
     val settings = io.yamsergey.dta.sidecar.settings.SidecarSettings.of(context)
 
     val appLabel: String = context.applicationInfo.loadLabel(context.packageManager).toString()

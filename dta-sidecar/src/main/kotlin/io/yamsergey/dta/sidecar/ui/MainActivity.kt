@@ -35,6 +35,7 @@ class MainActivity : Activity() {
     private val tabs = LinkedHashMap<Section, LinearLayout>()
     private var network: NetworkScreen? = null
     private var data: io.yamsergey.dta.sidecar.ui.data.DataScreen? = null
+    private var viewModels: io.yamsergey.dta.sidecar.ui.vm.ViewModelsScreen? = null
     private var statusRegistration: AutoCloseable? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -66,6 +67,7 @@ class MainActivity : Activity() {
         statusChanged(session.link.status)
         network?.onShown(session.link.status)
         data?.onShown(session.link.status)
+        viewModels?.onShown(session.link.status)
     }
 
     override fun onPause() {
@@ -85,7 +87,7 @@ class MainActivity : Activity() {
 
     @Deprecated("Back closes an open entry first.")
     override fun onBackPressed() {
-        if (network?.onBack() == true || data?.onBack() == true) return
+        if (network?.onBack() == true || data?.onBack() == true || viewModels?.onBack() == true) return
         @Suppress("DEPRECATION")
         super.onBackPressed()
     }
@@ -103,6 +105,7 @@ class MainActivity : Activity() {
         network?.onHidden()
         network = null
         data = null
+        viewModels = null
         show(section)
         network?.onShown(session.link.status)
     }
@@ -152,7 +155,7 @@ class MainActivity : Activity() {
     }
 
     private fun show(s: Section) {
-        if (s != section) { network?.onHidden(); network = null; data = null }
+        if (s != section) { network?.onHidden(); network = null; data = null; viewModels = null }
         section = s
         tabs.forEach { (key, tab) ->
             val color = color(if (key == s) R.color.dta_sidecar_accent else R.color.dta_sidecar_text_muted)
@@ -175,6 +178,12 @@ class MainActivity : Activity() {
             data = screen
             content.addView(screen.view)
             if (lifecycleStarted()) screen.onShown(session.link.status)
+        } else if (s == Section.VIEWMODELS) {
+            val screen = io.yamsergey.dta.sidecar.ui.vm.ViewModelsScreen(this, session)
+            screen.subtitleListener = { count -> dataCount = count; renderTop(session.link.status, null) }
+            viewModels = screen
+            content.addView(screen.view)
+            if (lifecycleStarted()) screen.onShown(session.link.status)
         } else {
             content.addView(if (Frame.twoPane(widthDp)) twoPane(s) else placeholder(s, getString(R.string.dta_sidecar_section_empty)))
         }
@@ -190,6 +199,7 @@ class MainActivity : Activity() {
         renderTop(status, network?.model?.state)
         network?.onStatus(status)
         data?.onStatus(status)
+        viewModels?.onStatus(status)
     }
 
     private fun renderTop(status: LinkStatus, list: NetworkListModel.State?) {
@@ -197,8 +207,8 @@ class MainActivity : Activity() {
         val count = list?.headline ?: "0 requests"
         subtitle.text = when (status.state) {
             LinkState.CONNECTING -> getString(R.string.dta_sidecar_state_connecting)
-            LinkState.RUNNING -> getString(R.string.dta_sidecar_state_running, when (section) { Section.NETWORK -> count; Section.DATA -> dataCount.ifEmpty { "connected" }; else -> "connected" })
-            LinkState.NOT_RUNNING -> if (section == Section.DATA) "○ not running · ${dataCount.ifEmpty { "from files" }}" else getString(R.string.dta_sidecar_state_not_running, count.removeSuffix(" requests").removeSuffix(" request"))
+            LinkState.RUNNING -> getString(R.string.dta_sidecar_state_running, when (section) { Section.NETWORK -> count; Section.DATA, Section.VIEWMODELS -> dataCount.ifEmpty { "connected" }; else -> "connected" })
+            LinkState.NOT_RUNNING -> if (section == Section.DATA || section == Section.VIEWMODELS) "○ not running" + if (section == Section.DATA) " · ${dataCount.ifEmpty { "from files" }}" else "" else getString(R.string.dta_sidecar_state_not_running, count.removeSuffix(" requests").removeSuffix(" request"))
             LinkState.PAUSED -> getString(R.string.dta_sidecar_state_paused)
             LinkState.INCOMPATIBLE -> getString(R.string.dta_sidecar_state_incompatible)
         }

@@ -49,7 +49,7 @@ class JsonView(private val context: Context, private val model: JsonViewModel) :
             JsonMode.TREE -> {
                 actions.addView(ui.button("Expand all", tonal = true) { model.expandAll(); tree?.refresh() }, small())
                 actions.addView(ui.button("Collapse all", tonal = true) { model.collapseAll(); tree?.refresh() }, small())
-                val adapter = JsonTreeAdapter(context, ui, model) { node -> NodeSheet(context, ui, model, node).show() }
+                val adapter = JsonTreeAdapter(context, ui, model, onMore = { node -> NodeSheet(context, ui, model, node).show() })
                 tree = adapter
                 val list = ListView(context).apply { this.adapter = adapter; divider = null }
                 stage.addView(list, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, viewport()))
