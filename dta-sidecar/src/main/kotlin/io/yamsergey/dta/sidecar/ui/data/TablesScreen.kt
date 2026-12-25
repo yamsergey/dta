@@ -27,9 +27,11 @@ class TablesScreen(private val context: Context, private val session: SidecarSes
             column.addView(LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(ui.dp(16), ui.dp(12), ui.dp(16), ui.dp(12))
-                isClickable = true
-                addView(ui.label(t.name, 15f, ui.text, bold = true))
-                addView(ui.label(t.subtitle, 12f, ui.muted, mono = true))
+                minimumHeight = ui.dp(72)
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                background = ui.pressable(0, 0)
+                addView(ui.label(t.name, 16f, ui.text))
+                addView(ui.label(t.subtitle, 14f, ui.muted))
                 setOnClickListener { open(t.name) }
             }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }

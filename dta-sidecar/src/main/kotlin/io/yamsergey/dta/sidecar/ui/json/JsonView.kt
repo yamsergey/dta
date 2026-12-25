@@ -54,12 +54,12 @@ class JsonView(
         graph = null
         when (model.mode) {
             JsonMode.FORMATTED -> {
-                val text = ui.label(highlight(model.formatted), 12.5f, ui.text, mono = true).apply { setTextIsSelectable(true) }
+                val text = ui.label(highlight(model.formatted), 12.5f, ui.text, mono = true).apply { setPadding(ui.dp(16), ui.dp(8), ui.dp(16), ui.dp(8)) }.apply { setTextIsSelectable(true) }
                 if (fill) stage.addView(android.widget.ScrollView(context).apply { addView(text) }) else stage.addView(text)
             }
             JsonMode.TREE -> {
-                actions.addView(ui.button("Expand all", tonal = true) { model.expandAll(); tree?.refresh() }, small())
-                actions.addView(ui.button("Collapse all", tonal = true) { model.collapseAll(); tree?.refresh() }, small())
+                actions.addView(ui.textButton("Expand all") { model.expandAll(); tree?.refresh() }, small())
+                actions.addView(ui.textButton("Collapse all") { model.collapseAll(); tree?.refresh() }, small())
                 val adapter = JsonTreeAdapter(context, ui, model, onMore = { node -> NodeSheet(context, ui, model, node).show() }, editable = editable, onEdit = onEdit)
                 tree = adapter
                 val list = ListView(context).apply { this.adapter = adapter; divider = null }
@@ -69,24 +69,24 @@ class JsonView(
             JsonMode.GRAPH -> {
                 val g = JsonGraphView(context, ui, model) { why -> note.text = why; note.visibility = if (why.isEmpty()) View.GONE else View.VISIBLE }
                 graph = g
-                actions.addView(ui.button("Expand all", tonal = true) { g.expandAll() }, small())
-                actions.addView(ui.button("Fit", tonal = true) { g.fit() }, small())
+                actions.addView(ui.textButton("Expand all") { g.expandAll() }, small())
+                actions.addView(ui.textButton("Fit") { g.fit() }, small())
                 stage.addView(g, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, viewport()))
             }
         }
     }
 
-    private fun small() = LayoutParams(LayoutParams.WRAP_CONTENT, ui.dp(36)).apply { rightMargin = ui.dp(8); topMargin = ui.dp(6); bottomMargin = ui.dp(6) }
+    private fun small() = LayoutParams(LayoutParams.WRAP_CONTENT, ui.dp(40)).apply { leftMargin = ui.dp(4) }
 
     private fun viewport(): Int = if (fill) ViewGroup.LayoutParams.MATCH_PARENT else minOf((context.resources.displayMetrics.heightPixels * 0.5f).toInt(), ui.dp(460))
 
     private fun renderModeBar() {
         modeBar.removeAllViews()
         modeBar.orientation = HORIZONTAL
-        model.modes.forEach { m ->
-            modeBar.addView(ui.chip(m.wire.replaceFirstChar { it.uppercase() }, m == model.mode) { model.select(m); show() },
-                LayoutParams(LayoutParams.WRAP_CONTENT, ui.dp(28)).apply { rightMargin = ui.dp(6); bottomMargin = ui.dp(4) })
-        }
+        val modes = model.modes
+        // The modes are exclusive: a segmented button, the selected one filled with a check mark.
+        modeBar.addView(ui.segmented(modes.map { it.wire.replaceFirstChar { c -> c.uppercase() } }, modes.indexOf(model.mode)) { i -> model.select(modes[i]); show() },
+            LayoutParams(LayoutParams.MATCH_PARENT, ui.dp(40)).apply { setMargins(ui.dp(16), ui.dp(8), ui.dp(16), ui.dp(8)) })
     }
 
     /** Keys, strings, numbers and literals in their colours; a very long text stays plain. */
@@ -98,7 +98,7 @@ class JsonView(
                 m.groups[1] != null -> ui.key
                 m.groups[2] != null -> ui.string
                 m.groups[3] != null -> ui.number
-                else -> ui.muted
+                else -> ui.literal
             }
             val range = (m.groups[1] ?: m.groups[2] ?: m.groups[3] ?: m.groups[4])!!.range
             out.setSpan(ForegroundColorSpan(color), range.first, range.last + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)

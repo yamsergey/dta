@@ -53,7 +53,7 @@ class SettingsScreen(private val context: Context, private val session: SidecarS
             session.settings.maskSecretsInShare = on
             render()
         })
-        column.addView(ui.label("On your computer", 13f, ui.accent, bold = true).apply { setPadding(ui.dp(16), ui.dp(20), ui.dp(16), ui.dp(4)) })
+        column.addView(ui.label("On your computer", 14f, ui.accent, bold = true).apply { setPadding(ui.dp(16), ui.dp(20), ui.dp(16), ui.dp(4)) })
         column.addView(ui.label("Also Timeline, the heap and your own scripts.", 13f, ui.text).apply { setPadding(ui.dp(16), 0, ui.dp(16), ui.dp(6)) })
         column.addView(link("Android Studio plugin", "https://plugins.jetbrains.com/plugin/31236") { open("https://plugins.jetbrains.com/plugin/31236") })
         column.addView(link("brew install dta", "Tap to copy") { copy("brew install dta") })
@@ -65,22 +65,24 @@ class SettingsScreen(private val context: Context, private val session: SidecarS
         setPadding(ui.dp(16), ui.dp(12), ui.dp(16), ui.dp(12))
         addView(LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            addView(ui.label(title, 15f, ui.text, bold = true))
-            addView(ui.label(sub, 12.5f, ui.muted))
-        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        addView(Switch(context).apply {
-            isChecked = on
+            addView(ui.label(title, 16f, ui.text))
+            addView(ui.label(sub, 14f, ui.muted))
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { rightMargin = ui.dp(16) })
+        addView(io.yamsergey.dta.sidecar.ui.kit.M3Switch(context, ui).apply {
+            set(on)
             contentDescription = title
-            setOnCheckedChangeListener { _, checked -> if (checked != on) change(checked) }
+            onChange { checked -> if (checked != on) change(checked) }
         })
     }
 
     private fun link(text: String, sub: String, onClick: () -> Unit): View = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
         setPadding(ui.dp(16), ui.dp(8), ui.dp(16), ui.dp(8))
-        isClickable = true
-        addView(ui.label(text, 14f, ui.accent, mono = text.startsWith("brew")))
-        addView(ui.label(sub, 12f, ui.muted, lines = 1))
+        minimumHeight = ui.dp(56)
+        gravity = Gravity.CENTER_VERTICAL
+        background = ui.pressable(0, 0)
+        addView(ui.label(text, 16f, ui.accent, mono = text.startsWith("brew")))
+        addView(ui.label(sub, 14f, ui.muted, lines = 1))
         setOnClickListener { onClick() }
     }
 

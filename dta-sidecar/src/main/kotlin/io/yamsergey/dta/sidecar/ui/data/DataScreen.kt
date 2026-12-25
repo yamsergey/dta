@@ -75,9 +75,11 @@ class DataScreen(private val context: Context, private val session: SidecarSessi
     private fun storeRow(store: DataListModel.StoreRow): View = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
         setPadding(ui.dp(16), ui.dp(12), ui.dp(16), ui.dp(12))
-        isClickable = true
-        addView(ui.label(store.name, 15f, ui.text, bold = true))
-        addView(ui.label(store.subtitle, 12f, ui.muted, mono = true))
+        minimumHeight = ui.dp(72)
+        gravity = Gravity.CENTER_VERTICAL
+        background = ui.pressable(0, 0)
+        addView(ui.label(store.name, 16f, ui.text))
+        addView(ui.label(store.subtitle, 14f, ui.muted))
         store.why?.let { addView(ui.label(it, 12f, ui.warn)) }
         setOnClickListener { open(store) }
     }
@@ -97,17 +99,11 @@ class DataScreen(private val context: Context, private val session: SidecarSessi
     private fun push(title: String, content: View, reload: () -> Unit) {
         val level = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            addView(LinearLayout(context).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(ui.dp(8), ui.dp(6), ui.dp(12), ui.dp(6))
-                addView(ui.label("←", 22f, ui.muted).apply { gravity = Gravity.CENTER; contentDescription = "Back"; isClickable = true; setOnClickListener { pop() } }, LinearLayout.LayoutParams(ui.dp(40), ui.dp(40)))
-                addView(ui.label(title, 16f, ui.text, bold = true, lines = 1), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            })
-            addView(ui.divider())
+            addView(io.yamsergey.dta.sidecar.ui.kit.TopAppBar(ui).also { it.title(title); it.onBack { pop() } }.view, ui.matchWidth())
             addView(content, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         }
         stack += Level(title, level, reload)
+        session.onPushed?.invoke(true)
         frame.removeAllViews()
         frame.addView(level)
     }
@@ -116,7 +112,7 @@ class DataScreen(private val context: Context, private val session: SidecarSessi
         stack.removeAt(stack.size - 1)
         frame.removeAllViews()
         frame.addView(stack.last().view)
-        if (stack.size == 1) renderRoot()
+        if (stack.size == 1) { renderRoot(); session.onPushed?.invoke(false) }
     }
 
     private fun margins() = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(ui.dp(12), ui.dp(6), ui.dp(12), ui.dp(4)) }

@@ -180,6 +180,16 @@ class Ui(val context: Context) {
         }
     }
 
+    /** A text button: 40 dp, no container, the label in the accent, a ripple. */
+    fun textButton(label: String, onClick: () -> Unit): TextView = label(label, 14f, accent, bold = true).apply {
+        gravity = Gravity.CENTER
+        setPadding(dp(12), 0, dp(12), 0)
+        minHeight = dp(40)
+        background = pressable(0, 20)
+        isClickable = true
+        setOnClickListener { onClick() }
+    }
+
     fun divider(): View = View(context).apply {
         setBackgroundColor(color(R.color.dta_sidecar_divider))
         layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1))

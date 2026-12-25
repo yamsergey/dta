@@ -29,13 +29,12 @@ class AddRuleSheet(
     private val onDone: () -> Unit = {},
 ) {
     private val ui = Ui(context)
-    private val dialog = Dialog(context)
+    private val dialog = io.yamsergey.dta.sidecar.ui.kit.SheetDialog(context)
     private val column = LinearLayout(context)
     private val problem = ui.label("", 12.5f, ui.error)
     private var customOpen = false
 
     fun show() {
-        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
         column.orientation = LinearLayout.VERTICAL
         column.setPadding(ui.dp(16), ui.dp(10), ui.dp(16), ui.dp(16))
         val sheet = ScrollView(context).apply {
@@ -58,8 +57,8 @@ class AddRuleSheet(
     private fun render() {
         column.removeAllViews()
         addressField = null
-        column.addView(ui.label("Add rule", 18f, ui.text, bold = true))
-        from?.let { column.addView(ui.label(it, 12.5f, ui.muted, mono = true, lines = 1).apply { setPadding(0, ui.dp(2), 0, 0) }) }
+        column.addView(ui.label("Add rule", 24f, ui.text))
+        from?.let { column.addView(ui.label(it, 14f, ui.muted, mono = true, lines = 1).apply { setPadding(0, ui.dp(2), 0, 0) }) }
         if (model.address == null || from == null) {
             column.addView(label("Address"))
             column.addView(EditText(context).apply {
@@ -79,16 +78,16 @@ class AddRuleSheet(
         }
         if (model.targetApplies && model.targets.isNotEmpty()) {
             column.addView(label("Applies to"))
-            column.addView(segment(model.targets.map { it.label }, model.targetIndex) { model.targetIndex = it; render() })
-            column.addView(ui.label(model.targets[model.targetIndex.coerceIn(0, model.targets.lastIndex)].summary, 12.5f, ui.muted, mono = true, lines = 2).apply { setPadding(0, ui.dp(6), 0, 0) })
+            column.addView(ui.segmented(model.targets.map { it.label }, model.targetIndex) { model.targetIndex = it; render() })
+            column.addView(ui.label(model.targets[model.targetIndex.coerceIn(0, model.targets.lastIndex)].summary, 14f, ui.muted, mono = true, lines = 2).apply { setPadding(0, ui.dp(6), 0, 0) })
         }
         column.addView(label("Do"))
-        column.addView(flow(model.actions.map { a -> ui.chip(a.label, a.kind == model.kind) { model.select(a.kind); customOpen = false; render() } }))
+        column.addView(flow(model.actions.map { a -> ui.choice(a.label, a.kind == model.kind) { model.select(a.kind); customOpen = false; render() } }))
         val presets = model.presets()
         if (presets.isNotEmpty()) {
             column.addView(label(valueLabel()))
-            val chips = presets.mapIndexed { i, p -> ui.chip(p.label, !customOpen && model.chosen == i) { customOpen = false; model.choose(i); render() } } +
-                ui.chip("Custom…", customOpen) { customOpen = true; render() }
+            val chips = presets.mapIndexed { i, p -> ui.choice(p.label, !customOpen && model.chosen == i) { customOpen = false; model.choose(i); render() } } +
+                ui.choice("Custom…", customOpen) { customOpen = true; render() }
             column.addView(flow(chips))
             if (customOpen) column.addView(customField(), ui.matchWidth())
         }
@@ -109,7 +108,7 @@ class AddRuleSheet(
             }, ui.matchWidth())
         }
         column.addView(label("For"))
-        column.addView(segment(model.durationLabels, if (model.duration == io.yamsergey.dta.present.core.rules.RuleDuration.NEXT_REQUEST) 0 else 1) {
+        column.addView(ui.segmented(model.durationLabels, if (model.duration == io.yamsergey.dta.present.core.rules.RuleDuration.NEXT_REQUEST) 0 else 1) {
             model.duration = if (it == 0) io.yamsergey.dta.present.core.rules.RuleDuration.NEXT_REQUEST else io.yamsergey.dta.present.core.rules.RuleDuration.UNTIL_OFF
             render()
         })
@@ -151,21 +150,6 @@ class AddRuleSheet(
         requestFocus()
     }
 
-    private fun segment(labels: List<String>, selected: Int, onPick: (Int) -> Unit): LinearLayout = LinearLayout(context).apply {
-        orientation = LinearLayout.HORIZONTAL
-        background = ui.rounded(0, 20, ui.outline)
-        labels.forEachIndexed { i, text ->
-            addView(ui.label(text, 13f, if (i == selected) ui.text else ui.muted, lines = 1).apply {
-                gravity = Gravity.CENTER
-                setPadding(ui.dp(6), ui.dp(8), ui.dp(6), ui.dp(8))
-                if (i == selected) background = ui.rounded(ui.container, 20)
-                isClickable = true
-                contentDescription = text
-                setOnClickListener { onPick(i) }
-            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        }
-    }
-
     /** Chips side by side, wrapping onto the next line. */
     private fun flow(chips: List<TextView>): LinearLayout = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
@@ -174,12 +158,12 @@ class AddRuleSheet(
         val width = (context.resources.displayMetrics.widthPixels - ui.dp(32))
         chips.forEach { chip ->
             chip.measure(android.view.View.MeasureSpec.UNSPECIFIED, android.view.View.MeasureSpec.UNSPECIFIED)
-            val w = chip.measuredWidth + ui.dp(6)
+            val w = chip.measuredWidth + ui.dp(8)
             if (used + w > width && used > 0) {
-                line = LinearLayout(context).also { it.orientation = LinearLayout.HORIZONTAL; addView(it, ui.matchWidth().apply { topMargin = ui.dp(6) }) }
+                line = LinearLayout(context).also { it.orientation = LinearLayout.HORIZONTAL; addView(it, ui.matchWidth().apply { topMargin = ui.dp(8) }) }
                 used = 0
             }
-            line.addView(chip, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ui.dp(28)).apply { rightMargin = ui.dp(6) })
+            line.addView(chip, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ui.chipHeight).apply { rightMargin = ui.dp(8) })
             used += w
         }
     }

@@ -28,13 +28,15 @@ class KeyValueScreen(private val context: Context, private val session: SidecarS
             column.addView(LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
                 setPadding(ui.dp(16), ui.dp(12), ui.dp(16), ui.dp(12))
-                isClickable = r.editable
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                minimumHeight = ui.dp(72)
+                if (r.editable) background = ui.pressable(0, 0)
                 addView(LinearLayout(context).apply {
                     orientation = LinearLayout.VERTICAL
-                    addView(ui.label(r.key, 15f, ui.text, bold = true))
-                    addView(ui.label("${r.type} · ${r.display}", 12.5f, ui.muted, mono = true, lines = 3))
+                    addView(ui.label(r.key, 16f, ui.text))
+                    addView(ui.label("${r.type} · ${r.display}", 14f, ui.muted, mono = true, lines = 3))
                 }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-                if (r.editable) addView(ui.label("✎", 16f, ui.muted).apply { contentDescription = "Edit ${r.key}" })
+                if (r.editable) addView(android.widget.ImageView(context).apply { setImageDrawable(ui.icon(io.yamsergey.dta.sidecar.R.drawable.dta_sidecar_ic_edit, ui.muted)); contentDescription = "Edit ${r.key}" }, LinearLayout.LayoutParams(ui.dp(24), ui.dp(24)))
                 if (r.editable) setOnClickListener { EditValueSheet(context, ui, r.key, r.type, r.editText) { text, done -> save(r.key, text, done) }.show() }
             })
         }

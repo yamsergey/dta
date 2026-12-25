@@ -34,13 +34,14 @@ class ViewModelsScreen(private val context: Context, private val session: Sideca
 
     private fun showList() {
         detail = null
+        session.onPushed?.invoke(false)
         frame.removeAllViews()
         frame.addView(LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             addView(LinearLayout(context).apply {
                 gravity = Gravity.END
                 setPadding(ui.dp(8), ui.dp(4), ui.dp(8), 0)
-                addView(ui.label("↻", 20f, ui.muted).apply { gravity = Gravity.CENTER; contentDescription = "Read again"; isClickable = true; setOnClickListener { load() } }, LinearLayout.LayoutParams(ui.dp(40), ui.dp(36)))
+                addView(ui.iconButton(io.yamsergey.dta.sidecar.R.drawable.dta_sidecar_ic_refresh, "Read again", ui.muted) { load() }, LinearLayout.LayoutParams(ui.dp(48), ui.dp(48)))
             })
             addView(ScrollView(context).apply { addView(column) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         })
@@ -74,7 +75,7 @@ class ViewModelsScreen(private val context: Context, private val session: Sideca
             g.items.forEach { column.addView(row(it)) }
         }
         s.frameworkLine?.let { line ->
-            column.addView(ui.label(line, 13f, ui.muted).apply { setPadding(ui.dp(16), ui.dp(16), ui.dp(16), ui.dp(8)); isClickable = true; setOnClickListener { model.toggleFramework() } })
+            column.addView(ui.label(line, 14f, ui.accent, bold = true).apply { setPadding(ui.dp(16), ui.dp(16), ui.dp(16), ui.dp(8)); background = ui.pressable(0, 0); isClickable = true; setOnClickListener { model.toggleFramework() } })
             if (s.showFramework) s.framework.forEach { column.addView(row(it)) }
         }
         subtitleListener?.invoke(if (s.loaded && s.needsApp == null) "${s.groups.sumOf { it.items.size } + s.framework.size} ViewModels" else "")
@@ -83,15 +84,18 @@ class ViewModelsScreen(private val context: Context, private val session: Sideca
     private fun row(item: ViewModelListModel.Item): View = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
         setPadding(ui.dp(16), ui.dp(12), ui.dp(16), ui.dp(12))
-        isClickable = true
-        addView(ui.label(item.name, 15f, ui.text, bold = true))
-        if (item.subtitle.isNotEmpty()) addView(ui.label(item.subtitle, 12f, ui.muted, mono = true, lines = 1))
+        minimumHeight = ui.dp(72)
+        gravity = Gravity.CENTER_VERTICAL
+        background = ui.pressable(0, 0)
+        addView(ui.label(item.name, 16f, ui.text))
+        if (item.subtitle.isNotEmpty()) addView(ui.label(item.subtitle, 14f, ui.muted, lines = 1))
         setOnClickListener { open(item) }
     }
 
     private fun open(item: ViewModelListModel.Item) {
         val screen = StateScreen(context, session, item.id, item.name) { showList(); render() }
         detail = screen
+        session.onPushed?.invoke(true)
         frame.removeAllViews()
         frame.addView(screen.view)
         screen.load()

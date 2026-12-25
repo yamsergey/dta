@@ -8,10 +8,11 @@ import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
-import android.widget.Switch
 import android.widget.Toast
 import io.yamsergey.dta.sidecar.SidecarSession
 import io.yamsergey.dta.sidecar.ui.Ui
+import io.yamsergey.dta.sidecar.ui.kit.M3Switch
+import io.yamsergey.dta.sidecar.ui.kit.fab
 
 /**
  * The Rules screen (feature 081, US3): every rule of the app with its switch and hit count, "Turn all off", and "New
@@ -26,7 +27,7 @@ class RulesScreen(
     private val onClose: () -> Unit,
 ) {
     private val ui = Ui(context)
-    private val subtitle = ui.label("", 12f, ui.muted)
+    private val bar = io.yamsergey.dta.sidecar.ui.kit.TopAppBar(ui)
     private val note = ui.note("")
     private val problem = ui.label("", 12.5f, ui.error)
     private val list = LinearLayout(context)
@@ -38,14 +39,9 @@ class RulesScreen(
         isClickable = true
         val column = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            addView(LinearLayout(context).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(ui.dp(8), ui.dp(8), ui.dp(12), ui.dp(4))
-                addView(ui.label("←", 22f, ui.muted).apply { gravity = Gravity.CENTER; contentDescription = "Back"; isClickable = true; setOnClickListener { onClose() } }, LinearLayout.LayoutParams(ui.dp(40), ui.dp(40)))
-                addView(LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; addView(ui.label("Rules", 18f, ui.text, bold = true)); addView(subtitle) },
-                    LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-            }, ui.matchWidth())
+            bar.title("Rules")
+            bar.onBack { onClose() }
+            addView(bar.view, ui.matchWidth())
             note.visibility = View.GONE
             addView(note, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(ui.dp(12), ui.dp(4), ui.dp(12), ui.dp(6)) })
             list.orientation = LinearLayout.VERTICAL
@@ -63,14 +59,14 @@ class RulesScreen(
             }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         }
         addView(column, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        addView(ui.button("＋ New rule", tonal = true) { newRule() }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ui.dp(52), Gravity.BOTTOM or Gravity.END).apply { setMargins(0, 0, ui.dp(16), ui.dp(18)) })
+        addView(ui.fab("New rule", io.yamsergey.dta.sidecar.R.drawable.dta_sidecar_ic_add) { newRule() }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.END).apply { setMargins(0, 0, ui.dp(16), ui.dp(16)) })
     }
 
     /** Draws the model's state; called on the main thread. */
     fun render() {
         val s = rules.state
         val on = s.rows.count { it.enabled }
-        subtitle.text = "$on on · ${session.appLabel} ${if (appRunning()) "running" else "not running"}"
+        bar.title("Rules", "$on on · ${session.appLabel} ${if (appRunning()) "running" else "not running"}")
         note.text = s.note.orEmpty()
         note.visibility = if (s.note == null) View.GONE else View.VISIBLE
         problem.text = s.error.orEmpty()
@@ -82,16 +78,19 @@ class RulesScreen(
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(ui.dp(16), ui.dp(12), ui.dp(16), ui.dp(12))
+                minimumHeight = ui.dp(72)
+                background = ui.pressable(0, 0)
                 addView(LinearLayout(context).apply {
                     orientation = LinearLayout.VERTICAL
-                    addView(ui.label(row.title, 15f, if (row.enabled) ui.text else ui.muted, bold = true))
-                    addView(ui.label(row.detail, 12f, ui.muted, mono = true, lines = 2))
+                    addView(ui.label(row.title, 16f, if (row.enabled) ui.text else ui.muted))
+                    addView(ui.label(row.detail, 14f, ui.muted, lines = 2))
                 }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-                addView(Switch(context).apply {
-                    isChecked = row.enabled
+                addView(M3Switch(context, ui).apply {
+                    set(row.enabled)
                     isEnabled = !s.readOnly
+                    alpha = if (s.readOnly) 0.5f else 1f
                     contentDescription = row.title
-                    setOnClickListener { change { rules.setEnabled(row.id, isChecked) } }
+                    onChange { on -> change { rules.setEnabled(row.id, on) } }
                 })
                 setOnLongClickListener { confirmRemove(row); true }
             })

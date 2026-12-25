@@ -36,8 +36,8 @@ class TableScreen(private val context: Context, private val session: SidecarSess
         s.rows.forEach { row ->
             column.addView(LinearLayout(context).apply {
                 orientation = LinearLayout.VERTICAL
-                background = ui.rounded(ui.surface, 12)
-                setPadding(ui.dp(12), ui.dp(10), ui.dp(12), ui.dp(10))
+                background = ui.pressable(ui.surface, 12)
+                setPadding(ui.dp(16), ui.dp(12), ui.dp(16), ui.dp(12))
                 isClickable = true
                 row.cells.forEach { c ->
                     addView(LinearLayout(context).apply {

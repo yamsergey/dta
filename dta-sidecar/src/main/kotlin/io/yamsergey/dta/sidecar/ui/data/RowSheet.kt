@@ -30,8 +30,7 @@ class RowSheet(
     private val worker: ExecutorService,
 ) {
     fun show() {
-        val dialog = Dialog(context)
-        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        val dialog = io.yamsergey.dta.sidecar.ui.kit.SheetDialog(context)
         val problem = ui.label("", 12f, ui.error)
         val column = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
         val reason = model.state.readOnlyReason

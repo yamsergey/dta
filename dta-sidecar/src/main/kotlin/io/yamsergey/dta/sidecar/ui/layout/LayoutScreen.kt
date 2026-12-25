@@ -190,11 +190,11 @@ class LayoutScreen(private val context: Context, private val session: SidecarSes
     private fun treeBar(model: LayoutModel): View = LinearLayout(context).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
-        setPadding(ui.dp(12), ui.dp(4), ui.dp(12), ui.dp(4))
-        addView(ui.chip("Expand all", false) { model.expandAll(); refresh() }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ui.dp(28)).apply { rightMargin = ui.dp(6) })
-        addView(ui.chip("Collapse all", false) { model.collapseAll(); refresh() }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ui.dp(28)).apply { rightMargin = ui.dp(6) })
+        setPadding(ui.dp(8), ui.dp(4), ui.dp(12), ui.dp(4))
+        addView(ui.textButton("Expand all") { model.expandAll(); refresh() }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ui.dp(40)))
+        addView(ui.textButton("Collapse all") { model.collapseAll(); refresh() }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ui.dp(40)))
         addView(View(context), LinearLayout.LayoutParams(0, 1, 1f))
-        addView(ui.chip("↻ Capture", false) { capture() }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ui.dp(28)))
+        addView(ui.button("Capture", tonal = true, icon = io.yamsergey.dta.sidecar.R.drawable.dta_sidecar_ic_refresh) { capture() }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ui.dp(40)))
     }
 
     private fun fillInfo(model: LayoutModel) {
@@ -207,9 +207,9 @@ class LayoutScreen(private val context: Context, private val session: SidecarSes
         bar.addView(LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             addView(ui.label(model.detailsTitle, 14f, ui.text, bold = true, lines = 1))
-            addView(ui.label(model.detailsSubtitle, 12f, ui.muted, mono = true, lines = 1))
+            addView(ui.label(model.detailsSubtitle, 12f, ui.muted, lines = 1))
         }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        bar.addView(ui.label("Details ›", 13f, ui.accent))
+        bar.addView(ui.label("Details", 14f, ui.accent, bold = true))
     }
 
     private fun refresh() {
@@ -231,15 +231,20 @@ class LayoutScreen(private val context: Context, private val session: SidecarSes
             return LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(ui.dp(8 + 14 * minOf(row.depth, 14)), 0, ui.dp(12), 0)
-                minimumHeight = ui.dp(36)
-                if (selected) setBackgroundColor(ui.container)
-                addView(ui.label(if (!row.expandable) "" else if (row.expanded) "▾" else "▸", 14f, ui.muted).apply {
-                    gravity = Gravity.CENTER
-                    if (row.expandable) setOnClickListener { model.toggle(position); notifyDataSetChanged() }
-                }, LinearLayout.LayoutParams(ui.dp(28), ui.dp(36)))
-                addView(ui.label(row.name, 13.5f, ui.text, lines = 1), LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-                if (row.hint.isNotEmpty()) addView(ui.label(row.hint, 12.5f, ui.string, mono = true, lines = 1).apply { setPadding(ui.dp(8), 0, 0, 0) }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                setPadding(0, 0, ui.dp(12), 0)
+                minimumHeight = ui.dp(40)
+                // A selected node: the accent container with a 4 dp accent bar at the edge (as in the other lists).
+                background = ui.pressable(if (selected) ui.container else 0, 0)
+                addView(View(context).apply { setBackgroundColor(if (selected) ui.accent else 0) }, LinearLayout.LayoutParams(ui.dp(4), ui.dp(40)).apply { rightMargin = ui.dp(4 + 14 * minOf(row.depth, 14)) })
+                addView(android.widget.ImageView(context).apply {
+                    if (row.expandable) {
+                        setImageDrawable(ui.icon(if (row.expanded) io.yamsergey.dta.sidecar.R.drawable.dta_sidecar_ic_drop_down else io.yamsergey.dta.sidecar.R.drawable.dta_sidecar_ic_drop_right, ui.muted))
+                        scaleType = android.widget.ImageView.ScaleType.CENTER
+                        setOnClickListener { model.toggle(position); notifyDataSetChanged() }
+                    }
+                }, LinearLayout.LayoutParams(ui.dp(32), ui.dp(40)))
+                addView(ui.label(row.name, 14f, ui.text, lines = 1), LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+                if (row.hint.isNotEmpty()) addView(ui.label(row.hint, 12f, ui.string, mono = true, lines = 1).apply { setPadding(ui.dp(8), 0, 0, 0) }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             }
         }
     }

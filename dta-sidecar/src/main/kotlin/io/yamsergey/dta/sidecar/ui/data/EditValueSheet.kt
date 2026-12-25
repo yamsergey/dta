@@ -26,8 +26,7 @@ class EditValueSheet(
     private val save: (String, (String?) -> Unit) -> Unit,
 ) {
     fun show() {
-        val dialog = Dialog(context)
-        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        val dialog = io.yamsergey.dta.sidecar.ui.kit.SheetDialog(context)
         val input = EditText(context).apply {
             setText(current)
             setTextColor(ui.text)

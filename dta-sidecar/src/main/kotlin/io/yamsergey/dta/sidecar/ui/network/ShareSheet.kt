@@ -30,16 +30,15 @@ class ShareSheet(
 ) {
     private val ui = Ui(context)
     private val share = ShareModel(session.network, session.settings, io.yamsergey.dta.sidekick.BuildConfig.BUILD, SidecarShareProvider.directory(context))
-    private val dialog = Dialog(context)
+    private val dialog = io.yamsergey.dta.sidecar.ui.kit.SheetDialog(context)
     private val status = ui.label("", 12.5f, ui.muted)
 
     fun show() {
-        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
         val column = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(ui.dp(16), ui.dp(12), ui.dp(16), ui.dp(16))
             background = ui.rounded(ui.surface, 24)
-            addView(ui.label("Share", 18f, ui.text, bold = true).apply { setPadding(0, 0, 0, ui.dp(4)) })
+            addView(ui.label("Share", 24f, ui.text).apply { setPadding(0, 0, 0, ui.dp(8)) })
             if (!view.isSocket) {
                 addView(option("cURL", view.entry.let { (it as? io.yamsergey.dta.protocol.network.HttpEntry)?.let { e -> "curl -X ${e.method} '${e.url.take(60)}'" } ?: "" }) { inBackground { shareCurl() } })
                 addView(option("Request and response as text", "headers and bodies") { inBackground { shareText() } })
@@ -59,10 +58,11 @@ class ShareSheet(
 
     private fun option(title: String, sub: String, onClick: () -> Unit) = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
-        setPadding(0, ui.dp(10), 0, ui.dp(10))
-        isClickable = true
-        addView(ui.label(title, 15f, ui.text, bold = true))
-        addView(ui.label(sub, 12f, ui.muted, mono = true, lines = 1))
+        setPadding(0, ui.dp(12), 0, ui.dp(12))
+        minimumHeight = ui.dp(56)
+        background = ui.pressable(0, 0)
+        addView(ui.label(title, 16f, ui.text))
+        addView(ui.label(sub, 14f, ui.muted, lines = 1))
         setOnClickListener { onClick() }
     }
 

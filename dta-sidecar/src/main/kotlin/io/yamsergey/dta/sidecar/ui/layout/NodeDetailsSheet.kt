@@ -14,8 +14,7 @@ import io.yamsergey.dta.sidecar.ui.Ui
 /** A bottom sheet for the chosen node: its name and place in the code, then text, bounds, size in dp, clickable, semantics. */
 class NodeDetailsSheet(private val context: Context, private val ui: Ui, private val model: LayoutModel) {
     fun show() {
-        val dialog = Dialog(context)
-        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        val dialog = io.yamsergey.dta.sidecar.ui.kit.SheetDialog(context)
         val column = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(ui.dp(16), ui.dp(12), ui.dp(16), ui.dp(16))

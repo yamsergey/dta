@@ -17,8 +17,7 @@ import io.yamsergey.dta.sidecar.ui.Ui
 /** A bottom sheet for one node: its path and value, Copy value and Copy path. */
 class NodeSheet(private val context: Context, private val ui: Ui, private val model: JsonViewModel, private val node: DataNode) {
     fun show() {
-        val dialog = Dialog(context)
-        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        val dialog = io.yamsergey.dta.sidecar.ui.kit.SheetDialog(context)
         val column = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(ui.dp(16), ui.dp(12), ui.dp(16), ui.dp(16))

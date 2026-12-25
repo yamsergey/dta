@@ -41,39 +41,53 @@ class JsonTreeAdapter(
         return view
     }
 
+    /** The row whose node was last touched stays marked (the accent container and a 4 dp accent bar). */
+    private var selectedPath: String? = null
+
     private inner class Row : LinearLayout(context) {
-        private val glyph = ui.label("", 12.5f, ui.muted, mono = true).apply { gravity = Gravity.CENTER }
-        private val key = ui.label("", 12.5f, ui.key, mono = true)
-        private val value = ui.label("", 12.5f, ui.text, mono = true, lines = 1)
-        private val edit = ui.label("✎", 15f, ui.muted).apply { gravity = Gravity.CENTER; contentDescription = "Edit"; isClickable = true }
-        private val more = ui.label("⋯", 16f, ui.muted).apply { gravity = Gravity.CENTER; contentDescription = "Copy"; isClickable = true }
+        private val bar = View(context)
+        private val glyph = android.widget.ImageView(context).apply { scaleType = android.widget.ImageView.ScaleType.CENTER }
+        private val key = ui.label("", 14f, ui.key, mono = true)
+        private val value = ui.label("", 14f, ui.text, mono = true, lines = 1)
+        private val edit = android.widget.ImageView(context).apply {
+            setImageDrawable(ui.icon(io.yamsergey.dta.sidecar.R.drawable.dta_sidecar_ic_edit, ui.muted)); scaleType = android.widget.ImageView.ScaleType.CENTER
+            contentDescription = "Edit"; isClickable = true; background = ui.pressable(0, 24)
+        }
+        private val more = android.widget.ImageView(context).apply {
+            setImageDrawable(ui.icon(io.yamsergey.dta.sidecar.R.drawable.dta_sidecar_ic_more, ui.muted)); scaleType = android.widget.ImageView.ScaleType.CENTER
+            contentDescription = "Copy"; isClickable = true; background = ui.pressable(0, 24)
+        }
         private var node: DataNode? = null
 
         init {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            minimumHeight = ui.dp(34)
-            addView(glyph, LayoutParams(ui.dp(18), LayoutParams.WRAP_CONTENT))
+            minimumHeight = ui.dp(48)
+            addView(bar, LayoutParams(ui.dp(4), ui.dp(40)))
+            addView(glyph, LayoutParams(ui.dp(24), ui.dp(40)))
             addView(key, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { rightMargin = ui.dp(8) })
             addView(value, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
-            addView(edit, LayoutParams(ui.dp(36), ui.dp(34)))
-            addView(more, LayoutParams(ui.dp(36), ui.dp(34)))
-            edit.setOnClickListener { node?.let { n -> onEdit?.invoke(n) } }
-            more.setOnClickListener { node?.let(onMore) }
-            setOnClickListener { node?.takeIf { it.container }?.let { model.toggle(it.path); refresh() } }
+            addView(edit, LayoutParams(ui.dp(48), ui.dp(48)))
+            addView(more, LayoutParams(ui.dp(48), ui.dp(48)))
+            edit.setOnClickListener { node?.let { n -> selectedPath = n.path; notifyDataSetChanged(); onEdit?.invoke(n) } }
+            more.setOnClickListener { node?.let { n -> selectedPath = n.path; notifyDataSetChanged(); onMore(n) } }
+            setOnClickListener { node?.let { n -> selectedPath = n.path; if (n.container) model.toggle(n.path); refresh() } }
         }
 
         fun bind(row: JsonViewModel.TreeRow) {
             node = row.node
+            val selected = row.node.path == selectedPath
             edit.visibility = if (editable?.invoke(row.node) == true) android.view.View.VISIBLE else android.view.View.GONE
-            setPadding(ui.dp(8 + 14 * row.depth), 0, ui.dp(4), 0)
-            glyph.text = if (row.node.container) (if (row.expanded) "▾" else "▸") else ""
+            setPadding(ui.dp(14 * row.depth), 0, ui.dp(4), 0)
+            bar.setBackgroundColor(if (selected) ui.accent else 0)
+            background = ui.pressable(if (selected) ui.container else 0, 0)
+            if (row.node.container) glyph.setImageDrawable(ui.icon(if (row.expanded) io.yamsergey.dta.sidecar.R.drawable.dta_sidecar_ic_drop_down else io.yamsergey.dta.sidecar.R.drawable.dta_sidecar_ic_drop_right, ui.muted)) else glyph.setImageDrawable(null)
             key.text = row.node.key
             value.text = row.node.summary
             value.setTextColor(when (row.node.kind) {
                 NodeKind.STRING -> ui.string
                 NodeKind.NUMBER -> ui.number
-                NodeKind.BOOLEAN -> ui.key
+                NodeKind.BOOLEAN -> ui.literal
                 NodeKind.NULL -> ui.muted
                 else -> ui.muted
             })
