@@ -195,3 +195,37 @@ class SavedFilterStoreTest {
         assertOwnerOnly(dir)
     }
 }
+
+/** Feature 081 FR-014: whoever syncs the set is told when it really changes. */
+class SavedFilterStoreChangeTest {
+    private val dir = Files.createTempDirectory("filters-change").toFile()
+    private val told = mutableListOf<String>()
+    private fun store() = SavedFilterStore(dir).also { it.onChange = { pkg -> told += pkg } }
+
+    @Test
+    fun `adding and removing a filter tell the app's package`() {
+        val s = store()
+        s.add("app", "-url:/health")
+        s.remove("app", "-url:/health")
+        assertEquals(listOf("app", "app"), told)
+    }
+
+    @Test
+    fun `adding a filter that is already saved, or removing one that is not, tell nobody`() {
+        val s = store()
+        s.add("app", "-url:/health")
+        told.clear()
+        s.add("app", "-url:/health")
+        s.remove("app", "-url:/nothing")
+        assertEquals(emptyList(), told)
+    }
+
+    @Test
+    fun `a filter that replaces another of its key tells once`() {
+        val s = store()
+        s.add("app", "status:4xx")
+        told.clear()
+        s.add("app", "status:5xx")
+        assertEquals(listOf("app"), told)
+    }
+}

@@ -22,6 +22,10 @@ class SavedFilterStore(
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
     private val apps = HashMap<String, SavedFilters>()
+
+    /** Told the package after its saved set really changed (feature 081: the daemon copies it to the device). */
+    @Volatile
+    var onChange: (String) -> Unit = {}
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = false; prettyPrint = true }
 
     @Synchronized
@@ -35,6 +39,7 @@ class SavedFilterStore(
             throw InvalidParamsException("not filters that can be saved: '${commit.rest.ifEmpty { words }}'. Save key:value filters; run:, since: and until: belong to one session.")
         }
         var s = state(pkg)
+        val before = s.saved
         for (word in commit.words) {
             if (word in s.saved) continue
             val key = SavedFilters.positiveKey(word)
@@ -44,7 +49,9 @@ class SavedFilterStore(
                 recent = recent(s.recent.filter { it.word != word }, replaced),
             )
         }
-        return save(pkg, s.copy(problem = null))
+        val saved = save(pkg, s.copy(problem = null))
+        if (saved.saved != before) onChange(pkg)
+        return saved
     }
 
     /** True when [word] was saved; it stays among the recent ones. */
@@ -53,6 +60,7 @@ class SavedFilterStore(
         val s = state(pkg)
         if (word !in s.saved) return false
         save(pkg, s.copy(saved = s.saved - word, recent = recent(s.recent, listOf(word))))
+        onChange(pkg)
         return true
     }
 

@@ -257,6 +257,23 @@ class DtaDaemon(
         frozen = { key -> discovery.listInstances(key.serial).any { it.packageName == key.packageName && it.paused } },
     )
 
+    /** Feature 081 (FR-014): the saved filters are copied onto a connected app's device, at its connection and at every change. */
+    private val filterSync = io.yamsergey.dta.daemon.network.FilterSync(
+        words = { savedFilters.state(it).saved },
+        openKeys = { connections.openKeys() },
+        held = { connections.held(it) },
+        log = log,
+    )
+
+    init {
+        savedFilters.onChange = { pkg -> background.launch { filterSync.changed(pkg) } }
+        background.launch {
+            connections.changes.collect { e ->
+                if (e.state == "connected" || e.state == "resumed") launch { filterSync.connected(ConnectionKey(e.device, e.app)) }
+            }
+        }
+    }
+
     /** D-074: each app's sidekick socket as the watcher last saw it (its inode). */
     private val sidekickSockets = java.util.concurrent.ConcurrentHashMap<ConnectionKey, String>()
 
