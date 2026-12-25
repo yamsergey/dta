@@ -96,12 +96,17 @@ class NetworkListModel(
         val count: String
             get() = when {
                 filtered || hasMore -> "${items.size} shown" + if (hasMore) " · more" else ""
+                items.any { it.isMessage } -> "${items.size} rows"
                 else -> if (items.size == 1) "1 request" else "${items.size} requests"
             }
 
         /** The top bar's count: "3 requests", "200+ requests" while more follow. */
         val headline: String
-            get() = if (items.size == 1 && !hasMore) "1 request" else "${items.size}${if (hasMore) "+" else ""} requests"
+            get() = when {
+                items.any { it.isMessage } -> "${items.size}${if (hasMore) "+" else ""} rows"
+                items.size == 1 && !hasMore -> "1 request"
+                else -> "${items.size}${if (hasMore) "+" else ""} requests"
+            }
     }
 
     @Volatile

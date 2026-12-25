@@ -377,4 +377,16 @@ class NetworkListModelTest {
         later.forEach { it.second() }
         assertEquals(before, api.queries.size)
     }
+
+    @Test
+    fun `a list with socket messages counts rows, not requests`() {
+        val api = FakeNetworkApi(newestFirst(2))
+        val m = model(api)
+        m.refresh()
+        assertEquals("2 requests", m.state.count)
+        m.startLive()
+        api.emit(wsMessage(30, "a"))
+        assertEquals("3 rows", m.state.count)
+        assertEquals("3 rows", m.state.headline)
+    }
 }

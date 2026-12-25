@@ -283,7 +283,7 @@ class EntryModelTest {
         assertFalse(v.isSocket)
         assertEquals("r1:12", v.entry.id, "the message, not its connection")
         assertEquals("Received", v.overview.first { it.name == "Direction" }.value)
-        assertTrue(v.overview.any { it.name == "Time" })
+        assertTrue(v.overview.first { it.name == "Time" }.value.matches(Regex("""\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\.\d{3}""")), v.overview.toString())
         assertEquals("36 B", v.overview.first { it.name == "Size" }.value)
         assertTrue(v.overview.any { it.name == "Format" }, v.overview.toString())
         assertEquals("ticker", v.overview.first { it.name == "Topic" }.value)

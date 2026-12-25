@@ -95,7 +95,7 @@ object EntryModel {
         val where = "WS " + (url?.substringAfter("://")?.substringAfter('/', "")?.let { "/$it" } ?: m.connectionId)
         val rows = buildList {
             add(Row("Direction", if (sent) "Sent" else "Received"))
-            add(Row("Time", Clock.dateTime(m.timeMs, zone)))
+            add(Row("Time", Clock.dateTime(m.timeMs, zone).substringBefore(' ') + " " + Clock.time(m.timeMs, zone)))
             add(Row("Size", Units.bytes(m.payload.storedBytes)))
             row.envelope?.let { env ->
                 add(Row("Format", env.format))
