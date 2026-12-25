@@ -36,6 +36,8 @@ class Ui(val context: Context) {
     val onAccent get() = color(R.color.dta_sidecar_on_accent)
     val container get() = color(R.color.dta_sidecar_accent_container)
     val onContainer get() = color(R.color.dta_sidecar_on_accent_container)
+    val tertiaryContainer get() = color(R.color.dta_sidecar_tertiary_container)
+    val onTertiaryContainer get() = color(R.color.dta_sidecar_on_tertiary_container)
     val error get() = color(R.color.dta_sidecar_error)
     val warn get() = color(R.color.dta_sidecar_warn)
     val background get() = color(R.color.dta_sidecar_background)

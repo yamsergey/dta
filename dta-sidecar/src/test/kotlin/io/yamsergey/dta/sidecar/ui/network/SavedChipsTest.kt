@@ -145,4 +145,21 @@ class SavedChipsTest {
         c.close()
         assertFalse(api.listening)
     }
+
+    @Test
+    fun `the sync time reads as synced HH_MM in the phone's zone`() {
+        api.filters = SyncedFilters(listOf(host), 1_700_000_000_000L)
+        val c = chips()
+        c.load()
+        assertEquals("synced 22:13", c.view!!.syncedLabel(java.util.TimeZone.getTimeZone("UTC")))
+        assertEquals("synced 23:13", c.view!!.syncedLabel(java.util.TimeZone.getTimeZone("Europe/Berlin")))
+    }
+
+    @Test
+    fun `no time of sync says nothing`() {
+        api.filters = SyncedFilters(listOf(host), null)
+        val c = chips()
+        c.load()
+        assertNull(c.view!!.syncedLabel(java.util.TimeZone.getTimeZone("UTC")))
+    }
 }

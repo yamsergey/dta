@@ -24,6 +24,12 @@ class SavedChips(private val api: FiltersApi, private val off: OffStore) {
         val offHere: Int get() = chips.count { !it.on && it.problem == null }
         val notApplied: Int get() = chips.count { it.problem != null }
 
+        /** "synced 12:20" in [zone]; null when the computer gave no time. */
+        fun syncedLabel(zone: java.util.TimeZone): String? = syncedAtMs?.let {
+            val c = java.util.Calendar.getInstance(zone).apply { timeInMillis = it }
+            "synced %02d:%02d".format(c.get(java.util.Calendar.HOUR_OF_DAY), c.get(java.util.Calendar.MINUTE))
+        }
+
         /** "2 saved filters on", "1 saved filter on (1 off on this phone, 1 not applied)". */
         val summary: String
             get() {

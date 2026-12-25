@@ -39,6 +39,8 @@ class PaletteContrastTest {
         // text and icon on the selected fill (pill, chip, segment, row)
         Triple("on_accent_container", listOf("accent_container"), 4.5),
         Triple("on_accent", listOf("accent"), 4.5),
+        // a saved filter from the computer: monospace text and a check mark on the tertiary container
+        Triple("on_tertiary_container", listOf("tertiary_container"), 4.5),
         // the outline of an unselected chip or segment
         Triple("outline", listOf("background", "surface"), 3.0),
         Triple("error", listOf("background", "surface"), 4.5),

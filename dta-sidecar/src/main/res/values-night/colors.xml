@@ -14,6 +14,8 @@
     <color name="dta_sidecar_on_accent">#1E1E2E</color>
     <color name="dta_sidecar_accent_container">#45386A</color>
     <color name="dta_sidecar_on_accent_container">#ECDCFF</color>
+    <color name="dta_sidecar_tertiary_container">#24464A</color>
+    <color name="dta_sidecar_on_tertiary_container">#B8F0EA</color>
     <color name="dta_sidecar_error">#F38BA8</color>
     <color name="dta_sidecar_warn">#FAB387</color>
     <color name="dta_sidecar_status_ok">#A6E3A1</color>

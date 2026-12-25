@@ -28,7 +28,10 @@
 
     <string name="dta_sidecar_search_hint">Search: text, status:5xx, host:…</string>
     <string name="dta_sidecar_chip_all">All</string>
+    <string name="dta_sidecar_saved_title">From your computer</string>
+    <string name="dta_sidecar_saved_off_note">Turned off on this phone only. Your computer keeps the filter.</string>
     <string name="dta_sidecar_no_requests">No requests yet. They appear here as the app makes them.</string>
+    <string name="dta_sidecar_saved_hide_all">The saved filters from your computer hide every request. Tap a filter above to turn it off on this phone.</string>
     <string name="dta_sidecar_no_match">Nothing matches this search.</string>
     <string name="dta_sidecar_pick_request">Pick a request to read it.</string>
     <string name="dta_sidecar_computer_line">On your computer: also Timeline, the heap and your own scripts. Android Studio plugin · brew install dta</string>

@@ -47,7 +47,11 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
     /** The list is drawn at most four times a second, however fast a socket writes. */
     private val renderGate = RenderGate(250, System::currentTimeMillis, { delay, task -> main.postDelayed(task, delay) }) { render() }
     private val twoPane = Frame.twoPane(widthDp)
-    val model = NetworkListModel(session.network, post = { task -> session.worker.execute(task) }, later = { delay, task -> main.postDelayed(task, delay) })
+    val model = NetworkListModel(session.network, post = { task -> session.worker.execute(task) }, later = { delay, task -> main.postDelayed(task, delay) },
+        saved = SavedChips(session.filters, session.savedOff))
+
+    /** The computer's saved filters (FR-014): their own row under the quick chips. */
+    private val savedRow = SavedRow(context, ui) { word -> session.worker.execute { model.toggleSaved(word) } }
 
     /** The app's rules (US3): the bar under the chips says how many are on, the Rules screen lists them. */
     val rules = RulesModel(session.scripts, context.getString(R.string.dta_sidecar_note_not_running, session.appLabel), post = { task -> session.worker.execute(task) })
@@ -107,6 +111,7 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
         chips.orientation = LinearLayout.HORIZONTAL
         chips.setPadding(ui.dp(16), ui.dp(4), ui.dp(16), ui.dp(8))
         listPane.addView(chipScroll, ui.matchWidth())
+        listPane.addView(savedRow.view, ui.matchWidth())
         rulesBar.visibility = View.GONE
         listPane.addView(rulesBar, margins())
         listPane.addView(count.apply { setPadding(ui.dp(16), 0, ui.dp(16), ui.dp(4)) }, ui.matchWidth())
@@ -239,11 +244,14 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
         val s = model.state
         renderChips()
         adapter.notifyDataSetChanged()
+        savedRow.render(s.saved)
         count.text = if (s.loaded) s.count else "Reading…"
-        problem.text = s.problem ?: s.error ?: ""
-        problem.visibility = if (s.problem != null || s.error != null) View.VISIBLE else View.GONE
+        val trouble = s.problem ?: s.error ?: s.savedError
+        problem.text = trouble ?: ""
+        problem.visibility = if (trouble != null) View.VISIBLE else View.GONE
         empty.text = when {
             !s.loaded || s.items.isNotEmpty() -> ""
+            (s.saved?.onCount ?: 0) > 0 && s.search.isBlank() && s.chips.isEmpty() -> context.getString(R.string.dta_sidecar_saved_hide_all)
             s.filtered -> context.getString(R.string.dta_sidecar_no_match)
             else -> context.getString(R.string.dta_sidecar_no_requests)
         }
