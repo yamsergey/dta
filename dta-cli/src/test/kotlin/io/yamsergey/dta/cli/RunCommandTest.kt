@@ -217,6 +217,18 @@ class RunCommandTest {
     }
 
     @Test
+    fun `a device below API 28 is told the sidecar is in the build and off, with an icon or without`() {
+        val run = withSidecar(SidecarOutcome.INJECTED, "1.0.3")
+        fun on(api: Int?, icon: Boolean?) = dtaRow(run.copy(device = DeviceSummary("emulator-5554", api = api), injection = run.injection!!.copy(sidecar = run.injection!!.sidecar!!.copy(icon = icon))))
+        for (icon in listOf(false, true, null)) {
+            assertTrue(on(27, icon).endsWith("· dta-sidecar 1.0.3 (in the build, but off on this device, Android 8.1 (API 27): it needs API 28+)"), on(27, icon))
+        }
+        assertTrue(on(24, true).contains("Android 7.0 (API 24)"), on(24, true))
+        assertTrue(on(28, true).endsWith("(the \"DTA\" icon)"), on(28, true))
+        assertTrue(on(null, true).endsWith("(the \"DTA\" icon)"), "an unread API claims nothing new: ${on(null, true)}")
+    }
+
+    @Test
     fun `without the sidecar the row says nothing of it`() {
         assertFalse("sidecar" in dtaRow(withSidecar(SidecarOutcome.OFF)))
         assertFalse("sidecar" in dtaRow(connected.copy(injection = connected.injection!!.copy(sidecar = null))))
