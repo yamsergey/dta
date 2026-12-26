@@ -210,6 +210,13 @@ class RunCommandTest {
     }
 
     @Test
+    fun `an app that hides the icon is told of the shortcuts instead`() {
+        val run = withSidecar(SidecarOutcome.INJECTED, "1.0.3")
+        val hidden = run.copy(injection = run.injection!!.copy(sidecar = run.injection!!.sidecar!!.copy(icon = false)))
+        assertTrue(dtaRow(hidden).endsWith("· dta-sidecar 1.0.3 (no icon of its own: long-press the app's icon for Network, Data, Capture screen, Rules)"), dtaRow(hidden))
+    }
+
+    @Test
     fun `without the sidecar the row says nothing of it`() {
         assertFalse("sidecar" in dtaRow(withSidecar(SidecarOutcome.OFF)))
         assertFalse("sidecar" in dtaRow(connected.copy(injection = connected.injection!!.copy(sidecar = null))))

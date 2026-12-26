@@ -64,4 +64,12 @@ class AdbDeviceActionsTest {
         assertEquals(4242L, AdbDeviceActions.parsePid("4242 4250\n"))
         assertNull(AdbDeviceActions.parsePid("\n"))
     }
+
+    @Test
+    fun `whether the sidecar has an icon of its own is read from the same listing`() {
+        val own = "io.example.shop/.MainActivity"
+        assertEquals(true, AdbDeviceActions.parseSidecarIcon(listing(own, "io.example.shop/io.yamsergey.dta.sidecar.ui.Launcher")))
+        assertEquals(false, AdbDeviceActions.parseSidecarIcon(listing(own)))
+        assertNull(AdbDeviceActions.parseSidecarIcon("No activities found"))
+    }
 }

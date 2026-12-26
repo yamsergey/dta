@@ -80,7 +80,8 @@ class RunFormat(private val style: Style, private val sidekickVersion: String) {
         }.orEmpty()
         val sidecar = injection.sidecar?.let { c ->
             when (c.outcome) {
-                SidecarOutcome.INJECTED -> " · dta-sidecar ${c.version ?: sidekickVersion} (the \"DTA\" icon)"
+                SidecarOutcome.INJECTED -> " · dta-sidecar ${c.version ?: sidekickVersion} " +
+                    if (c.icon == false) "(no icon of its own: long-press the app's icon for Network, Data, Capture screen, Rules)" else "(the \"DTA\" icon)"
                 SidecarOutcome.PROJECT_PROVIDED -> " · dta-sidecar declared by the project"
                 SidecarOutcome.UNRESOLVED -> " · dta-sidecar not added: could not resolve ${InjectionConfig.GROUP}:${InjectionConfig.SIDECAR_ARTIFACT}:$sidekickVersion (the build runs without it)"
                 SidecarOutcome.OFF -> ""

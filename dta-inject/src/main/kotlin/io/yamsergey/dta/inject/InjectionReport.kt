@@ -49,7 +49,13 @@ enum class SidecarOutcome {
 }
 
 @Serializable
-data class SidecarInjection(val outcome: SidecarOutcome, val version: String? = null, val reason: String? = null)
+data class SidecarInjection(
+    val outcome: SidecarOutcome,
+    val version: String? = null,
+    val reason: String? = null,
+    /** Whether the installed app shows the sidecar's own launcher icon (an app can hide it); null when nothing was installed to ask. */
+    val icon: Boolean? = null,
+)
 
 @Serializable
 data class ToolingInjection(val outcome: ToolingOutcome, val version: String? = null, val reason: String? = null)

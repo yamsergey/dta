@@ -4,6 +4,7 @@ import io.yamsergey.dta.inject.InitScript
 import io.yamsergey.dta.inject.InjectionConfig
 import io.yamsergey.dta.inject.InjectionOutcome
 import io.yamsergey.dta.inject.InjectionReport
+import io.yamsergey.dta.inject.SidecarOutcome
 import io.yamsergey.dta.inject.ProjectInjection
 import io.yamsergey.dta.inject.RunOutcome as Selection
 import io.yamsergey.dta.inject.RunSelection
@@ -197,6 +198,12 @@ class RunSession(
                 )
             }
             done(Step(StepName.BUILD, StepOutcome.OK, building.elapsedNow().inWholeMilliseconds, phases))
+            // The app is installed now: what the sidecar's part of the answer says about its icon is what the device lists.
+            val installedOn = chosen?.serial.takeIf { request.mode != RunMode.BUILD_ONLY }
+            val installed = run.applicationId
+            injection?.sidecar?.takeIf { it.outcome == SidecarOutcome.INJECTED && installedOn != null && installed != null }?.let { sidecar ->
+                injection = injection!!.copy(sidecar = sidecar.copy(icon = device.sidecarIcon(installedOn!!, installed!!)))
+            }
 
             val withoutDta = injection?.outcome.let { it != InjectionOutcome.INJECTED && it != InjectionOutcome.PROJECT_PROVIDED }
             val noDta = if (withoutDta) noDtaStatement() else null

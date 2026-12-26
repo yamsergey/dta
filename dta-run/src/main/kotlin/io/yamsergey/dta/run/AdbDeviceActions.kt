@@ -11,11 +11,13 @@ import kotlin.concurrent.thread
  */
 class AdbDeviceActions(private val adb: suspend () -> String) : DeviceActions {
 
-    override suspend fun resolveLauncher(serial: String, applicationId: String): String? =
-        parseLauncher(
-            // Every launcher entry, not resolve-activity: with two of them (the app's and the sidecar's icon) that names the system's chooser.
-            shell(serial, "cmd", "package", "query-activities", "--brief", "-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER", applicationId).output,
-        )
+    override suspend fun resolveLauncher(serial: String, applicationId: String): String? = parseLauncher(launchers(serial, applicationId))
+
+    override suspend fun sidecarIcon(serial: String, applicationId: String): Boolean? = parseSidecarIcon(launchers(serial, applicationId))
+
+    /** Every launcher entry, not resolve-activity: with two of them (the app's and the sidecar's icon) that names the system's chooser. */
+    private suspend fun launchers(serial: String, applicationId: String): String =
+        shell(serial, "cmd", "package", "query-activities", "--brief", "-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER", applicationId).output
 
     override suspend fun start(serial: String, component: String): LaunchOutcome {
         val result = shell(serial, "am", "start", "-W", "-S", "--user", "current", "-n", component)
@@ -47,8 +49,13 @@ class AdbDeviceActions(private val adb: suspend () -> String) : DeviceActions {
         private const val SIDECAR_PACKAGE = "io.yamsergey.dta.sidecar."
 
         /** `query-activities --brief` prints a `package/.Activity` line per entry; the app's first one that is not the sidecar's. */
-        fun parseLauncher(output: String): String? =
-            output.lines().map { it.trim() }.firstOrNull { '/' in it && ' ' !in it && !it.substringAfter('/').startsWith(SIDECAR_PACKAGE) }
+        fun parseLauncher(output: String): String? = entries(output).firstOrNull { !it.substringAfter('/').startsWith(SIDECAR_PACKAGE) }
+
+        /** Null when the listing names no launcher entry at all: it then says nothing about the icon. */
+        fun parseSidecarIcon(output: String): Boolean? =
+            entries(output).takeIf { it.isNotEmpty() }?.any { it.substringAfter('/').startsWith(SIDECAR_PACKAGE) }
+
+        private fun entries(output: String) = output.lines().map { it.trim() }.filter { '/' in it && ' ' !in it }
 
         /** `am start -W` reports `Error: …` (or `Error type N` alone) when the activity did not start. */
         fun parseStart(output: String, exit: Int): LaunchOutcome {
