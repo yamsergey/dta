@@ -193,4 +193,28 @@ class HeldDurationTest {
         assertEquals(emptyList(), stale.interventions, "the failed attempt had no answer to change")
         assertTrue(retried.interventions.single().changed.isNotEmpty(), "${retried.interventions}")
     }
+
+    /** The rule's own words ("timeout after 60 s") are not what happened when the app gave up first. */
+    private fun assertSaysCancelled() {
+        val said = only().interventions.single().description.orEmpty()
+        assertTrue(said.startsWith("cancelled by the app while held by DTA network script "), said)
+    }
+
+    @Test
+    fun `a cancelled call's mark says the app cancelled it, not the rule's ending`() {
+        cancelledWhile("""function onRequest(req) { sleep(60000); description("timeout after 60 s (rule)"); return drop(); }""")
+        assertSaysCancelled()
+    }
+
+    @Test
+    fun `a HttpURLConnection whose own timeout ran out during the hold says so in its mark`() {
+        scripts.install("""function onRequest(req) { sleep(60000); description("timeout after 60 s (rule)"); return drop(); }""")
+        val connection = server.url("/x").toUrl().openConnection() as HttpURLConnection
+        connection.readTimeout = 200
+        runCatching {
+            TrackedHttpURLConnection(connection, recorder, Initiator(thread = "main", site = InitiatorSite.CONNECT, missing = "test"), scripts) { error("not reopened") }
+                .inputStream.use { it.readBytes() }
+        }
+        assertEquals(only().failure, only().interventions.single().description)
+    }
 }

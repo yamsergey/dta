@@ -114,8 +114,10 @@ internal class TrackedHttpURLConnection(
         }
         val records = InterventionDiff.records(ScriptHandler.REQUEST, result)
         if (timedOut() && result.effect == Effect.Drop) {
-            val reason = "no answer in ${limitMs}ms: the call was held by DTA network script ${result.parts.lastOrNull()?.script?.id ?: active.ids.first()}"
-            val id = recorder.httpDropped(NetworkLibraries.URLCONNECTION, original.requestMethod, original.url.toString(), originalHeaders, null, reason, records, heldMs = result.delayMs)
+            val script = result.parts.lastOrNull()?.script?.id ?: active.ids.first()
+            val reason = "no answer in ${limitMs}ms: the call was held by DTA network script $script"
+            val marks = records.map { if (it.scriptId == script) it.copy(description = reason) else it }
+            val id = recorder.httpDropped(NetworkLibraries.URLCONNECTION, original.requestMethod, original.url.toString(), originalHeaders, null, reason, marks, heldMs = result.delayMs)
             scripts.account(ScriptHandler.REQUEST, result, id)
             throw java.net.SocketTimeoutException(reason)
         }

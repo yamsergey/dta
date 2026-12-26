@@ -70,9 +70,13 @@ internal class ScriptInterceptor(
             // The app gave the call up (its cancel or its call timeout) before the script's own end: what the rule would
             // answer or fail with no longer reaches anyone. The app gets what OkHttp gives without a rule.
             if (chain.call().isCanceled() && (result.effect == Effect.Drop || result.effect is Effect.Mock)) {
+                val script = result.parts.lastOrNull()?.script?.id ?: active.ids.first()
+                val said = "cancelled by the app while held by DTA network script $script"
+                // The mark says it too: the rule's own words ("timeout after 60 s") are of an ending that never came.
+                val marks = records.map { if (it.scriptId == script) it.copy(description = said) else it }
                 val id = recorder.httpDropped(NetworkLibraries.OKHTTP3, original.method, original.url.toString(), headers(original.headers),
-                    initiators.forCall(chain.call(), InitiatorSite.CALL), cancelledWhileHeld(result, active), records, heldMs = result.delayMs)
-                noteHandshake(chain.call(), original, original, records)
+                    initiators.forCall(chain.call(), InitiatorSite.CALL), "IOException: $CANCELED ($said)", marks, heldMs = result.delayMs)
+                noteHandshake(chain.call(), original, original, marks)
                 scripts.account(ScriptHandler.REQUEST, result, id)
                 throw IOException(CANCELED)
             }
@@ -183,9 +187,6 @@ internal class ScriptInterceptor(
     }
 
     /** A WebSocket handshake has no HTTP entry (no network interceptor runs for it): keep what the script did for its connection entry. */
-    private fun cancelledWhileHeld(result: ScriptResult<RequestChange>, active: ScriptChain) =
-        "IOException: $CANCELED (cancelled by the app while held by DTA network script ${result.parts.lastOrNull()?.script?.id ?: active.ids.first()})"
-
     private fun noteHandshake(call: okhttp3.Call, original: Request, sent: Request, records: List<InterventionRecord>) {
         if (!original.header("Upgrade").equals("websocket", ignoreCase = true)) return
         val changed = sent !== original
