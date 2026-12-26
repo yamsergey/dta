@@ -80,6 +80,8 @@ Answers to agents are bounded and say what they left out and how to get it.
 
 ### On the phone
 
+![The sidecar on a phone: the Network list, a body as a graph, a rule that makes the next request answer 503, the app's preferences, and the screen with its tree](docs/assets/readme/sidecar.png)
+
 The sidecar is a second launcher icon next to your debug app: the live Network list with the same search as the plugin, bodies as JSON tree or graph, ready-made rules (delay, slow network, an error status, a dropped connection, offline) that make the next request misbehave, the app's databases, preferences and DataStore, its ViewModels, and the screen with its View and Compose tree. It runs in its own process and asks for no permission; while one of its screens is open it keeps the app from being frozen, and lets go when you leave.
 
 - **Android Studio**: Settings › Tools › DTA › *Also add the on-device screen (sidecar)*.
