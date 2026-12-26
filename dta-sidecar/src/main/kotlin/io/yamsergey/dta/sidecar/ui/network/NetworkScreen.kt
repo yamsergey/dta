@@ -42,7 +42,7 @@ import io.yamsergey.dta.sidecar.ui.rules.RulesScreen
  */
 class NetworkScreen(private val context: Context, private val session: SidecarSession, widthDp: Int, restore: Kept? = null) {
     /** What a screen built again takes over: the query, the chips, the open detail with its tab, and whether the Rules screen was open. */
-    class Kept(val search: String, val chips: Set<NetworkListModel.Chip>, val pages: List<NetworkListModel.Item>, val tab: Int, val rules: Boolean)
+    class Kept(val search: String, val chips: Set<NetworkListModel.Chip>, val pages: List<NetworkListModel.Item>, val tab: Int, val rules: Boolean, val sheet: AddRuleSheet.Kept?)
 
     private val ui = Ui(context)
     private val main = Handler(Looper.getMainLooper())
@@ -62,6 +62,8 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
     val rules = RulesModel(session.scripts, context.getString(R.string.dta_sidecar_note_not_running, session.appLabel), post = { task -> session.worker.execute(task) })
     private val rulesHost = FrameLayout(context)
     private var rulesScreen: RulesScreen? = null
+    /** The Add rule sheet, when one was opened; it may be closed by now. */
+    private var sheet: AddRuleSheet? = null
 
     val view: View
     private val list = ListView(context)
@@ -190,9 +192,10 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
             show(page, it.tab)
         }
         if (restore?.rules == true) openRules()
+        restore?.sheet?.let { showAddRule(it.model, it.from, it) }
     }
 
-    fun keep() = Kept(search.text.toString(), model.state.chips, history.all, detail?.tab ?: 0, rulesScreen != null)
+    fun keep() = Kept(search.text.toString(), model.state.chips, history.all, detail?.tab ?: 0, rulesScreen != null, sheet?.keep())
 
     private fun margins() = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(ui.dp(16), ui.dp(4), ui.dp(16), ui.dp(8)) }
 
@@ -355,7 +358,7 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
 
     /** Opens the Rules screen over the list (the "Rules" shortcut and the bar). */
     fun openRules() {
-        val screen = rulesScreen ?: RulesScreen(context, session, rules, { session.link.status.state == LinkState.RUNNING }) { closeRules() }.also { rulesScreen = it }
+        val screen = rulesScreen ?: RulesScreen(context, session, rules, { session.link.status.state == LinkState.RUNNING }, onClose = { closeRules() }, onNewRule = { showAddRule(AddRuleModel.blank(socket = false), from = null) }).also { rulesScreen = it }
         rulesHost.removeAllViews()
         rulesHost.addView(screen.view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         rulesHost.visibility = View.VISIBLE
@@ -385,7 +388,17 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
             }
             else -> { android.widget.Toast.makeText(context, "Rules apply to a request or a WebSocket connection.", android.widget.Toast.LENGTH_SHORT).show(); return }
         }
-        AddRuleSheet(context, session, rules, model, from.take(80)).show()
+        showAddRule(model, from.take(80))
+    }
+
+    private fun showAddRule(model: AddRuleModel, from: String?, kept: AddRuleSheet.Kept? = null) {
+        sheet = AddRuleSheet(context, session, rules, model, from, onDone = { rulesScreen?.render() }, restore = kept).also { it.show() }
+    }
+
+    /** The screen goes away: after [keep], its sheet goes with it. */
+    fun closeSheet() {
+        sheet?.dismiss()
+        sheet = null
     }
 
     /** Back in the detail (the key, the gesture or the top bar's arrow): the page shown before, or the list. */

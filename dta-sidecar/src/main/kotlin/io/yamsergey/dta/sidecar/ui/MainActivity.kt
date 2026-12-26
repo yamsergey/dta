@@ -95,6 +95,11 @@ class MainActivity : Activity() {
         network?.onHidden()
     }
 
+    override fun onDestroy() {
+        network?.closeSheet()
+        super.onDestroy()
+    }
+
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
@@ -146,6 +151,7 @@ class MainActivity : Activity() {
         ui = Ui(this)
         val kept = keep()
         network?.onHidden()
+        network?.closeSheet()
         network = null
         data = null
         viewModels = null
@@ -209,6 +215,7 @@ class MainActivity : Activity() {
         // The same section built again (back from Settings, its bar item tapped again) goes on where it was.
         val carried = kept ?: keep().takeIf { s == section }
         network?.onHidden()
+        network?.closeSheet()
         network = null
         data = null
         viewModels = null

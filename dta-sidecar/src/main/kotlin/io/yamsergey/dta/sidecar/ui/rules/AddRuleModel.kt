@@ -83,6 +83,9 @@ class AddRuleModel private constructor(val socket: Boolean, private val method: 
         customText = text.trim()
     }
 
+    /** The value being typed, for a sheet built again; null while a ready one is chosen. */
+    val customValue: String? get() = customText
+
     /** The rule the choices make; null while something is missing or is not a number. */
     fun rule(): Rule? {
         val action = action() ?: return null

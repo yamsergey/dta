@@ -27,12 +27,16 @@ class AddRuleSheet(
     /** "GET /weather/places?q=osl" or "wss://…": what the rule was started from; null for a new rule. */
     private val from: String?,
     private val onDone: () -> Unit = {},
+    restore: Kept? = null,
 ) {
+    /** What a sheet built again (day and night, another window size) takes over. */
+    class Kept(val model: AddRuleModel, val from: String?, val customOpen: Boolean, val problem: String)
+
     private val ui = Ui(context)
     private val dialog = io.yamsergey.dta.sidecar.ui.kit.SheetDialog(context)
     private val column = LinearLayout(context)
-    private val problem = ui.label("", 12.5f, ui.error)
-    private var customOpen = false
+    private val problem = ui.label(restore?.problem.orEmpty(), 12.5f, ui.error)
+    private var customOpen = restore?.customOpen ?: false
 
     fun show() {
         column.orientation = LinearLayout.VERTICAL
@@ -51,6 +55,16 @@ class AddRuleSheet(
         render()
         dialog.show()
     }
+
+    /** Null once the sheet is closed. An address typed and not yet taken is taken now. */
+    fun keep(): Kept? {
+        if (!dialog.isShowing) return null
+        addressField?.let { f -> f.text.toString().trim().let { if (it != model.address.orEmpty()) model.address = it } }
+        return Kept(model, from, customOpen, problem.text.toString())
+    }
+
+    /** At once, for a screen that goes away: its window must not stay behind. */
+    fun dismiss() = dialog.dismiss()
 
     private fun label(text: String) = ui.label(text, 12f, ui.muted).apply { setPadding(0, ui.dp(12), 0, ui.dp(6)) }
 
@@ -142,6 +156,8 @@ class AddRuleSheet(
         inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
         background = ui.rounded(ui.surface2, 8)
         setPadding(ui.dp(12), ui.dp(8), ui.dp(12), ui.dp(8))
+        setText(model.customValue.orEmpty())
+        setSelection(text.length)
         addTextChangedListener(object : android.text.TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
             override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) { model.custom(s?.toString().orEmpty()) }

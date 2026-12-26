@@ -25,6 +25,8 @@ class RulesScreen(
     private val rules: RulesModel,
     private val appRunning: () -> Boolean,
     private val onClose: () -> Unit,
+    /** New rule: the sheet is its owner's, which keeps it across a rebuild. */
+    private val onNewRule: () -> Unit,
 ) {
     private val ui = Ui(context)
     private val bar = io.yamsergey.dta.sidecar.ui.kit.TopAppBar(ui)
@@ -59,7 +61,7 @@ class RulesScreen(
             }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         }
         addView(column, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        addView(ui.fab("New rule", io.yamsergey.dta.sidecar.R.drawable.dta_sidecar_ic_add) { newRule() }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.END).apply { setMargins(0, 0, ui.dp(16), ui.dp(16)) })
+        addView(ui.fab("New rule", io.yamsergey.dta.sidecar.R.drawable.dta_sidecar_ic_add) { onNewRule() }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.END).apply { setMargins(0, 0, ui.dp(16), ui.dp(16)) })
     }
 
     /** Draws the model's state; called on the main thread. */
@@ -116,9 +118,5 @@ class RulesScreen(
         AlertDialog.Builder(context).setTitle("Remove ${row.title}?").setMessage(row.detail)
             .setPositiveButton("Remove") { _, _ -> change { rules.remove(row.id) } }
             .setNegativeButton("Keep", null).show()
-    }
-
-    private fun newRule() {
-        AddRuleSheet(context, session, rules, AddRuleModel.blank(socket = false), from = null) { render() }.show()
     }
 }
