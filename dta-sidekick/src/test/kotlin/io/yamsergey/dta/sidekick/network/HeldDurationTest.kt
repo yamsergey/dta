@@ -90,6 +90,30 @@ class HeldDurationTest {
     }
 
     @Test
+    fun `the hold belongs to the first attempt, the one that follows carries no delay`() {
+        server.enqueue(MockResponse().setResponseCode(302).addHeader("Location", "/next"))
+        server.enqueue(MockResponse().setBody("x"))
+        scripts.install("""function onRequest(req) { sleep(600); }""")
+        okHttp().getOrThrow()
+        val (first, second) = store.currentRunSnapshot().filterIsInstance<HttpEntry>().sortedBy { it.id.substringAfter(':').toInt() }
+        assertTrue((first.interventions.single().delayMs ?: 0) >= 600, "${first.interventions}")
+        assertTrue((first.durationMs ?: 0) >= 600)
+        assertEquals(emptyList(), second.interventions, "nothing was done to the second attempt")
+        assertTrue((second.durationMs ?: 0) < 600, "${second.durationMs} ms")
+    }
+
+    @Test
+    fun `an attempt that follows keeps what the script changed, without the delay`() {
+        server.enqueue(MockResponse().setResponseCode(302).addHeader("Location", "/next"))
+        server.enqueue(MockResponse().setBody("x"))
+        scripts.install("""function onRequest(req) { sleep(600); req.headers["X-Dta"] = "1"; return req; }""")
+        okHttp().getOrThrow()
+        val second = store.currentRunSnapshot().filterIsInstance<HttpEntry>().maxBy { it.id.substringAfter(':').toInt() }
+        assertEquals(null, second.interventions.single().delayMs)
+        assertTrue(second.interventions.single().changed.isNotEmpty())
+    }
+
+    @Test
     fun `a mocked answer stays at 0`() {
         scripts.install("""function onRequest(req) { return respond({status:503, body:"no"}); }""")
         okHttp().getOrThrow()

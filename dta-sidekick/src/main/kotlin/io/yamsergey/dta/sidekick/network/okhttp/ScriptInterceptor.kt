@@ -141,13 +141,20 @@ internal class ScriptInterceptor(
             val ids = contexts.entries(chain.call())
             requestResult?.let { scripts.account(ScriptHandler.REQUEST, it, ids.firstOrNull()) }
             responseResult?.let { scripts.account(ScriptHandler.RESPONSE, it, ids.lastOrNull()) }
-            val records: List<InterventionRecord> = InterventionDiff.merge(
-                requestResult?.let { InterventionDiff.records(ScriptHandler.REQUEST, it) } ?: emptyList(),
-                responseResult?.let { InterventionDiff.records(ScriptHandler.RESPONSE, it) } ?: emptyList(),
-            )
+            val asked = requestResult?.let { InterventionDiff.records(ScriptHandler.REQUEST, it) } ?: emptyList()
+            val answered = responseResult?.let { InterventionDiff.records(ScriptHandler.RESPONSE, it) } ?: emptyList()
+            val records: List<InterventionRecord> = InterventionDiff.merge(asked, answered)
             if (records.isEmpty()) return
             noteHandshake(chain.call(), original, sent, records)
-            for (id in ids) recordOn(id, records)
+            // A call can make several attempts (a redirect, a retry on a dead connection): the request script's wait was
+            // before the first, the response script's after the last; no other attempt was delayed by it.
+            ids.forEachIndexed { i, id ->
+                val own = InterventionDiff.merge(
+                    if (i == 0) asked else InterventionDiff.withoutDelay(asked),
+                    if (i == ids.lastIndex) answered else InterventionDiff.withoutDelay(answered),
+                )
+                if (own.isNotEmpty()) recordOn(id, own)
+            }
             if (sent !== original) {
                 for (id in ids) {
                     recorder.httpAppRequest(id, original.url.toString(), original.method, headers(original.headers),
