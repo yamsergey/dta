@@ -180,7 +180,8 @@ class MainActivity : Activity() {
         nav = io.yamsergey.dta.sidecar.ui.kit.NavBar(ui, Section.entries.map { io.yamsergey.dta.sidecar.ui.kit.NavBar.Item(it.icon, getString(it.title)) }) { show(Section.entries[it]) }
         root.addView(nav.view, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         // A screen pushed over a section (an entry, the rules, a table) brings its own top bar: this one steps aside.
-        session.onPushed = { on -> session.runOnMain { bar.view.visibility = if (on) View.GONE else View.VISIBLE; pushed = on; renderNotices() } }
+        // At once, not posted: posted, the list behind is laid out once more without the bar, and a list at its end moves.
+        session.onPushed = { on -> bar.view.visibility = if (on) View.GONE else View.VISIBLE; pushed = on; renderNotices() }
         return root
     }
 

@@ -438,7 +438,8 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
         val typing = search.hasFocus()
         val layers = Layers.of(rulesHost.visibility == View.VISIBLE, showingDetail, twoPane)
         if (!(layers.screen && layers.list)) hold.hide(shownIds, list.firstVisiblePosition, list.getChildAt(0)?.top ?: 0)
-        else hold.show(shownIds)?.let { list.setSelectionFromTop(it.index, it.top) }
+        // After the layout that gives the list its size back: a ListView whose size changes forgets a place set before it.
+        else hold.show(shownIds)?.let { list.post { list.setSelectionFromTop(it.index, it.top) } }
         inner.visibility = if (layers.screen) View.VISIBLE else View.INVISIBLE
         listPane.visibility = if (layers.list) View.VISIBLE else View.INVISIBLE
         if (typing && !(layers.screen && layers.list)) {

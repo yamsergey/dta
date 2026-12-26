@@ -21,6 +21,13 @@ class ListHoldTest {
     }
 
     @Test
+    fun `the top bar is back before the list is laid out again`() {
+        val main = java.io.File("src/main/kotlin/io/yamsergey/dta/sidecar/ui/MainActivity.kt").readText()
+        val pushed = main.substringAfter("session.onPushed = ").substringBefore('\n')
+        kotlin.test.assertTrue("bar.view.visibility" in pushed && "runOnMain" !in pushed, pushed)
+    }
+
+    @Test
     fun `a list left at its very top stays at the top, and a row that is gone moves nothing`() {
         val hold = ListHold()
         hold.hide(ids, first = 0, top = 0)
