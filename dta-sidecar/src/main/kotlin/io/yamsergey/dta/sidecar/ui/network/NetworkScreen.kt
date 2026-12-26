@@ -1,6 +1,7 @@
 package io.yamsergey.dta.sidecar.ui.network
 
 import android.content.Context
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.text.Editable
@@ -185,6 +186,7 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
             addView(rulesHost, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         }
         detailHost.isClickable = true
+        if (Build.VERSION.SDK_INT >= 26) detailHost.defaultFocusHighlightEnabled = false
         showPlaceholder()
         renderChips()
         render()

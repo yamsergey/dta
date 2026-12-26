@@ -29,4 +29,11 @@ class CoveredScreensTest {
         assertTrue("View.INVISIBLE" in cover)
         assertTrue("hideSoftInputFromWindow" in cover, "the keyboard of a covered field goes")
     }
+
+    @Test
+    fun `the layer that takes the focus instead does not grey itself on a key press`() {
+        val ui = "src/main/kotlin/io/yamsergey/dta/sidecar/ui/"
+        assertTrue("defaultFocusHighlightEnabled = false" in File(ui + "rules/RulesScreen.kt").readText())
+        assertTrue("detailHost.defaultFocusHighlightEnabled = false" in File(ui + "network/NetworkScreen.kt").readText())
+    }
 }

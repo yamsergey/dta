@@ -6,6 +6,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import android.os.Build
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Toast
@@ -39,6 +40,8 @@ class RulesScreen(
     val view: View = FrameLayout(context).apply {
         setBackgroundColor(ui.color(io.yamsergey.dta.sidecar.R.color.dta_sidecar_background))
         isClickable = true
+        // Focus lands here when the list under it gives it up; a key must not grey the whole screen.
+        if (Build.VERSION.SDK_INT >= 26) defaultFocusHighlightEnabled = false
         val column = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             bar.title("Rules")
