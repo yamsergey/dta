@@ -308,4 +308,13 @@ class ScriptPanelTest : BasePlatformTestCase() {
         while (parent != null && parent.name != "script-source-frame") parent = parent.parent
         assertNotNull("the link is inside the source frame", parent)
     }
+
+    fun `test a second script added names the selected one in the changes heading at once`() {
+        val p = panel(info(), refreshMs = 200)
+        until("the changes") { "Changed in this run" in texts(p) }
+        daemon.ops.scriptSources["ffff00001111"] = "b"
+        daemon.ops.scripts = listOf(info(), info(id = "ffff00001111", name = "second.js"))
+        p.refresh()
+        until("the heading names the selected script: ${texts(p)}") { "Changed in this run · auth.js" in texts(p) }
+    }
 }

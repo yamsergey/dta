@@ -66,7 +66,7 @@ class ScriptPanel(
     private var current: ScriptView? = null
     private var sourceShown = ""
     private var sourceKeyShown: String? = null
-    private var changesKey: Triple<io.yamsergey.dta.present.script.Changes?, String?, String?>? = null
+    private var changesKey: Triple<io.yamsergey.dta.present.script.Changes?, String?, Pair<String?, String>>? = null
     private var changesSeq = 0
     private val clear = JButton("Clear")
     private var since = 0L
@@ -359,13 +359,15 @@ class ScriptPanel(
 
     private fun showChanges(result: io.yamsergey.dta.present.script.Changes?, view: ScriptView?, problem: String?) {
         // The same read again leaves the list as it is (no flicker every few seconds).
-        val key = Triple(result, problem, view?.changesQuery)
+        // The heading names the script once there are two, so a second one added is a change too.
+        val title = "Changed in this run" + (view?.name?.takeIf { (listView?.rows?.size ?: 0) > 1 }?.let { " · $it" } ?: "")
+        val key = Triple(result, problem, view?.changesQuery to title)
         if (key == changesKey) return
         changesKey = key
         changes.removeAll()
         if (view == null) { changes.revalidate(); changes.repaint(); return }
         val query = view.changesQuery
-        val head = heading("Changed in this run" + (view.name.takeIf { listView?.rows?.size ?: 0 > 1 }?.let { " · $it" } ?: ""), *listOfNotNull(
+        val head = heading(title, *listOfNotNull(
             result?.countText?.let { JBLabel(it).apply { foreground = JBColor.GRAY } },
             result?.takeIf { it.rows.isNotEmpty() }?.let { ActionLink("Show in Network →") { showInNetwork(query) } },
             result?.emptyText?.let { JBLabel("none").apply { foreground = JBColor.GRAY } },
