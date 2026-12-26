@@ -38,9 +38,9 @@ class RulesModelTest {
         model.refresh()
         val rows = model.state.rows
         assertEquals(listOf("Delay 1.5 s", "Error 503", "Slow network 50 KB/s"), rows.map { it.title })
-        assertEquals("GET /weather/places · 3 hits", rows[0].detail)
+        assertEquals("GET /weather/places · until turned off · 3 hits", rows[0].detail)
         assertEquals("GET /weather/forecast/oslo · next request · 1 hit", rows[1].detail)
-        assertEquals("host 127.0.0.1:8090 · 0 hits", rows[2].detail)
+        assertEquals("host 127.0.0.1:8090 · until turned off · 0 hits", rows[2].detail)
         assertEquals(listOf(true, false, false), rows.map { it.enabled }, "the next-request rule that acted is already off")
     }
 

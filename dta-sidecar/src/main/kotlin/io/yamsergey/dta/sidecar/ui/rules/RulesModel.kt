@@ -114,7 +114,7 @@ class RulesModel(
         val hits = info.changes
         val counted = "$hits ${if (hits == 1L) "hit" else "hits"}"
         if (rule == null) return Row(info.id, null, info.name, "user script · $counted", info.enabled, hits, degradedOf(info))
-        val where = RuleScripts.targetText(rule.target) + if (rule.duration == RuleDuration.NEXT_REQUEST) " · next request" else ""
+        val where = RuleScripts.targetText(rule.target) + " · " + RuleScripts.durationText(rule.duration)
         return Row(
             id = info.id, rule = rule,
             title = RuleScripts.actionText(rule.action).replaceFirstChar { it.uppercase() },
