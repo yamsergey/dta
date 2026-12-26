@@ -37,6 +37,11 @@ class StateScreen(private val context: Context, private val session: SidecarSess
 
     fun load() { session.worker.execute { model.load() } }
 
+    fun keep(): StateModel.Kept? = model.keep()
+
+    /** The read a screen before this one made, shown as it was; on the main thread. */
+    fun restore(kept: StateModel.Kept) = model.restore(kept)
+
     private fun render() {
         val s = model.state
         bar?.title(vmName, s.readAt)

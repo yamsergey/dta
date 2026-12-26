@@ -23,7 +23,7 @@ import io.yamsergey.dta.sidecar.ui.kit.TwoPane
  */
 class ViewModelsScreen(private val context: Context, private val session: SidecarSession, widthDp: Int, restore: Kept? = null) {
     /** What a screen built again takes over: the open ViewModel and whether the framework's are shown. */
-    class Kept(val open: ViewModelListModel.Item?, val framework: Boolean)
+    class Kept(val open: ViewModelListModel.Item?, val framework: Boolean, val state: StateModel.Kept? = null)
 
     private var opened: ViewModelListModel.Item? = null
     private val ui = Ui(context)
@@ -42,10 +42,10 @@ class ViewModelsScreen(private val context: Context, private val session: Sideca
         show()
         render()
         if (restore?.framework == true) model.toggleFramework()
-        restore?.open?.let(::open)
+        restore?.open?.let { open(it, restore.state) }
     }
 
-    fun keep() = Kept(opened, model.state.showFramework)
+    fun keep() = Kept(opened, model.state.showFramework, open.current?.keep())
 
     private fun show() {
         frame.removeAllViews()
@@ -117,13 +117,13 @@ class ViewModelsScreen(private val context: Context, private val session: Sideca
         setOnClickListener { open(item) }
     }
 
-    private fun open(item: ViewModelListModel.Item) {
+    private fun open(item: ViewModelListModel.Item, kept: StateModel.Kept? = null) {
         opened = item
         val screen = StateScreen(context, session, item.id, item.name, open.twoPane) { onBack() }
         open.open(item.id, screen)
         show()
         if (open.twoPane) render()
-        screen.load()
+        if (kept != null) screen.restore(kept) else screen.load()
     }
 
     private fun listRow(item: ViewModelListModel.Item): View =

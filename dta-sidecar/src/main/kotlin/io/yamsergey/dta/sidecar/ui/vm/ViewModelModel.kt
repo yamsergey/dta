@@ -121,6 +121,19 @@ class StateModel(
 
     private var props = emptyList<Prop>()
 
+    /** A read as a screen built again takes it over (theme, size): the state is read on open and on Refresh only. */
+    class Kept internal constructor(internal val state: State, internal val props: Any)
+
+    fun keep(): Kept? = state.takeIf { it.json != null }?.let { Kept(it, props) }
+
+    @Suppress("UNCHECKED_CAST")
+    @Synchronized
+    fun restore(kept: Kept) {
+        props = kept.props as List<Prop>
+        state = kept.state
+        onChange()
+    }
+
     @Synchronized
     fun load() {
         if (!api.running) {

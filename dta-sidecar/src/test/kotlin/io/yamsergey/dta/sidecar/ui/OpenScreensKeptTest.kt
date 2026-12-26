@@ -31,8 +31,8 @@ class OpenScreensKeptTest {
 
     @Test
     fun `ViewModels opens the state it had, with the framework's folded or not`() {
-        assertTrue("class Kept(val open: ViewModelListModel.Item?, val framework: Boolean)" in viewModels)
-        assertTrue("restore?.open?.let(::open)" in viewModels && "model.toggleFramework()" in viewModels)
+        assertTrue("class Kept(val open: ViewModelListModel.Item?, val framework: Boolean, val state: StateModel.Kept? = null)" in viewModels)
+        assertTrue("restore?.open?.let { open(it, restore.state) }" in viewModels && "model.toggleFramework()" in viewModels)
     }
 
     @Test

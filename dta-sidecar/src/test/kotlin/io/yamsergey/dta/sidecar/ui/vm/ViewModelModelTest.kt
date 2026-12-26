@@ -284,4 +284,18 @@ class ViewModelModelTest {
         assertNull(m.state.noneOfItsOwn)
     }
 
+    @Test
+    fun `a screen built again takes the read over and reads nothing`() {
+        val a = api()
+        val before = state(a); before.load()
+        val reads = a.reads
+        val after = state(a)
+        after.restore(before.keep()!!)
+        assertEquals(before.state, after.state)
+        assertEquals(reads, a.reads)
+        after.set("$.state.query", "bergen")
+        assertEquals(1, a.sets.size, "and what can be set is still known")
+        assertNull(state(a).keep(), "nothing read, nothing to take over")
+    }
+
 }
