@@ -16,19 +16,19 @@ class SettingsTest {
     @AfterTest fun clean() { dir.deleteRecursively() }
 
     @Test
-    fun `the notification is on and secrets are masked until the person says otherwise`() {
+    fun `the notification is on and what is shared is as it was sent until the person says otherwise`() {
         val s = SidecarSettings(file)
         assertTrue(s.notificationOn)
-        assertTrue(s.maskSecretsInShare)
+        assertFalse(s.maskSecretsInShare)
         assertEquals(JsonMode.FORMATTED, s.jsonMode)
     }
 
     @Test
     fun `a change is kept for the next start`() {
-        SidecarSettings(file).apply { notificationOn = false; maskSecretsInShare = false; jsonMode = JsonMode.GRAPH }
+        SidecarSettings(file).apply { notificationOn = false; maskSecretsInShare = true; jsonMode = JsonMode.GRAPH }
         val again = SidecarSettings(file)
         assertFalse(again.notificationOn)
-        assertFalse(again.maskSecretsInShare)
+        assertTrue(again.maskSecretsInShare)
         assertEquals(JsonMode.GRAPH, again.jsonMode)
         assertFalse(File(file.parentFile, "settings.json.tmp").exists(), "the temporary file is gone")
     }
@@ -56,10 +56,10 @@ class SettingsTest {
         val sidecar = SidecarSettings(file)
         val app = SidecarSettings(file)
         app.notificationOn = false
-        sidecar.maskSecretsInShare = false
+        sidecar.maskSecretsInShare = true
         val read = SidecarSettings(file)
         assertFalse(read.notificationOn, "the app's change survived the sidecar's later write")
-        assertFalse(read.maskSecretsInShare)
+        assertTrue(read.maskSecretsInShare)
     }
 
     @Test

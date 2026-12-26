@@ -162,6 +162,19 @@ class ScriptPanelTest : BasePlatformTestCase() {
         p.shownNow(false)
     }
 
+    /** PLUGIN-105 (spec 081, push over poll): a pushed change is shown at once, not at the next read of the clock. */
+    fun testAPushedChangeIsReadAtOnce() {
+        val p = panel(info(invocations = 3, changes = 3), refreshMs = 600_000)
+        p.shownNow(true)
+        until("first read") { "3 hits" in texts(p) }
+        until("subscribed") { daemon.ops.scriptPushes.subscriptionCount.value == 1 }
+        daemon.ops.scripts = listOf(info(invocations = 6, changes = 5))
+        daemon.ops.scriptPushes.tryEmit(io.yamsergey.dta.protocol.network.ScriptsChanged(daemon.ops.scripts))
+        until("shows the push") { "5 hits" in texts(p) }
+        p.shownNow(false)
+        until("a hidden tab watches nothing") { daemon.ops.scriptPushes.subscriptionCount.value == 0 }
+    }
+
     fun testAnUnchangedReadLeavesTheOpenedSourceAlone() {
         val p = panel(info(), source = source, refreshMs = 100)
         until("link") { texts(p).any { it == "Show all 25 lines" } }
@@ -172,6 +185,42 @@ class ScriptPanelTest : BasePlatformTestCase() {
         UIUtil.dispatchAllInvocationEvents()
         assertTrue("the source stays open: ${texts(p)}", texts(p).none { it == "Show all 25 lines" })
         p.shownNow(false)
+    }
+
+    /** PLUGIN-103: at 420 px the heading with a script's name wraps, and "Show in Network →" keeps a height on its row. */
+    fun testTheChangesHeadingWrapsWithRealHeightAt420() {
+        val p = panelOf(listOf(info(name = "Delay 1.5 s · /weather/places") to "a", info(id = "r2r2r2r2r2r2", name = "Error 503 · /weather/alerts") to "a"))
+        until("link") { texts(p).any { it == "Show in Network →" } }
+        p.setSize(900, 800)
+        repeat(4) { layoutAll(p) }
+        for (width in listOf(420, 900, 420)) {
+            p.setSize(width, 800)
+            // Twice, as a resize and the revalidation after it.
+            repeat(2) { layoutAll(p) }
+            val link = all(p).filterIsInstance<ActionLink>().first { it.text == "Show in Network →" }
+            val row = link.parent
+            assertTrue("$width: the link ${link.bounds} is whole inside its row ${row.size}", link.height > 0 && link.y >= 0 && link.y + link.height <= row.height && link.x + link.width <= row.width)
+            val inP = javax.swing.SwingUtilities.convertRectangle(row, link.bounds, p)
+            assertTrue("$width: $inP is visible", java.awt.Rectangle(0, 0, width, 800).contains(inP))
+        }
+    }
+
+    /** A rule's long name in the heading ends in "…" inside the row, and the tooltip says it whole; so does a change in the table. */
+    fun testALongNameInTheChangesHeadingFitsAndIsSaidWhole() {
+        val long = "Delay 1.5 s · /echo?access_token=qaFakeSecret123456&and=a-much-longer-tail-than-the-tab-is-wide-at-420"
+        val p = panelOf(listOf(info(name = long) to "a", info(id = "r2r2r2r2r2r2", name = "Error 503 · /weather/alerts") to "a"))
+        until("link") { texts(p).any { it == "Show in Network →" } }
+        for (width in listOf(900, 420, 900, 420)) {
+            p.setSize(width, 800)
+            repeat(3) { layoutAll(p) }
+            val name = all(p).filterIsInstance<javax.swing.JLabel>().first { it.text.startsWith("Changed in this run") }
+            val inP = javax.swing.SwingUtilities.convertRectangle(name.parent, name.bounds, p)
+            assertTrue("$width: $inP inside the tab", inP.x >= 0 && inP.x + inP.width <= width && inP.height > 0)
+            assertEquals("Changed in this run · $long", name.toolTipText)
+        }
+        val table = all(p).filterIsInstance<javax.swing.JTable>().first { it.name == "script-changes" }
+        val cell = table.prepareRenderer(table.getCellRenderer(0, 2), 0, 2) as javax.swing.JComponent
+        assertEquals(table.getValueAt(0, 2), cell.toolTipText)
     }
 
     /** S2: five buttons need about 700 px; at 420 px the row wraps instead of clipping Clear and Refresh. */
@@ -258,5 +307,14 @@ class ScriptPanelTest : BasePlatformTestCase() {
         var parent: Component? = link
         while (parent != null && parent.name != "script-source-frame") parent = parent.parent
         assertNotNull("the link is inside the source frame", parent)
+    }
+
+    fun `test a second script added names the selected one in the changes heading at once`() {
+        val p = panel(info(), refreshMs = 200)
+        until("the changes") { "Changed in this run" in texts(p) }
+        daemon.ops.scriptSources["ffff00001111"] = "b"
+        daemon.ops.scripts = listOf(info(), info(id = "ffff00001111", name = "second.js"))
+        p.refresh()
+        until("the heading names the selected script: ${texts(p)}") { "Changed in this run · auth.js" in texts(p) }
     }
 }

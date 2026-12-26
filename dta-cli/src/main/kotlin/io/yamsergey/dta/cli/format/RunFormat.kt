@@ -80,7 +80,7 @@ class RunFormat(private val style: Style, private val sidekickVersion: String) {
         }.orEmpty()
         val sidecar = injection.sidecar?.let { c ->
             when (c.outcome) {
-                SidecarOutcome.INJECTED -> " · dta-sidecar ${c.version ?: sidekickVersion} (the \"DTA\" icon)"
+                SidecarOutcome.INJECTED -> " · dta-sidecar ${c.version ?: sidekickVersion} " + sidecarEntry(c.icon, result.device?.api)
                 SidecarOutcome.PROJECT_PROVIDED -> " · dta-sidecar declared by the project"
                 SidecarOutcome.UNRESOLVED -> " · dta-sidecar not added: could not resolve ${InjectionConfig.GROUP}:${InjectionConfig.SIDECAR_ARTIFACT}:$sidekickVersion (the build runs without it)"
                 SidecarOutcome.OFF -> ""
@@ -89,11 +89,23 @@ class RunFormat(private val style: Style, private val sidekickVersion: String) {
         return sidekick + tooling + sidecar
     }
 
+    /** How the sidecar is reached on this device: below API 28 it is packaged but disabled (no icon, no shortcuts, no process). */
+    private fun sidecarEntry(icon: Boolean?, api: Int?): String = when {
+        api != null && api < SIDECAR_MIN_API -> "(in the build, but off on this device, ${android(api)}: it needs API $SIDECAR_MIN_API+)"
+        icon == false -> "(no icon of its own: long-press the app's icon for Network, Data, Capture screen, Rules)"
+        else -> "(the \"DTA\" icon)"
+    }
+
+    private fun android(api: Int): String = ANDROID_RELEASES[api]?.let { "Android $it (API $api)" } ?: "API $api"
+
     private fun phases(phases: Map<Phase, Long>) = phases.entries.joinToString(" · ") { "${it.key.name.lowercase()} ${seconds(it.value)}" }
 
     private fun seconds(ms: Long) = String.format(Locale.ROOT, "%.1f s", ms / 1000.0)
 
     companion object {
+        private const val SIDECAR_MIN_API = 28
+        private val ANDROID_RELEASES = mapOf(21 to "5.0", 22 to "5.1", 23 to "6.0", 24 to "7.0", 25 to "7.1", 26 to "8.0", 27 to "8.1")
+
         fun json(result: RunResult): String = result.toJson()
     }
 }

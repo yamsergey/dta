@@ -25,6 +25,9 @@ class DataNode(
 ) {
     val container: Boolean get() = children.isNotEmpty() || kind == NodeKind.OBJECT || kind == NodeKind.ARRAY
 
+    /** Has something under it to open: an empty object or array has not (no arrow, no card). */
+    val opens: Boolean get() = children.isNotEmpty()
+
     /** Item counts: `{3}` for an object, `[120]` for an array, `<2>` for an element with children. */
     val summary: String
         get() = when (kind) {

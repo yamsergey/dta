@@ -59,11 +59,14 @@ class NetworkRecorder(
 
     // ---- HTTP -------------------------------------------------------------------------
 
-    /** [startedAtMs]: when the library says the request started (Ktor gives it), else now. */
-    fun httpStarted(library: String, method: String, url: String, headers: List<Header>, initiator: Initiator?, startedAtMs: Long? = null): String {
+    /**
+     * [startedAtMs]: when the library says the request started (Ktor gives it), else now less [heldMs], the time a script
+     * held it before it went on: the app waited that long too.
+     */
+    fun httpStarted(library: String, method: String, url: String, headers: List<Header>, initiator: Initiator?, startedAtMs: Long? = null, heldMs: Long = 0): String {
         val id = store.nextId()
         guard {
-            put(HttpEntry(id, store.runId, startedAtMs ?: clock(), library, initiator, method, url, HttpState.PENDING, requestHeaders = headers))
+            put(HttpEntry(id, store.runId, startedAtMs ?: (clock() - heldMs), library, initiator, method, url, HttpState.PENDING, requestHeaders = headers))
         }
         return id
     }
@@ -269,7 +272,24 @@ class NetworkRecorder(
                     is io.yamsergey.dta.protocol.network.LinkEntry -> return@guard
                 },
             )
+            if (current is WsMessageEntry) markConnection(current.connectionId, records)
         }
+    }
+
+    /**
+     * The connection says once what each script did to its messages, and whether one cut it: its row is marked as an HTTP
+     * row is. The messages' own numbers (delay, changed fields, dropped) stay with them.
+     */
+    private fun markConnection(id: String, records: List<InterventionRecord>) = updateWs(id) { connection ->
+        val byScript = LinkedHashMap<String, InterventionRecord>()
+        connection.interventions.forEach { byScript[it.scriptId] = it }
+        for (r in records) {
+            val had = byScript[r.scriptId]
+            val words = (listOfNotNull(had?.description, r.description).flatMap { it.split("; ") }).distinct().joinToString("; ").ifEmpty { null }
+            byScript[r.scriptId] = had?.copy(handlers = (had.handlers + r.handlers).distinct(), closedConnection = had.closedConnection || r.closedConnection, description = words)
+                ?: InterventionRecord(r.scriptId, r.scriptName, r.rule, handlers = r.handlers, closedConnection = r.closedConnection, description = words)
+        }
+        connection.copy(interventions = byScript.values.toList())
     }
 
     /** The request as the app built it, kept when the script changed it (FR-017). */
@@ -292,10 +312,10 @@ class NetworkRecorder(
         }
     }
 
-    /** A request the script answered itself: nothing went on the wire. */
+    /** A request the script answered itself, after [heldMs] of its hold: nothing went on the wire. */
     fun httpMocked(
         library: String, method: String, url: String, headers: List<Header>, initiator: Initiator?,
-        status: Int, responseHeaders: List<Header>, body: ByteArray, records: List<InterventionRecord>,
+        status: Int, responseHeaders: List<Header>, body: ByteArray, records: List<InterventionRecord>, heldMs: Long = 0,
     ): String {
         val id = store.nextId()
         guard {
@@ -303,7 +323,7 @@ class NetworkRecorder(
             val info = storeBytes(id, BodyPart.RESPONSE, body, contentType, encoding = null)
             put(
                 HttpEntry(
-                    id, store.runId, clock(), library, initiator, method, url, HttpState.COMPLETE, status = status, durationMs = 0,
+                    id, store.runId, clock() - heldMs, library, initiator, method, url, HttpState.COMPLETE, status = status, durationMs = heldMs,
                     requestHeaders = headers, responseHeaders = responseHeaders, responseBody = info, interventions = records,
                 ),
             )
@@ -311,16 +331,16 @@ class NetworkRecorder(
         return id
     }
 
-    /** A request the script dropped: the app saw a failure, nothing went on the wire. */
+    /** A request the script dropped: the app saw a failure after [heldMs] of the script's hold, nothing went on the wire. */
     fun httpDropped(
         library: String, method: String, url: String, headers: List<Header>, initiator: Initiator?,
-        failure: String, records: List<InterventionRecord>,
+        failure: String, records: List<InterventionRecord>, heldMs: Long = 0,
     ): String {
         val id = store.nextId()
         guard {
             put(
                 HttpEntry(
-                    id, store.runId, clock(), library, initiator, method, url, HttpState.FAILED, failure = failure, durationMs = 0,
+                    id, store.runId, clock() - heldMs, library, initiator, method, url, HttpState.FAILED, failure = failure, durationMs = heldMs,
                     requestHeaders = headers, interventions = records,
                 ),
             )

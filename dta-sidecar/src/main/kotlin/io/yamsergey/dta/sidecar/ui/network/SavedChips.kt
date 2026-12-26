@@ -51,7 +51,6 @@ class SavedChips(private val api: FiltersApi, private val off: OffStore) {
     private var loadedFrom: Boolean? = null
     private var synced = SyncedFilters()
     private var registration: AutoCloseable? = null
-    private var listener: (() -> Unit)? = null
 
     /** Reads the device's file and shows it; a failure keeps what was shown and says why. */
     @Synchronized
@@ -97,19 +96,23 @@ class SavedChips(private val api: FiltersApi, private val off: OffStore) {
     /** The words to apply to a query: synced, parsed and not turned off here, in the computer's order. */
     fun applied(): List<String> = view?.chips?.filter { it.on }?.map { it.word }.orEmpty()
 
-    /** Calls [onChange] after every sync the app pushes. */
+    /** Calls [onChange] after every sync the app pushes, saying whether what is applied to a query is different now. */
     @Synchronized
-    fun listen(onChange: () -> Unit) {
+    fun listen(onChange: (appliedChanged: Boolean) -> Unit) {
         registration?.close()
-        listener = onChange
-        registration = api.onChanged { filters -> apply(filters); error = null; loadedFrom = api.recorded; onChange() }
+        registration = api.onChanged { filters ->
+            val before = applied()
+            apply(filters)
+            error = null
+            loadedFrom = api.recorded
+            onChange(applied() != before)
+        }
     }
 
     @Synchronized
     fun close() {
         registration?.close()
         registration = null
-        listener = null
     }
 
     private fun problemOf(word: String): String? =

@@ -95,9 +95,20 @@ class BodyGraph(private val root: DataNode, private val onSelect: (String) -> Un
 
     private fun relayout(message: String?) {
         val metrics = canvas.getFontMetrics(font)
-        graph = GraphLayout.layout(root, expanded, { metrics.stringWidth(it) }, style)
+        val titles = canvas.getFontMetrics(bold)
+        // As it is drawn: a row that opens has ▸ before its summary, a title is bold and has its kind after it.
+        graph = GraphLayout.layout(root, expanded, { metrics.stringWidth("$it▸ ") }, style, measureTitle = { title, kind -> titles.stringWidth(titleText(title, kind)) })
         note.text = message ?: "${graph.cards.size} cards · click a row with { } [ ] < > to open or close it"
         canvas.repaint()
+    }
+
+    private fun titleText(title: String, kind: NodeKind): String =
+        "$title  ${when (kind) { NodeKind.ARRAY -> "[ ]"; NodeKind.OBJECT -> "{ }"; else -> "" }}".trim()
+
+    /** Each card's title as drawn, the width it needs and the width the card gives it. */
+    internal fun titleRoom(): List<Triple<String, Int, Int>> {
+        val titles = canvas.getFontMetrics(bold)
+        return graph.cards.map { c -> titleText(c.title, c.kind).let { Triple(it, titles.stringWidth(it), c.width - 2 * style.padding) } }
     }
 
     private inner class Canvas : JComponent() {
@@ -260,8 +271,7 @@ class BodyGraph(private val root: DataNode, private val onSelect: (String) -> Un
             val baseline = (style.rowHeight + fm.ascent - fm.descent) / 2
             g.font = bold
             g.color = accent
-            val kindLabel = when (c.kind) { NodeKind.ARRAY -> "[ ]"; NodeKind.OBJECT -> "{ }"; else -> "" }
-            g.drawString(clip("${c.title}  $kindLabel".trim(), c.width - 2 * style.padding, g.getFontMetrics(bold)), text, c.y + (style.titleHeight + fm.ascent - fm.descent) / 2)
+            g.drawString(clip(titleText(c.title, c.kind), c.width - 2 * style.padding, g.getFontMetrics(bold)), text, c.y + (style.titleHeight + fm.ascent - fm.descent) / 2)
             g.font = font
             c.rows.forEachIndexed { i, row ->
                 val top = c.y + style.titleHeight + i * style.rowHeight

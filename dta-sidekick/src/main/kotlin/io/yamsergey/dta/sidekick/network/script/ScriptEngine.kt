@@ -98,6 +98,7 @@ object CallAbort {
 /** Per-call bookkeeping read by the global functions (sleep, throttle, description, log). */
 internal class CallState(val handler: ScriptHandler) {
     var delayNanos = 0L
+    var holdMs = 0L
     var throttle: Long? = null
     val description = mutableListOf<String>()
     /** Connections `conn.close()` named inside a message handler: cut by the adapter once the message is recorded. */
@@ -151,6 +152,12 @@ internal class ScriptGlobals(
                 }
                 current.get()?.let { it.delayNanos += System.nanoTime() - start }
             }
+            Undefined.instance
+        }
+        fn(scope, "hold") { args ->
+            val call = current.get()
+            if (call?.handler != ScriptHandler.WS_RECEIVE) throw IllegalStateException("hold() is only available in onWsReceive")
+            call.holdMs += Context.toNumber(args.getOrNull(0)).toLong().coerceAtLeast(0)
             Undefined.instance
         }
         fn(scope, "throttle") { args ->
@@ -386,7 +393,8 @@ class CompiledScript internal constructor(
         val totalNanos = System.nanoTime() - start
         return ScriptResult(
             effect = if (error != null) Effect.None else effect,
-            delayMs = state.delayNanos / 1_000_000,
+            delayMs = state.delayNanos / 1_000_000 + if (error != null) 0 else state.holdMs,
+            holdMs = if (error != null) 0 else state.holdMs,
             scriptMs = (totalNanos - state.delayNanos).coerceAtLeast(0) / 1_000_000,
             throttleBytesPerSecond = if (error != null) null else state.throttle,
             error = error?.let { "${names[handler]}: $it" },

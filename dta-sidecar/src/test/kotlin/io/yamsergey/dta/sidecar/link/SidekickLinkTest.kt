@@ -1,6 +1,9 @@
 package io.yamsergey.dta.sidecar.link
 
+import io.yamsergey.dta.protocol.network.HttpEntry
+import io.yamsergey.dta.protocol.network.HttpState
 import io.yamsergey.dta.protocol.rpc.MethodRegistry
+import io.yamsergey.dta.sidecar.ui.network.FakeNetworkApi
 import io.yamsergey.dta.protocol.rpc.RpcConnectionLostException
 import io.yamsergey.dta.protocol.rpc.ServerSession
 import io.yamsergey.dta.protocol.rpc.ServerSessionConnectionListener
@@ -95,6 +98,7 @@ class SidekickLinkTest {
     private val apps = ArrayList<FakeApp>()
     private val links = ArrayList<SidekickLink>()
     private val processes = HashSet<String>()
+    private var frozen = false
     private val clock = FakeClock()
     private val seen = CopyOnWriteArrayList<LinkState>()
 
@@ -105,7 +109,10 @@ class SidekickLinkTest {
     private fun link(opener: SocketOpener, recorded: () -> RecordedRun? = { null }, helloTimeoutMs: Long = 400) =
         SidekickLink(
             packageName = pkg,
-            processes = ProcessList { processes.toSet() },
+            processes = object : ProcessList {
+                override fun running() = processes.toSet()
+                override fun frozen(processName: String) = frozen
+            },
             opener = opener,
             recorded = recorded,
             scheduler = clock,
@@ -184,8 +191,41 @@ class SidekickLinkTest {
         val l2 = link(b.opener())
         l2.connect()
         assertEquals(LinkState.RUNNING, l2.status.state)
-        b.cutAll() // the process is still listed
+        frozen = true
+        b.cutAll() // the process is still listed, and frozen
         waitFor { l2.status.state == LinkState.PAUSED }
+    }
+
+    @Test
+    fun `a killed app still listed for a moment is never called paused`() {
+        val a = app()
+        processes += pkg
+        val l = link(a.opener())
+        l.screenShown()
+        assertEquals(LinkState.RUNNING, l.status.state)
+        a.cutAll() // kill -9: the socket ends before the system stops listing the process
+        waitFor { l.status.state != LinkState.RUNNING }
+        assertEquals(LinkState.CONNECTING, l.status.state)
+        processes -= pkg
+        clock.advance(500)
+        assertEquals(LinkState.NOT_RUNNING, l.status.state)
+        assertTrue(LinkState.PAUSED !in seen, "$seen")
+    }
+
+    @Test
+    fun `a process that goes while it is being connected to is notRunning`() {
+        processes += pkg
+        val l = link(SocketOpener { processes -= pkg; throw IOException("connection refused") })
+        l.connect()
+        assertEquals(LinkState.NOT_RUNNING, l.status.state)
+    }
+
+    @Test
+    fun `a zombie or a dead process is not one that runs`() {
+        assertTrue(deadStat("123 (com.example) Z 1 1"))
+        assertTrue(deadStat("123 (a) b) X 1 1"))
+        assertTrue(!deadStat("123 (com.example) S 1 1"))
+        assertTrue(!deadStat("123 (Z) R 1 1"))
     }
 
     @Test
@@ -219,7 +259,7 @@ class SidekickLinkTest {
         a.answers = true
         clock.advance(5_000)
         assertEquals(LinkState.RUNNING, l.status.state)
-        assertTrue(clock.pending.isEmpty(), "a running link is not retried")
+        assertEquals(1, a.hellos.size, "a running link is not connected again")
     }
 
     @Test
@@ -347,6 +387,81 @@ class SidekickLinkTest {
         clock.advance(5_000)
         assertEquals(LinkState.RUNNING, l.status.state)
         assertEquals("empty", (l.call("echo").result as JsonPrimitive).content)
+    }
+
+    @Test
+    fun `an app Android froze is paused as soon as a screen is shown, before any call, and nothing is sent to it`() {
+        val a = app()
+        processes += pkg
+        val recorded = RecordedRun.empty()
+        val l = link(a.opener(), recorded = { recorded })
+        l.screenShown()
+        assertEquals(LinkState.RUNNING, l.status.state)
+        l.screenHidden()
+        frozen = true
+        l.screenShown()
+        assertEquals(LinkState.PAUSED, l.status.state)
+        assertSame(recorded, l.recordedRun())
+        assertEquals(1, a.hellos.size)
+        frozen = false
+        clock.advance(5_000)
+        assertEquals(LinkState.RUNNING, l.status.state)
+        assertEquals("empty", (l.call("echo").result as JsonPrimitive).content)
+    }
+
+    @Test
+    fun `an app frozen while a screen is shown is found paused without a call`() {
+        val a = app()
+        processes += pkg
+        val l = link(a.opener())
+        l.screenShown()
+        clock.advance(5_000) // still thawed: the connection is kept
+        assertEquals(1, a.hellos.size)
+        frozen = true
+        clock.advance(5_000)
+        assertEquals(LinkState.PAUSED, l.status.state)
+        l.screenHidden()
+        assertTrue(clock.pending.isEmpty(), "nothing watches a screen that is not shown")
+    }
+
+    @Test
+    fun `an app frozen since its hello is paused by the next call, which waits for nothing`() {
+        val a = app()
+        processes += pkg
+        val l = link(a.opener())
+        l.connect()
+        frozen = true
+        val started = System.nanoTime()
+        assertFailsWith<NotRunningException> { l.call("echo", timeoutMs = 5_000) }
+        assertEquals(LinkState.PAUSED, l.status.state)
+        assertTrue((System.nanoTime() - started) / 1_000_000 < 1_000)
+    }
+
+    @Test
+    fun `a running app is looked at again within a second and a half`() {
+        val a = app()
+        processes += pkg
+        val l = link(a.opener())
+        l.screenShown()
+        assertTrue(clock.pending.single().at - clock.now <= 1_500)
+    }
+
+    @Test
+    fun `an entry asked of an app that turns out frozen is answered from its files`() {
+        val live = FakeNetworkApi()
+        val files = FakeNetworkApi()
+        live.failure = NotRunningException(LinkStatus(LinkState.PAUSED))
+        files.entries = listOf(HttpEntry(id = "r1-1:1", runId = "r1-1", timeMs = 1, library = "okhttp3", method = "GET", url = "http://h/x", state = HttpState.COMPLETE))
+        val api = SwitchingNetworkApi({ true }, live, files)
+        assertEquals("r1-1:1", api.entry("r1-1:1").entry.id)
+    }
+
+    @Test
+    fun `only the freezer's wait channel means frozen`() {
+        assertTrue(frozenWaitChannel("do_freezer_trap"))
+        assertTrue(frozenWaitChannel("__refrigerator\n"))
+        assertTrue(!frozenWaitChannel("do_epoll_wait"))
+        assertTrue(!frozenWaitChannel("0"))
     }
 
     @Test

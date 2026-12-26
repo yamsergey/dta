@@ -22,22 +22,32 @@ class FakeNetworkApi(
     override var recorded: Boolean = false,
     var stored: Int? = null,
 ) : NetworkApi {
+    var evicted = 0
+    /** What a query line keeps; every entry without one. */
+    var keeps: (NetworkEntry) -> Boolean = { true }
+    var archivedOnly: Map<String, Int>? = null
     val queries = mutableListOf<NetworkQuery>()
     val details = mutableMapOf<String, NetworkEntryDetail>()
     val bodies = mutableMapOf<Pair<String, BodyPart>, ByteArray>()
     val ranges = mutableListOf<Triple<String, Long, Long>>()
     var failure: Exception? = null
+
+    /** The last line a list was asked with: the top bar's own count read, which follows a filtered list, has none. */
+    fun lastLine(): String? = queries.lastOrNull { it.q != null }?.q
     var listener: FeedListener? = null
     var feedOpened = 0
+    /** The app cannot be followed now: it is still reading its history. */
+    var refuseFeed = false
 
     override fun list(query: NetworkQuery): NetworkPage {
         queries += query
         failure?.let { throw it }
-        val start = if (query.before == null) 0 else entries.indexOfFirst { it.id == query.before } + 1
-        val page = entries.drop(start).take(query.limit)
-        val more = start + page.size < entries.size
+        val matching = if (query.q == null) entries else entries.filter(keeps)
+        val start = if (query.before == null) 0 else matching.indexOfFirst { it.id == query.before } + 1
+        val page = matching.drop(start).take(query.limit)
+        val more = start + page.size < matching.size
         return NetworkPage(page.map { it.summary() }, next = if (more) page.last().id else null,
-            coverage = Coverage(searched = entries.size, stored = stored ?: entries.size, persisted = true))
+            coverage = Coverage(searched = entries.size, stored = stored ?: entries.size, persisted = true, evicted = evicted, archivedOnly = archivedOnly))
     }
 
     /** What each entry read asked for: id, around, limit. */
@@ -59,7 +69,7 @@ class FakeNetworkApi(
     }
 
     override fun openFeed(listener: FeedListener): AutoCloseable? {
-        if (recorded) return null
+        if (recorded || refuseFeed) return null
         feedOpened++
         this.listener = listener
         return AutoCloseable { if (this.listener === listener) this.listener = null }

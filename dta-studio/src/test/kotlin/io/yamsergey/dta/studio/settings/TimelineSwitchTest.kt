@@ -35,7 +35,7 @@ class TimelineSwitchTest : BasePlatformTestCase() {
             assertEquals("the app is told the switch as it is", false to false, sent.poll(5, TimeUnit.SECONDS))
 
             val page = InjectionConfigurable()
-            val box = checkBoxes(page.createComponent()!!).single { it.text.startsWith("Timeline") }
+            val box = checkBoxes(page.createComponent()!!).single { it.text.contains("Timeline: record") }
             box.isSelected = true
             assertTrue(ApplicationManager.getApplication().isDispatchThread)
             val started = System.nanoTime()

@@ -12,6 +12,7 @@ import io.yamsergey.dta.protocol.network.ScriptOrigin
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import io.yamsergey.dta.sidecar.link.LinkState
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -21,7 +22,8 @@ class RulesModelTest {
 
     private val api = FakeScriptsApi()
     private val note = "Weather isn't running. This is what was recorded; rules apply when it runs again."
-    private val model = RulesModel(api, note)
+    private val pausedNote = "Weather is paused by Android. This is what was recorded; rules apply when it runs again."
+    private val model = RulesModel(api, note, pausedNote)
     private val places = RuleTarget(TargetKind.PATH_ANY_QUERY, "http://127.0.0.1:8090/weather/places", "GET")
     private val forecast = RuleTarget(TargetKind.EXACT_URL, "http://127.0.0.1:8090/weather/forecast/oslo", "GET")
 
@@ -38,19 +40,44 @@ class RulesModelTest {
         model.refresh()
         val rows = model.state.rows
         assertEquals(listOf("Delay 1.5 s", "Error 503", "Slow network 50 KB/s"), rows.map { it.title })
-        assertEquals("GET /weather/places · 3 hits", rows[0].detail)
+        assertEquals("GET /weather/places · until turned off · 3 hits", rows[0].detail)
         assertEquals("GET /weather/forecast/oslo · next request · 1 hit", rows[1].detail)
-        assertEquals("host 127.0.0.1:8090 · 0 hits", rows[2].detail)
+        assertEquals("host 127.0.0.1:8090 · until turned off · 0 hits", rows[2].detail)
         assertEquals(listOf(true, false, false), rows.map { it.enabled }, "the next-request rule that acted is already off")
     }
 
     @Test
-    fun `only rules are listed, a script of the user or a rule without its header is not`() {
+    fun `every script of the app is listed, one that is not a rule as a script with its name and hits`() {
         add("a", Rule(places, RuleAction.Delay(1500)))
-        api.put(ScriptInfo(id = "u", name = "mine", origin = ScriptOrigin.USER), "function onRequest(r){}")
-        api.put(ScriptInfo(id = "h", name = "hand edited", origin = ScriptOrigin.RULE), "function onRequest(r){}")
+        api.put(ScriptInfo(id = "u", name = "mine", origin = ScriptOrigin.USER, changes = 2), "function onRequest(r){}")
+        api.put(ScriptInfo(id = "h", name = "hand edited", origin = ScriptOrigin.RULE, enabled = false), "function onRequest(r){}")
         model.refresh()
-        assertEquals(listOf("a"), model.state.rows.map { it.id })
+        val rows = model.state.rows
+        assertEquals(listOf("a", "u", "h"), rows.map { it.id })
+        assertEquals(listOf("Delay 1.5 s", "mine", "hand edited"), rows.map { it.title })
+        assertEquals(listOf("user script · 2 hits", "user script · 0 hits"), rows.drop(1).map { it.detail })
+        assertEquals(listOf(false, true, true), rows.map { it.isScript })
+        assertEquals("1 rule on · delay · 1 script on", model.state.bar)
+    }
+
+    @Test
+    fun `a script switches as a rule does, is not removed from here, and Turn all off leaves it`() {
+        api.put(ScriptInfo(id = "u", name = "mine", origin = ScriptOrigin.USER), "function onRequest(r){}")
+        model.refresh()
+        assertEquals("1 script on", model.state.bar)
+        assertNull(model.setEnabled("u", false))
+        assertNull(model.state.bar)
+        assertNull(model.remove("u"))
+        assertEquals(listOf("enable u false"), api.calls)
+    }
+
+    @Test
+    fun `a rule whose script was replaced by hand is read again`() {
+        add("a", Rule(places, RuleAction.Delay(1500)))
+        model.refresh()
+        api.put(api.scripts.getValue("a").copy(installedAtMs = 5, name = "by hand"), "function onRequest(r){}")
+        model.refresh()
+        assertEquals("by hand", model.state.rows.single().title)
     }
 
     @Test
@@ -88,7 +115,7 @@ class RulesModelTest {
         assertNull(model.turnAllOff())
         assertEquals(listOf("enable a false", "enable b false"), api.calls)
         assertTrue(api.scripts.getValue("u").enabled, "a script of the user is not a rule")
-        assertNull(model.state.bar)
+        assertEquals("1 script on", model.state.bar)
     }
 
     @Test
@@ -152,7 +179,7 @@ class RulesModelTest {
     fun `when the app is not running the rules are shown, read only, and every change is refused with the note`() {
         add("a", Rule(places, RuleAction.Delay(1500)))
         api.recorded = true
-        val model = RulesModel(api, note)
+        val model = RulesModel(api, note, pausedNote)
         model.refresh()
         assertTrue(model.state.readOnly)
         assertEquals(note, model.state.note)
@@ -165,10 +192,37 @@ class RulesModelTest {
     }
 
     @Test
+    fun `a paused app is said to be paused, not stopped`() {
+        add("a", Rule(places, RuleAction.Delay(1500)))
+        api.recorded = true
+        api.paused = true
+        model.refresh()
+        assertEquals(pausedNote, model.state.note)
+        assertEquals(pausedNote, model.setEnabled("a", false))
+    }
+
+    @Test
+    fun `the Rules title says paused for a paused app`() {
+        assertEquals("running", rulesAppState(LinkState.RUNNING))
+        assertEquals("paused by Android", rulesAppState(LinkState.PAUSED))
+        assertEquals("not running", rulesAppState(LinkState.NOT_RUNNING))
+    }
+
+    @Test
     fun `a failing call is told in words`() {
         add("a", Rule(places, RuleAction.Delay(1500)))
         model.refresh()
         api.failure = IllegalStateException("the app did not answer")
         assertEquals("the app did not answer", model.setEnabled("a", false))
     }
+
+    @Test
+    fun `the away note is what the app's live state says, on open and after every change`() {
+        assertEquals(pausedNote, model.awayNote(LinkState.PAUSED), "opened while paused")
+        assertEquals(null, model.awayNote(LinkState.RUNNING))
+        assertEquals(note, model.awayNote(LinkState.NOT_RUNNING), "killed again")
+        assertEquals(null, model.awayNote(LinkState.RUNNING))
+        assertEquals(null, model.awayNote(LinkState.CONNECTING), "not known yet: nothing is said")
+    }
+
 }

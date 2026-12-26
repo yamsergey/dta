@@ -45,9 +45,10 @@ class HarShare(
 }
 
 /**
- * Share (feature 081, FR-013): cURL, the request and response as text, and the HAR of the run. Secrets are masked by
- * the same rules as answers to agents ([Redactor]) unless the person turned masking off in the sidecar's settings;
- * every result says how many places were masked. Files go under [dir], which the share sheet reads through the
+ * Share (feature 081, FR-013): cURL, the request and response as text, and the HAR of the run. What is shared
+ * is as it was sent; when the person turns masking on, secrets are found by the same rules as in answers to agents
+ * ([Redactor]) and their masks say the length only (the phone has no fingerprint key in common with the computer).
+ * Every result says how many places were masked. Files go under [dir], which the share sheet reads through the
  * sidecar's own provider.
  */
 class ShareModel(
@@ -59,7 +60,9 @@ class ShareModel(
 ) {
     private val mask: Boolean get() = settings.maskSecretsInShare
 
-    fun curl(view: EntryView, requestBody: String?): Shared {
+    fun curl(view: EntryView, requestBody: String?): Shared = Redactor.withoutFingerprints { curlOf(view, requestBody) }
+
+    private fun curlOf(view: EntryView, requestBody: String?): Shared {
         val e = view.entry as? HttpEntry ?: return Shared("Only an HTTP request has a cURL command.", 0)
         val places = ArrayList<MaskedLocation>()
         val shown = secured(e, places)
@@ -67,7 +70,24 @@ class ShareModel(
         return Shared(EntryCopy.curl(json(shown), body), places.size)
     }
 
-    fun text(view: EntryView, requestBody: String?, responseBody: String?): Shared {
+    /** The first line of what [curl] would share, for the sheet's row: masked whenever that is. */
+    fun curlPreview(view: EntryView): String {
+        val e = view.entry as? HttpEntry ?: return ""
+        // Only whether there is a body matters to the first line (it names the method then).
+        return curl(view, "".takeIf { e.requestBody != null }).text.lineSequence().first().removeSuffix(" \\")
+    }
+
+    /** What [curlPreview]'s one line leaves out of the command: its other lines and the body, or null when it is all there. */
+    fun curlLeftOut(view: EntryView): String? {
+        val e = view.entry as? HttpEntry ?: return null
+        val lines = curl(view, null).text.split(" \\\n").size - 1
+        val body = e.requestBody?.let { "body ${Units.bytes(it.storedBytes)}" }
+        return listOfNotNull(lines.takeIf { it > 0 }?.let { "+" + Units.count(it, "more line") }, body).joinToString(" · ").ifEmpty { null }
+    }
+
+    fun text(view: EntryView, requestBody: String?, responseBody: String?): Shared = Redactor.withoutFingerprints { textOf(view, requestBody, responseBody) }
+
+    private fun textOf(view: EntryView, requestBody: String?, responseBody: String?): Shared {
         val e = view.entry as? HttpEntry ?: return Shared(view.overview.joinToString("\n") { "${it.name}: ${it.value}" }, 0)
         val places = ArrayList<MaskedLocation>()
         val shown = secured(e, places)
@@ -81,9 +101,29 @@ class ShareModel(
         return Shared(blocks.joinToString("\n\n"), places.size)
     }
 
+    /** What the run's bodies and socket messages weigh on the device, from the list alone: the HAR's size before it is made. */
+    fun bodiesBytes(): Long {
+        var bytes = 0L
+        var cursor: String? = null
+        do {
+            val page = api.list(NetworkQuery(filter = NetworkFilter(kinds = listOf(EntryKind.HTTP, EntryKind.WS_CONNECTION, EntryKind.WS_MESSAGE), runs = io.yamsergey.dta.protocol.network.RunScope.CURRENT), limit = NetworkQuery.MAX_LIMIT, before = cursor))
+            page.entries.forEach { e ->
+                bytes += when (e) {
+                    is HttpEntry -> (e.requestBody?.storedBytes ?: 0) + (e.responseBody?.storedBytes ?: 0)
+                    is WsMessageEntry -> e.payload.storedBytes
+                    else -> 0
+                }
+            }
+            cursor = page.next
+        } while (cursor != null)
+        return bytes
+    }
+
     /** Every request and socket of the run, oldest first, with bodies, as a HAR file under [dir]. */
+    fun har(): HarShare = Redactor.withoutFingerprints { harOfRun() }
+
     @OptIn(ExperimentalEncodingApi::class)
-    fun har(): HarShare {
+    private fun harOfRun(): HarShare {
         val listed = ArrayList<NetworkEntry>()
         var cursor: String? = null
         do {
@@ -96,7 +136,7 @@ class ShareModel(
         var bodies = 0
         var omitted = 0
         var messages = 0
-        fun note(places: List<MaskedLocation>) = places.forEach { masked.putIfAbsent(it.place to (it.fingerprint ?: ""), it) }
+        fun note(places: List<MaskedLocation>) = places.forEach { masked.putIfAbsent(it.place to (it.length?.toString() ?: ""), it) }
 
         fun content(id: String, part: BodyPart, info: BodyInfo?, place: String): Har.Content? {
             info ?: return null
@@ -144,9 +184,9 @@ class ShareModel(
             }
         }
         val listedMasks = masked.values.take(MAX_MASKED)
-        val document = Har.document(out.sortedBy { it.first }.map { it.second }, version, Har.Redaction(mask, listedMasks, (masked.size - MAX_MASKED).coerceAtLeast(0)))
+        val document = Har.document(out.sortedBy { it.first }.map { it.second }, version, Har.Redaction(mask, listedMasks, (masked.size - MAX_MASKED).coerceAtLeast(0), fingerprints = false))
         dir.mkdirs()
-        dir.listFiles()?.filter { it.name.endsWith(".har") && System.currentTimeMillis() - it.lastModified() > DAY }?.forEach { it.delete() }
+        dir.listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > DAY }?.forEach { it.delete() }
         val file = File(dir, "dta-${System.currentTimeMillis()}.har")
         file.writeText(DtaJson.encodeToString(JsonObject.serializer(), document))
         return HarShare(file, out.size, messages, bodies, omitted, file.length(), masked.size, mask)
@@ -183,6 +223,10 @@ class ShareModel(
     private fun json(e: HttpEntry): JsonObject = DtaJson.encodeToJsonElement(NetworkEntry.serializer(), e).jsonObject
 
     companion object {
+        /** The share sheet's HAR row: what the run holds and, once read, what its bodies weigh. */
+        fun harLine(runCount: String, bodies: Long?): String =
+            listOfNotNull(runCount.ifEmpty { null }, bodies?.let { "bodies ${Units.bytes(it)}" }, "opens in browser DevTools").joinToString(" · ")
+
         const val MAX_MASKED = 10_000
         private const val PAGE = 256L * 1024
         private const val MAX_BODY = 8L * 1024 * 1024

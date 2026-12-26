@@ -8,6 +8,7 @@ import io.yamsergey.dta.present.core.rules.RuleScripts
 import io.yamsergey.dta.present.core.rules.RuleTarget
 import io.yamsergey.dta.present.core.rules.TargetKind
 import io.yamsergey.dta.protocol.network.Header
+import io.yamsergey.dta.protocol.network.ScriptHandler
 import io.yamsergey.dta.protocol.network.ScriptOrigin
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -32,6 +33,23 @@ class RuleScriptBehaviourTest {
         ScriptRequest(url, method, listOf(Header("Accept", "*/*")), "okhttp3", "r1-1:1", null)
 
     private fun connection(url: String = "wss://live.test/feed?token=x", id: String = "c1") = ScriptConnection(url, "okhttp3-ws", id)
+
+    @Test
+    fun `a next request rule is spent by its first hit, so the app turns it off itself`() {
+        fun spentBy(rule: Rule): List<String> {
+            val runtime = ScriptRuntime()
+            val spent = mutableListOf<String>()
+            runtime.onSpent = { spent += it }
+            runtime.install(RuleScripts.generate(rule), id = "a", name = RuleScripts.name(rule), origin = ScriptOrigin.RULE)
+            runtime.account(ScriptHandler.REQUEST, runtime.current()!!.onRequest(request()), null)
+            return spent
+        }
+        assertEquals(listOf("a"), spentBy(Rule(path, RuleAction.Error(503), RuleDuration.NEXT_REQUEST)))
+        assertEquals(emptyList(), spentBy(Rule(path, RuleAction.Error(503), RuleDuration.UNTIL_OFF)))
+        // A paused stream is spent only when its window has passed: its first held message must not end it.
+        assertTrue(!ScriptRuntime.spentByOneHit(ScriptOrigin.RULE, RuleScripts.generate(Rule(ws, RuleAction.PauseStream(10_000), RuleDuration.NEXT_REQUEST))))
+        assertTrue(!ScriptRuntime.spentByOneHit(ScriptOrigin.USER, RuleScripts.generate(Rule(path, RuleAction.Error(503), RuleDuration.NEXT_REQUEST))))
+    }
 
     @Test
     fun `delay holds the matching request and only it`() {

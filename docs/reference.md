@@ -274,7 +274,10 @@ dta daemon status | stop
     `[redacted len=N #fingerprint]`: equal fingerprints are equal values (keyed
     HMAC, key in the DTA home), a JWT is masked by parts, and `redacted:#fingerprint`
     finds the entries a value is masked in. On by default; one setting in the DTA
-    home that only the plugin changes; exports follow it.
+    home that only the plugin changes; exports follow it. Network scripts follow it
+    too: the source, name and log lines an agent reads have their secrets masked;
+    the app runs the script as it was set, and a source that carries a mask is
+    refused by `network_script_set`.
   - Requirements: API 28+ and a debuggable app; otherwise the capability says
     why. Reductions use nine `network-*` degradation codes.
 
@@ -290,7 +293,8 @@ dta daemon status | stop
     `network.script.changed` after any change to the list; daemon `networkScriptSet/List/Status/Enable/Remove/Clear/Logs`.
   - Handlers `onRequest(req)`, `onResponse(res, req)`, `onWsSend(msg, conn)`,
     `onWsReceive(msg, conn)`; helpers `respond({...})` (mock), `drop()`, `conn.close()` (cuts a WebSocket like a network failure),
-    `sleep(ms)`, `throttle(bytesPerSecond)`, `description(text)` (a short line
+    `sleep(ms)`, `hold(ms)` (`onWsReceive`: the message reaches the app that long after it
+    arrived; messages are not delayed one after another), `throttle(bytesPerSecond)`, `description(text)` (a short line
     stored on the entry), `state`, `log`. Return the mutated
     object to change it; `null` is an error, never a silent drop. Bodies are read
     only when the script calls `text()`/`bytes()`/`json()`. Snippets for the

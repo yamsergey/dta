@@ -41,7 +41,7 @@ internal class DtaInterceptor(
     override fun intercept(chain: Interceptor.Chain): Response {
         val request = chain.request()
         val id = try {
-            startExchange(request, initiators.forCall(chain.call(), InitiatorSite.CALL)).also { contexts.entryCreated(chain.call(), it) }
+            startExchange(request, initiators.forCall(chain.call(), InitiatorSite.CALL), contexts.takeHeld(chain.call())).also { contexts.entryCreated(chain.call(), it) }
         } catch (_: Throwable) {
             null
         }
@@ -62,13 +62,14 @@ internal class DtaInterceptor(
         }
     }
 
-    private fun startExchange(request: Request, initiator: Initiator): String {
+    private fun startExchange(request: Request, initiator: Initiator, heldMs: Long): String {
         val id = recorder.httpStarted(
             library = NetworkLibraries.OKHTTP3,
             method = request.method,
             url = request.url.toString(),
             headers = headers(request.headers),
             initiator = initiator,
+            heldMs = heldMs,
         )
         val body = request.body ?: return id
         val recorderForBody = recorder.httpRequestBody(id, body.contentType()?.toString(), body.contentLength(), request.header("Content-Encoding"))

@@ -91,6 +91,35 @@ class HostIndexFeedTest {
             "nothing read and nothing said: ${page.entries.size} entries, lag ${page.coverage.hostLagRecords}")
     }
 
+    @Test
+    fun `the first answer after a start reads a short backlog to its end`() = runBlocking<Unit> {
+        val app = FakeJournalApp()
+        repeat(30) { http(app) }
+        val host = index(app).apply { pageSize = 10; readInBackground() }
+        val page = host.list(NetworkQuery(limit = 100))
+        assertEquals(30, page.entries.size)
+        assertEquals(null, page.coverage.hostLagRecords)
+    }
+
+    @Test
+    fun `what a normal restart leaves behind, about ten thousand records, is read by the first answer`() = runBlocking<Unit> {
+        val app = FakeJournalApp()
+        repeat(10_500) { http(app) }
+        val host = index(app).apply { readInBackground() }
+        val page = host.list(NetworkQuery(limit = 1))
+        assertEquals(null, page.coverage.hostLagRecords)
+    }
+
+    @Test
+    fun `a long backlog is not read by the answer, which says how far behind it is`() = runBlocking<Unit> {
+        val app = FakeJournalApp()
+        repeat(30) { http(app) }
+        val host = index(app).apply { pageSize = 10; shortBacklogRecords = 5; readInBackground() }
+        val page = host.list(NetworkQuery(limit = 100))
+        assertTrue(page.entries.size < 30)
+        assertTrue((page.coverage.hostLagRecords ?: 0) > 5)
+    }
+
     /** D-009: an entry the app wrote that its batch has not brought yet is the app's to answer, not "evicted". */
     @Test
     fun `an entry asked for before its batch arrives is answered`() = runBlocking<Unit> {

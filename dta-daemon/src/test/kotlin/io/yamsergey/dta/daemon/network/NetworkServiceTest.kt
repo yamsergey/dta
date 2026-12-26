@@ -93,6 +93,7 @@ class NetworkServiceTest {
         "text" to (BodyInfo(BodyPart.RESPONSE, json.size.toLong(), contentType = "application/json", completeness = Completeness.COMPLETE) to json),
         "gzip" to (BodyInfo(BodyPart.RESPONSE, zipped.size.toLong(), contentType = "application/json", encoding = "gzip", completeness = Completeness.COMPLETE) to zipped),
         "proto" to (BodyInfo(BodyPart.REQUEST, 4_400_000, contentType = "application/x-protobuf", binary = true, completeness = Completeness.COMPLETE) to proto),
+        "nothing" to (BodyInfo(BodyPart.RESPONSE, 0, contentType = "application/zip", binary = true, completeness = Completeness.COMPLETE) to ByteArray(0)),
         "br" to (BodyInfo(BodyPart.RESPONSE, 3, contentType = "text/plain", encoding = "br", completeness = Completeness.COMPLETE) to byteArrayOf(1, 2, 3)),
         "secret" to (BodyInfo(BodyPart.REQUEST, 0, contentType = "application/json", completeness = Completeness.COMPLETE) to """{"password":"SECRET-P","name":"ok"}""".toByteArray()),
         "ts" to (BodyInfo(BodyPart.REQUEST, ts.size.toLong(), contentType = "application/x-protobuf", binary = true, completeness = Completeness.COMPLETE) to ts),
@@ -249,6 +250,15 @@ class NetworkServiceTest {
         val file = java.io.File(tmp, "struct.json")
         service.body("struct", BodyPart.REQUEST, BodyOutput.File(file.path, structured = true), redact = true)
         assertTrue("SECRET-P" !in file.readText() && "visible" in file.readText())
+    }
+
+    @Test
+    fun `under redaction an empty binary body is kept, there is nothing in it to redact`() = withService { service, _ ->
+        val file = java.io.File(tmp, "nothing.bin")
+        val result = service.body("nothing", BodyPart.RESPONSE, BodyOutput.File(file.path), redact = true)
+        assertEquals(0, file.length())
+        assertTrue(file.exists() && result.redaction?.withheld.isNullOrEmpty(), "$result")
+        assertEquals("", service.body("nothing", BodyPart.RESPONSE, redact = true).text)
     }
 
     @Test

@@ -11,6 +11,7 @@ import android.view.Window
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import io.yamsergey.dta.present.Units
 import io.yamsergey.dta.protocol.network.BodyInfo
 import io.yamsergey.dta.protocol.network.BodyPart
 import io.yamsergey.dta.sidecar.SidecarSession
@@ -18,7 +19,7 @@ import io.yamsergey.dta.sidecar.ui.Ui
 
 /**
  * Share (feature 081, FR-013): cURL, the request and response as text, or the HAR of this run, through the system
- * share menu. Secrets are masked unless the person turns that off here; the HAR's size is stated. The work runs on the
+ * share menu. Secrets are shared as they are unless the person turns masking on here; the HAR's size is stated. The work runs on the
  * session's worker; a failure is stated in the sheet.
  */
 class ShareSheet(
@@ -32,6 +33,7 @@ class ShareSheet(
     private val share = ShareModel(session.network, session.settings, io.yamsergey.dta.sidekick.BuildConfig.BUILD, SidecarShareProvider.directory(context))
     private val dialog = io.yamsergey.dta.sidecar.ui.kit.SheetDialog(context)
     private val status = ui.label("", 12.5f, ui.muted)
+    private var curlRow: LinearLayout? = null
 
     fun show() {
         val column = LinearLayout(context).apply {
@@ -41,10 +43,10 @@ class ShareSheet(
             addView(ui.label("Share", 24f, ui.text).apply { setPadding(0, 0, 0, ui.dp(8)) })
             if (view.isMessage) addView(option("Message as text", "details and payload") { inBackground { shareMessage() } })
             if (!view.isSocket && !view.isMessage) {
-                addView(option("cURL", view.entry.let { (it as? io.yamsergey.dta.protocol.network.HttpEntry)?.let { e -> "curl -X ${e.method} '${e.url.take(60)}'" } ?: "" }) { inBackground { shareCurl() } })
+                addView(option("cURL", share.curlPreview(view), share.curlLeftOut(view)) { inBackground { shareCurl() } }.also { curlRow = it })
                 addView(option("Request and response as text", "headers and bodies") { inBackground { shareText() } })
             }
-            addView(option("HAR of this run", "$runCount · opens in browser DevTools") { inBackground { shareHar() } })
+            addView(option("HAR of this run", ShareModel.harLine(runCount, null)) { inBackground { shareHar() } }.also(::sizeHar))
             addView(status.apply { setPadding(0, ui.dp(8), 0, ui.dp(4)) })
             addView(maskLine())
         }
@@ -57,14 +59,24 @@ class ShareSheet(
         dialog.show()
     }
 
-    private fun option(title: String, sub: String, onClick: () -> Unit) = LinearLayout(context).apply {
+    /** [leftOut]: what [sub], one line, does not show; on its own line, so it is never cut off. */
+    private fun option(title: String, sub: String, leftOut: String? = null, onClick: () -> Unit) = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
         setPadding(0, ui.dp(12), 0, ui.dp(12))
         minimumHeight = ui.dp(56)
         background = ui.pressable(0, 0)
         addView(ui.label(title, 16f, ui.text))
         addView(ui.label(sub, 14f, ui.muted, lines = 1))
+        leftOut?.let { addView(ui.label(it, 12f, ui.muted)) }
         setOnClickListener { onClick() }
+    }
+
+    /** The HAR row's size, read off the main thread when the sheet opens. */
+    private fun sizeHar(row: LinearLayout) {
+        session.worker.execute {
+            val bytes = runCatching { share.bodiesBytes() }.getOrNull() ?: return@execute
+            session.runOnMain { (row.getChildAt(1) as TextView).text = ShareModel.harLine(runCount, bytes) }
+        }
     }
 
     private fun maskLine(): TextView = ui.label("", 12f, ui.muted).apply {
@@ -73,7 +85,11 @@ class ShareSheet(
         }
         paint()
         isClickable = true
-        setOnClickListener { session.settings.maskSecretsInShare = !session.settings.maskSecretsInShare; paint() }
+        setOnClickListener {
+            session.settings.maskSecretsInShare = !session.settings.maskSecretsInShare
+            paint()
+            (curlRow?.getChildAt(1) as TextView?)?.text = share.curlPreview(view)
+        }
     }
 
     // Not named `run`: inside a view's `apply { }` that would be the standard library's run, on the main thread.
@@ -114,11 +130,29 @@ class ShareSheet(
         send(out.text, out.masked, "Request and response")
     }
 
-    private fun send(text: String, masked: Int, subject: String) = session.runOnMain {
-        dialog.dismiss()
-        if (masked > 0) Toast.makeText(context, "$masked secret${if (masked == 1) "" else "s"} masked", Toast.LENGTH_SHORT).show()
-        val intent = Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_TEXT, text); putExtra(Intent.EXTRA_SUBJECT, subject) }
-        context.startActivity(Intent.createChooser(intent, "Share").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    /** On the worker: text too large for the intent is written to a file first. */
+    private fun send(text: String, masked: Int, subject: String) {
+        val file = OutgoingText.fileFor(SidecarShareProvider.directory(context), text)
+        session.runOnMain {
+            dialog.dismiss()
+            val notes = listOfNotNull(
+                masked.takeIf { it > 0 }?.let { "$it secret${if (it == 1) "" else "s"} masked" },
+                file?.let { "shared as a file, ${Units.bytes(it.length())}" },
+            )
+            if (notes.isNotEmpty()) Toast.makeText(context, notes.joinToString(" · "), Toast.LENGTH_SHORT).show()
+            val intent = Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_SUBJECT, subject) }
+            if (file == null) intent.putExtra(Intent.EXTRA_TEXT, text) else attach(intent, file)
+            val chooser = Intent.createChooser(intent, "Share").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (file != null) chooser.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            context.startActivity(chooser)
+        }
+    }
+
+    private fun attach(intent: Intent, file: java.io.File) {
+        val uri = SidecarShareProvider.uriOf(context, file)
+        intent.putExtra(Intent.EXTRA_STREAM, uri)
+        intent.clipData = android.content.ClipData.newRawUri(file.name, uri)
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
 
     private fun shareHar() {

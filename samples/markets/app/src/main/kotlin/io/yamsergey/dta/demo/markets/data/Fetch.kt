@@ -10,7 +10,10 @@ import io.yamsergey.dta.demo.markets.core.UsualGap
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -28,6 +31,8 @@ data class FetchError(
 data class Fetch<T>(
   val data: T? = null,
   val dataAt: Long = 0,
+  /** The request [data] answered. */
+  val dataPath: String? = null,
   val running: Boolean = false,
   val startedAt: Long = 0,
   val status: Int? = null,
@@ -59,6 +64,12 @@ data class Fetch<T>(
     const val SLOW_AFTER_MS = 800L
   }
 }
+
+/** The first call that came to something. A state nobody has started yet does not count: [Loader.load] only queues the call. */
+suspend fun <T> Flow<Fetch<T>>.finished(): Fetch<T> = first { !it.running && (it.data != null || it.error != null) }
+
+/** The first data, however many calls it takes (a failed one is tried again). */
+suspend fun <T : Any> Flow<Fetch<T>>.arrived(): T = mapNotNull { it.data }.first()
 
 /**
  * Loads one resource: a GET on the exchange, parsed. The old data stays while a call runs or fails; a rate limit is retried
@@ -147,7 +158,7 @@ class Loader<T>(
           usual.add(result.ms)
           state.update {
             it.copy(
-              data = data, dataAt = now, running = false, error = null, retryAt = null, partial = null,
+              data = data, dataAt = now, dataPath = path, running = false, error = null, retryAt = null, partial = null,
               lastStatus = result.status, lastMs = result.ms, lastBytes = result.bytes, lastAt = now,
             )
           }

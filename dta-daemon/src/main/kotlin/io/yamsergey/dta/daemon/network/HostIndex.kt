@@ -92,6 +92,12 @@ class HostIndex(
     var catchUpBudgetPages = 40
 
     /**
+     * An answer reads this many records left behind itself, so that it is whole (a list after a start gave 167 of
+     * 250 requests); more than that and it answers at once with what it has, saying how far behind it is.
+     */
+    var shortBacklogRecords = SHORT_BACKLOG_RECORDS
+
+    /**
      * Set once the feed reads the journal in the background ([openFeed]): from then on a query reads
      * one page at most before it answers, saying how far behind, instead of catching up itself
      * (found in the robot IDE, 070: a search waited ~15 s while 600k entries were caught up).
@@ -948,7 +954,7 @@ class HostIndex(
         var check = previousLine(position)
         // A page that only finds the journal rolled back does not count: the next one reads from its start.
         var read = 0
-        while (read < pages) run page@{
+        while (read < pages || (between == null && readsInBackground && behindNow in 1..shortBacklogRecords)) run page@{
             val params = buildJsonObject {
                 (check ?: position)?.let { put("after", it) }
                 // One more for the record checked, so that every page moves on.
@@ -1373,6 +1379,8 @@ class HostIndex(
         const val CLEAR_COPY_MS = 20_000L
         /** How often a clear looks again at a body another copy is taking. */
         private const val CLEAR_WAIT_MS = 20L
+        // Measured on an emulator, about 95 ms per 1000 records over the 1.35 s of a first connection: a normal restart leaves about 10k.
+        private const val SHORT_BACKLOG_RECORDS = 12_000L
         /** Feature 067: an answer's own body copying; measured, a backlog of 100k bodies took 871 s. */
         const val SEARCH_COPY_MS = 2_000L
         const val MAX_KEEP = 2_000

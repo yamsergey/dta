@@ -52,6 +52,11 @@ class NetworkLineTest {
     )
   }
 
+  @Test fun `a usual time under a tenth of a second is said in milliseconds`() {
+    assertEquals("WebSocket · 0 msg/s · last 8.1 s ago (usually 20 ms)", NetworkLine.socket(0.0, 8100, 20).text)
+    assertEquals("HTTP … waiting 2.4 s (usually 4 ms)", NetworkLine.waiting(2400, 4).text)
+  }
+
   @Test fun `request line of an error card`() {
     assertEquals("GET /0/public/OHLC?pair=XBTUSD · 503 · 4 ms", NetworkLine.request("GET", "/0/public/OHLC?pair=XBTUSD", "503", 4))
     assertEquals("GET /0/public/OHLC · timeout 10.0 s", NetworkLine.request("GET", "/0/public/OHLC", "timeout", 10_000, timeout = true))

@@ -278,6 +278,12 @@ class OperationDispatcherTest {
     }
 
     @Test
+    fun `a script list with no script still has its scripts and order`() {
+        val written = io.yamsergey.dta.protocol.rpc.DtaJson.encodeToString(io.yamsergey.dta.protocol.network.ScriptList.serializer(), io.yamsergey.dta.protocol.network.ScriptList())
+        assertEquals("""{"scripts":[],"order":[]}""", written)
+    }
+
+    @Test
     fun `the script list operations reach the daemon with their ids, names and origins`() {
         call("network.script.set", buildJsonObject { put("source", "function onRequest(r) {}"); put("name", "mine"); put("origin", "rule"); put("id", "abc") })
         assertTrue("script-name:mine:RULE:abc" in fake.calls, fake.calls.toString())

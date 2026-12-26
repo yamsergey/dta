@@ -107,4 +107,12 @@ class BodyViewsRenderTest : BasePlatformTestCase() {
 
     @Suppress("unused")
     private val background = Color.WHITE
+
+    /** A card's title is drawn bold with its kind after it: the card is as wide as that, not as the bare name. */
+    fun testAGraphCardsTitleIsWholeInItsCard() {
+        val graph = BodyGraph(DataTrees.json("""{"fullObject":{"x":1},"fullArray":[1,2],"nested":[{},[]]}""")!!) {}
+        val titles = graph.titleRoom()
+        assertTrue(titles.size >= 4)
+        for ((title, needs, has) in titles) assertTrue("'$title' needs $needs px, the card gives $has", needs <= has)
+    }
 }

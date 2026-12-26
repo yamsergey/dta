@@ -65,12 +65,26 @@ internal class ScriptInterceptor(
         if (active != null && ScriptHandler.REQUEST in active.handlers) {
             val result = CallAbort.around({ chain.call().isCanceled() }) { active.onRequest(scriptRequest(original)) }
             requestResult = result
+            if (result.effect != Effect.Drop && result.effect !is Effect.Mock && result.delayMs > 0) contexts.held(chain.call(), result.delayMs)
             val records = InterventionDiff.records(ScriptHandler.REQUEST, result)
+            // The app gave the call up (its cancel or its call timeout) before the script's own end: what the rule would
+            // answer or fail with no longer reaches anyone. The app gets what OkHttp gives without a rule.
+            if (chain.call().isCanceled() && (result.effect == Effect.Drop || result.effect is Effect.Mock)) {
+                val script = result.parts.lastOrNull()?.script?.id ?: active.ids.first()
+                val said = "cancelled by the app while held by DTA network script $script"
+                // The mark says it too: the rule's own words ("timeout after 60 s") are of an ending that never came.
+                val marks = records.map { if (it.scriptId == script) it.copy(description = said) else it }
+                val id = recorder.httpDropped(NetworkLibraries.OKHTTP3, original.method, original.url.toString(), headers(original.headers),
+                    initiators.forCall(chain.call(), InitiatorSite.CALL), "IOException: $CANCELED ($said)", marks, heldMs = result.delayMs)
+                noteHandshake(chain.call(), original, original, marks)
+                scripts.account(ScriptHandler.REQUEST, result, id)
+                throw IOException(CANCELED)
+            }
             when (val effect = result.effect) {
                 Effect.Drop -> {
                     val reason = "dropped by DTA network script ${result.parts.lastOrNull()?.script?.id ?: active.ids.first()}"
                     val id = recorder.httpDropped(NetworkLibraries.OKHTTP3, original.method, original.url.toString(), headers(original.headers),
-                        initiators.forCall(chain.call(), InitiatorSite.CALL), reason, records)
+                        initiators.forCall(chain.call(), InitiatorSite.CALL), reason, records, heldMs = result.delayMs)
                     noteHandshake(chain.call(), original, original, records)
                     scripts.account(ScriptHandler.REQUEST, result, id)
                     throw IOException(reason)
@@ -78,7 +92,7 @@ internal class ScriptInterceptor(
                 is Effect.Mock -> {
                     val r = effect.response
                     val id = recorder.httpMocked(NetworkLibraries.OKHTTP3, original.method, original.url.toString(), headers(original.headers),
-                        initiators.forCall(chain.call(), InitiatorSite.CALL), r.status, r.headers, r.body, records)
+                        initiators.forCall(chain.call(), InitiatorSite.CALL), r.status, r.headers, r.body, records, heldMs = result.delayMs)
                     scripts.account(ScriptHandler.REQUEST, result, id)
                     return mockResponse(original, r.status, r.headers, r.body)
                 }
@@ -108,6 +122,7 @@ internal class ScriptInterceptor(
                 Effect.Drop -> {
                     response.close()
                     finish(active, chain, original, request, requestResult, result, null)
+                    if (chain.call().isCanceled()) throw IOException(CANCELED)
                     throw IOException("response dropped by DTA network script ${result.parts.lastOrNull()?.script?.id ?: active.ids.first()}")
                 }
                 is Effect.Change -> delivered = applyResponse(response, effect.change) ?: run {
@@ -140,13 +155,21 @@ internal class ScriptInterceptor(
             val ids = contexts.entries(chain.call())
             requestResult?.let { scripts.account(ScriptHandler.REQUEST, it, ids.firstOrNull()) }
             responseResult?.let { scripts.account(ScriptHandler.RESPONSE, it, ids.lastOrNull()) }
-            val records: List<InterventionRecord> = InterventionDiff.merge(
-                requestResult?.let { InterventionDiff.records(ScriptHandler.REQUEST, it) } ?: emptyList(),
-                responseResult?.let { InterventionDiff.records(ScriptHandler.RESPONSE, it) } ?: emptyList(),
-            )
+            val asked = requestResult?.let { InterventionDiff.records(ScriptHandler.REQUEST, it) } ?: emptyList()
+            val answered = responseResult?.let { InterventionDiff.records(ScriptHandler.RESPONSE, it) } ?: emptyList()
+            val records: List<InterventionRecord> = InterventionDiff.merge(asked, answered)
             if (records.isEmpty()) return
             noteHandshake(chain.call(), original, sent, records)
-            for (id in ids) recordOn(id, records)
+            // A call can make several attempts (a redirect, a retry on a dead connection): the request script's wait was
+            // before the first, the response script's after the last; no other attempt was delayed by it.
+            ids.forEachIndexed { i, id ->
+                val own = InterventionDiff.merge(
+                    if (i == 0) asked else InterventionDiff.withoutDelay(asked),
+                    // Only the last attempt got the answer the response script worked on.
+                    if (i == ids.lastIndex) answered else emptyList(),
+                )
+                if (own.isNotEmpty()) recordOn(id, own)
+            }
             if (sent !== original) {
                 for (id in ids) {
                     recorder.httpAppRequest(id, original.url.toString(), original.method, headers(original.headers),
@@ -184,7 +207,7 @@ internal class ScriptInterceptor(
                 return
             }
             val id = recorder.httpStarted(NetworkLibraries.OKHTTP3, request.method, request.url.toString(), headers(request.headers),
-                initiators.forCall(chain.call(), InitiatorSite.CALL))
+                initiators.forCall(chain.call(), InitiatorSite.CALL), heldMs = contexts.takeHeld(chain.call()))
             recorder.httpFailed(id, error)
             contexts.entryCreated(chain.call(), id)
         } catch (_: Throwable) {
@@ -284,4 +307,9 @@ internal class ScriptInterceptor(
     private fun headers(headers: Headers): List<Header> = (0 until headers.size).map { Header(headers.name(it), headers.value(it)) }
 
     private fun headersOf(list: List<Header>): Headers = Headers.Builder().apply { list.forEach { add(it.name, it.value) } }.build()
+
+    private companion object {
+        /** OkHttp's own words for a call its app cancelled. */
+        const val CANCELED = "Canceled"
+    }
 }

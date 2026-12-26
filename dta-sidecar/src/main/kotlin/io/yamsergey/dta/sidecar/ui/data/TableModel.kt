@@ -42,6 +42,7 @@ class TableModel(
     private val api: DataApi,
     private val store: String,
     private val table: String,
+    private val appLabel: String,
     private val zone: TimeZone = TimeZone.getDefault(),
     private val pageSize: Int = PAGE,
 ) {
@@ -72,8 +73,19 @@ class TableModel(
 
     private fun sql(offset: Int, limit: Int) = "SELECT * FROM ${SqlStatements.identifier(table)} LIMIT $limit OFFSET $offset"
 
+    /** The first page, or again as many rows as are shown. */
     @Synchronized
-    fun load() = read(maxOf(pageSize, 0))
+    fun load() = read(maxOf(pageSize, state.rows.size))
+
+    /** [row] as the table holds it now, found by its primary key (rows without one are as read); null: gone or unreadable. */
+    @Synchronized
+    fun fresh(row: Row): Row? {
+        load()
+        if (state.error != null) return null
+        if (obj?.columns?.any { it.primaryKey > 0 } != true) return row
+        val key = where(row)
+        return state.rows.firstOrNull { where(it) == key }
+    }
 
     @Synchronized
     fun loadMore() {
@@ -104,7 +116,7 @@ class TableModel(
     }
 
     private fun reason(): String? = when {
-        api.recorded -> "The app isn't running: shown from its files, changes need the app running."
+        api.recorded -> recordedWhy(appLabel, api.paused)
         obj?.columns?.any { it.primaryKey > 0 } != true -> "The table has no primary key: rows cannot be told apart, so they cannot be changed here."
         else -> null
     }

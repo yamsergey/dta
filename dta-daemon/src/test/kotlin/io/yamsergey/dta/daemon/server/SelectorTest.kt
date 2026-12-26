@@ -72,6 +72,16 @@ class SelectorTest {
     }
 
     @Test
+    fun `with the app's DTA screen in front of a dead app, the app it belongs to is meant`() {
+        val s = Selector(devices = { listOf(pixel) }, apps = { serial -> AppList(serial, "com.example.shop", emptyList(), foregroundSidecar = true) })
+        val r = s.resolve(Scope.APP, null, null)
+        assertEquals("com.example.shop", r.pkg, "what was recorded is then answered, as for a named app that is not running")
+        assertEquals(AppRule.FOREGROUND, r.statement!!.appRule)
+        assertEquals("com.example.shop is not running (its DTA screen is in front)", r.statement!!.note)
+        assertNull(s.resolve(Scope.APP_OR_FALLBACK, null, null).pkg, "a capture still shows the screen that is there")
+    }
+
+    @Test
     fun `a named app is used verbatim`() {
         val r = selector(listOf(pixel)).resolve(Scope.APP, null, "com.other")
         assertEquals("com.other", r.pkg)

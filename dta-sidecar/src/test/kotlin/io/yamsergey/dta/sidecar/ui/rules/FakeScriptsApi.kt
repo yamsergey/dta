@@ -9,8 +9,12 @@ class FakeScriptsApi(override var recorded: Boolean = false) : ScriptsApi {
     val scripts = LinkedHashMap<String, ScriptInfo>()
     val sources = HashMap<String, String>()
     val calls = mutableListOf<String>()
+    override var paused = false
     var listener: ((List<ScriptInfo>) -> Unit)? = null
     var failure: Exception? = null
+    /** What the app says its scripts cannot reach; it names it on an enabled one, as the sidekick does. */
+    var notReached: List<String> = emptyList()
+    private fun said(info: ScriptInfo) = if (info.enabled) info.copy(notApplied = notReached) else info
     private var next = 1
 
     fun put(info: ScriptInfo, source: String) {
@@ -20,7 +24,7 @@ class FakeScriptsApi(override var recorded: Boolean = false) : ScriptsApi {
 
     override fun list(): List<ScriptInfo> {
         failure?.let { throw it }
-        return scripts.values.toList()
+        return scripts.values.map(::said)
     }
 
     override fun source(id: String): String? = sources[id]
@@ -31,7 +35,7 @@ class FakeScriptsApi(override var recorded: Boolean = false) : ScriptsApi {
         val info = ScriptInfo(id = "id${next++}", name = name, origin = origin, enabled = true, persisted = true)
         put(info, source)
         changed()
-        return info
+        return said(info)
     }
 
     override fun enable(id: String, on: Boolean): ScriptInfo {
@@ -61,5 +65,5 @@ class FakeScriptsApi(override var recorded: Boolean = false) : ScriptsApi {
         changed()
     }
 
-    private fun changed() { listener?.invoke(scripts.values.toList()) }
+    private fun changed() { listener?.invoke(scripts.values.map(::said)) }
 }

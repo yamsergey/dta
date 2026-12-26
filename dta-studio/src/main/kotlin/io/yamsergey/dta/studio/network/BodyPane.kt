@@ -95,7 +95,7 @@ class BodyPane(
         if (loaded == null) {
             header.add(JBLabel("Body not available: ${error ?: "no reason given"}"))
         } else {
-            header.add(JBLabel(loaded.header.line))
+            header.add(io.yamsergey.dta.studio.toolwindow.FittedLabel(loaded.header.line))
             loaded.header.statements.forEach { header.add(StatementMark(it)) }
             // Feature 056: schemas are set in Settings › Tools › DTA › Protobuf.
             if (loaded.header.statements.any { it.detail?.startsWith("not decoded") == true }) {

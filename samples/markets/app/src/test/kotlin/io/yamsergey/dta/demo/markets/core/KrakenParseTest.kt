@@ -58,8 +58,15 @@ class KrakenParseTest {
     val m = Kraken.parseSocket(msg)
     assertTrue(m is Kraken.Socket.Book)
     assertEquals(true, m.snapshot)
-    assertEquals(listOf(Level(97214.2, 0.412)), m.bids)
-    assertEquals(listOf(Level(97214.3, 0.318)), m.asks)
+    assertEquals(listOf(Level(97214.2, 0.412, "972142412")), m.bids)
+    assertEquals(listOf(Level(97214.3, 0.318, "972143318")), m.asks)
+  }
+
+  @Test fun `a book keeps the numbers as they were written and its checksum`() {
+    val msg = """{"channel":"book","type":"update","data":[{"symbol":"BTC/USD","bids":[{"price":97214.0,"qty":0.00100000}],"asks":[],"checksum":3310070434}]}"""
+    val m = Kraken.parseSocket(msg) as Kraken.Socket.Book
+    assertEquals("972140100000", m.bids.single().sum)
+    assertEquals(3310070434L, m.checksum)
   }
 
   @Test fun `websocket trades`() {

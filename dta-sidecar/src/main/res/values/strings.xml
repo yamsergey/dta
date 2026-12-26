@@ -9,10 +9,11 @@
     <string name="dta_sidecar_section_viewmodels">ViewModels</string>
     <string name="dta_sidecar_section_layout">Layout</string>
 
-    <string name="dta_sidecar_shortcut_network">Network</string>
-    <string name="dta_sidecar_shortcut_data">Data</string>
-    <string name="dta_sidecar_shortcut_capture">Capture screen</string>
-    <string name="dta_sidecar_shortcut_rules">Rules</string>
+    <string name="dta_sidecar_shortcut_network">DTA · Network</string>
+    <string name="dta_sidecar_shortcut_data">DTA · Data</string>
+    <string name="dta_sidecar_shortcut_capture">DTA · Capture screen</string>
+    <string name="dta_sidecar_shortcut_rules">DTA · Rules</string>
+    <string name="dta_sidecar_shortcut_rules_on">DTA · Rules (%1$d on)</string>
 
     <string name="dta_sidecar_section_empty">Nothing here yet.</string>
 
@@ -20,11 +21,17 @@
     <string name="dta_sidecar_state_connecting">○ connecting…</string>
     <string name="dta_sidecar_state_running">● running · %1$s</string>
     <string name="dta_sidecar_state_not_running">○ not running · %1$s recorded</string>
+    <string name="dta_sidecar_state_running_uncounted">● running</string>
+    <string name="dta_sidecar_state_not_running_uncounted">○ not running</string>
     <string name="dta_sidecar_state_paused">❚❚ paused by Android</string>
     <string name="dta_sidecar_state_incompatible">▲ another DTA version</string>
     <string name="dta_sidecar_note_not_running">%1$s isn\'t running. This is what was recorded; rules apply when it runs again.</string>
+    <string name="dta_sidecar_rules_note_paused">%1$s is paused by Android. This is what was recorded; rules apply when it runs again.</string>
     <string name="dta_sidecar_note_paused">%1$s is paused by Android in the background. It resumes when you open the app.</string>
     <string name="dta_sidecar_note_incompatible">%1$s runs a DTA sidekick of another version (%2$s). Update the app\'s DTA dependency to match this sidecar.</string>
+
+    <string name="dta_sidecar_note_run_changed">%1$s was restarted or reinstalled: the run changed, this is its new one.</string>
+    <string name="dta_sidecar_note_other_processes">%1$s also runs %2$s. DTA records nothing there: what you see is its main process.</string>
 
     <string name="dta_sidecar_search_hint">Search: text, status:5xx, host:…</string>
     <string name="dta_sidecar_chip_all">All</string>
@@ -34,5 +41,7 @@
     <string name="dta_sidecar_saved_hide_all">The saved filters from your computer hide every request. Tap a filter above to turn it off on this phone.</string>
     <string name="dta_sidecar_no_match">Nothing matches this search.</string>
     <string name="dta_sidecar_pick_request">Pick a request to read it.</string>
-    <string name="dta_sidecar_computer_line">On your computer: also Timeline, the heap and your own scripts. Android Studio plugin · brew install dta</string>
+    <string name="dta_sidecar_pick_store">Pick a store to read it.</string>
+    <string name="dta_sidecar_pick_viewmodel">Pick a ViewModel to read its state.</string>
+    <string name="dta_sidecar_computer_line">On your computer: also Timeline, the heap and your own scripts. Android Studio plugin · brew install yamsergey/packages/dta-cli</string>
 </resources>

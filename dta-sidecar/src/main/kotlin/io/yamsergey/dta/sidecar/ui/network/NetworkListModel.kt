@@ -3,11 +3,13 @@ package io.yamsergey.dta.sidecar.ui.network
 import io.yamsergey.dta.present.network.EntryKind
 import io.yamsergey.dta.present.network.EntryRow
 import io.yamsergey.dta.present.network.EntryRows
+import io.yamsergey.dta.protocol.network.Coverage
 import io.yamsergey.dta.protocol.network.EntryKind as WireKind
 import io.yamsergey.dta.protocol.network.FeedBatch
 import io.yamsergey.dta.protocol.network.FeedEnded
 import io.yamsergey.dta.protocol.network.NetworkEntry
 import io.yamsergey.dta.protocol.network.NetworkFilter
+import io.yamsergey.dta.protocol.network.NetworkPage
 import io.yamsergey.dta.protocol.network.NetworkQuery
 import io.yamsergey.dta.protocol.network.QueryLine
 import io.yamsergey.dta.protocol.network.RunScope
@@ -46,7 +48,9 @@ class NetworkListModel(
     }
 
     /** A row as the screen draws it: the plugin's row ([EntryRows]) in the sidecar's words. */
-    class Item(val entry: NetworkEntry, val row: EntryRow) {
+    class Item(val entry: NetworkEntry, make: () -> EntryRow) {
+        /** Worked out when first drawn: a page holds 200 rows and a screen shows a few, and on a cold start each costs. */
+        val row: EntryRow by lazy(make)
         val id: String get() = entry.id
         val status: String get() = row.outcome.text
 
@@ -97,11 +101,26 @@ class NetworkListModel(
         val saved: SavedChips.View? = null,
         /** Why the filters from the computer could not be read (the list is then shown without them). */
         val savedError: String? = null,
+        /** What the app's history held and the device no longer does (size limit, or archived by a computer); null when nothing. */
+        val gone: String? = null,
+        /**
+         * The whole run as the top bar counts it: taken from the first page read (of the run itself, apart, while something
+         * filters the list). An exact count grows with what arrives; a lower bound stays as it was read.
+         */
+        val run: Run? = null,
+        /** A filtered page is shown and the run behind it was never counted yet. */
+        val counting: Boolean = false,
     ) {
         val filtered: Boolean get() = search.isNotBlank() || chips.isNotEmpty() || (saved?.onCount ?: 0) > 0
 
+        /** The empty state proper: read, nothing filtering, nothing failed, and the app has made no request. */
+        val noRequestsYet: Boolean get() = loaded && items.isEmpty() && !filtered && error == null && problem == null
+
         /** "3 requests"; "200 shown · more" when the app has more (it counts no matches, and its stored count includes socket messages). */
         val count: String
+            get() = listOfNotNull(shown, gone).joinToString(" · ")
+
+        private val shown: String
             get() = when {
                 saved != null -> "${items.size}${if (hasMore) "+" else ""} shown" + (stored?.let { " · $it in the history" } ?: "") + " · ${saved.summary}"
                 filtered || hasMore -> "${items.size} shown" + if (hasMore) " · more" else ""
@@ -109,14 +128,23 @@ class NetworkListModel(
                 else -> if (items.size == 1) "1 request" else "${items.size} requests"
             }
 
-        /** The top bar's count: "3 requests", "200+ requests" while more follow. */
-        val headline: String
+        internal val whole: Run get() = run ?: Run(items.size, hasMore, items.any { it.isMessage })
+
+        /** The run's number for the top bar, never the filter's: "3", "200+" while more follow; null until a page was read. */
+        val total: String? get() = if (stored == null || counting) null else whole.let { "${it.size}${if (it.more) "+" else ""}" }
+
+        /** The top bar's count: "3 requests", "200+ requests", "11 rows" with socket messages among them. */
+        val headline: String?
             get() = when {
-                items.any { it.isMessage } -> "${items.size}${if (hasMore) "+" else ""} rows"
-                items.size == 1 && !hasMore -> "1 request"
-                else -> "${items.size}${if (hasMore) "+" else ""} requests"
+                total == null -> null
+                whole.messages -> "$total rows"
+                total == "1" -> "1 request"
+                else -> "$total requests"
             }
     }
+
+    /** How many rows the run has, as far as one page tells: [more] follow [size]. */
+    data class Run(val size: Int, val more: Boolean, val messages: Boolean)
 
     @Volatile
     var state = State()
@@ -128,17 +156,22 @@ class NetworkListModel(
     private var cursor: String? = null
     private var feed: AutoCloseable? = null
     private var live = false
+    /** The last [line] that could be read: what the app is asked while the typed one cannot be (as the plugin does). */
+    private var applied: String? = null
+    /** The search of that line: chips tapped later are asked with it. */
+    private var appliedSearch = ""
 
     /** The query line the app is asked: chips first, then the search as typed; null when there is none. */
-    fun line(): String? {
-        val s = state
-        val words = s.chips.sortedBy { it.ordinal }.map { it.word }
-        return (words + listOfNotNull(s.search.takeIf { it.isNotBlank() })).joinToString(" ").ifEmpty { null }
+    fun line(): String? = line(state.search)
+
+    private fun line(search: String): String? {
+        val words = state.chips.sortedBy { it.ordinal }.map { it.word }
+        return (words + listOfNotNull(search.takeIf { it.isNotBlank() })).joinToString(" ").ifEmpty { null }
     }
 
-    /** What the app is asked: the computer's saved filters that are on, then [line]; a key typed in the line wins over a saved one. */
+    /** What the app is asked: the computer's saved filters that are on, then the line last read; a key typed in the line wins over a saved one. */
     private fun queryLine(): String? {
-        val typed = line()
+        val typed = applied
         val words = saved?.applied().orEmpty()
         return if (words.isEmpty()) typed else SavedFilters.merge(words, typed).q
     }
@@ -152,10 +185,30 @@ class NetworkListModel(
         refresh()
     }
 
+    /** The list as read, with where its next page starts and the line it was read with. */
+    class Listing(val state: State, val cursor: String?, val applied: String?, val appliedSearch: String)
+
+    fun listing() = Listing(state, cursor, applied, appliedSearch)
+
+    /**
+     * The query and chips of the screen this one replaces, and the list it showed: the next read applies them and replaces the
+     * list; under a query line that cannot be read it is asked with the line last read.
+     */
+    @Synchronized
+    fun restore(search: String, chips: Set<Chip>, listing: Listing? = null) {
+        state = (listing?.state ?: state).copy(search = search, chips = chips)
+        cursor = listing?.cursor
+        applied = listing?.applied
+        appliedSearch = listing?.appliedSearch.orEmpty()
+    }
+
     @Synchronized
     fun setSearch(text: String) {
         state = state.copy(search = text)
-        refresh()
+        // A search that cannot be read asks nothing: the problem is stated and the list goes on under the last line.
+        val problem = problemOf(line()) ?: return refresh()
+        state = state.copy(problem = problem, error = null)
+        onChange()
     }
 
     @Synchronized
@@ -168,21 +221,46 @@ class NetworkListModel(
 
     /** The first page again, newest first. What is shown stays when the call fails, with the failure stated. */
     @Synchronized
-    fun refresh() {
+    fun refresh() = read(keep = 0)
+
+    /** The same list read again, not a new one the person asked for: as many rows as were read, so the place in it stays. */
+    @Synchronized
+    fun reread() = read(keep = state.items.size.coerceAtMost(MAX_ROWS))
+
+    private fun read(keep: Int) {
         lastRefreshAt = clock()
         saved?.let { it.loadIfNeeded(); state = state.copy(saved = it.view, savedError = it.error) }
         val problem = problemOf(line())
-        if (problem != null) { state = state.copy(problem = problem, error = null); onChange(); return }
+        if (problem == null) { applied = line(); appliedSearch = state.search }
+        else line(appliedSearch).let { if (problemOf(it) == null) applied = it }
         try {
+            // What the top bar counted before this read; kept while a filtered page waits for its own count.
+            val before = if (state.total == null) null else state.whole
             val page = api.list(query(queryLine(), null))
-            cursor = page.next
-            state = state.copy(items = page.entries.map(::item), hasMore = page.next != null, stored = page.coverage.stored.toLong(),
-                error = null, problem = null, recorded = api.recorded, loaded = true)
+            val entries = page.entries.toMutableList()
+            var next = page.next
+            while (next != null && entries.size < keep) {
+                val more = api.list(query(queryLine(), next))
+                entries += more.entries
+                next = more.next
+            }
+            cursor = next
+            val filtered = state.filtered
+            state = state.copy(items = entries.distinctBy { it.id }.map(::item), hasMore = next != null, stored = page.coverage.stored.toLong(),
+                error = null, problem = problem, recorded = api.recorded, loaded = true, gone = gone(page.coverage),
+                run = if (filtered) before else Run(entries.size, next != null, entries.any { it is WsMessageEntry }), counting = filtered && before == null)
+            // The list first: the top bar's count of the whole run is a second read, of its first page alone.
+            if (filtered) {
+                onChange()
+                state = state.copy(run = runOf(api.list(query(null, null))), counting = false)
+            }
         } catch (e: Exception) {
-            state = state.copy(error = failure("read the list", e), problem = null, recorded = api.recorded, loaded = true)
+            state = state.copy(error = failure("read the list", e), problem = problem, recorded = api.recorded, loaded = true)
         }
         onChange()
     }
+
+    private fun runOf(first: NetworkPage) = Run(first.entries.size, first.next != null, first.entries.any { it is WsMessageEntry })
 
     /** The next page after the last row; nothing is asked when there is no more. */
     @Synchronized
@@ -193,7 +271,10 @@ class NetworkListModel(
             val page = api.list(query(queryLine(), before))
             cursor = page.next
             val known = state.items.map { it.id }.toSet()
-            state = state.copy(items = state.items + page.entries.filter { it.id !in known }.map(::item), hasMore = page.next != null, error = null)
+            val items = state.items + page.entries.filter { it.id !in known }.map(::item)
+            // Read to the end with nothing filtering, the run is counted whole.
+            val run = if (!state.filtered && page.next == null) Run(items.size, false, items.any { it.isMessage }) else state.run
+            state = state.copy(items = items, hasMore = page.next != null, error = null, run = run)
         } catch (e: Exception) {
             state = state.copy(error = failure("read more", e))
         }
@@ -204,10 +285,36 @@ class NetworkListModel(
     @Synchronized
     fun startLive() {
         live = true
-        saved?.listen { post { synchronized(this) { state = state.copy(saved = saved.view, savedError = saved.error) }; if (live) refresh() } }
+        saved?.listen { changed ->
+            post {
+                synchronized(this) { state = state.copy(saved = saved.view, savedError = saved.error) }
+                if (live) if (changed) reread() else onChange()
+            }
+        }
         openFeed()
         // The feed starts from now: what was written between the list's read and the feed opening comes with this read.
-        if (feed != null) refresh()
+        if (feed != null) reread() else followLater()
+    }
+
+    private var followQueued = false
+
+    /**
+     * No feed from a running app (it refuses one while it reads its history after a start): the list is read again and the
+     * feed asked for again, until it opens. Without this the list stayed as it was first read.
+     */
+    private fun followLater() {
+        if (followQueued || !live || api.recorded) return
+        followQueued = true
+        later(FEED_RETRY_MS) { post { followAgain() } }
+    }
+
+    @Synchronized
+    private fun followAgain() {
+        followQueued = false
+        if (!live || feed != null) return
+        openFeed()
+        reread()
+        if (feed == null) followLater()
     }
 
     @Synchronized
@@ -241,6 +348,8 @@ class NetworkListModel(
         if (state.filtered) { refreshSoon(); return }
         val items = state.items.toMutableList()
         var changed = false
+        var new = 0
+        var messages = false
         for (record in records) {
             if (record.id.isEmpty()) continue
             val shown = record.summary()
@@ -250,8 +359,9 @@ class NetworkListModel(
                 else -> {
                     // Older than what is loaded: it comes with its page.
                     val position = items.indexOfFirst { it.entry.timeMs < record.timeMs }
-                    if (position >= 0) { items.add(position, item(shown)); changed = true }
-                    else if (!state.hasMore) { items.add(item(shown)); changed = true }
+                    if (position >= 0) { items.add(position, item(shown)); changed = true; new++ }
+                    else if (!state.hasMore) { items.add(item(shown)); changed = true; new++ }
+                    if (record is WsMessageEntry) messages = true
                 }
             }
         }
@@ -259,7 +369,8 @@ class NetworkListModel(
         val dropped = items.size > MAX_ROWS
         while (items.size > MAX_ROWS) items.removeAt(items.size - 1)
         val added = records.count { r -> r.id.isNotEmpty() && state.items.none { it.id == r.id } }
-        state = state.copy(items = items, hasMore = state.hasMore || dropped, stored = state.stored?.plus(added))
+        val run = state.run?.let { if (it.more) it else Run(it.size + new, false, it.messages || messages) }
+        state = state.copy(items = items, hasMore = state.hasMore || dropped, stored = state.stored?.plus(added), run = run)
         if (dropped) cursor = items.last().id
         onChange()
     }
@@ -278,24 +389,33 @@ class NetworkListModel(
         later(wait) {
             post {
                 synchronized(this) { refreshQueued = false }
-                if (synchronized(this) { live }) refresh()
+                if (synchronized(this) { live }) reread()
             }
         }
     }
 
     @Synchronized
     private fun feedEnded() {
-        refresh()
+        reread()
         openFeed()
+        if (feed == null) followLater()
     }
 
     /** A row for an entry the list does not hold (a message's connection, opened from its link). */
     fun itemFor(entry: NetworkEntry): Item = item(entry.summary())
 
-    private fun item(entry: NetworkEntry) = Item(entry, EntryRows.of(DtaJson.encodeToJsonElement(NetworkEntry.serializer(), entry).jsonObject, zone))
+    private fun item(entry: NetworkEntry) = Item(entry) { EntryRows.of(DtaJson.encodeToJsonElement(NetworkEntry.serializer(), entry).jsonObject, zone) }
 
     private fun query(line: String?, before: String?) =
         NetworkQuery(filter = NetworkFilter(kinds = listOf(WireKind.HTTP, WireKind.WS_CONNECTION, WireKind.WS_MESSAGE), runs = RunScope.CURRENT), limit = pageSize, before = before, q = line)
+
+    /** The plugin's and the CLI's words for an evicted history ("N older entries evicted"), and the phone's side of "kept on this computer only". */
+    private fun gone(coverage: Coverage): String? {
+        fun entries(n: Int, adjective: String = "") = "$n $adjective${if (n == 1) "entry" else "entries"}"
+        val evicted = coverage.evicted.takeIf { it > 0 }?.let { "${entries(it, "older ")} evicted" }
+        val archived = coverage.archivedOnly?.values?.sum()?.takeIf { it > 0 }?.let { "${entries(it)} kept on your computer only" }
+        return listOfNotNull(evicted, archived).joinToString(" · ").ifEmpty { null }
+    }
 
     private fun problemOf(line: String?): String? {
         val text = line ?: return null
@@ -311,6 +431,9 @@ class NetworkListModel(
 
         /** Live records with a search on re-read the list at most this often. */
         const val REFRESH_GAP_MS = 1_000L
+
+        /** A feed the app refused is asked for again this much later, with a read of the list. */
+        const val FEED_RETRY_MS = 2_000L
 
         /** "okhttp3" reads as "okhttp"; the socket libraries keep their names. */
         fun libraryName(library: String): String = library.removeSuffix("3").removeSuffix("-ws").ifEmpty { library }

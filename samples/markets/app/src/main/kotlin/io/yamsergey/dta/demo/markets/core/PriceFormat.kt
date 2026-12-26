@@ -21,6 +21,9 @@ object PriceFormat {
 
   fun signed(v: Double): String = (if (v < 0) "−" else "+") + grouped(abs(v), if (abs(v) >= 100) 2 else 4)
 
+  /** How much the price moved for it to be [changePct] percent from where it started: one basis for amount, percent and arrow. */
+  fun changeAmount(last: Double, changePct: Double): Double = if (last == 0.0) 0.0 else last - last / (1 + changePct / 100)
+
   /** A small number as short as it can be: the spread of a book. */
   fun compact(v: Double): String = String.format(Locale.ROOT, "%.6f", v).trimEnd('0').trimEnd('.')
 }

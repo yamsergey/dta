@@ -546,6 +546,7 @@ class NetworkStore(
         }
         if (candidates.isEmpty()) return
         var trimmed = false
+        val left = ArrayList<String>()
         // One segment at a time, the writer lock held only to decide and remove: a large history
         // has many segments and many bodies, and traffic is written and the journal read meanwhile.
         for (file in candidates) {
@@ -586,6 +587,7 @@ class NetworkStore(
                         bodies += file to (bodyFiles[file.name] ?: 0L)
                     }
                     synchronized(lock) { entries.remove(id)?.let { if (!inFlight(it)) finishedInMemory-- } }
+                    left += id
                     removed++
                 }
                 flushWriter()
@@ -611,6 +613,10 @@ class NetworkStore(
             betweenSegmentsForTest?.invoke()
         }
         if (!trimmed) return
+        // What a list has read before still holds them: a row on screen beside "kept on your computer only" counted twice.
+        synchronized(snapshotLock) {
+            for (cache in listOfNotNull(snapshotCache?.get(), runCache?.get())) left.forEach(cache.entries::remove)
+        }
         synchronized(writeLock) {
             synchronized(lock) { earliestMs = firstRecordTime() }
             saveState()

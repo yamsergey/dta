@@ -10,6 +10,7 @@ import android.view.GestureDetector
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
 import android.view.View
+import io.yamsergey.dta.present.data.ValueSummary
 import io.yamsergey.dta.present.network.DataGraph
 import io.yamsergey.dta.present.network.GraphCard
 import io.yamsergey.dta.present.network.GraphStyle
@@ -77,16 +78,19 @@ class JsonGraphView(
     fun expandAll() {
         val truncated = model.expandAllCards()
         say(if (truncated) "Showing the first ${io.yamsergey.dta.present.network.GraphLayout.MAX_CARDS} cards. Open the rest from their rows." else "")
-        laidOut = null
-        needsFit = true
-        invalidate()
+        refit()
     }
 
     fun collapseAll() {
         model.collapseAllCards()
         say("")
+        refit()
+    }
+
+    /** The graph changed as a whole: lay it out again and fit it now; before the view has a size, when it gets one. */
+    private fun refit() {
         laidOut = null
-        needsFit = true
+        if (width > 0) fit() else needsFit = true
         invalidate()
     }
 
@@ -172,8 +176,13 @@ class JsonGraphView(
         line.strokeWidth = 1f
         fill.color = if (picked) ui.container else ui.surface2
         canvas.drawRoundRect(RectF(box.left, box.top, box.right, box.top + style.titleHeight), 10f, 10f, fill)
+        // Nothing runs over the card's border: a card has a greatest width, and its texts are cut to it.
+        canvas.save()
+        canvas.clipRect(box)
+        val room = c.width - style.padding * 2
+        val widthOf: (String) -> Int = { kotlin.math.ceil(text.measureText(it)).toInt() }
         text.color = if (picked) ui.onContainer else ui.muted
-        canvas.drawText(c.title, box.left + style.padding, box.top + style.titleHeight - 8f, text)
+        canvas.drawText(ValueSummary.cut(c.title, room, widthOf), box.left + style.padding, box.top + style.titleHeight - 8f, text)
         c.rows.forEachIndexed { i, r ->
             val base = box.top + style.titleHeight + i * style.rowHeight + style.rowHeight - 6f
             if (r.more > 0) {
@@ -181,8 +190,10 @@ class JsonGraphView(
                 canvas.drawText(r.text, box.left + style.padding, base, text)
                 return@forEachIndexed
             }
+            val arrow = if (!r.container) "" else if (r.expanded) CardText.OPEN else CardText.CLOSED
+            val shown = CardText.row(r.key + ": ", r.text, arrow, room, widthOf)
             text.color = ui.key
-            val keyText = r.key + ": "
+            val keyText = shown.key
             canvas.drawText(keyText, box.left + style.padding, base, text)
             text.color = when (r.kind) {
                 NodeKind.STRING -> ui.string
@@ -190,8 +201,9 @@ class JsonGraphView(
                 NodeKind.BOOLEAN -> ui.key
                 else -> ui.muted
             }
-            canvas.drawText(r.text + if (r.container) (if (r.expanded) " ▾" else " ▸") else "", box.left + style.padding + text.measureText(keyText), base, text)
+            canvas.drawText(shown.value, box.left + style.padding + text.measureText(keyText), base, text)
         }
+        canvas.restore()
     }
 
     companion object {
@@ -208,6 +220,7 @@ object GraphText {
     /** Width of a text in the graph's own units (dp at zoom 1), for [JsonViewModel]. */
     fun measure(): (String) -> Int {
         val paint = paint()
-        return { paint.measureText(it).toInt() }
+        // With room for the ▸ a row that opens ends with, which the layout's row text does not have.
+        return { kotlin.math.ceil(paint.measureText(it + CardText.CLOSED)).toInt() }
     }
 }

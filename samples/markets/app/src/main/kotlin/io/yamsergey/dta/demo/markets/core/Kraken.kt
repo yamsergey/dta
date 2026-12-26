@@ -34,6 +34,11 @@ enum class Range(val label: String, val intervalMinutes: Int, private val spanMs
   Y1("1Y", 1440, 365 * 86_400_000L);
 
   fun sinceMs(nowMs: Long): Long = nowMs - spanMs
+
+  companion object {
+    /** The range a candle request was made for. */
+    fun ofPath(path: String?): Range? = path?.substringAfter("interval=", "")?.substringBefore('&')?.toIntOrNull()?.let { m -> entries.firstOrNull { it.intervalMinutes == m } }
+  }
 }
 
 /** The exchange's public market data: REST under `/0/public` and WebSocket v2, as JSON. No account, no key. */
@@ -48,7 +53,7 @@ object Kraken {
       val symbol: String, val last: Double, val bid: Double, val ask: Double, val changePct: Double,
       val high: Double, val low: Double, val volume: Double, val vwap: Double,
     ) : Socket
-    data class Book(val symbol: String, val snapshot: Boolean, val bids: List<Level>, val asks: List<Level>) : Socket
+    data class Book(val symbol: String, val snapshot: Boolean, val bids: List<Level>, val asks: List<Level>, val checksum: Long? = null) : Socket
     data class Trades(val symbol: String, val trades: List<io.yamsergey.dta.demo.markets.core.Trade>) : Socket
     data object Other : Socket
   }
@@ -109,8 +114,14 @@ object Kraken {
         first["high"].num(), first["low"].num(), first["volume"].num(), first["vwap"].num(),
       )
       "book" -> {
-        fun levels(name: String) = first[name]?.jsonArray?.map { Level(it.jsonObject["price"].num(), it.jsonObject["qty"].num()) }.orEmpty()
-        Socket.Book(first["symbol"]!!.jsonPrimitive.content, root["type"]?.jsonPrimitive?.contentOrNull == "snapshot", levels("bids"), levels("asks"))
+        fun levels(name: String) = first[name]?.jsonArray?.map {
+          val l = it.jsonObject
+          Level(l["price"].num(), l["qty"].num(), Level.sum((l["price"] as? JsonPrimitive)?.content.orEmpty(), (l["qty"] as? JsonPrimitive)?.content.orEmpty()))
+        }.orEmpty()
+        Socket.Book(
+          first["symbol"]!!.jsonPrimitive.content, root["type"]?.jsonPrimitive?.contentOrNull == "snapshot", levels("bids"), levels("asks"),
+          (first["checksum"] as? JsonPrimitive)?.content?.toLongOrNull(),
+        )
       }
       "trade" -> Socket.Trades(
         first["symbol"]!!.jsonPrimitive.content,

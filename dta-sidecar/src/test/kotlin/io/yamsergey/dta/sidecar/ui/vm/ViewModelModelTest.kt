@@ -1,5 +1,6 @@
 package io.yamsergey.dta.sidecar.ui.vm
 
+import io.yamsergey.dta.present.network.NodeKind
 import io.yamsergey.dta.protocol.data.PropertyInfo
 import io.yamsergey.dta.protocol.data.ViewModelList
 import io.yamsergey.dta.protocol.rpc.DegradationMarker
@@ -31,6 +32,18 @@ class ViewModelModelTest {
     }
 
     @Test
+    fun `the framework line names only what is there`() {
+        fun line(vararg classes: String): String? {
+            val a = FakeRuntimeApi()
+            a.list = io.yamsergey.dta.protocol.data.ViewModelList(classes.mapIndexed { i, c -> FakeRuntimeApi.vm("f$i", c, null) })
+            return ViewModelListModel(a, "Markets").also { it.load() }.state.frameworkLine
+        }
+        assertEquals("Show 1 framework ViewModel (navigation)", line("androidx.navigation.NavControllerViewModel"))
+        assertEquals("Show 2 framework ViewModels (Hilt, saved state)", line("dagger.hilt.android.internal.managers.Holder", "androidx.lifecycle.SavedStateHandlesVM"))
+        assertEquals("Show 1 framework ViewModel", line("androidx.compose.ui.SomethingViewModel"))
+    }
+
+    @Test
     fun `the live ViewModels are listed by the screen that owns them`() {
         val m = ViewModelListModel(api(), "Weather"); m.load()
         assertEquals(listOf("back stack entry places", "back stack entry forecast"), m.state.groups.map { it.title })
@@ -47,6 +60,13 @@ class ViewModelModelTest {
         assertEquals(listOf("SavedStateHandlesVM", "NavControllerViewModel"), m.state.framework.take(2).map { it.name })
         assertEquals("Hide 3 framework ViewModels", m.state.copy(showFramework = true).frameworkLine)
         assertTrue(m.state.groups.flatMap { it.items }.none { it.name == "SavedStateHandlesVM" })
+    }
+
+    @Test
+    fun `the framework's are grouped by owner screen as the app's are`() {
+        val m = ViewModelListModel(api(), "Weather"); m.load()
+        assertEquals(listOf("back stack entry places", "activity MainActivity", "No owner known"), m.state.frameworkGroups.map { it.title })
+        assertEquals(listOf(listOf("SavedStateHandlesVM"), listOf("NavControllerViewModel"), listOf("HiltViewModelFactory\$ActivityCreatorEntryPoint")), m.state.frameworkGroups.map { g -> g.items.map { it.name } })
     }
 
     @Test
@@ -78,7 +98,7 @@ class ViewModelModelTest {
         assertTrue(m.state.error!!.contains("paused"), m.state.error)
     }
 
-    private fun state(a: FakeRuntimeApi = api(), now: Long = 1_766_580_245_000L, id: String = "vm1") = StateModel(a, id, utc, { now })
+    private fun state(a: FakeRuntimeApi = api(), now: Long = 1_766_580_245_000L, id: String = "vm1") = StateModel(a, id, "Weather", utc, { now })
 
     @Test
     fun `the state is read on open with its read time and shown as a tree with counts`() {
@@ -90,14 +110,58 @@ class ViewModelModelTest {
         tree.expandAll()
         val rows = tree.treeRows().associate { it.node.path to it.node.summary }
         assertEquals("{4}", rows["$.state"])
+        assertEquals("{4} query \"osl\" · searching false · error null · results [2]", tree.summary(tree.treeRows().first { it.node.path == "$.state" }.node))
         assertEquals("\"osl\"", rows["$.state.query"])
         assertEquals("[2]", rows["$.state.results"])
     }
 
     @Test
+    fun `a reference reads as an arrow to its class and null as null, not as texts`() {
+        // What runtime_viewmodel answers (detailed): a reference's value is its class name; a null value comes as no value.
+        val a = api()
+        a.parts["vm1"] = FakeRuntimeApi.placesPart().let { p -> p.copy(children = listOf(
+            PropertyInfo("net", "reference", "Net", JsonPrimitive("io.example.data.Net"), false, "a reference", name = "net"),
+            PropertyInfo("alert", "stateflow", "null", null, true, name = "alert"),
+            PropertyInfo("title", "field", "String", null, true, name = "title"),
+            PropertyInfo("savedState", "savedstate", "SavedStateHandle", null, false, name = "savedState", short = "SavedStateHandle (2)", part = "vm1/savedState"),
+        )) }
+        val m = state(a); m.load()
+        val json = m.state.json!!
+        json.expandAll()
+        val rows = json.treeRows().drop(1).associate { it.node.key to (it.node.kind to json.summary(it.node)) }
+        assertEquals(NodeKind.ELEMENT to "→ Net", rows["net"])
+        assertEquals(NodeKind.NULL to "null", rows["alert"])
+        assertEquals(NodeKind.NULL to "null", rows["title"])
+        assertEquals(NodeKind.ELEMENT to "SavedStateHandle (2)", rows["savedState"])
+        assertTrue(json.graph().cards.first().rows.first().text == "→ Net")
+        assertTrue("io.example.data.Net" in json.formatted, "Formatted keeps the class's full name, as the plugin's viewer does")
+    }
+
+    @Test
+    fun `a list the app answered in part reads with its real size, as in the plugin's Runtime`() {
+        fun cut(part: String, shown: Int, left: Int) = io.yamsergey.dta.protocol.answers.OmittedItem(
+            io.yamsergey.dta.protocol.answers.OmittedItem.ITEMS, count = left, next = shown.toString(), part = part)
+        val two = kotlinx.serialization.json.JsonArray(listOf(JsonPrimitive(1), JsonPrimitive(2)))
+        val a = api()
+        a.parts["vm1"] = FakeRuntimeApi.placesPart().let { p -> p.copy(children = listOf(
+            PropertyInfo("ids", "stateflow", "ArrayList", two, false, name = "ids", omitted = listOf(cut("vm1/ids", 2, 498))),
+            PropertyInfo("state", "stateflow", "S", kotlinx.serialization.json.buildJsonObject { put("results", two) }, false, name = "state",
+                omitted = listOf(cut("vm1/state/results", 2, 298))),
+        )) }
+        val m = state(a); m.load()
+        val json = m.state.json!!
+        json.expandAll()
+        val rows = json.treeRows().associate { it.node.path to json.summary(it.node) }
+        assertEquals("[500] 1, 2", rows["$.ids"])
+        assertEquals("[300] 1, 2", rows["$.state.results"])
+        // The object around it says what it holds, as the plugin's cell does.
+        assertEquals("{1} results [2]", rows["$.state"])
+    }
+
+    @Test
     fun `refresh reads again and nothing is watched`() {
         val a = api(); var now = 1_766_580_245_000L
-        val m = StateModel(a, "vm1", utc, { now }); m.load()
+        val m = StateModel(a, "vm1", "Weather", utc, { now }); m.load()
         assertEquals(1, a.reads)
         now += 5_000
         m.load()
@@ -149,6 +213,24 @@ class ViewModelModelTest {
     }
 
     @Test
+    fun `null in a string field sets null and the word in quotes sets the word`() {
+        val a = api(); val m = state(a); m.load()
+        m.set("$.state.query", "null"); m.set("$.state.query", "\"null\"")
+        assertEquals(listOf<kotlinx.serialization.json.JsonElement>(kotlinx.serialization.json.JsonNull, JsonPrimitive("null")), a.sets.map { it.third })
+    }
+
+    @Test
+    fun `a number or a boolean that holds a value can be set to null`() {
+        val a = api()
+        a.parts["vm1"] = FakeRuntimeApi.placesPart().let { p -> p.copy(children = listOf(PropertyInfo("state", "stateflow", "S", kotlinx.serialization.json.buildJsonObject {
+            put("cachedAt", JsonPrimitive(5)); put("on", JsonPrimitive(true))
+        }, true, null, name = "state", short = "S"))) }
+        val m = state(a); m.load()
+        m.set("$.state.cachedAt", "null"); m.set("$.state.on", "null")
+        assertEquals(listOf<kotlinx.serialization.json.JsonElement>(kotlinx.serialization.json.JsonNull, kotlinx.serialization.json.JsonNull), a.sets.map { it.third })
+    }
+
+    @Test
     fun `a value that cannot be set is refused with its reason and nothing is sent`() {
         val a = api(); val m = state(a); m.load()
         val e = assertFailsWith<IllegalStateException> { m.set("$.state.results[0].name", "x") }
@@ -159,7 +241,7 @@ class ViewModelModelTest {
     @Test
     fun `an app that is not running cannot show or set state`() {
         val a = api(running = false); val m = state(a); m.load()
-        assertEquals("Open the app to read its ViewModels.", m.state.needsApp)
+        assertEquals("Open Weather to read its ViewModels.", m.state.needsApp)
         assertFalse(m.state.json != null)
         assertFailsWith<IllegalStateException> { m.set("$.state.query", "x") }
     }
@@ -179,14 +261,41 @@ class ViewModelModelTest {
         try {
             val settings = io.yamsergey.dta.sidecar.settings.SidecarSettings(java.io.File(dir, "settings.json"))
             val a = api()
-            val m = StateModel(a, "vm1", utc, { 1_766_580_245_000L }, settings = settings); m.load()
+            val m = StateModel(a, "vm1", "Weather", utc, { 1_766_580_245_000L }, settings = settings); m.load()
             val json = m.state.json!!
             assertEquals(io.yamsergey.dta.sidecar.settings.JsonMode.entries, json.modes, "Formatted, Tree and Graph")
             json.select(io.yamsergey.dta.sidecar.settings.JsonMode.GRAPH)
             m.load()
             assertEquals(io.yamsergey.dta.sidecar.settings.JsonMode.GRAPH, m.state.json!!.mode, "still Graph after reading again")
-            val other = StateModel(a, "vm1", utc, { 1_766_580_245_000L }, settings = io.yamsergey.dta.sidecar.settings.SidecarSettings(java.io.File(dir, "settings.json"))); other.load()
+            val other = StateModel(a, "vm1", "Weather", utc, { 1_766_580_245_000L }, settings = io.yamsergey.dta.sidecar.settings.SidecarSettings(java.io.File(dir, "settings.json"))); other.load()
             assertEquals(io.yamsergey.dta.sidecar.settings.JsonMode.GRAPH, other.state.json!!.mode, "and in a later session, as for Network bodies")
         } finally { dir.deleteRecursively() }
     }
+    @Test
+    fun `only the framework's ViewModels alive is said of the app's own`() {
+        val a = api(); a.list = ViewModelList(listOf(vm("vm1", "androidx.navigation.NavControllerViewModel", "x")))
+        val m = ViewModelListModel(a, "Weather"); m.load()
+        assertEquals("The app has no ViewModels of its own alive now.", m.state.noneOfItsOwn)
+        a.list = ViewModelList(listOf(vm("vm2", "io.example.A", "x"), vm("vm1", "androidx.navigation.NavControllerViewModel", "x")))
+        m.load()
+        assertNull(m.state.noneOfItsOwn)
+        a.list = ViewModelList(emptyList(), note = "No ViewModels alive.")
+        m.load()
+        assertNull(m.state.noneOfItsOwn)
+    }
+
+    @Test
+    fun `a screen built again takes the read over and reads nothing`() {
+        val a = api()
+        val before = state(a); before.load()
+        val reads = a.reads
+        val after = state(a)
+        after.restore(before.keep()!!)
+        assertEquals(before.state, after.state)
+        assertEquals(reads, a.reads)
+        after.set("$.state.query", "bergen")
+        assertEquals(1, a.sets.size, "and what can be set is still known")
+        assertNull(state(a).keep(), "nothing read, nothing to take over")
+    }
+
 }

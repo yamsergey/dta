@@ -1,11 +1,12 @@
 package io.yamsergey.dta.demo.markets.data
 
+import android.util.Log
+import io.yamsergey.dta.demo.markets.core.BookKeeper
 import io.yamsergey.dta.demo.markets.core.Failure
 import io.yamsergey.dta.demo.markets.core.Kraken
 import io.yamsergey.dta.demo.markets.core.Level
 import io.yamsergey.dta.demo.markets.core.NetLine
 import io.yamsergey.dta.demo.markets.core.NetworkLine
-import io.yamsergey.dta.demo.markets.core.OrderBook
 import io.yamsergey.dta.demo.markets.core.Rate
 import io.yamsergey.dta.demo.markets.core.RetryPolicy
 import io.yamsergey.dta.demo.markets.core.Staleness
@@ -40,6 +41,8 @@ data class LiveState(
   val lastMessageAt: Long = 0,
   val ticks: Map<String, LiveTick> = emptyMap(),
   val book: Map<String, LiveBook> = emptyMap(),
+  /** When a pair's book was last asked for again because it had missed updates. */
+  val bookReloaded: Map<String, Long> = emptyMap(),
   val trades: Map<String, List<Trade>> = emptyMap(),
 )
 
@@ -57,7 +60,7 @@ class Live(private val net: Net, private val scope: CoroutineScope) {
   private var generation = 0
   private var symbols: List<String> = emptyList()
   private var openPair: String? = null
-  private val books = HashMap<String, OrderBook>()
+  private val books = HashMap<String, BookKeeper>()
   private var reconnectJob: Job? = null
   private var lastGap = 0L
 
@@ -156,9 +159,19 @@ class Live(private val net: Net, private val scope: CoroutineScope) {
         it.copy(ticks = it.ticks + (m.symbol to LiveTick(m.last, m.changePct, m.high, m.low, m.volume, m.vwap, m.bid, m.ask, now)))
       }
       is Kraken.Socket.Book -> {
-        val book = books.getOrPut(m.symbol) { OrderBook(depth = 10) }
-        if (m.snapshot) book.snapshot(m.bids, m.asks) else book.update(m.bids, m.asks)
-        state.update { it.copy(book = it.book + (m.symbol to LiveBook(book.bids(), book.asks(), book.spread(), now))) }
+        val kept = books.getOrPut(m.symbol) { BookKeeper() }
+        when (kept.apply(m.snapshot, m.bids, m.asks, m.checksum, now)) {
+          BookKeeper.Step.SHOW -> state.update { it.copy(book = it.book + (m.symbol to LiveBook(kept.book.bids(), kept.book.asks(), kept.book.spread(), now))) }
+          BookKeeper.Step.RESUBSCRIBE -> {
+            Log.i("markets", "order book ${m.symbol} missed updates: asking for a fresh one")
+            state.update { it.copy(book = it.book - m.symbol, bookReloaded = it.bookReloaded + (m.symbol to now)) }
+            socket?.let { ws ->
+              ws.send(Kraken.subscribe("book", listOf(m.symbol), depth = 10).replace("\"subscribe\"", "\"unsubscribe\""))
+              ws.send(Kraken.subscribe("book", listOf(m.symbol), depth = 10))
+            }
+          }
+          BookKeeper.Step.IGNORE -> Unit
+        }
       }
       is Kraken.Socket.Trades -> state.update {
         it.copy(trades = it.trades + (m.symbol to (m.trades.sortedByDescending { t -> t.timeMs } + it.trades[m.symbol].orEmpty()).take(12)))
@@ -184,11 +197,17 @@ class Live(private val net: Net, private val scope: CoroutineScope) {
 
 /** The stream's usual gap while it was healthy: the median of the first gaps, nudged by faster ones, never by slower ones. */
 class Baseline {
+  private companion object {
+    const val BURST_MS = 20L
+  }
+
   private val first = ArrayList<Long>()
   var usualMs: Long? = null
     private set
 
   fun add(gapMs: Long) {
+    // Messages that arrive together are one arrival: counted, they would make the usual gap nothing ("usually 0 ms").
+    if (gapMs < BURST_MS) return
     val usual = usualMs
     if (usual == null) {
       first += gapMs

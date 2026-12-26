@@ -43,6 +43,7 @@ class ScriptChain internal constructor(entries: List<ScriptEntry>) {
         var change: C? = null
         var ended: Effect<C>? = null
         var delay = 0L
+        var hold = 0L
         var scriptMs = 0L
         var throttle: Long? = null
         val errors = mutableListOf<String>()
@@ -55,6 +56,7 @@ class ScriptChain internal constructor(entries: List<ScriptEntry>) {
             val result = call(compiled, subject)
             parts += ScriptPart(member.ref, handler, result)
             delay += result.delayMs
+            hold += result.holdMs
             scriptMs += result.scriptMs
             result.throttleBytesPerSecond?.let { throttle = it }
             result.error?.let { errors += it }
@@ -75,6 +77,7 @@ class ScriptChain internal constructor(entries: List<ScriptEntry>) {
         return ScriptResult(
             effect = ended ?: change?.let { Effect.Change(it) } ?: Effect.None,
             delayMs = delay,
+            holdMs = hold,
             scriptMs = scriptMs,
             throttleBytesPerSecond = throttle,
             error = errors.joinToString("; ").ifEmpty { null },

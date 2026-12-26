@@ -14,8 +14,6 @@ import android.app.Application
 class SidecarBridgeProvider : ContentProvider() {
     override fun onCreate(): Boolean {
         (context?.applicationContext as? Application)?.let { SidecarBridge.install(it) }
-        // Off the main thread: a binder call to the shortcut service has no place in the app's start.
-        context?.applicationContext?.let { c -> Thread({ SidecarShortcuts.publish(c) }, "dta-sidecar-shortcuts").apply { isDaemon = true; start() } }
         return true
     }
     /** The sidecar's calls (bridge contract): `captureWhenShown`, `captureNow` and `notification`; anything else is refused by name. */

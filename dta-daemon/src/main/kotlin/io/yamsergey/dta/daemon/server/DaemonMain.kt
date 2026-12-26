@@ -54,7 +54,7 @@ object DaemonMain {
         val agents = io.yamsergey.dta.daemon.AgentSettings(home)
         io.yamsergey.dta.protocol.network.Redactor.use(agents.key)
         val ops = LibraryOperations(daemon)
-        val selector = Selector(ops::devices, ops::apps)
+        val selector = Selector(ops::deviceStates, ops::apps)
         lateinit var server: DaemonServer
 
         fun shutdown(reason: String) {

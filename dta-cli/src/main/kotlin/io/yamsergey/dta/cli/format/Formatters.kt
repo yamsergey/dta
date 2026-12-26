@@ -447,12 +447,15 @@ class Formatters(private val style: Style) {
     private fun networkList(o: JsonObject): String = buildString {
         val entries = o.arr("entries")
         val archived = o.obj("archived")
+        // Empty only because this computer is behind: that comes first, not "No entries".
+        val behind = o.obj("coverage")?.long("hostLagRecords")?.takeIf { it > 0 && entries.isEmpty() }
+        behind?.let { appendLine("Nothing to show yet: $it records not read from the device yet. Ask again shortly.") }
         entries.forEach { e ->
             val mark = archived?.obj(e.obj.str("id") ?: "")?.let { "  " + style.mark(Statements.forArchived(it)) }.orEmpty()
             appendLine(entryRow(e.obj, absolute = false) + mark)
             hitLines(o.obj("hits")?.get(e.obj.str("id") ?: "")).forEach { appendLine(it) }
         }
-        if (entries.isEmpty()) appendLine("No entries.")
+        if (entries.isEmpty() && behind == null) appendLine("No entries.")
         // Feature 069: rows shown and the scope's size (071); matches are not counted.
         val scope = o["scope"]?.let { io.yamsergey.dta.protocol.rpc.DtaJson.decodeFromJsonElement(io.yamsergey.dta.protocol.network.HistoryScope.serializer(), it) }
         if (scope == null) append(style.paint("${entries.size} shown · ${o.obj("coverage")?.long("searched") ?: entries.size} in the history", Token.INK_MUTED))
@@ -460,7 +463,7 @@ class Formatters(private val style: Style) {
         if (scope?.runAllIgnored == true) append("\n" + style.paint(io.yamsergey.dta.present.network.ScopeCaption.RUN_ALL_HINT + " Add --archive to include earlier runs.", Token.INK_MUTED))
         o.str("next")?.let { append(style.paint("  next page: --before $it", Token.INK_MUTED)) }
         savedLine(o)?.let { append("\n" + style.paint(it, Token.INK_MUTED)) }
-        Statements.forNetworkList(o).forEach { append("\n" + style.mark(it)) }
+        Statements.forNetworkList(o).filterNot { behind != null && it.code == "host-lag" }.forEach { append("\n" + style.mark(it)) }
     }
 
     /** Feature 043: an answer says what the app's saved filters did to it. */

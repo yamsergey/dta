@@ -24,6 +24,23 @@ class AddRuleModelTest {
     }
 
     @Test
+    fun `a new rule offers the actions of what its address is, http or socket`() {
+        val m = AddRuleModel.blank(socket = false)
+        m.address = "wss://api.test/feed?k=1"
+        assertEquals(true, m.socket)
+        assertEquals(listOf("Delay messages", "Drop connection", "Pause stream"), m.actions.map { it.label })
+        assertEquals(AddRuleModel.Kind.DELAY_MESSAGES, m.kind)
+        assertEquals("Next message", m.durationLabels.first())
+        assertEquals(RuleAction.DelayMessages(2000), m.rule()!!.action)
+        m.address = "ws://api.test/feed"
+        m.select(AddRuleModel.Kind.PAUSE_STREAM)
+        m.address = "https://api.test/feed"
+        assertEquals("Delay", m.actions.first().label)
+        assertEquals(AddRuleModel.Kind.DELAY, m.kind)
+        assertEquals("GET", AddRuleModel.forHttp("GET", url).also { it.address = url }.rule()!!.target.method)
+    }
+
+    @Test
     fun `a request offers delay, slow network, error, fail and offline`() {
         assertEquals(listOf("Delay", "Slow network", "Error", "Fail", "Offline"), AddRuleModel.forHttp("GET", url).actions.map { it.label })
     }
@@ -74,6 +91,26 @@ class AddRuleModelTest {
         assertEquals(RuleAction.Error(503, "application/json", "gone"), m.rule()!!.action)
         m.custom("418")
         assertEquals(418, (m.rule()!!.action as RuleAction.Error).status)
+    }
+
+    @Test
+    fun `each status has its own body until one is typed`() {
+        val m = AddRuleModel.forHttp("GET", url)
+        m.select(AddRuleModel.Kind.ERROR)
+        val expected = listOf("Bad request", "Unauthorized", "Not found", "Too many requests", "Internal server error", "Service unavailable")
+        expected.forEachIndexed { i, words ->
+            m.choose(i)
+            assertEquals("""{"error":"$words"}""", m.body)
+            assertEquals("""{"error":"$words"}""", (m.rule()!!.action as RuleAction.Error).body)
+        }
+        m.custom("418")
+        assertEquals("""{"error":"Error 418"}""", m.body)
+        m.body = m.body // the field saying the default back is not typing
+        m.choose(2)
+        assertEquals("""{"error":"Not found"}""", m.body)
+        m.body = "mine"
+        m.choose(1)
+        assertEquals("mine", (m.rule()!!.action as RuleAction.Error).body)
     }
 
     @Test
@@ -142,9 +179,17 @@ class AddRuleModelTest {
     }
 
     @Test
-    fun `secrets in the address are masked in the summary but kept in the rule`() {
+    fun `a new rule with a typed address is for any method`() {
+        val m = AddRuleModel.blank(socket = false)
+        m.address = "http://127.0.0.1:8090/weather/forecast/oslo"
+        assertNull(m.rule()!!.target.method, "nothing on the sheet names a method, so the rule must not take one")
+        assertEquals("127.0.0.1:8090/weather/forecast/oslo?*", m.targets[1].summary)
+    }
+
+    @Test
+    fun `the summary says the address as it is`() {
         val m = AddRuleModel.forHttp("GET", "https://api.example.test/v1/list?token=abcdefghijklmnop")
-        assertTrue("abcdefghijklmnop" !in m.targets[0].summary, m.targets[0].summary)
+        assertEquals("GET api.example.test/v1/list?token=abcdefghijklmnop", m.targets[0].summary)
         m.targetIndex = 0
         m.select(AddRuleModel.Kind.DELAY)
         m.choose(0)

@@ -50,13 +50,13 @@ internal class UrlConnectionTracker(
 
     /** Before the delegate connects: request headers are unreadable afterwards. */
     @Synchronized
-    fun start() {
+    fun start(heldMs: Long = 0) {
         if (id != null) return
         id = safe {
             val headers = delegate.requestProperties.flatMap { (name, values) ->
                 if (name == null) emptyList() else values.map { Header(name, it) }
             }
-            recorder.httpStarted(NetworkLibraries.URLCONNECTION, delegate.requestMethod, delegate.url.toString(), headers, initiator)
+            recorder.httpStarted(NetworkLibraries.URLCONNECTION, delegate.requestMethod, delegate.url.toString(), headers, initiator, heldMs = heldMs)
         }
     }
 

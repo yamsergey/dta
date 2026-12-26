@@ -2,4 +2,8 @@
 <resources>
     <!-- Off everywhere the sidecar is not meant to appear: it turns on from Android 9 (values-v28), in a debug build that took it. -->
     <bool name="dta_sidecar_enabled">false</bool>
+    <!-- The sidecar's own launcher icon: an app hides it by setting this to false (FR-070). -->
+    <bool name="dta_sidecar_launcher">true</bool>
+    <!-- What the launcher entry is gated by: the line above from Android 9 (values-v28), off below. -->
+    <bool name="dta_sidecar_launcher_shown">false</bool>
 </resources>

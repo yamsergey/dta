@@ -57,6 +57,9 @@ class WsInjector(private val recorder: PushRecorder, private val scheduler: Task
         live[connectionId] = Live(delivery)
     }
 
+    /** The way to hand [connectionId]'s socket a message; null when DTA did not see it open. */
+    fun delivery(connectionId: String): WsDelivery? = live[connectionId]?.delivery
+
     /** The running process's open connections whose sockets the app still holds, oldest first. */
     fun openConnections(): List<WsConnectionEntry> =
         live.entries.mapNotNull { (id, socket) ->

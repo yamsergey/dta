@@ -1,6 +1,7 @@
 package io.yamsergey.dta.sidecar.ui.network
 
 import android.content.Context
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.text.Editable
@@ -15,6 +16,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
 import android.widget.AbsListView
 import android.widget.BaseAdapter
 import android.widget.EditText
@@ -40,7 +42,10 @@ import io.yamsergey.dta.sidecar.ui.rules.RulesScreen
  * The Network section (feature 081, US1): the list with search and chips, and the entry beside it from 600 dp wide or
  * over it on a phone. All reading runs on the session's worker; the views are updated on the main thread.
  */
-class NetworkScreen(private val context: Context, private val session: SidecarSession, widthDp: Int) {
+class NetworkScreen(private val context: Context, private val session: SidecarSession, widthDp: Int, restore: Kept? = null) {
+    /** What a screen built again takes over: the query, the chips, the open detail with its tab, and whether the Rules screen was open. */
+    class Kept(val search: String, val chips: Set<NetworkListModel.Chip>, val pages: List<NetworkListModel.Item>, val tab: Int, val rules: Boolean, val sheet: AddRuleSheet.Kept?, val entry: EntryScreen.Kept?, val list: NetworkListModel.Listing)
+
     private val ui = Ui(context)
     private val main = Handler(Looper.getMainLooper())
 
@@ -56,9 +61,11 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
     private val savedRow = SavedRow(context, ui) { word -> session.worker.execute { model.toggleSaved(word) } }
 
     /** The app's rules (US3): the bar under the chips says how many are on, the Rules screen lists them. */
-    val rules = RulesModel(session.scripts, context.getString(R.string.dta_sidecar_note_not_running, session.appLabel), post = { task -> session.worker.execute(task) })
+    val rules = RulesModel(session.scripts, context.getString(R.string.dta_sidecar_note_not_running, session.appLabel), context.getString(R.string.dta_sidecar_rules_note_paused, session.appLabel), post = { task -> session.worker.execute(task) })
     private val rulesHost = FrameLayout(context)
     private var rulesScreen: RulesScreen? = null
+    /** The Add rule sheet, when one was opened; it may be closed by now. */
+    private var sheet: AddRuleSheet? = null
 
     val view: View
     private val list = ListView(context)
@@ -66,6 +73,7 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
     // Live rows arrive above a list the person has scrolled: the row on top stays where it is and the new ones are counted in a pill.
     private var shownIds: List<String> = emptyList()
     private var newRows = 0
+    private val hold = ListHold()
     private val newPill = ui.label("", 14f, ui.onContainer, bold = true).apply {
         gravity = Gravity.CENTER
         setPadding(ui.dp(16), 0, ui.dp(16), 0)
@@ -91,6 +99,8 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
     private var pendingSearch: Runnable? = null
     @Volatile private var searchGeneration = 0
     private var showingDetail = false
+    /** The list and what is open beside or over it; the rules screen lies over this. */
+    private lateinit var inner: View
     private val history = DetailHistory<NetworkListModel.Item>()
     private var retry: Runnable? = null
     private var chipsShown: Set<NetworkListModel.Chip>? = null
@@ -116,7 +126,10 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
         listPane.orientation = LinearLayout.VERTICAL
         note.visibility = View.GONE
         listPane.addView(note, margins())
+        restore?.let { model.restore(it.search, it.chips, it.list) }
         search.apply {
+            // Before the watcher: the restored text is the model's already.
+            setText(restore?.search.orEmpty())
             hint = context.getString(R.string.dta_sidecar_search_hint)
             setHintTextColor(ui.muted)
             setTextColor(ui.text)
@@ -159,13 +172,8 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
             FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
         listPane.addView(listFrame, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
-        val inner = if (twoPane) {
-            LinearLayout(context).apply {
-                orientation = LinearLayout.HORIZONTAL
-                addView(listPane, LinearLayout.LayoutParams(ui.dp(380), ViewGroup.LayoutParams.MATCH_PARENT))
-                addView(View(context).apply { setBackgroundColor(ui.color(R.color.dta_sidecar_divider)) }, LinearLayout.LayoutParams(ui.dp(1), ViewGroup.LayoutParams.MATCH_PARENT))
-                addView(detailHost, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
-            }
+        inner = if (twoPane) {
+            io.yamsergey.dta.sidecar.ui.kit.TwoPane.of(context, ui, listPane, detailHost)
         } else {
             FrameLayout(context).apply {
                 addView(listPane, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
@@ -179,10 +187,21 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
             addView(rulesHost, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         }
         detailHost.isClickable = true
+        if (Build.VERSION.SDK_INT >= 26) detailHost.defaultFocusHighlightEnabled = false
         showPlaceholder()
         renderChips()
         render()
+        restore?.takeIf { it.pages.isNotEmpty() }?.let {
+            history.restore(it.pages)
+            val page = it.pages.last()
+            selected = page.id
+            show(page, it.tab, it.entry)
+        }
+        if (restore?.rules == true) openRules()
+        restore?.sheet?.let { showAddRule(it.model, it.from, it) }
     }
+
+    fun keep() = Kept(search.text.toString(), model.state.chips, history.all, detail?.tab ?: 0, rulesScreen != null, sheet?.keep(), detail?.keep(), model.listing())
 
     private fun margins() = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(ui.dp(16), ui.dp(4), ui.dp(16), ui.dp(8)) }
 
@@ -195,7 +214,7 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
 
     /** Reads the list, then follows the app's feed; with no list there is nothing to follow yet. */
     private fun refreshAndFollow(status: LinkStatus) {
-        model.refresh()
+        model.reread()
         if (status.state == LinkState.RUNNING && model.state.error == null) model.startLive() else model.stopLive()
         rules.start()
     }
@@ -217,6 +236,7 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
     /** The link changed: the list is read again, from the app or from its files. */
     fun onStatus(status: LinkStatus) {
         renderNote(status)
+        if (status.state != LinkState.CONNECTING) sheet?.onStatus()
         onShown(status)
     }
 
@@ -291,6 +311,7 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
             !s.loaded || s.items.isNotEmpty() -> ""
             (s.saved?.onCount ?: 0) > 0 && s.search.isBlank() && s.chips.isEmpty() -> context.getString(R.string.dta_sidecar_saved_hide_all)
             s.filtered -> context.getString(R.string.dta_sidecar_no_match)
+            s.noRequestsYet -> context.getString(R.string.dta_sidecar_no_requests) + "\n\n" + context.getString(R.string.dta_sidecar_computer_line)
             else -> context.getString(R.string.dta_sidecar_no_requests)
         }
         empty.visibility = if (empty.text.isEmpty()) View.GONE else View.VISIBLE
@@ -323,15 +344,16 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
         }
     }
 
-    private fun show(item: NetworkListModel.Item) {
-        val screen = EntryScreen(context, session, item, twoPane, { model.state.headline }, onAddRule = ::addRuleFor, onClose = { stepBack() }, onOpenConnection = ::openConnection)
+    private fun show(item: NetworkListModel.Item, tab: Int = 0, kept: EntryScreen.Kept? = null) {
+        val screen = EntryScreen(context, session, item, twoPane, { model.state.headline.orEmpty() }, onAddRule = ::addRuleFor, onClose = { stepBack() }, onOpenConnection = ::openConnection)
         detail = screen
         detailHost.removeAllViews()
         detailHost.addView(screen.view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         detailHost.visibility = View.VISIBLE
         showingDetail = true
         if (!twoPane) session.onPushed?.invoke(true)
-        screen.load()
+        cover()
+        screen.load(tab, kept)
     }
 
     /** The rules bar and the Rules screen follow the rules model. */
@@ -344,10 +366,11 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
 
     /** Opens the Rules screen over the list (the "Rules" shortcut and the bar). */
     fun openRules() {
-        val screen = rulesScreen ?: RulesScreen(context, session, rules, { session.link.status.state == LinkState.RUNNING }) { closeRules() }.also { rulesScreen = it }
+        val screen = rulesScreen ?: RulesScreen(context, session, rules, { session.link.status.state }, onClose = { closeRules() }, onNewRule = { showAddRule(AddRuleModel.blank(socket = false), from = null) }).also { rulesScreen = it }
         rulesHost.removeAllViews()
         rulesHost.addView(screen.view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         rulesHost.visibility = View.VISIBLE
+        cover()
         session.onPushed?.invoke(true)
         screen.render()
         session.worker.execute { rules.refresh() }
@@ -358,6 +381,7 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
         if (!(showingDetail && !twoPane)) session.onPushed?.invoke(false)
         rulesHost.removeAllViews()
         rulesScreen = null
+        cover()
     }
 
     /** Add rule from an entry: a request offers request rules, a WebSocket offers socket rules. */
@@ -374,7 +398,17 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
             }
             else -> { android.widget.Toast.makeText(context, "Rules apply to a request or a WebSocket connection.", android.widget.Toast.LENGTH_SHORT).show(); return }
         }
-        AddRuleSheet(context, session, rules, model, from.take(80)).show()
+        showAddRule(model, from.take(80))
+    }
+
+    private fun showAddRule(model: AddRuleModel, from: String?, kept: AddRuleSheet.Kept? = null) {
+        sheet = AddRuleSheet(context, session, rules, model, from, onDone = { rulesScreen?.render() }, restore = kept).also { it.show() }
+    }
+
+    /** The screen goes away: after [keep], its sheet goes with it. */
+    fun closeSheet() {
+        sheet?.dismiss()
+        sheet = null
     }
 
     /** Back in the detail (the key, the gesture or the top bar's arrow): the page shown before, or the list. */
@@ -393,7 +427,26 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
         showingDetail = false
         showPlaceholder()
         if (!twoPane) { detailHost.visibility = View.GONE; if (rulesHost.visibility != View.VISIBLE) session.onPushed?.invoke(false) }
+        cover()
         adapter.notifyDataSetChanged()
+    }
+
+    /**
+     * What lies under another screen is made invisible: it keeps its place and state, but takes no focus and no typed text
+     * and is not in the accessibility tree; the keyboard open for the search field goes with it.
+     */
+    private fun cover() {
+        val typing = search.hasFocus()
+        val layers = Layers.of(rulesHost.visibility == View.VISIBLE, showingDetail, twoPane)
+        if (!(layers.screen && layers.list)) hold.hide(shownIds, list.firstVisiblePosition, list.getChildAt(0)?.top ?: 0)
+        // After the layout that gives the list its size back: a ListView whose size changes forgets a place set before it.
+        else hold.show(shownIds)?.let { list.post { list.setSelectionFromTop(it.index, it.top) } }
+        inner.visibility = if (layers.screen) View.VISIBLE else View.INVISIBLE
+        listPane.visibility = if (layers.list) View.VISIBLE else View.INVISIBLE
+        if (typing && !(layers.screen && layers.list)) {
+            search.clearFocus()
+            (context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(view.windowToken, 0)
+        }
     }
 
     /** The list's rows, recycled by the ListView. */
@@ -421,8 +474,11 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
 class RowView(context: Context, private val ui: Ui) : LinearLayout(context) {
     private val bar = View(context)
     private val status = ui.label("", 13f, ui.statusOk, bold = true).apply { gravity = Gravity.CENTER }
-    private val path = ui.label("", 16f, ui.text, lines = 1)
+    // The whole path and query (never cut); a message's payload is one line.
+    private val path = ui.label("", 16f, ui.text)
     private val source = ui.label("", 14f, ui.muted, lines = 1)
+    /** What a rule or script did, on a line of its own: a long path cannot push it out of sight. */
+    private val mark = ui.label("", 13f, ui.warn).apply { visibility = View.GONE }
     // No ellipsis on these two: in a wrapped column a recycled row would keep the width of its last text.
     private val time = ui.label("", 12f, ui.muted).apply { gravity = Gravity.END }
     private val timing = ui.label("", 12f, ui.muted).apply { gravity = Gravity.END }
@@ -439,7 +495,7 @@ class RowView(context: Context, private val ui: Ui) : LinearLayout(context) {
         setPadding(0, ui.dp(8), ui.dp(16), ui.dp(8))
         addView(bar, LayoutParams(ui.dp(4), ui.dp(40)).apply { rightMargin = ui.dp(12) })
         addView(status, LayoutParams(ui.dp(40), ui.dp(40)).apply { rightMargin = ui.dp(12) })
-        addView(LinearLayout(context).apply { orientation = VERTICAL; addView(path); addView(source) }, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+        addView(LinearLayout(context).apply { orientation = VERTICAL; addView(path); addView(source); addView(mark) }, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
         addView(LinearLayout(context).apply { orientation = VERTICAL; addView(time); addView(timing) }, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { leftMargin = ui.dp(12) })
     }
 
@@ -449,6 +505,8 @@ class RowView(context: Context, private val ui: Ui) : LinearLayout(context) {
         if (shownMessage != false) {
             path.typeface = android.graphics.Typeface.DEFAULT
             path.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 16f)
+            path.maxLines = Int.MAX_VALUE
+            path.ellipsize = null
             shownMessage = false; shownTone = 0
         }
         status.text = item.statusCell
@@ -467,6 +525,8 @@ class RowView(context: Context, private val ui: Ui) : LinearLayout(context) {
             shownTone = tone
         }
         path.text = pathText(item)
+        item.changed?.let { mark.text = "✎ $it" }
+        mark.visibility = if (item.changed == null) View.GONE else View.VISIBLE
         source.text = if (socket) listOf(item.timing, item.status.removePrefix("101 · ")).filter { it.isNotEmpty() }.joinToString(" · ") else item.source
         time.text = item.time
         timing.text = if (socket) item.status.removePrefix("101 · ") else item.timing
@@ -480,6 +540,8 @@ class RowView(context: Context, private val ui: Ui) : LinearLayout(context) {
             status.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 18f)
             path.typeface = android.graphics.Typeface.MONOSPACE
             path.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 13f)
+            path.maxLines = 1
+            path.ellipsize = android.text.TextUtils.TruncateAt.END
             shownMessage = true; shownTone = 0
         }
         status.text = item.arrow
@@ -489,6 +551,8 @@ class RowView(context: Context, private val ui: Ui) : LinearLayout(context) {
             shownTone = tone
         }
         path.text = item.preview
+        item.changed?.let { mark.text = "✎ $it" }
+        mark.visibility = if (item.changed == null) View.GONE else View.VISIBLE
         source.text = item.messageSource
         time.text = item.time
         timing.text = ""
@@ -505,14 +569,12 @@ class RowView(context: Context, private val ui: Ui) : LinearLayout(context) {
     private fun pathText(item: NetworkListModel.Item): CharSequence {
         val method = if (item.row.kind == EntryKind.WS_CONNECTION) "" else item.method + " "
         val full = method + item.path
-        val changed = item.changed?.let { "  ✎ $it" }.orEmpty()
-        val s = SpannableString(full + changed)
+        val s = SpannableString(full)
         // The URL is code: monospace at 13 sp; the method stays in the text face.
         s.setSpan(TypefaceSpan("monospace"), method.length, full.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         s.setSpan(AbsoluteSizeSpan(13, true), method.length, full.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         val q = full.indexOf('?')
         if (q >= 0) s.setSpan(ForegroundColorSpan(ui.string), q, full.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        if (changed.isNotEmpty()) s.setSpan(ForegroundColorSpan(ui.warn), full.length, s.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         return s
     }
 }

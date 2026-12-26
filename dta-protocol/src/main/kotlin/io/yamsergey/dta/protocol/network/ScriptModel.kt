@@ -39,8 +39,9 @@ data class ScriptInfo(
 )
 
 /** Result of `network_script_list`: the scripts in the order they run, and that order as ids. */
+@OptIn(ExperimentalSerializationApi::class)
 @Serializable
-data class ScriptList(val scripts: List<ScriptInfo> = emptyList(), val order: List<String> = emptyList())
+data class ScriptList(@EncodeDefault val scripts: List<ScriptInfo> = emptyList(), @EncodeDefault val order: List<String> = emptyList())
 
 /** Event `network.script.changed`, pushed to every session after any change to the list. */
 @Serializable

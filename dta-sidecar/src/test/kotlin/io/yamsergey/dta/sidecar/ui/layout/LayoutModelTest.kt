@@ -172,6 +172,21 @@ class LayoutModelTest {
     }
 
     @Test
+    fun `why there is no picture is said once`() {
+        val m = LayoutModel(capture(ScreenImage(ScreenImageState.NOT_TAKEN, reason = "the app has no visible window"))
+            .copy(degraded = listOf(io.yamsergey.dta.protocol.rpc.DegradationMarker("layout", "screen not taken: the app has no visible window"))))
+        assertEquals("the app has no visible window", m.imageNote)
+        assertEquals(emptyList(), m.notes)
+    }
+
+    @Test
+    fun `older captures deleted are stated with their count`() {
+        assertNull(olderCapturesNote(0))
+        assertEquals("The last 5 captures are kept: 1 older one was deleted.", olderCapturesNote(1))
+        assertEquals("The last 5 captures are kept: 3 older ones were deleted.", olderCapturesNote(3))
+    }
+
+    @Test
     fun `the first three levels are open at the start, the fourth is listed closed`() {
         val m = LayoutModel(capture())
         assertEquals(listOf(0, 1, 2, 2, 3, 3), m.rows.map { it.depth })
@@ -182,5 +197,33 @@ class LayoutModelTest {
     fun `the picture says it holds the app's own windows only, and nothing is said without a picture`() {
         assertTrue(LayoutModel(capture()).pictureNote!!.contains("notification shade"))
         assertNull(LayoutModel(capture(image = null)).pictureNote)
+    }
+
+    @Test
+    fun `the chosen node and the open rows go to the model built again`() {
+        val first = LayoutModel(capture())
+        first.expandAll()
+        first.selectRow(first.rows.lastIndex)
+        val again = LayoutModel(capture())
+        again.restore(first.state())
+        assertEquals(first.detailsTitle, again.detailsTitle)
+        assertEquals(first.rows.map { it.index to it.expanded }, again.rows.map { it.index to it.expanded })
+        assertEquals(first.selectedRow!!.index, again.selectedRow!!.index)
+    }
+
+    @Test
+    fun `the screen keeps them for the same capture, and the activity asks for them`() {
+        val screen = java.io.File("src/main/kotlin/io/yamsergey/dta/sidecar/ui/layout/LayoutScreen.kt").readText()
+        val activity = java.io.File("src/main/kotlin/io/yamsergey/dta/sidecar/ui/MainActivity.kt").readText()
+        assertTrue("fun keep(): Kept?" in screen && "takeIf { it.captureId == id }" in screen)
+        assertTrue("?: viewModels?.keep() ?: layout?.keep()" in activity)
+        assertTrue("carried as? io.yamsergey.dta.sidecar.ui.layout.LayoutScreen.Kept" in activity)
+    }
+
+    @Test
+    fun `the empty screen puts no possessive on the app's name`() {
+        val screen = java.io.File("src/main/kotlin/io/yamsergey/dta/sidecar/ui/layout/LayoutScreen.kt").readText()
+        assertTrue("Capture the screen of ${'$'}{session.appLabel}" in screen)
+        assertTrue("appLabel}'s" !in screen)
     }
 }

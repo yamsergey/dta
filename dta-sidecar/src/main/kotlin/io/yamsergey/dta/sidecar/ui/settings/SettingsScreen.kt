@@ -15,6 +15,7 @@ import android.widget.Switch
 import android.widget.Toast
 import io.yamsergey.dta.sidecar.SidecarSession
 import io.yamsergey.dta.sidecar.settings.SidecarSettings
+import io.yamsergey.dta.sidecar.ui.ComputerLine
 import io.yamsergey.dta.sidecar.ui.Ui
 import java.io.File
 
@@ -36,7 +37,7 @@ class SettingsScreen(private val context: Context, private val session: SidecarS
         column.removeAllViews()
         val settings = SidecarSettings.fresh(file)
         val systemOn = context.getSystemService(NotificationManager::class.java)?.areNotificationsEnabled() == true
-        column.addView(toggle("Notification", if (systemOn) "Counts and the last request, with Capture screen. Removed when the app ends." else "Off for this app in the system settings. DTA never asks for that permission; allow it there to see the notification.", settings.notificationOn) { on ->
+        column.addView(toggle("Notification", if (systemOn) "Counts and the last request, with Capture screen. Removed when the app ends." else "Off for this app in the system settings, so no notification shows now; the switch is kept for when it is allowed there. DTA never asks for that permission.", settings.notificationOn) { on ->
             session.worker.execute {
                 try {
                     // A closed app is never started by the sidecar: its process is asked only when it is there.
@@ -56,7 +57,7 @@ class SettingsScreen(private val context: Context, private val session: SidecarS
         column.addView(ui.label("On your computer", 14f, ui.accent, bold = true).apply { setPadding(ui.dp(16), ui.dp(20), ui.dp(16), ui.dp(4)) })
         column.addView(ui.label("Also Timeline, the heap and your own scripts.", 13f, ui.text).apply { setPadding(ui.dp(16), 0, ui.dp(16), ui.dp(6)) })
         column.addView(link("Android Studio plugin", "https://plugins.jetbrains.com/plugin/31236") { open("https://plugins.jetbrains.com/plugin/31236") })
-        column.addView(link("brew install dta", "Tap to copy") { copy("brew install dta") })
+        column.addView(link(ComputerLine.CLI_INSTALL, "Tap to copy") { copy(ComputerLine.CLI_INSTALL) })
         column.addView(ui.label("Troubleshooting", 14f, ui.accent, bold = true).apply { setPadding(ui.dp(16), ui.dp(20), ui.dp(16), ui.dp(4)) })
         val crash = io.yamsergey.dta.sidecar.CrashLog.store(context).last()
         val first = crash?.text?.lineSequence()?.firstOrNull { it.contains("Exception") || it.contains("Error") }.orEmpty().take(90)

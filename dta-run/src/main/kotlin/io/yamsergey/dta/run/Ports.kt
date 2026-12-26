@@ -20,6 +20,9 @@ interface DeviceActions {
     /** `package/.Activity` of the launcher activity, or null when the app has none. */
     suspend fun resolveLauncher(serial: String, applicationId: String): String?
 
+    /** Whether the installed app shows the sidecar's own launcher icon; null when it cannot be told. */
+    suspend fun sidecarIcon(serial: String, applicationId: String): Boolean? = null
+
     suspend fun start(serial: String, component: String): LaunchOutcome
 
     suspend fun pidOf(serial: String, applicationId: String): Long?

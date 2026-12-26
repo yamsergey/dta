@@ -14,6 +14,17 @@ class GraphLayoutTest {
     private fun layout(expanded: Set<String>) = GraphLayout.layout(root, expanded, measure, style)
 
     @Test
+    fun `an empty object or array is a value, not a row that opens`() {
+        val empty = DataTrees.json("""{"sparks":{},"tags":[],"some":{"a":1}}""")!!
+        for (expanded in listOf(GraphLayout.defaultExpanded(empty), GraphLayout.expandAll(empty).paths, setOf("$.sparks", "$.tags", "$.some"))) {
+            val g = GraphLayout.layout(empty, expanded, measure, style)
+            assertEquals(listOf("$", "$.some"), g.cards.map { it.path })
+            assertEquals(listOf(false, false, true), g.card("$")!!.rows.map { it.container })
+            assertEquals(listOf("{0}", "[0]", "{1}"), g.card("$")!!.rows.map { it.text })
+        }
+    }
+
+    @Test
     fun `one card per shown object or array, a row per member, an edge from a row to its card`() {
         val g = layout(setOf("$.user", "$.items"))
         assertEquals(listOf("$", "$.user", "$.items"), g.cards.map { it.path })

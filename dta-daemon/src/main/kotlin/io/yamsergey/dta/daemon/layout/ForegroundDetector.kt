@@ -8,12 +8,20 @@ import io.yamsergey.dta.daemon.adb.AdbExec
  */
 class ForegroundDetector(private val runAdb: (List<String>) -> AdbExec.Result) {
 
-    fun foregroundPackage(serial: String): String? =
-        parseForegroundPackage(runAdb(listOf("-s", serial, "shell", "dumpsys", "window")).stdout)
+    fun foregroundPackage(serial: String): String? = parseForegroundPackage(windows(serial))
+
+    /** The foreground package, and whether what is in front is its DTA screen (081) rather than the app's own. */
+    fun foreground(serial: String): Pair<String?, Boolean> = windows(serial).let { parseForegroundPackage(it) to parseSidecarInFront(it) }
+
+    private fun windows(serial: String): String = runAdb(listOf("-s", serial, "shell", "dumpsys", "window")).stdout
 
     companion object {
         private val FOCUS = Regex("""mCurrentFocus=Window\{[^}]*\s([A-Za-z0-9._]+)/[A-Za-z0-9._]+}""")
         private val FOCUSED_APP = Regex("""mFocusedApp=.*\s([A-Za-z0-9._]+)/[A-Za-z0-9._.]+""")
+
+        private val SIDECAR = Regex("""mCurrentFocus=Window\{[^}]*/io\.yamsergey\.dta\.sidecar\.""")
+
+        fun parseSidecarInFront(dumpsys: String): Boolean = SIDECAR.containsMatchIn(dumpsys)
 
         fun parseForegroundPackage(dumpsys: String): String? {
             FOCUS.find(dumpsys)?.let { return it.groupValues[1] }

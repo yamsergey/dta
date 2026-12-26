@@ -22,7 +22,7 @@ enum class JsonMode(val wire: String) {
  */
 class SidecarSettings(private val file: File) {
     @Serializable
-    private data class Stored(val notificationOn: Boolean = true, val maskSecretsInShare: Boolean = true, val jsonMode: String = JsonMode.FORMATTED.wire, val savedFiltersOff: List<String> = emptyList())
+    private data class Stored(val notificationOn: Boolean = true, val maskSecretsInShare: Boolean = false, val jsonMode: String = JsonMode.FORMATTED.wire, val savedFiltersOff: List<String> = emptyList(), val openRunPid: Int? = null)
 
     private var stored: Stored = read()
 
@@ -43,6 +43,11 @@ class SidecarSettings(private val file: File) {
     var savedFiltersOff: Set<String>
         get() = stored.savedFiltersOff.toSet()
         set(value) = update { it.copy(savedFiltersOff = value.toList()) }
+
+    /** The app's run a visible sidecar screen last showed; null once the screen is left (see RunWatch). */
+    var openRunPid: Int?
+        get() = stored.openRunPid
+        set(value) = update { it.copy(openRunPid = value) }
 
     private fun read(): Stored = runCatching { json.decodeFromString(Stored.serializer(), file.readText()) }.getOrDefault(Stored())
 

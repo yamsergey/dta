@@ -98,6 +98,8 @@ data class ScriptResult<out T>(
     val description: String? = null,
     /** Connections the script asked to cut with `conn.close()` during a message handler; the adapter cuts them after recording. */
     val closes: List<String> = emptyList(),
+    /** `hold()`: how long after its arrival the incoming message is to be delivered; part of [delayMs]. */
+    val holdMs: Long = 0,
     /** One entry per script of the chain that ran (protocol 4); the chain's result carries them, a single call's does not. */
     val parts: List<ScriptPart> = emptyList(),
 )

@@ -14,7 +14,6 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -53,11 +52,10 @@ class MarketsModel(context: Context) : ViewModel() {
     started = true
     scope.launch {
       pairs.load("/0/public/AssetPairs?pair=$PAIR_QUERY")
-      pairs.state.first { !it.running }
-      val symbols = pairs.state.value.data?.map { it.symbol }?.sortedBy { DEFAULT_SYMBOLS.indexOf(it).let { i -> if (i < 0) 99 else i } } ?: DEFAULT_SYMBOLS
+      val symbols = pairs.state.finished().data?.map { it.symbol }?.sortedBy { DEFAULT_SYMBOLS.indexOf(it).let { i -> if (i < 0) 99 else i } } ?: DEFAULT_SYMBOLS
       live.start(symbols)
       refresh()
-      loadSparks(pairs.state.value.data.orEmpty())
+      loadSparks(pairs.state.arrived())
     }
     scope.launch { watchAlerts() }
     scope.launch {
@@ -79,8 +77,7 @@ class MarketsModel(context: Context) : ViewModel() {
       val since = (Range.D1.sinceMs(System.currentTimeMillis())) / 1000
       val loader = Loader(net, scope, { prefs.timeoutMs.value }, Kraken::parseCandles)
       loader.load("/0/public/OHLC?pair=${pair.altname}&interval=60&since=$since")
-      loader.state.first { !it.running && (it.data != null || it.error != null) }
-      loader.state.value.data?.let { c -> sparks.update { it + (pair.symbol to c.map(Candle::close)) } }
+      loader.state.finished().data?.let { c -> sparks.update { it + (pair.symbol to c.map(Candle::close)) } }
       delay(SPARK_GAP_MS)
     }
   }

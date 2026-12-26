@@ -38,7 +38,9 @@ internal class Prefs(private val context: Context) {
                     (if (live == null) " (or its instances cannot be seen: ${LiveObjects.reason})" else "") +
                     ": DTA tries the default master key (open the screen that uses it if that fails)"
             }
-            val count = if (encrypted) null else runCatching { context.getSharedPreferences(name, Context.MODE_PRIVATE).all.size }.getOrNull()
+            val count = if (encrypted) {
+                decryptedCount(live?.get(name)?.let { p -> { p.all } }) { if (hasDefaultKey()) openWithDefaultKey(name).all else null }
+            } else runCatching { context.getSharedPreferences(name, Context.MODE_PRIVATE).all.size }.getOrNull()
             StoreInfo(StoreIds.of(StoreKind.PREFS, name), StoreKind.PREFS, name, f.path, f.length(), if (encrypted) "encrypted" else "plain", access, note, count)
         }
     }
@@ -100,6 +102,10 @@ internal class Prefs(private val context: Context) {
             name to (p as SharedPreferences)
         }?.toMap()
 
+    /** Whether the default master key already exists: listing must not make one in the app's keystore. */
+    private fun hasDefaultKey(): Boolean =
+        java.security.KeyStore.getInstance("AndroidKeyStore").apply { load(null) }.containsAlias(DEFAULT_KEY_ALIAS)
+
     private fun openWithDefaultKey(name: String): SharedPreferences {
         val loader = context.classLoader
         val masterKeyBuilder = Class.forName("androidx.security.crypto.MasterKey\$Builder", true, loader)
@@ -117,6 +123,11 @@ internal class Prefs(private val context: Context) {
     companion object {
         const val ENCRYPTED = "androidx.security.crypto.EncryptedSharedPreferences"
         private const val KEYSET_PREFIX = "__androidx_security_crypto_encrypted_prefs_"
+        private const val DEFAULT_KEY_ALIAS = "_androidx_security_master_key_"
+
+        /** The keys an encrypted file holds for its app: through its live instance, else the default master key; null: neither reads it. */
+        fun decryptedCount(live: (() -> Map<String, *>)?, open: () -> Map<String, *>?): Int? =
+            runCatching { (live?.invoke() ?: open())?.keys?.count { !it.startsWith(KEYSET_PREFIX) } }.getOrNull()
 
         fun isEncrypted(file: File): Boolean = runCatching { file.readText().contains(KEYSET_PREFIX) }.getOrDefault(false)
 

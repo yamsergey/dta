@@ -36,6 +36,9 @@ import kotlinx.coroutines.flow.Flow
  */
 interface DaemonOperations {
     fun devices(): List<DeviceInfo>
+
+    /** [devices] without what has to be asked of a device: enough to choose one. */
+    fun deviceStates(): List<DeviceInfo> = devices()
     /** 079: Android froze [pkg]'s process (what the device scan says); a live read of it can only wait. */
     fun isPaused(serial: String, pkg: String): Boolean = false
     fun apps(serial: String): AppList
@@ -137,6 +140,8 @@ interface DaemonOperations {
     suspend fun layoutSelect(serial: String, pkg: String, mode: String, ids: List<Long>, at: String?, elements: List<io.yamsergey.dta.protocol.layout.SelectedElement>, by: String): io.yamsergey.dta.protocol.layout.LayoutSelection
     /** Feature 055: the selection now and at every change. */
     fun layoutSelections(serial: String, pkg: String): Flow<io.yamsergey.dta.protocol.layout.LayoutSelection>
+    /** Spec 081: the app's script list at every change. */
+    fun scriptChanges(serial: String, pkg: String): Flow<io.yamsergey.dta.protocol.network.ScriptsChanged>
     suspend fun stateGraph(serial: String, pkg: String, facets: List<String>?, minHoldMs: Long, inferred: Boolean): io.yamsergey.dta.protocol.timeline.StateGraph
     suspend fun statePath(serial: String, pkg: String, from: String, to: String?, facets: List<String>?): io.yamsergey.dta.protocol.timeline.StatePath
     /** The host's network archive (feature 011). */
@@ -173,6 +178,7 @@ class LibraryOperations(private val daemon: DtaDaemon) : DaemonOperations {
     override suspend fun layoutSelect(serial: String, pkg: String, mode: String, ids: List<Long>, at: String?, elements: List<io.yamsergey.dta.protocol.layout.SelectedElement>, by: String) =
         daemon.layoutSelect(serial, pkg, mode, ids, at, elements, by)
     override fun layoutSelections(serial: String, pkg: String) = daemon.layoutSelections(serial, pkg)
+    override fun scriptChanges(serial: String, pkg: String) = daemon.scriptChanges(serial, pkg)
     override suspend fun stateGraph(serial: String, pkg: String, facets: List<String>?, minHoldMs: Long, inferred: Boolean) = daemon.stateGraph(serial, pkg, facets, minHoldMs, inferred)
     override suspend fun statePath(serial: String, pkg: String, from: String, to: String?, facets: List<String>?) = daemon.statePath(serial, pkg, from, to, facets)
     override fun archiveList() = daemon.archiveList()
@@ -183,6 +189,7 @@ class LibraryOperations(private val daemon: DtaDaemon) : DaemonOperations {
     override fun archiveDelete(target: DeleteTarget, confirm: Boolean) = daemon.archiveDelete(target, confirm)
     override fun data(serial: String, pkg: String) = daemon.data(serial, pkg)
     override fun devices() = daemon.devices()
+    override fun deviceStates() = daemon.deviceStates()
     override fun apps(serial: String) = daemon.apps(serial)
     override fun appEvents(serial: String?) = daemon.appEvents(serial)
     override suspend fun capabilityReport(serial: String, pkg: String) = daemon.capabilityReport(serial, pkg)

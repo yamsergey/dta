@@ -69,6 +69,39 @@ class NetworkListModelTest {
     }
 
     @Test
+    fun `a screen made again with a filter the app cannot read keeps the list it had`() {
+        val api = FakeNetworkApi(newestFirst(3))
+        val before = model(api, pageSize = 2)
+        before.refresh()
+        before.setSearch("path:/echo")
+        assertTrue(before.state.problem != null)
+        val after = model(api, pageSize = 2)
+        after.restore(before.state.search, before.state.chips, before.listing())
+        after.refresh()
+        assertEquals(before.state.items.map { it.id }, after.state.items.map { it.id })
+        assertTrue(after.state.loaded)
+        assertEquals(before.state.problem, after.state.problem)
+        assertEquals(before.state.count, after.state.count)
+        after.loadMore()
+        assertEquals(3, after.state.items.size, "where the next page starts is kept too")
+    }
+
+    @Test
+    fun `the count says what the device no longer holds`() {
+        val api = FakeNetworkApi(newestFirst(3))
+        val m = model(api)
+        m.refresh()
+        assertEquals("3 requests", m.state.count)
+        api.evicted = 5
+        m.refresh()
+        assertEquals("3 requests · 5 older entries evicted", m.state.count)
+        api.evicted = 1
+        api.archivedOnly = mapOf("mac" to 4, "pc" to 3)
+        m.refresh()
+        assertEquals("3 requests · 1 older entry evicted · 7 entries kept on your computer only", m.state.count)
+    }
+
+    @Test
     fun `a changed row says what the script did`() {
         val rule = InterventionRecord(scriptId = "a1", scriptName = "Delay 1.5 s", rule = true, delayMs = 1500, description = "delayed 1.5 s")
         val api = FakeNetworkApi(listOf(http(1, interventions = listOf(rule)), http(2)))
@@ -150,7 +183,7 @@ class NetworkListModelTest {
         val api = FakeNetworkApi(newestFirst(2))
         val m = model(api)
         m.setSearch("status:error host:example.org  oslo")
-        assertEquals("status:error host:example.org  oslo", api.queries.last().q)
+        assertEquals("status:error host:example.org  oslo", api.lastLine())
     }
 
     @Test
@@ -158,16 +191,16 @@ class NetworkListModelTest {
         val api = FakeNetworkApi(newestFirst(2))
         val m = model(api)
         m.toggle(NetworkListModel.Chip.ERRORS)
-        assertEquals("status:error", api.queries.last().q)
+        assertEquals("status:error", api.lastLine())
         m.toggle(NetworkListModel.Chip.SLOW)
-        assertEquals("status:error duration:>1s", api.queries.last().q)
+        assertEquals("status:error duration:>1s", api.lastLine())
         m.toggle(NetworkListModel.Chip.WEBSOCKET)
         m.toggle(NetworkListModel.Chip.CHANGED)
-        assertEquals("status:error duration:>1s kind:ws has:intervention", api.queries.last().q)
+        assertEquals("status:error duration:>1s kind:ws has:intervention", api.lastLine())
         m.setSearch("oslo")
-        assertEquals("status:error duration:>1s kind:ws has:intervention oslo", api.queries.last().q)
+        assertEquals("status:error duration:>1s kind:ws has:intervention oslo", api.lastLine())
         m.toggle(NetworkListModel.Chip.ERRORS)
-        assertEquals("duration:>1s kind:ws has:intervention oslo", api.queries.last().q)
+        assertEquals("duration:>1s kind:ws has:intervention oslo", api.lastLine())
         assertEquals(setOf(NetworkListModel.Chip.SLOW, NetworkListModel.Chip.WEBSOCKET, NetworkListModel.Chip.CHANGED), m.state.chips)
     }
 
@@ -176,17 +209,17 @@ class NetworkListModelTest {
         val api = FakeNetworkApi(newestFirst(2))
         val m = model(api)
         m.toggle(NetworkListModel.Chip.HTTP)
-        assertEquals("kind:http", api.queries.last().q)
+        assertEquals("kind:http", api.lastLine())
         assertEquals(null, m.state.problem)
         m.toggle(NetworkListModel.Chip.WEBSOCKET)
-        assertEquals("kind:ws", api.queries.last().q)
+        assertEquals("kind:ws", api.lastLine())
         assertEquals(setOf(NetworkListModel.Chip.WEBSOCKET), m.state.chips)
         m.toggle(NetworkListModel.Chip.ERRORS)
         m.toggle(NetworkListModel.Chip.HTTP)
-        assertEquals("status:error kind:http", api.queries.last().q)
+        assertEquals("status:error kind:http", api.lastLine())
         assertEquals(setOf(NetworkListModel.Chip.ERRORS, NetworkListModel.Chip.HTTP), m.state.chips)
         m.toggle(NetworkListModel.Chip.HTTP)
-        assertEquals("status:error", api.queries.last().q)
+        assertEquals("status:error", api.lastLine())
     }
 
     @Test
@@ -200,6 +233,164 @@ class NetworkListModelTest {
         assertTrue(m.state.problem!!.contains("status"), m.state.problem)
         m.setSearch("status:error")
         assertNull(m.state.problem)
+    }
+
+    @Test
+    fun `a line with a problem keeps the list live under the last line that could be read`() {
+        val api = FakeNetworkApi(newestFirst(2))
+        val m = model(api)
+        m.refresh()
+        m.startLive()
+        m.setSearch("kind:http")
+        m.setSearch("kind:http status:banana")
+        api.entries = newestFirst(3)
+        api.emit(http(3))
+        assertEquals(3, m.state.items.size, "the new request joins the list")
+        assertEquals("kind:http", api.lastLine())
+        assertTrue(m.state.problem!!.contains("status"), "the mark stays: ${m.state.problem}")
+    }
+
+    @Test
+    fun `a chip still works beside a search that cannot be read`() {
+        val api = FakeNetworkApi(newestFirst(2))
+        val m = model(api)
+        m.setSearch("echo")
+        m.setSearch("status:banana")
+        m.toggle(NetworkListModel.Chip.HTTP)
+        assertEquals("kind:http echo", api.lastLine())
+        m.toggle(NetworkListModel.Chip.HTTP)
+        assertEquals("echo", api.lastLine())
+        assertTrue(m.state.problem!!.contains("status"), m.state.problem)
+    }
+
+    @Test
+    fun `the last readable line goes with a screen made again, and more pages are read with it`() {
+        val api = FakeNetworkApi(newestFirst(3))
+        val before = model(api, pageSize = 2)
+        before.setSearch("kind:http")
+        before.setSearch("kind:http status:banana")
+        val after = model(api, pageSize = 2)
+        after.restore(before.state.search, before.state.chips, before.listing())
+        after.loadMore()
+        assertEquals("kind:http", api.lastLine())
+        after.refresh()
+        assertEquals("kind:http", api.lastLine())
+    }
+
+    @Test
+    fun `the top bar counts the whole run whatever the filter`() {
+        val api = FakeNetworkApi(newestFirst(5))
+        api.keeps = { it.id == "r1:1" }
+        val m = model(api)
+        m.refresh()
+        m.toggle(NetworkListModel.Chip.HTTP)
+        assertEquals(1, m.state.items.size)
+        assertEquals("1 shown", m.state.count)
+        assertEquals("5 requests", m.state.headline)
+        assertEquals("5", m.state.total)
+        m.startLive()
+        api.entries = newestFirst(6)
+        api.emit(http(6))
+        assertEquals("6 requests", m.state.headline)
+        m.toggle(NetworkListModel.Chip.HTTP)
+        assertEquals("6", m.state.total)
+    }
+
+    @Test
+    fun `a run longer than a page is counted with a plus, filtered or not`() {
+        val api = FakeNetworkApi(newestFirst(3))
+        api.keeps = { it.id == "r1:1" }
+        val m = model(api, pageSize = 2)
+        m.refresh()
+        assertEquals("2+", m.state.total)
+        m.toggle(NetworkListModel.Chip.HTTP)
+        assertEquals("2+", m.state.total)
+        assertEquals("2+ requests", m.state.headline)
+    }
+
+    @Test
+    fun `not running, the number stands alone before recorded`() {
+        val source = java.io.File("src/main/kotlin/io/yamsergey/dta/sidecar/ui/MainActivity.kt").readText()
+        assertTrue("R.string.dta_sidecar_state_not_running, it)" in source)
+        assertTrue("?: \"0" !in source, "no number that was not read")
+    }
+
+    @Test
+    fun `a filtered list is shown before the run is counted for the top bar`() {
+        val api = FakeNetworkApi(newestFirst(5))
+        api.keeps = { it.id == "r1:1" }
+        val m = model(api)
+        val seen = ArrayList<Pair<Int, String?>>()
+        val asked = ArrayList<String?>()
+        m.onChange = { seen += m.state.items.size to m.state.headline; asked += api.queries.last().q }
+        m.restore("", setOf(NetworkListModel.Chip.HTTP))
+        m.refresh()
+        assertEquals("kind:http", asked.first(), "the page of the list is asked first")
+        assertEquals(listOf<Pair<Int, String?>>(1 to null, 1 to "5 requests"), seen)
+        // Filtering a list already counted keeps its number while the run is counted again.
+        m.toggle(NetworkListModel.Chip.HTTP)
+        seen.clear()
+        m.toggle(NetworkListModel.Chip.HTTP)
+        assertEquals(listOf<Pair<Int, String?>>(1 to "5 requests", 1 to "5 requests"), seen)
+    }
+
+    @Test
+    fun `a row is worked out only when it is drawn`() {
+        var made = 0
+        val entry = http(1)
+        val row = NetworkListModel(FakeNetworkApi()).itemFor(entry).row
+        val item = NetworkListModel.Item(entry) { made++; row }
+        assertEquals("r1:1", item.id)
+        assertEquals(false, item.isMessage)
+        assertEquals(0, made, "a page of 200 rows is read without formatting any")
+        item.status
+        item.path
+        assertEquals(1, made)
+    }
+
+    @Test
+    fun `an exact count grows with what arrives, and the end reached by scrolling makes it exact`() {
+        val api = FakeNetworkApi(newestFirst(2))
+        val m = model(api, pageSize = 3)
+        m.refresh()
+        m.startLive()
+        api.emit(http(3), http(4))
+        assertEquals("4", m.state.total)
+        api.emit(http(4, status = 503))
+        assertEquals("4", m.state.total, "an update is not a new request")
+    }
+
+    @Test
+    fun `a lower bound stays what it was read as`() {
+        val api = FakeNetworkApi(newestFirst(5))
+        val m = model(api, pageSize = 3)
+        m.refresh()
+        m.startLive()
+        assertEquals("3+", m.state.total)
+        api.entries = newestFirst(7)
+        api.emit(http(6), http(7))
+        assertEquals("3+", m.state.total, "live arrivals don't add to it")
+        assertEquals("3+ requests", m.state.headline)
+        m.loadMore()
+        m.loadMore()
+        assertEquals("7", m.state.total, "read to the end, it is counted")
+    }
+
+    @Test
+    fun `no count is told before the first page, or when it could not be read`() {
+        val api = FakeNetworkApi(newestFirst(3))
+        val m = model(api)
+        assertNull(m.state.headline)
+        assertNull(m.state.total)
+        api.failure = IllegalStateException("busy")
+        m.refresh()
+        assertNull(m.state.headline, "a failed first read leaves it unknown")
+        api.failure = null
+        m.refresh()
+        assertEquals("3 requests", m.state.headline)
+        api.failure = IllegalStateException("busy")
+        m.refresh()
+        assertEquals("3 requests", m.state.headline, "what was counted stays")
     }
 
     @Test
@@ -327,8 +518,8 @@ class NetworkListModelTest {
         m.startLive()
         val before = api.queries.size
         api.emit(http(3, status = 503))
-        assertEquals(before + 1, api.queries.size)
-        assertEquals("status:error", api.queries.last().q)
+        assertEquals(before + 2, api.queries.size, "one read of the list and one of the run, for its count")
+        assertEquals("status:error", api.lastLine())
     }
 
     @Test
@@ -377,7 +568,7 @@ class NetworkListModelTest {
         assertEquals(1, later.size, "one read is waiting, the other 49 records only mark it")
         assertTrue(later.single().first in 1..NetworkListModel.REFRESH_GAP_MS, "and not before the gap since the last read: ${later.single().first}")
         later.single().second()
-        assertEquals(before + 1, api.queries.size)
+        assertEquals(before + 2, api.queries.size)
         api.emit(http(200, status = 503))
         assertEquals(2, later.size, "after it ran the next record arms the next read")
     }
@@ -422,7 +613,7 @@ class NetworkListModelTest {
     fun `saved filters are applied by default and the query line starts with them`() {
         val (m, api, _) = withSaved(listOf(host, health))
         m.refresh()
-        assertEquals("$host $health", api.queries.single().q)
+        assertEquals("$host $health", api.lastLine())
         assertEquals(listOf(host, health), m.state.saved!!.chips.map { it.word })
     }
 
@@ -432,7 +623,7 @@ class NetworkListModelTest {
         m.refresh()
         m.toggle(NetworkListModel.Chip.SLOW)
         m.setSearch("token status:5xx")
-        assertEquals("$host duration:>1s token status:5xx", api.queries.last().q, "the typed status wins over the saved one")
+        assertEquals("$host duration:>1s token status:5xx", api.lastLine(), "the typed status wins over the saved one")
     }
 
     @Test
@@ -441,12 +632,12 @@ class NetworkListModelTest {
         m.refresh()
         val reads = filters.reads
         m.toggleSaved(host)
-        assertEquals(health, api.queries.last().q)
+        assertEquals(health, api.lastLine())
         assertEquals("1 saved filter on (1 off on this phone)", m.state.saved!!.summary)
         m.toggleSaved(health)
         assertNull(api.queries.last().q, "none on: nothing is added")
         m.toggleSaved(host)
-        assertEquals(host, api.queries.last().q)
+        assertEquals(host, api.lastLine())
         assertEquals(reads, filters.reads, "a tap reads nothing from the device")
     }
 
@@ -473,7 +664,7 @@ class NetworkListModelTest {
         m.startLive()
         val before = api.queries.size
         filters.sync(listOf(host, health), at = 3_000)
-        assertEquals("$host $health", api.queries.last().q)
+        assertEquals("$host $health", api.lastLine())
         assertTrue(api.queries.size > before)
         assertEquals(3_000L, m.state.saved!!.syncedAtMs)
         m.stopLive()
@@ -497,7 +688,7 @@ class NetworkListModelTest {
     fun `a saved filter with a problem is not sent`() {
         val (m, api, _) = withSaved(listOf("nosuchkey:1", health))
         m.refresh()
-        assertEquals(health, api.queries.single().q)
+        assertEquals(health, api.lastLine())
         assertEquals("3 shown · 412 in the history · 1 saved filter on (1 not applied)", m.state.count)
     }
 
@@ -529,4 +720,81 @@ class NetworkListModelTest {
         assertEquals(10_199L, m.state.items.first().id.substringAfter(":").toLong(), "the newest row is on top")
         assertEquals(NetworkListModel.MAX_ROWS, m.state.items.size)
     }
+    @Test
+    fun `a sync that changes nothing reads nothing and keeps the pages read`() {
+        val (m, api, filters) = withSaved(listOf(host), FakeNetworkApi(newestFirst(450)))
+        m.startLive()
+        m.loadMore()
+        val before = api.queries.size
+        filters.sync(listOf(host), at = 9_000)
+        assertEquals(before, api.queries.size)
+        assertEquals(400, m.state.items.size)
+        assertEquals(9_000L, m.state.saved!!.syncedAtMs, "the row still says when")
+    }
+
+    @Test
+    fun `changed filters are asked with as many rows as the list had`() {
+        val api = FakeNetworkApi(newestFirst(450))
+        api.keeps = { it.id != "r1:449" }
+        val (m, _, filters) = withSaved(listOf(), api)
+        m.startLive()
+        m.loadMore()
+        assertEquals(400, m.state.items.size)
+        filters.sync(listOf(host))
+        assertEquals(400, m.state.items.size)
+        assertTrue(m.state.items.none { it.id == "r1:449" })
+        assertTrue(m.state.hasMore)
+        m.loadMore()
+        assertEquals(449, m.state.items.size, "and the next page follows the last one read")
+    }
+
+    @Test
+    fun `a feed that ended keeps the pages read`() {
+        val api = FakeNetworkApi(newestFirst(450))
+        val m = model(api)
+        m.refresh()
+        m.startLive()
+        m.loadMore()
+        api.end("overflow")
+        assertEquals(400, m.state.items.size)
+        m.toggle(NetworkListModel.Chip.ERRORS)
+        assertEquals(200, m.state.items.size, "a filter the person picks starts from the top")
+    }
+
+    @Test
+    fun `while the app refuses a feed the list is read again, and the feed is opened when it can be`() {
+        // An app reading its history answers lists and refuses a feed: the list stayed as it was first read, "0 requests" with a socket writing.
+        val api = FakeNetworkApi(emptyList())
+        api.refuseFeed = true
+        val later = ArrayList<Pair<Long, () -> Unit>>()
+        val m = NetworkListModel(api, 200, utc, later = { d, t -> later += d to t })
+        m.refresh()
+        m.startLive()
+        assertEquals(listOf(NetworkListModel.FEED_RETRY_MS), later.map { it.first })
+        api.entries = newestFirst(3)
+        later.removeAt(0).second()
+        assertEquals(3, m.state.items.size, "what was written meanwhile is shown")
+        assertEquals(1, later.size)
+        api.refuseFeed = false
+        later.removeAt(0).second()
+        assertEquals(1, api.feedOpened)
+        assertTrue(later.isEmpty())
+        api.emit(http(4))
+        assertEquals(4, m.state.items.size)
+    }
+
+    @Test
+    fun `a list no longer followed asks for no feed`() {
+        val api = FakeNetworkApi(newestFirst(2))
+        api.refuseFeed = true
+        val later = ArrayList<Pair<Long, () -> Unit>>()
+        val m = NetworkListModel(api, 200, utc, later = { d, t -> later += d to t })
+        m.startLive()
+        m.stopLive()
+        val before = api.queries.size
+        later.forEach { it.second() }
+        assertEquals(before, api.queries.size)
+        assertEquals(0, api.feedOpened)
+    }
+
 }

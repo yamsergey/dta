@@ -17,7 +17,8 @@ import io.yamsergey.dta.sidecar.ui.Ui
 class TopAppBar(private val ui: Ui) {
     class Action(val icon: Int, val description: String, val onClick: () -> Unit)
 
-    private val title: TextView = ui.label("", 22f, ui.text, lines = 1)
+    // Two lines: a long app name with the section's name after it wraps instead of losing its end.
+    private val title: TextView = ui.label("", 22f, ui.text, lines = 2)
     private val subtitle: TextView = ui.label("", 12f, ui.muted, lines = 1).apply { visibility = View.GONE }
     private val back: ImageView = ui.iconButton(R.drawable.dta_sidecar_ic_arrow_back, "Back", ui.text) {}.apply { visibility = View.GONE }
     private val actions = LinearLayout(ui.context).apply { orientation = LinearLayout.HORIZONTAL }

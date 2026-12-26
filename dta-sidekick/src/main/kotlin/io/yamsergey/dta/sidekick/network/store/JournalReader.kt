@@ -120,10 +120,13 @@ class JournalReader internal constructor(
                 val n = if (colon < 0) null else id.substring(colon + 1).toLongOrNull()
                 n != null && (watermark[id.substring(0, colon)] ?: -1L) >= n
             }
-            return Opened(state?.journalId, JournalReader(segments, evicted))
+            return Opened(state?.journalId, JournalReader(segments, evicted), state?.evicted ?: 0, state?.archivedOnly.orEmpty())
         }
     }
 
-    /** A reader with the journal id its state file names (null when there is no state file). */
-    class Opened(val journalId: String?, val reader: JournalReader)
+    /**
+     * A reader with what its state file names: the journal id (null when there is no state file), the entries [evicted]
+     * by the size limit and those removed after a computer archived them ([archivedOnly], by that computer's id).
+     */
+    class Opened(val journalId: String?, val reader: JournalReader, val evicted: Int = 0, val archivedOnly: Map<String, Int> = emptyMap())
 }

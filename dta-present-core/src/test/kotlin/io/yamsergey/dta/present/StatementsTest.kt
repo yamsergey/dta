@@ -62,7 +62,7 @@ class StatementsTest {
         assertEquals(listOf(INCOMPLETE, SCRIPTED, BINARY), scripted.kinds())
         assertEquals("truncated", scripted[0].word)
         assertEquals("truncated: body bound 64 KB", scripted[0].detail)
-        assertEquals("script abc123 changed status,delay, delayed 2000 ms", scripted[1].detail)
+        assertEquals("script abc123 changed status, delay, delayed 2000 ms", scripted[1].detail)
         assertEquals(listOf(PENDING), Statements.forEntry(entry(2)).kinds())
         assertEquals(listOf(PROCESS_ENDED), Statements.forEntry(entry(3)).kinds())
         val failed = Statements.forEntry(entry(4)).single()
@@ -134,7 +134,7 @@ class StatementsTest {
         assertEquals(listOf(DEGRADED, DEGRADED, PENDING, PENDING, NOT_CAPTURED), s.kinds())
         assertEquals("archiving stopped: disk full", s[0].detail)
         assertEquals("2 bodies not archived", s[1].detail)
-        assertEquals("120 entries not read from the device yet", s[2].detail)
+        assertEquals("120 records not read from the device yet", s[2].detail)
         assertEquals("3 bodies not copied to this computer yet", s[3].detail)
         assertEquals("4 archived epochs not shown (archive list; --archive)", s[4].detail)
     }
@@ -337,5 +337,28 @@ class StatementsTest {
         assertTrue(line.startsWith("The screen changed while the tree was captured"), line)
         assertTrue("Splash Screen pkg closed; the app's pixels changed in [0,0][1080,2400]" in line, line)
         assertTrue(!line.startsWith("Layout: screen-changed"), line)
+    }
+
+    @Test
+    fun `a script is called by its name, and by its id only when it has none`() {
+        fun said(intervention: String, type: String = "http") = Statements.forEntry(kotlinx.serialization.json.Json.parseToJsonElement(
+            """{"id":"a","type":"$type","interventions":[$intervention]}""") as kotlinx.serialization.json.JsonObject).single().detail
+        val named = """"scriptId":"2b824f69d175","scriptName":"Add header""""
+        assertEquals("script Add header changed status, headers", said("""{$named,"changed":["status","headers"]}"""))
+        assertEquals("answered by the script Add header", said("""{$named,"mocked":true}"""))
+        assertEquals("dropped by the script Add header", said("""{$named,"dropped":true}"""))
+        assertEquals("script Add header acted on its messages", said("""{$named}""", "ws-connection"))
+        assertEquals("connection cut by the script Add header", said("""{$named,"closedConnection":true}""", "ws-connection"))
+        assertEquals("script 2b824f69d175 changed headers", said("""{"scriptId":"2b824f69d175","scriptName":"","changed":["headers"]}"""))
+    }
+
+    @Test
+    fun `a response the script answered or dropped is not said to have changed nothing`() {
+        fun said(intervention: String) = Statements.forEntry(kotlinx.serialization.json.Json.parseToJsonElement(
+            """{"id":"a","interventions":[$intervention]}""") as kotlinx.serialization.json.JsonObject).single().detail
+        assertEquals("answered by the script r1 — error 503 (rule)", said("""{"scriptId":"r1","mocked":true,"description":"error 503 (rule)"}"""))
+        assertEquals("answered by the script r1, delayed 20 ms", said("""{"scriptId":"r1","mocked":true,"delayMs":20}"""))
+        assertEquals("dropped by the script r1", said("""{"scriptId":"r1","dropped":true}"""))
+        assertEquals("script r1 changed nothing", said("""{"scriptId":"r1"}"""))
     }
 }

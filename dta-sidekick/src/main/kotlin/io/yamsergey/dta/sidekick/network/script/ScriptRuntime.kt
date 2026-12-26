@@ -81,6 +81,8 @@ class ScriptRuntime(
     /** Told when a script's counters of changes or errors moved (the hit count of a rule); the owner of the push coalesces it. */
     @Volatile
     var onCounters: (() -> Unit)? = null
+    /** Told the id of a next-request rule that has had its hit, on the thread of the call: the owner turns it off. */
+    var onSpent: ((String) -> Unit)? = null
 
     /** Where the scripts' pushes go (feature 020): set once the process's WebSocket capture runs. */
     @Volatile
@@ -260,6 +262,7 @@ class ScriptRuntime(
             } else if (r.effect != Effect.None || r.delayMs > 0 || r.throttleBytesPerSecond != null || r.closes.isNotEmpty()) {
                 entry.changes.incrementAndGet()
                 moved = true
+                if (spentByOneHit(entry.origin, entry.source)) onSpent?.invoke(entry.id)
             } else if (r.description != null) {
                 // Nothing on the entry to carry it: the words go to the log, with the entry they concern.
                 log(ScriptLogLevel.LOG, handler, entryId, "${r.description} (nothing changed)", entry.id)
@@ -310,5 +313,18 @@ class ScriptRuntime(
     private fun ScriptEntry.release() {
         compiled?.close()
         compiled = null
+    }
+
+    companion object {
+        /**
+         * A rule made for the next request (its `// dta-rule` header says so) is done with its first hit: the app turns it off,
+         * so every client reads it as off and it does not act again after a restart. A paused stream is not: its window starts
+         * with its first hit.
+         */
+        internal fun spentByOneHit(origin: ScriptOrigin, source: String): Boolean {
+            val header = source.lineSequence().firstOrNull { it.isNotBlank() }.orEmpty()
+            return origin == ScriptOrigin.RULE && header.startsWith("// dta-rule ") &&
+                "\"duration\":\"nextRequest\"" in header && "\"kind\":\"pauseStream\"" !in header
+        }
     }
 }

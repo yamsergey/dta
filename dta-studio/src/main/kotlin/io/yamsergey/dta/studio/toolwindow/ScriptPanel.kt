@@ -23,6 +23,7 @@ import io.yamsergey.dta.studio.ui.DtaColors
 import io.yamsergey.dta.studio.ui.StatementMark
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
@@ -37,7 +38,8 @@ import javax.swing.JPanel
  * The Script view (FR-013, spec 081): the app's network scripts as a list in the order they run — name,
  * origin, an on/off switch, hits this run, a rule's target and action, what keeps one from applying — and,
  * for the selected one, what it changed in this run and its source; install from a file or the current
- * editor; remove the selected one; turn all rules off; and the log. Refreshed when shown and after every action.
+ * editor; remove the selected one; turn all rules off; and the log. Refreshed when shown, after every action and when the
+ * app pushes a change (`network.script.changed`); read on a clock as well, for what no push tells (log lines, a lost watch).
  */
 class ScriptPanel(
     private val project: Project,
@@ -45,7 +47,7 @@ class ScriptPanel(
     private val scope: CoroutineScope,
     /** Feature 079: sets the Network query to this line and shows the Network tab. */
     private val showInNetwork: (String) -> Unit = {},
-    /** How often the tab reads again while it is visible (the cadence of the Network tab's script status). */
+    /** How often the tab reads again while it is visible, beside the pushed changes. */
     private val refreshMs: Long = 5_000,
 ) : JPanel(BorderLayout()) {
     private val status = JPanel(BorderLayout())
@@ -64,7 +66,7 @@ class ScriptPanel(
     private var current: ScriptView? = null
     private var sourceShown = ""
     private var sourceKeyShown: String? = null
-    private var changesKey: Triple<io.yamsergey.dta.present.script.Changes?, String?, String?>? = null
+    private var changesKey: Triple<io.yamsergey.dta.present.script.Changes?, String?, Pair<String?, String>>? = null
     private var changesSeq = 0
     private val clear = JButton("Clear")
     private var since = 0L
@@ -119,23 +121,44 @@ class ScriptPanel(
     }
 
     private var ticker: kotlinx.coroutines.Job? = null
+    private var watcher: kotlinx.coroutines.Job? = null
+    private var watched: JsonObject? = null
+    private var visibleNow = false
+    /** The read now running; an older one that answers late is dropped. */
+    private var refreshSeq = 0
 
-    /** The tab is shown or hidden: shown, it reads at once and then every [refreshMs]; hidden, it reads nothing. */
+    /** The tab is shown or hidden: shown, it reads at once, on every push and every [refreshMs]; hidden, it reads and watches nothing. */
     internal fun shownNow(visible: Boolean) {
         ticker?.cancel()
         ticker = null
-        if (!visible) return
+        visibleNow = visible
+        if (!visible) { watcher?.cancel(); watcher = null; return }
         refresh()
+        watch()
         ticker = scope.launch {
             while (true) {
                 kotlinx.coroutines.delay(refreshMs)
-                withContext(Dispatchers.Main) { refresh() }
+                withContext(Dispatchers.Main) { refresh(); if (watcher?.isActive != true) watch() }
             }
         }
     }
 
+    /** Follows the app's pushed script changes; each is read at once (the pushes that come while it is read, as one). */
+    private fun watch() {
+        watcher?.cancel()
+        watcher = null
+        val client = controller.client ?: return
+        val params = target ?: return
+        watched = params
+        watcher = scope.launch {
+            // A watch that ends (the daemon was replaced) is started again by the clock; until then the clock reads.
+            runCatching { client.scriptChanges(params).conflate().collect { withContext(Dispatchers.Main) { refresh() }?.join() } }
+                .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+        }
+    }
+
     /**
-     * The button row. Its height comes from the width the scrolled column gives it now, not from the width it had at the last layout:
+     * The button row and the section headings. Its height comes from the width the scrolled column gives it now, not from the width it had at the last layout:
      * the column asks for it before it lays the row out, so a wrap that came with a resize would cover the lines under it (079).
      */
     private class WrappedRow(private val hgap: Int, private val vgap: Int) : JPanel(com.intellij.util.ui.WrapLayout(FlowLayout.LEFT, hgap, vgap)) {
@@ -184,16 +207,18 @@ class ScriptPanel(
             ruleSources.clear()
             log.text = ""
         }
+        if (visibleNow && (next != watched || watcher?.isActive != true)) watch()
         refresh()
     }
 
     private fun withParams(vararg extra: Pair<String, kotlinx.serialization.json.JsonElement>): JsonObject? = target?.let { JsonObject(it + extra) }
 
-    fun refresh() {
+    fun refresh(): kotlinx.coroutines.Job? {
         val client = controller.client
         val params = target
-        if (client == null || params == null) { renderList(null, "Choose an app with DTA inside."); renderSelected(null); return }
-        scope.launch {
+        val seq = ++refreshSeq
+        if (client == null || params == null) { renderList(null, "Choose an app with DTA inside."); renderSelected(null); return null }
+        return scope.launch {
             val list = runCatching { client.call("network.script.list", params).result.jsonObject }
             // A rule's row shows its target and action, read from its header: ask for the source once per rule and install.
             val keys = list.getOrNull()?.let(ScriptListView::ruleKeys).orEmpty()
@@ -205,6 +230,7 @@ class ScriptPanel(
             val detail = chosen?.let { c -> runCatching { ScriptView.from(client.call("network.script.status", JsonObject(params + ("id" to JsonPrimitive(c.id)))).result.jsonObject) } }
             val page = runCatching { ScriptView.log(client.call("network.script.logs", JsonObject(params + ("since" to JsonPrimitive(since)))).result.jsonObject) }.getOrNull()
             withContext(Dispatchers.Main) {
+                if (seq != refreshSeq) return@withContext
                 // The first script is the selected one until another is clicked; Clear takes the selected one.
                 selectedId = chosen?.id
                 renderList(view, list.exceptionOrNull()?.message)
@@ -267,7 +293,12 @@ class ScriptPanel(
                 isOpaque = false
                 addActionListener { run("network.script.enable", withParams("id" to JsonPrimitive(row.id), "off" to JsonPrimitive(!isSelected))) { refresh() } }
             })
-            add(JBLabel(row.name).apply { name = "script-name-${row.id}"; font = font.deriveFont(java.awt.Font.BOLD); if (!row.enabled) foreground = JBColor.GRAY })
+            // A long name ends in "…" and the tooltip says it whole: its room is the row's less the switch, origin and hits.
+            add(FittedLabel(row.name) { label ->
+                val column = javax.swing.SwingUtilities.getAncestorOfClass(Column::class.java, label)
+                val others = label.parent?.components?.filter { it !== label }.orEmpty()
+                if (column == null) 0 else (column.width - JBUI.scale(24 + 8) - others.sumOf { it.preferredSize.width } - JBUI.scale(8) * (others.size + 3)).coerceAtLeast(JBUI.scale(60))
+            }.apply { name = "script-name-${row.id}"; font = font.deriveFont(java.awt.Font.BOLD); if (!row.enabled) foreground = JBColor.GRAY })
             add(JBLabel(row.origin).apply { name = "script-origin-${row.id}"; foreground = JBColor.GRAY })
             add(JBLabel(row.hitsText).apply { name = "script-hits-${row.id}"; foreground = JBColor.GRAY; toolTipText = "${row.counters}. ${ScriptView.COUNTERS_TIP}" })
         }
@@ -302,9 +333,14 @@ class ScriptPanel(
         loadChanges(view)
     }
 
-    private fun heading(title: String, vararg right: javax.swing.JComponent) = JPanel(FlowLayout(FlowLayout.LEFT, JBUI.scale(12), 0)).apply {
+    /** A section's name and what goes with it; what does not fit beside the name goes under it (PLUGIN-103). */
+    private fun heading(title: String, vararg right: javax.swing.JComponent) = WrappedRow(JBUI.scale(12), 0).apply {
         border = JBUI.Borders.emptyTop(6)
-        add(JBLabel(title).apply { font = font.deriveFont(java.awt.Font.BOLD) })
+        // A script's long name ends in "…" and is said whole by the tooltip: the column's room, as the row wraps by it.
+        add(FittedLabel(title) { label ->
+            val column = javax.swing.SwingUtilities.getAncestorOfClass(Column::class.java, label)
+            (column?.width ?: 0) - JBUI.scale(24) - 2 * JBUI.scale(12)
+        }.apply { font = font.deriveFont(java.awt.Font.BOLD) })
         right.forEach(::add)
     }
 
@@ -323,13 +359,15 @@ class ScriptPanel(
 
     private fun showChanges(result: io.yamsergey.dta.present.script.Changes?, view: ScriptView?, problem: String?) {
         // The same read again leaves the list as it is (no flicker every few seconds).
-        val key = Triple(result, problem, view?.changesQuery)
+        // The heading names the script once there are two, so a second one added is a change too.
+        val title = "Changed in this run" + (view?.name?.takeIf { (listView?.rows?.size ?: 0) > 1 }?.let { " · $it" } ?: "")
+        val key = Triple(result, problem, view?.changesQuery to title)
         if (key == changesKey) return
         changesKey = key
         changes.removeAll()
         if (view == null) { changes.revalidate(); changes.repaint(); return }
         val query = view.changesQuery
-        val head = heading("Changed in this run" + (view.name.takeIf { listView?.rows?.size ?: 0 > 1 }?.let { " · $it" } ?: ""), *listOfNotNull(
+        val head = heading(title, *listOfNotNull(
             result?.countText?.let { JBLabel(it).apply { foreground = JBColor.GRAY } },
             result?.takeIf { it.rows.isNotEmpty() }?.let { ActionLink("Show in Network →") { showInNetwork(query) } },
             result?.emptyText?.let { JBLabel("none").apply { foreground = JBColor.GRAY } },

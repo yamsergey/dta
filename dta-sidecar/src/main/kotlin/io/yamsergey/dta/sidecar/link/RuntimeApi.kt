@@ -38,7 +38,8 @@ class LinkRuntimeApi(private val call: (method: String, params: JsonObject?, tim
 
     override fun setProperty(viewModel: String, path: String, value: JsonElement): DataWriteResult =
         DtaJson.decodeFromJsonElement(DataWriteResult.serializer(), call("runtime_vm_set", buildJsonObject {
-            put("viewModel", viewModel); put("path", path); put("value", value)
+            // The app takes the value as JSON text (as the plugin and the CLI send it): a string keeps its quotes.
+            put("viewModel", viewModel); put("path", path); put("value", value.toString())
         }, CALL_MS).result)
 
     private companion object {

@@ -1,5 +1,6 @@
 package io.yamsergey.dta.sidecar.ui.layout
 
+import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.BitmapFactory
@@ -14,6 +15,7 @@ import android.widget.ListView
 import io.yamsergey.dta.protocol.layout.LayoutCapture
 import io.yamsergey.dta.protocol.rpc.DtaJson
 import io.yamsergey.dta.sidecar.SidecarSession
+import io.yamsergey.dta.sidecar.bridge.CaptureMeta
 import io.yamsergey.dta.sidecar.bridge.CaptureStore
 import io.yamsergey.dta.sidecar.bridge.SidecarBridge
 import io.yamsergey.dta.sidecar.ui.Frame
@@ -22,13 +24,27 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+/** Which of the app's tasks, by the class of their first activity, is the app's own (not the sidecar's); null when none is. */
+internal fun appTask(baseClasses: List<String?>): Int? =
+    baseClasses.indexOfFirst { it != null && !it.startsWith("io.yamsergey.dta.sidecar.") }.takeIf { it >= 0 }
+
+/** The capture to show when [asked] is wanted: itself, or, when it failed, the latest kept one that did not; null: none. */
+internal fun captureToShow(asked: String, kept: List<CaptureMeta>): String? =
+    if (kept.none { it.id == asked && it.error != null }) asked else kept.firstOrNull { it.error == null }?.id
+
+/** Under a failed capture: whose picture, notes and tree these are; null when nothing failed. */
+internal fun keptHeading(failure: String?, takenAt: String): String? = failure?.let { "Previous capture, $takenAt:" }
+
 /**
  * The Layout section (feature 081, US6). The app's screen cannot be captured while the sidecar is in front, so Capture asks the
  * bridge to capture the app when it is on screen, opens the app, and the bridge brings the sidecar back with the capture. Then:
  * the screenshot and the tree, linked both ways, and a sheet with the chosen node's details.
  */
 class LayoutScreen(private val context: Context, private val session: SidecarSession, private val widthDp: Int) {
-    private class Loaded(val model: LayoutModel, val bitmap: android.graphics.Bitmap?, val takenAtMs: Long, val activity: String?)
+    private class Loaded(val id: String, val model: LayoutModel, val bitmap: android.graphics.Bitmap?, val takenAtMs: Long, val activity: String?, val note: String?, val older: String?)
+
+    /** What a screen built again takes over for the same capture: the chosen node, the open rows and where the tree stood. */
+    class Kept(val captureId: String, val tree: LayoutModel.State, val first: Int, val top: Int)
 
     private val ui = Ui(context)
     private val store = CaptureStore(SidecarBridge.captureDir(context))
@@ -36,27 +52,65 @@ class LayoutScreen(private val context: Context, private val session: SidecarSes
     private var loaded: Loaded? = null
     private var failure: String? = null
     private var capturing = false
+    private val main = android.os.Handler(android.os.Looper.getMainLooper())
+    private val wait = CaptureWait(session.appLabel, { ms, task -> main.postDelayed(task, ms); AutoCloseable { main.removeCallbacks(task) } }) {
+        if (capturing) { capturing = false; failure = it; render() }
+    }
     private var seq = 0
     private var shot: ScreenshotView? = null
     private var info: LinearLayout? = null
     private var list: ListView? = null
+    /** Handed in by [load] and not applied yet: the capture is read first. */
+    private var pending: Kept? = null
+
+    fun keep(): Kept? = pending ?: loaded?.let {
+        Kept(it.id, it.model.state(), list?.firstVisiblePosition ?: 0, list?.getChildAt(0)?.top ?: 0)
+    }
+
+    /** The capture on screen, the one that failed included. */
+    private var shownId: String? = null
 
     val view: View get() = frame
     var subtitleListener: ((String) -> Unit)? = null
 
-    init { render() }
+    init {
+        frame.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) {}
+            override fun onViewDetachedFromWindow(v: View) = wait.answered()
+        })
+        render()
+    }
+
+    /** The sidecar is in front again: a capture taken meanwhile (from the notification) is the one to show. */
+    fun onShown() {
+        if (capturing || pending != null) return
+        session.worker.execute {
+            val newest = store.list().firstOrNull()?.id
+            session.runOnMain { if (!capturing && newest != null && shownId != null && newest != shownId) load() }
+        }
+    }
 
     /** The newest capture, or the one the bridge just stored. */
-    fun load(captureId: String? = null) {
+    fun load(captureId: String? = null, restore: Kept? = null) {
+        pending = restore
         val mine = ++seq
         session.worker.execute {
             val id = captureId ?: store.list().firstOrNull()?.id
-            val result = id?.let { read(it) }
+            var result = id?.let { read(it) }
+            // It failed: the reason, over the latest capture that is kept.
+            if (result != null && result.first == null) {
+                captureToShow(id!!, store.list())?.takeIf { it != id }?.let { result = read(it).first to result!!.second }
+            }
             session.runOnMain {
                 if (mine != seq) return@runOnMain
-                capturing = false
-                if (id != null) { loaded = result?.first; failure = result?.second }
+                // Only the capture that was waited for ends the waiting: the newest stored one may load after Capture was asked.
+                if (captureId != null) { capturing = false; wait.answered() }
+                if (id != null) { loaded = result?.first; failure = result?.second; shownId = id }
+                val kept = pending?.takeIf { it.captureId == id }
+                pending = null
+                if (kept != null) loaded?.model?.restore(kept.tree)
                 render()
+                if (kept != null) list?.setSelectionFromTop(kept.first, kept.top)
             }
         }
     }
@@ -68,31 +122,43 @@ class LayoutScreen(private val context: Context, private val session: SidecarSes
         return try {
             val capture = DtaJson.decodeFromString(LayoutCapture.serializer(), json)
             val bmp = store.png(id)?.let { BitmapFactory.decodeFile(it.path) }
-            Loaded(LayoutModel(capture), bmp, meta.takenAtMs, meta.activity) to null
+            Loaded(id, LayoutModel(capture), bmp, meta.takenAtMs, meta.activity, meta.note, olderCapturesNote(store.deleted)) to null
         } catch (e: Exception) {
             null to "The capture could not be read: ${e.message?.lineSequence()?.first() ?: e.javaClass.simpleName}"
         }
     }
 
-    private fun capture() {
+    /** Brings the app forward to be captured once its screen is shown; the capture then opens here. */
+    fun capture() {
         if (capturing) return
         capturing = true
         failure = null
         render()
-        session.worker.execute {
+        wait.begin()
+        // Its own thread: a call into a frozen app may not come back, and the sidecar's one worker serves every section.
+        kotlin.concurrent.thread(name = "dta-sidecar-capture-ask", isDaemon = true) {
             val error = try {
                 context.contentResolver.call(Uri.parse("content://${context.packageName}.dta-sidecar-bridge"), "captureWhenShown", null, null)
                     ?.getString("error")
             } catch (e: Exception) { "The app could not be reached: ${e.message ?: e.javaClass.simpleName}" }
             val launch = launchIntent()
             session.runOnMain {
+                // Already given up on: an answer this late opens nothing.
+                if (!capturing) return@runOnMain
                 when {
-                    error != null -> { capturing = false; failure = error; render() }
-                    launch == null -> { capturing = false; failure = "${session.appLabel} has no screen to open."; render() }
-                    else -> try { context.startActivity(launch) } catch (e: Exception) { capturing = false; failure = "${session.appLabel} could not be opened: ${e.message ?: e.javaClass.simpleName}"; render() }
+                    error != null -> { wait.answered(); capturing = false; failure = error; render() }
+                    launch == null -> { wait.answered(); capturing = false; failure = "${session.appLabel} has no screen to open."; render() }
+                    else -> try { bringForward(launch) } catch (e: Exception) { wait.answered(); capturing = false; failure = "${session.appLabel} could not be opened: ${e.message ?: e.javaClass.simpleName}"; render() }
                 }
             }
         }
+    }
+
+    /** The app's task as it was left; the launcher activity only when it has none. */
+    private fun bringForward(launch: Intent) {
+        val tasks = context.getSystemService(ActivityManager::class.java)?.appTasks.orEmpty()
+        val at = appTask(tasks.map { runCatching { it.taskInfo.baseActivity?.className }.getOrNull() })
+        if (at != null) tasks[at].moveToFront() else context.startActivity(launch)
     }
 
     /** The app's own launcher activity (the sidecar's launcher entry is another one). */
@@ -111,13 +177,15 @@ class LayoutScreen(private val context: Context, private val session: SidecarSes
         subtitleListener?.invoke(
             when {
                 capturing -> "capturing…"
-                l != null -> "captured ${SimpleDateFormat("HH:mm:ss", Locale.US).format(Date(l.takenAtMs))} · ${if (l.model.capture.windows.any { hasCompose(it.root) }) "Compose" else "Views"}"
+                l != null -> "captured ${clock(l.takenAtMs)} · ${if (l.model.capture.windows.any { hasCompose(it.root) }) "Compose" else "Views"}"
                 else -> "no capture yet"
             },
         )
         if (l == null) { frame.addView(empty()); return }
         frame.addView(captureView(l))
     }
+
+    private fun clock(ms: Long) = SimpleDateFormat("HH:mm:ss", Locale.US).format(Date(ms))
 
     private fun hasCompose(n: io.yamsergey.dta.protocol.layout.Node): Boolean = n is io.yamsergey.dta.protocol.layout.ComposeNode || n.children.any(::hasCompose)
 
@@ -126,7 +194,7 @@ class LayoutScreen(private val context: Context, private val session: SidecarSes
         gravity = Gravity.CENTER
         setPadding(ui.dp(24), ui.dp(24), ui.dp(24), ui.dp(24))
         addView(ui.label("▢", 44f, ui.muted).apply { gravity = Gravity.CENTER })
-        addView(ui.label("Capture ${session.appLabel}'s screen", 16f, ui.text).apply { gravity = Gravity.CENTER; setPadding(0, ui.dp(8), 0, ui.dp(8)) })
+        addView(ui.label("Capture the screen of ${session.appLabel}", 16f, ui.text).apply { gravity = Gravity.CENTER; setPadding(0, ui.dp(8), 0, ui.dp(8)) })
         failure?.let { addView(ui.label(it, 13f, ui.error).apply { gravity = Gravity.CENTER; setPadding(0, 0, 0, ui.dp(8)) }) }
         addView(ui.label(
             if (capturing) "Opening ${session.appLabel}… it is captured once its screen is shown, then you come back here."
@@ -135,6 +203,7 @@ class LayoutScreen(private val context: Context, private val session: SidecarSes
         ).apply { gravity = Gravity.CENTER })
         addView(ui.button(if (capturing) "Capturing…" else "Capture", fill = true) { capture() }.apply { alpha = if (capturing) 0.6f else 1f }, LinearLayout.LayoutParams(ui.dp(160), ui.dp(44)).apply { topMargin = ui.dp(16) })
         addView(ui.label("Or use “Capture screen” on the app's icon or in the notification: it captures what is open now.", 12f, ui.muted).apply { gravity = Gravity.CENTER; setPadding(0, ui.dp(16), 0, 0) })
+        if (failure == null) addView(ui.label(context.getString(io.yamsergey.dta.sidecar.R.string.dta_sidecar_computer_line), 12f, ui.muted).apply { gravity = Gravity.CENTER; setPadding(0, ui.dp(16), 0, 0) })
     }
 
     private fun captureView(l: Loaded): View {
@@ -163,10 +232,12 @@ class LayoutScreen(private val context: Context, private val session: SidecarSes
         fillInfo(model)
         val left = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            model.notes.forEach { n -> addView(ui.note(n), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(ui.dp(12), ui.dp(6), ui.dp(12), ui.dp(0)) }) }
+            failure?.let { addView(ui.label(it, 13f, ui.error).apply { setPadding(ui.dp(12), ui.dp(6), ui.dp(12), 0) }) }
+            keptHeading(failure, clock(l.takenAtMs))?.let { addView(ui.label(it, 12f, ui.muted, bold = true).apply { setPadding(ui.dp(12), ui.dp(8), ui.dp(12), 0) }) }
+            (listOfNotNull(l.note) + model.notes).forEach { n -> addView(ui.note(n), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(ui.dp(12), ui.dp(6), ui.dp(12), ui.dp(0)) }) }
             if (model.imageNote != null) addView(ui.note(model.imageNote!!), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(ui.dp(12), ui.dp(6), ui.dp(12), ui.dp(4)) })
             if (l.bitmap != null) addView(screenshot, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-            model.pictureNote?.let { n -> addView(ui.label(n, 11.5f, ui.muted).apply { setPadding(ui.dp(12), ui.dp(2), ui.dp(12), ui.dp(2)) }) }
+            listOfNotNull(model.pictureNote, l.older).forEach { n -> addView(ui.label(n, 11.5f, ui.muted).apply { setPadding(ui.dp(12), ui.dp(2), ui.dp(12), ui.dp(2)) }) }
             addView(infoBar, ui.matchWidth())
         }
         val right = LinearLayout(context).apply {

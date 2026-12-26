@@ -9,6 +9,10 @@ import io.yamsergey.dta.sidecar.link.DataApi
 
 private fun failure(what: String, e: Exception) = "Couldn't $what: ${e.message ?: e.javaClass.simpleName}"
 
+/** Why the data is read from files and cannot be changed, in the words of the app's state. */
+internal fun recordedWhy(app: String, paused: Boolean): String =
+    "$app ${if (paused) "is paused by Android" else "isn't running"}: shown from its files, changes need the app running."
+
 /** The app's stores by kind (feature 081, US4): databases, DataStore, SharedPreferences, each kind with its count or "None in this app". */
 class DataListModel(private val api: DataApi, private val appLabel: String) {
     /** What a store opens as: its tables, its keys, or nothing (and [StoreRow.why]). */
@@ -20,7 +24,8 @@ class DataListModel(private val api: DataApi, private val appLabel: String) {
     }
 
     class Group(val title: String, val kind: StoreKind, val stores: List<StoreRow>) {
-        val none: String? get() = if (stores.isEmpty()) "None in this app" else null
+        // A DataStore the app has not opened and not written leaves no trace: "none in this app" would be a guess.
+        val none: String? get() = if (stores.isNotEmpty()) null else if (kind == StoreKind.DATASTORE) "No DataStore file yet" else "None in this app"
     }
 
     data class State(
@@ -30,7 +35,10 @@ class DataListModel(private val api: DataApi, private val appLabel: String) {
         val note: String? = null,
         val error: String? = null,
         val loaded: Boolean = false,
-    )
+    ) {
+        /** The empty state of the section: read without a failure and the app has no store of any kind. */
+        val noStores: Boolean get() = loaded && error == null && groups.all { it.stores.isEmpty() }
+    }
 
     @Volatile var state = State()
         private set
@@ -48,7 +56,7 @@ class DataListModel(private val api: DataApi, private val appLabel: String) {
                 Group("SharedPreferences", StoreKind.PREFS, rows.filter { it.info.kind == StoreKind.PREFS }),
             )
             state = State(groups, list.completeness.map { it.reason }, api.recorded,
-                if (api.recorded) "$appLabel isn't running: shown from its files, changes need the app running." else null, loaded = true)
+                if (api.recorded) recordedWhy(appLabel, api.paused) else null, loaded = true)
         } catch (e: Exception) {
             state = state.copy(error = failure("read the app's data", e), loaded = true)
         }
@@ -57,7 +65,8 @@ class DataListModel(private val api: DataApi, private val appLabel: String) {
 
     private fun row(info: StoreInfo): StoreRow {
         val unit = when (info.kind) { StoreKind.DATABASE -> "table"; else -> "key" }
-        val subtitle = listOfNotNull(info.flavor, info.entries?.let { Units.count(it, unit) }, info.sizeBytes?.let(Units::bytes)).joinToString(" · ")
+        val subtitle = listOfNotNull(info.flavor, info.entries?.let { Units.count(it, unit) }, info.sizeBytes?.let(Units::bytes),
+            "no file yet".takeIf { info.kind == StoreKind.DATASTORE && info.sizeBytes == null && info.access == Access.LIVE }).joinToString(" · ")
         return when {
             info.access == Access.UNREADABLE -> StoreRow(info, subtitle, Opens.NOTHING, info.accessNote.ifEmpty { "This store cannot be read now." })
             info.kind == StoreKind.DATASTORE && info.flavor == "proto" -> StoreRow(info, subtitle, Opens.NOTHING, "Proto DataStore: use DTA on your computer.")
@@ -68,10 +77,13 @@ class DataListModel(private val api: DataApi, private val appLabel: String) {
 }
 
 /** The keys of a preferences store with their type and value, and editing one through the running app. */
-class KeyValueModel(private val api: DataApi, private val store: String) {
+class KeyValueModel(private val api: DataApi, private val store: String, private val appLabel: String) {
     class Row(val key: String, val type: String, val display: String, val editText: String, val editable: Boolean)
 
-    data class State(val rows: List<Row> = emptyList(), val readOnly: Boolean = false, val error: String? = null, val loaded: Boolean = false)
+    data class State(val rows: List<Row> = emptyList(), val readOnly: Boolean = false, val why: String? = null, val error: String? = null, val loaded: Boolean = false, val access: Access = Access.LIVE) {
+        /** What saving does to this store, as the running app reaches it now. */
+        val savedHow: String get() = if (access == Access.FILE) "written to the file: the app reads it on next open" else "saved through the app: it sees the new value at once"
+    }
 
     @Volatile var state = State()
         private set
@@ -87,17 +99,24 @@ class KeyValueModel(private val api: DataApi, private val store: String) {
                 val display = if (e.type == PrefType.STRING) "\"$text\"" else text
                 Row(e.key, e.type.wireName, display, text, editable = !api.recorded)
             }
-            state = State(rows, api.recorded, loaded = true)
+            state = State(rows, api.recorded, if (api.recorded) recordedWhy(appLabel, api.paused) else null, loaded = true, access = content.access)
         } catch (e: Exception) {
             state = state.copy(error = failure("read $store", e), loaded = true)
         }
         onChange()
     }
 
+    /** [key] as the store holds it now (the computer or the app may have written since the list was read); null: gone or unreadable. */
+    @Synchronized
+    fun fresh(key: String): Row? {
+        load()
+        return state.rows.firstOrNull { it.key == key }.takeIf { state.error == null }
+    }
+
     /** Saves [text] under [key] with the key's own type; the app gets it at once. Returns what changed, in words. */
     @Synchronized
     fun save(key: String, text: String): String {
-        check(!api.recorded) { "The app isn't running: shown from its files, changes need the app running." }
+        check(!api.recorded) { recordedWhy(appLabel, api.paused) }
         val row = state.rows.firstOrNull { it.key == key } ?: throw IllegalArgumentException("$key is not a key of this store")
         val type = PrefType.ofWire(row.type)
         type.parseFor(key, text)

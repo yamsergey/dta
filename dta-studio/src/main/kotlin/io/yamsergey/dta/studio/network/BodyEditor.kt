@@ -80,34 +80,38 @@ class BodyEditor(private val project: Project) : JPanel(BorderLayout()) {
 
     private fun rebuild() {
         release()
-        val type = fileType(extension)
-        val file = LightVirtualFile("body.${if (type == PlainTextFileType.INSTANCE) "txt" else extension}", type, text)
-        // The file stays writable (a read-only one gets the IDE's "Reader Mode" badge); the viewer keeps it read-only.
-        val document = FileDocumentManager.getInstance().getDocument(file) ?: EditorFactory.getInstance().createDocument(text)
-        val created = (if (editable) EditorFactory.getInstance().createEditor(document, project, EditorKind.UNTYPED)
-            else EditorFactory.getInstance().createViewer(document, project, EditorKind.PREVIEW)) as EditorEx
-        created.highlighter = EditorHighlighterFactory.getInstance().createEditorHighlighter(project, file)
-        created.settings.apply {
-            isLineNumbersShown = true
-            isFoldingOutlineShown = true
-            isLineMarkerAreaShown = false
-            isIndentGuidesShown = true
-            additionalLinesCount = 0
-            additionalColumnsCount = 0
-            isCaretRowShown = editable
-            isUseSoftWraps = false
-        }
-        created.setCaretVisible(editable)
-        // A long line scrolls sideways (079): the bar is there when the text is wider than the box.
-        created.scrollPane.horizontalScrollBarPolicy = javax.swing.ScrollPaneConstants.HORIZONTAL_SCROLLBAR_AS_NEEDED
-        editor = created
-        add(created.component, BorderLayout.CENTER)
-        // Fold regions come from the file's language (objects, arrays, elements), computed off the UI thread.
-        com.intellij.openapi.application.ReadAction
-            .nonBlocking<Runnable?> { CodeFoldingManager.getInstance(project).updateFoldRegionsAsync(created, true) }
-            .expireWhen { created.isDisposed }
-            .finishOnUiThread(com.intellij.openapi.application.ModalityState.any()) { apply -> if (!created.isDisposed) { apply?.run(); mark(created) } }
-            .submit(com.intellij.util.concurrency.AppExecutorUtil.getAppExecutorService())
+        // Put into a pane from a coroutine on the UI thread, this thread holds no lock; the document and the editor need one.
+        // It has to be write intent, not a read action: the editor takes write intent itself, which is refused inside a read action.
+        com.intellij.openapi.application.WriteIntentReadAction.run(Runnable {
+            val type = fileType(extension)
+            val file = LightVirtualFile("body.${if (type == PlainTextFileType.INSTANCE) "txt" else extension}", type, text)
+            // The file stays writable (a read-only one gets the IDE's "Reader Mode" badge); the viewer keeps it read-only.
+            val document = FileDocumentManager.getInstance().getDocument(file) ?: EditorFactory.getInstance().createDocument(text)
+            val created = (if (editable) EditorFactory.getInstance().createEditor(document, project, EditorKind.UNTYPED)
+                else EditorFactory.getInstance().createViewer(document, project, EditorKind.PREVIEW)) as EditorEx
+            created.highlighter = EditorHighlighterFactory.getInstance().createEditorHighlighter(project, file)
+            created.settings.apply {
+                isLineNumbersShown = true
+                isFoldingOutlineShown = true
+                isLineMarkerAreaShown = false
+                isIndentGuidesShown = true
+                additionalLinesCount = 0
+                additionalColumnsCount = 0
+                isCaretRowShown = editable
+                isUseSoftWraps = false
+            }
+            created.setCaretVisible(editable)
+            // A long line scrolls sideways (079): the bar is there when the text is wider than the box.
+            created.scrollPane.horizontalScrollBarPolicy = javax.swing.ScrollPaneConstants.HORIZONTAL_SCROLLBAR_AS_NEEDED
+            editor = created
+            add(created.component, BorderLayout.CENTER)
+            // Fold regions come from the file's language (objects, arrays, elements), computed off the UI thread.
+            com.intellij.openapi.application.ReadAction
+                .nonBlocking<Runnable?> { CodeFoldingManager.getInstance(project).updateFoldRegionsAsync(created, true) }
+                .expireWhen { created.isDisposed }
+                .finishOnUiThread(com.intellij.openapi.application.ModalityState.any()) { apply -> if (!created.isDisposed) { apply?.run(); mark(created) } }
+                .submit(com.intellij.util.concurrency.AppExecutorUtil.getAppExecutorService())
+        })
         revalidate()
         repaint()
     }

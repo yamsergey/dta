@@ -6,6 +6,7 @@ import android.content.Context
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
+import android.os.Build
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.VelocityTracker
@@ -13,6 +14,7 @@ import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.view.Window
+import android.view.WindowInsets
 import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.LinearLayout
@@ -47,6 +49,20 @@ class SheetDialog(context: Context) : Dialog(context) {
         val width = minOf(context.resources.displayMetrics.widthPixels, ui.dp(640))
         host.addView(sheet, FrameLayout.LayoutParams(width, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL))
         super.setContentView(host)
+        // A window drawn edge to edge is not resized for the keyboard: lift the sheet by what the keyboard covers.
+        if (Build.VERSION.SDK_INT >= 30) host.setOnApplyWindowInsetsListener { _, insets ->
+            host.post { liftAboveKeyboard() }
+            insets
+        }
+    }
+
+    @android.annotation.TargetApi(30)
+    private fun liftAboveKeyboard() {
+        val keyboard = host.rootWindowInsets?.getInsets(WindowInsets.Type.ime())?.bottom ?: return
+        val screen = context.getSystemService(WindowManager::class.java).currentWindowMetrics.bounds
+        val at = IntArray(2)
+        host.getLocationOnScreen(at)
+        host.setPadding(0, 0, 0, keyboardOverlap(at[1] + host.height, screen.bottom, keyboard))
     }
 
     override fun setContentView(view: View) {

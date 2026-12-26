@@ -32,13 +32,21 @@ class EntryScreen(
     /** A message's "Connection ›": opens the connection of that id. */
     private val onOpenConnection: (String) -> Unit = {},
 ) {
+    /** What an entry built again takes over, for the tab it shows: the scroll position and each body by "id/part". */
+    class Kept(val scrollY: Int, val bodies: Map<String, BodyView.Kept>)
+
     private val ui = Ui(context)
+    private var scroller: ScrollView? = null
+    private val bodies = LinkedHashMap<String, BodyView>()
+    /** Handed in by [load] and not drawn yet: the entry is read first. */
+    private var pending: Kept? = null
     private val bar = io.yamsergey.dta.sidecar.ui.kit.TopAppBar(ui)
     private val tabs = io.yamsergey.dta.sidecar.ui.kit.Tabs(ui) { showTab(it) }
     private val body = FrameLayout(context)
     private val actions = LinearLayout(context)
     private var loaded: EntryView? = null
-    private var tab = 0
+    var tab = 0
+        private set
     private var shown: String? = null
     private var heading = item.method + " " + item.path
 
@@ -70,18 +78,59 @@ class EntryScreen(
         addView(actions, ui.matchWidth())
     }
 
-    /** Reads the entry off the main thread. */
-    fun load() {
+    /** Reads the entry off the main thread and shows [first] of its tabs. */
+    fun load(first: Int = 0, restore: Kept? = null) {
+        tab = first
+        pending = restore
         body.removeAllViews()
         body.addView(ui.label("Reading…", 14f, ui.muted).apply { gravity = Gravity.CENTER }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         session.worker.execute {
             val result = runCatching { EntryModel.load(session.network, item.id) }
             session.runOnMain {
-                result.onSuccess { loaded = it; if (it.isMessage) { heading = it.title; twoPaneTitle.text = it.title }; setSubtitle(it.subtitle); tab = 0; showTab(0) }
+                result.onSuccess { loaded = it; if (it.isMessage) { heading = it.title; twoPaneTitle.text = it.title }; setSubtitle(it.subtitle); showTab(first.coerceAtMost(tabNames(it).lastIndex)); watch() }
                     .onFailure { fail(it.message ?: it.javaClass.simpleName) }
             }
         }
     }
+
+    private val again = Runnable { readAgain() }
+
+    /** While the socket is open (or the request unanswered) and this screen is shown, it is read again. */
+    private fun watch() {
+        view.removeCallbacks(again)
+        val v = loaded ?: return
+        if (EntryModel.stillGoing(v) && !session.network.recorded) view.postDelayed(again, WATCH_MS)
+    }
+
+    private fun readAgain() {
+        val v = loaded ?: return
+        if (!view.isAttachedToWindow) return
+        session.worker.execute {
+            // A read that failed leaves what is shown; the next one is tried.
+            val fresh = runCatching { EntryModel.again(session.network, v) }.getOrNull()
+            session.runOnMain {
+                if (loaded !== v || !view.isAttachedToWindow) return@runOnMain
+                if (fresh != null && fresh.detail != v.detail) redraw(v, fresh)
+                watch()
+            }
+        }
+    }
+
+    /** The same page with what is new: the scroll position, the open rows and the number of messages drawn stay. */
+    private fun redraw(old: EntryView, fresh: EntryView) {
+        pending = keep()
+        val drawn = window?.range?.count() ?: 0
+        loaded = fresh
+        windowOf = fresh
+        window = MessageWindow(fresh.messages.size, null, maxOf(MessageWindow.PAGE, drawn))
+        setSubtitle(fresh.subtitle)
+        showTab(tab)
+    }
+
+    fun keep(): Kept = pending ?: Kept(scroller?.scrollY ?: 0, bodies.mapNotNull { (key, b) -> b.keep()?.let { key to it } }.toMap())
+
+    private fun bodyView(id: String, part: BodyPart, info: io.yamsergey.dta.protocol.network.BodyInfo): BodyView =
+        BodyView(context, session, id, part, info, pending?.bodies?.get("$id/$part")).also { bodies["$id/$part"] = it }
 
     private fun fail(message: String) {
         body.removeAllViews()
@@ -110,6 +159,7 @@ class EntryScreen(
         tabs.set(tabNames(v), i)
         val column = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; setPadding(0, ui.dp(4), 0, ui.dp(16)) }
         shown = null
+        bodies.clear()
         when {
             v.isMessage -> messagePage(column, v)
             i == 0 -> overview(column, v)
@@ -119,8 +169,19 @@ class EntryScreen(
             else -> v.response?.let { side(column, it) }
         }
         body.removeAllViews()
-        val scroller = ScrollView(context).apply { addView(column) }
-        body.addView(scroller, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        val scroll = ScrollView(context).apply { addView(column) }
+        scroller = scroll
+        pending?.scrollY?.takeIf { it > 0 }?.let { y ->
+            // Once the page has its height.
+            scroll.addOnLayoutChangeListener(object : View.OnLayoutChangeListener {
+                override fun onLayoutChange(v: View, l: Int, t: Int, r: Int, b: Int, ol: Int, ot: Int, or: Int, ob: Int) {
+                    v.removeOnLayoutChangeListener(this)
+                    scroll.scrollTo(0, y)
+                }
+            })
+        }
+        pending = null
+        body.addView(scroll, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         renderActions(v)
     }
 
@@ -130,7 +191,8 @@ class EntryScreen(
             column.addView(LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
                 setPadding(ui.dp(16), ui.dp(3), ui.dp(16), ui.dp(3))
-                addView(ui.label(r.name, 14f, ui.muted), LinearLayout.LayoutParams(ui.dp(112), ViewGroup.LayoutParams.WRAP_CONTENT))
+                addView(ui.label(r.name, 14f, ui.muted).apply { text = io.yamsergey.dta.sidecar.ui.kit.HyphenWrap.wrap(r.name, ui.dp(112)) { kotlin.math.ceil(paint.measureText(it)).toInt() } },
+                    LinearLayout.LayoutParams(ui.dp(112), ViewGroup.LayoutParams.WRAP_CONTENT))
                 addView(ui.label(r.value, 14f, ui.text, mono = code(r)).apply { setTextIsSelectable(true) }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             })
         }
@@ -163,7 +225,7 @@ class EntryScreen(
         val info = v.messageBody
         if (info != null) {
             column.addView(ui.label("Message", 12f, ui.muted).apply { setPadding(ui.dp(16), ui.dp(12), ui.dp(16), ui.dp(4)) })
-            val bodyView = BodyView(context, session, item.id, BodyPart.MESSAGE, info)
+            val bodyView = bodyView(item.id, BodyPart.MESSAGE, info)
             column.addView(bodyView.view, margins())
             bodyView.load()
             copyBody = { bodyView.text() }
@@ -181,7 +243,7 @@ class EntryScreen(
         val part = s.part
         if (info != null && part != null) {
             column.addView(ui.label("Body", 12f, ui.muted).apply { setPadding(ui.dp(16), ui.dp(12), ui.dp(16), ui.dp(4)) })
-            val bodyView = BodyView(context, session, item.id, part, info)
+            val bodyView = bodyView(item.id, part, info)
             column.addView(bodyView.view, margins())
             bodyView.load()
             copyBody = { bodyView.text() }
@@ -192,6 +254,11 @@ class EntryScreen(
     }
 
     private var copyBody: () -> String? = { null }
+
+    /** The messages opened under their rows: a page drawn again opens them again. */
+    private val openRows = HashSet<String>()
+
+    private companion object { const val WATCH_MS = 2_000L }
 
     /** The messages drawn: a page around the focused one or the latest, grown by "Earlier" and "Later" (all 1000 as views took seconds). */
     private var window: MessageWindow? = null
@@ -230,6 +297,14 @@ class EntryScreen(
         if (w.hiddenBefore > 0) column.addView(ui.textButton("Earlier messages (${w.hiddenBefore})") { w.showEarlier(); showTab(tab) }, margins())
         v.messages.slice(w.range).forEach { m ->
             val expanded = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
+            fun openPayload() {
+                if (expanded.childCount == 0) {
+                    val b = bodyView(m.id, BodyPart.MESSAGE, m.body)
+                    expanded.addView(b.view, margins())
+                    b.load()
+                }
+                expanded.visibility = View.VISIBLE
+            }
             val row = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
                 setPadding(ui.dp(16), ui.dp(6), ui.dp(16), ui.dp(6))
@@ -242,19 +317,13 @@ class EntryScreen(
                     addView(ui.label(m.size, 11f, ui.muted).apply { gravity = Gravity.END })
                 }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { leftMargin = ui.dp(8) })
                 setOnClickListener {
-                    if (expanded.visibility == View.VISIBLE) expanded.visibility = View.GONE
-                    else {
-                        if (expanded.childCount == 0) {
-                            val b = BodyView(context, session, m.id, BodyPart.MESSAGE, m.body)
-                            expanded.addView(b.view, margins())
-                            b.load()
-                        }
-                        expanded.visibility = View.VISIBLE
-                    }
+                    if (expanded.visibility == View.VISIBLE) { expanded.visibility = View.GONE; openRows -= m.id }
+                    else { openRows += m.id; openPayload() }
                 }
             }
             column.addView(row)
             column.addView(expanded)
+            if (m.id in openRows) openPayload()
         }
         if (w.hiddenAfter > 0) column.addView(ui.textButton("Later messages (${w.hiddenAfter})") { w.showLater(); showTab(tab) }, margins())
     }
@@ -271,6 +340,7 @@ class EntryScreen(
 
     private fun copy(v: EntryView) {
         val text = (if (tab == 0 && !v.isMessage) shown else copyBody()) ?: shown ?: return
+        OutgoingText.copyRefusal(text, shareable = !v.isSocket)?.let { Toast.makeText(context, it, Toast.LENGTH_LONG).show(); return }
         (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("DTA", text))
         Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show()
     }

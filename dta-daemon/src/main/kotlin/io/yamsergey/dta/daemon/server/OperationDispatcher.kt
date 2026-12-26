@@ -162,15 +162,15 @@ class OperationDispatcher(
             encode(io.yamsergey.dta.protocol.network.HistorySettings.serializer(), ops.networkHistorySet(c.device, c.app, keep, warn))
         },
         "network.export" to { c -> encode(io.yamsergey.dta.protocol.network.NetworkExportResult.serializer(), export(c)) },
-        "network.script.set" to { c -> encode(ScriptInfo.serializer(), ops.networkScriptSet(c.device, c.app, scriptSource(c), scriptName(c), scriptOrigin(c) ?: ScriptOrigin.USER, c.string("id"))) },
-        "network.script.list" to { c -> encode(ScriptList.serializer(), ops.networkScriptList(c.device, c.app)) },
-        "network.script.status" to { c -> encode(ScriptInfo.serializer(), ops.networkScriptStatus(c.device, c.app, c.required("id"))) },
-        "network.script.enable" to { c -> encode(ScriptInfo.serializer(), ops.networkScriptEnable(c.device, c.app, c.required("id"), on = !c.bool("off"))) },
+        "network.script.set" to { c -> scriptAnswer(c, ops.networkScriptSet(c.device, c.app, runnableSource(c), scriptName(c), scriptOrigin(c) ?: ScriptOrigin.USER, c.string("id"))) },
+        "network.script.list" to { c -> scriptList(c, ops.networkScriptList(c.device, c.app)) },
+        "network.script.status" to { c -> scriptAnswer(c, ops.networkScriptStatus(c.device, c.app, c.required("id"))) },
+        "network.script.enable" to { c -> scriptAnswer(c, ops.networkScriptEnable(c.device, c.app, c.required("id"), on = !c.bool("off"))) },
         "network.script.remove" to { c -> buildJsonObject { put("removed", ops.networkScriptRemove(c.device, c.app, c.required("id"))) } },
         "network.script.clear" to { c -> buildJsonObject { put("removed", ops.networkScriptClear(c.device, c.app, scriptOrigin(c))) } },
         "network.script.logs" to { c ->
             io.yamsergey.dta.daemon.answers.RowFields.check(c.strings("fields"), SCRIPT_LOG_FIELDS, "a log line")
-            io.yamsergey.dta.daemon.answers.RowFields.pick(encode(ScriptLogPage.serializer(), ops.networkScriptLogs(c.device, c.app, c.long("since") ?: 0, c.string("id"))) as JsonObject, "lines", c.strings("fields"), SCRIPT_LOG_FIELDS, setOf("seq"), "a log line")
+            io.yamsergey.dta.daemon.answers.RowFields.pick(scriptLogs(c, ops.networkScriptLogs(c.device, c.app, c.long("since") ?: 0, c.string("id"))), "lines", c.strings("fields"), SCRIPT_LOG_FIELDS, setOf("seq"), "a log line")
         },
         "network.ws.push" to { c ->
             encode(io.yamsergey.dta.protocol.network.WsPushResult.serializer(), ops.networkWsPush(c.device, c.app, c.string("connection"), c.string("text"), c.string("base64"), c.long("waitMs")))
@@ -958,6 +958,12 @@ class OperationDispatcher(
         else -> invalid("origin: takes user or rule; was '$o'")
     }
 
+    private fun runnableSource(c: Call): String = scriptSource(c).also {
+        if (io.yamsergey.dta.protocol.network.ScriptRedaction.carriesMask(it)) {
+            invalid("this source has a masked value in it ([redacted …]), as an agent reads a script: the app would run with the mask for the value. Set it with the real value")
+        }
+    }
+
     private fun scriptSource(c: Call): String {
         c.string("source")?.let { return it }
         val path = c.string("path") ?: invalid("give the script as 'source' (text) or 'path' (a file)")
@@ -1192,6 +1198,7 @@ class OperationDispatcher(
         /** The operations whose answers carry secrets: to an agent kind they carry a redaction statement (feature 072). */
         private val REDACTING = setOf(
             "network.list", "network.search", "network.entry", "network.body", "network.export", "links.list", "links.entry",
+            "network.script.set", "network.script.list", "network.script.status", "network.script.enable", "network.script.logs",
             "runtime.heap.fields", "timeline.events", "timeline.causes", "timeline.sequence", "state.current", "state.graph", "state.path",
             // 077 FR-027: the app's own values.
             "runtime.viewmodels", "runtime.viewmodel", "runtime.navigation", "runtime.activities",
@@ -1249,6 +1256,28 @@ class OperationDispatcher(
 
     private fun withRedaction(answer: JsonElement, info: io.yamsergey.dta.protocol.network.RedactionInfo): JsonElement =
         JsonObject((answer as JsonObject) + ("redaction" to DtaJson.encodeToJsonElement(io.yamsergey.dta.protocol.network.RedactionInfo.serializer(), info)))
+
+    /** A script as this connection reads it: an agent's answer masks the secrets written in it (072). */
+    private fun scriptAnswer(c: Call, script: ScriptInfo): JsonElement {
+        if (!c.redact) return encode(ScriptInfo.serializer(), script)
+        val masked = ArrayList<io.yamsergey.dta.protocol.network.MaskedLocation>()
+        val shown = io.yamsergey.dta.protocol.network.ScriptRedaction.script(script, masked)
+        return withRedaction(encode(ScriptInfo.serializer(), shown), io.yamsergey.dta.protocol.network.RedactionInfo(masked = masked))
+    }
+
+    private fun scriptList(c: Call, list: ScriptList): JsonElement {
+        if (!c.redact) return encode(ScriptList.serializer(), list)
+        val masked = ArrayList<io.yamsergey.dta.protocol.network.MaskedLocation>()
+        val shown = list.copy(scripts = list.scripts.map { io.yamsergey.dta.protocol.network.ScriptRedaction.script(it, masked) })
+        return withRedaction(encode(ScriptList.serializer(), shown), io.yamsergey.dta.protocol.network.RedactionInfo(masked = masked))
+    }
+
+    private fun scriptLogs(c: Call, page: ScriptLogPage): JsonObject {
+        if (!c.redact) return encode(ScriptLogPage.serializer(), page) as JsonObject
+        val masked = ArrayList<io.yamsergey.dta.protocol.network.MaskedLocation>()
+        val shown = page.copy(lines = page.lines.map { io.yamsergey.dta.protocol.network.ScriptRedaction.line(it, masked) })
+        return withRedaction(encode(ScriptLogPage.serializer(), shown), io.yamsergey.dta.protocol.network.RedactionInfo(masked = masked)) as JsonObject
+    }
 
     /** 077 F1: a runtime read whose values are masked for agents (the plugin's connection reads them as they are). */
     private suspend fun <T> rtMasked(c: Call, method: String, s: KSerializer<T>, mask: (T) -> Pair<T, io.yamsergey.dta.protocol.network.RedactionInfo>, params: JsonObject = c.forward()): JsonElement {

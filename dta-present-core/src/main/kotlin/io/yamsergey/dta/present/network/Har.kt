@@ -12,7 +12,6 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import java.net.URI
 import io.yamsergey.dta.present.Clock
 
 /**
@@ -105,14 +104,14 @@ object Har {
     }
 
     /** Feature 072: whether the file is redacted, and what was masked (place, fingerprint, length); [more] were masked beyond the list. */
-    data class Redaction(val applied: Boolean, val masked: List<io.yamsergey.dta.protocol.network.MaskedLocation> = emptyList(), val more: Int = 0)
+    data class Redaction(val applied: Boolean, val masked: List<io.yamsergey.dta.protocol.network.MaskedLocation> = emptyList(), val more: Int = 0, val fingerprints: Boolean = true)
 
     fun document(entries: List<JsonObject>, version: String, redaction: Redaction = Redaction(false)): JsonObject = buildJsonObject {
         put("log", buildJsonObject {
             put("version", "1.2")
             put("creator", buildJsonObject {
                 put("name", "DTA"); put("version", version)
-                put("comment", if (redaction.applied) "redacted: secrets are masked as [redacted len=N #fingerprint]; _dta.redaction lists where" else "unredacted: this file holds secrets as they were sent")
+                put("comment", if (redaction.applied) "redacted: secrets are masked as [redacted len=N${if (redaction.fingerprints) " #fingerprint" else ""}]; _dta.redaction lists where" else "unredacted: this file holds secrets as they were sent")
             })
             put("_dta", buildJsonObject {
                 put("redaction", buildJsonObject {
@@ -149,11 +148,19 @@ object Har {
         list.orEmpty().forEach { h -> add(buildJsonObject { put("name", h.name); put("value", h.value) }) }
     }
 
+    private val MASK = Regex("""\[redacted len=\d+(?: #[0-9a-f]+)?]""")
+    private val PLACE = Regex("\u0000(\\d+)\u0000")
+
     private fun query(url: String) = buildJsonArray {
-        val raw = runCatching { URI(url).rawQuery }.getOrNull() ?: return@buildJsonArray
+        // Cut by hand: a masked value ("[redacted len=14]") or a URL as an app wrote it is not one `URI` reads.
+        // A mask has a space and a '#' of its own: it is taken out while the query is cut, then put back.
+        val masks = ArrayList<String>()
+        val plain = MASK.replace(url) { masks += it.value; "\u0000${masks.size - 1}\u0000" }
+        fun whole(part: String) = if (masks.isEmpty()) part else PLACE.replace(part) { masks[it.groupValues[1].toInt()] }
+        val raw = plain.substringBefore('#').substringAfter('?', "")
         raw.split('&').filter { it.isNotEmpty() }.forEach { pair ->
             val (k, v) = pair.split('=', limit = 2).let { it[0] to it.getOrElse(1) { "" } }
-            add(buildJsonObject { put("name", decode(k)); put("value", decode(v)) })
+            add(buildJsonObject { put("name", whole(decode(k))); put("value", whole(decode(v))) })
         }
     }
 

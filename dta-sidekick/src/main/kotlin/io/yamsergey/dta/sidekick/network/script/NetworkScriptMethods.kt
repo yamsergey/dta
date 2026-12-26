@@ -40,6 +40,7 @@ class NetworkScriptMethods(
 
     init {
         runtime.onCounters = hits::poke
+        runtime.onSpent = { id -> scheduler.schedule(0) { turnOffSpent(id) } }
     }
 
     fun install(registry: MethodRegistry) {
@@ -95,6 +96,13 @@ class NetworkScriptMethods(
         persist(id)
         changed()
         return withGaps(info)
+    }
+
+    /** A spent next-request rule is turned off like any other: stored, and said to every session. */
+    private fun turnOffSpent(id: String) {
+        runtime.setEnabled(id, false) ?: return
+        persist(id)
+        changed()
     }
 
     fun remove(params: JsonObject?): ScriptRemoveResult {

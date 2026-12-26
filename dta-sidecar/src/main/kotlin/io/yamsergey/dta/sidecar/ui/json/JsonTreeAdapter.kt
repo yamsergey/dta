@@ -71,7 +71,7 @@ class JsonTreeAdapter(
             addView(more, LayoutParams(ui.dp(48), ui.dp(48)))
             edit.setOnClickListener { node?.let { n -> selectedPath = n.path; notifyDataSetChanged(); onEdit?.invoke(n) } }
             more.setOnClickListener { node?.let { n -> selectedPath = n.path; notifyDataSetChanged(); onMore(n) } }
-            setOnClickListener { node?.let { n -> selectedPath = n.path; if (n.container) model.toggle(n.path); refresh() } }
+            setOnClickListener { node?.let { n -> selectedPath = n.path; if (n.opens) model.toggle(n.path); refresh() } }
         }
 
         fun bind(row: JsonViewModel.TreeRow) {
@@ -81,9 +81,9 @@ class JsonTreeAdapter(
             setPadding(ui.dp(14 * row.depth), 0, ui.dp(4), 0)
             bar.setBackgroundColor(if (selected) ui.accent else 0)
             background = ui.pressable(if (selected) ui.container else 0, 0)
-            if (row.node.container) glyph.setImageDrawable(ui.icon(if (row.expanded) io.yamsergey.dta.sidecar.R.drawable.dta_sidecar_ic_drop_down else io.yamsergey.dta.sidecar.R.drawable.dta_sidecar_ic_drop_right, ui.muted)) else glyph.setImageDrawable(null)
+            if (row.node.opens) glyph.setImageDrawable(ui.icon(if (row.expanded) io.yamsergey.dta.sidecar.R.drawable.dta_sidecar_ic_drop_down else io.yamsergey.dta.sidecar.R.drawable.dta_sidecar_ic_drop_right, ui.muted)) else glyph.setImageDrawable(null)
             key.text = row.node.key
-            value.text = row.node.summary
+            value.text = model.summary(row.node)
             value.setTextColor(when (row.node.kind) {
                 NodeKind.STRING -> ui.string
                 NodeKind.NUMBER -> ui.number

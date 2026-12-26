@@ -391,6 +391,15 @@ class NetworkRecorderTest {
     }
 
     @Test
+    fun `an answer a script gave after holding the call records the wait as its duration`() {
+        val held = entry(recorder.httpMocked("okhttp3", "GET", "http://h/m", emptyList(), initiator, 200, emptyList(), "x".toByteArray(), listOf(record.copy(mocked = true)), heldMs = 3180)) as HttpEntry
+        val pure = entry(recorder.httpMocked("okhttp3", "GET", "http://h/m", emptyList(), initiator, 200, emptyList(), "x".toByteArray(), listOf(record.copy(mocked = true)))) as HttpEntry
+        assertEquals(3180, held.durationMs)
+        assertEquals(0, pure.durationMs)
+        assertTrue(held.timeMs <= pure.timeMs - 3000, "the entry's time is when the app made the call")
+    }
+
+    @Test
     fun `a busy socket does not write its connection again for every message`() {
         val id = recorder.wsStarted("okhttp3-ws", "ws://h/ws", listOf(Header("Upgrade", "websocket")), initiator)
         recorder.wsOpened(id)

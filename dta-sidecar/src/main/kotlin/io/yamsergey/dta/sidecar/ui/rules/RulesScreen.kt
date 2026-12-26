@@ -6,10 +6,12 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import android.os.Build
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Toast
 import io.yamsergey.dta.sidecar.SidecarSession
+import io.yamsergey.dta.sidecar.link.LinkState
 import io.yamsergey.dta.sidecar.ui.Ui
 import io.yamsergey.dta.sidecar.ui.kit.M3Switch
 import io.yamsergey.dta.sidecar.ui.kit.fab
@@ -23,20 +25,25 @@ class RulesScreen(
     private val context: Context,
     private val session: SidecarSession,
     private val rules: RulesModel,
-    private val appRunning: () -> Boolean,
+    private val appState: () -> LinkState,
     private val onClose: () -> Unit,
+    /** New rule: the sheet is its owner's, which keeps it across a rebuild. */
+    private val onNewRule: () -> Unit,
 ) {
     private val ui = Ui(context)
     private val bar = io.yamsergey.dta.sidecar.ui.kit.TopAppBar(ui)
     private val note = ui.note("")
     private val problem = ui.label("", 12.5f, ui.error)
     private val list = LinearLayout(context)
+    private val degraded = ui.label("", 12.5f, ui.warn)
     private val empty = ui.label("No rules yet. Add one from a request (Add rule), or with New rule.", 14f, ui.muted)
     private val actions = LinearLayout(context)
 
     val view: View = FrameLayout(context).apply {
         setBackgroundColor(ui.color(io.yamsergey.dta.sidecar.R.color.dta_sidecar_background))
         isClickable = true
+        // Focus lands here when the list under it gives it up; a key must not grey the whole screen.
+        if (Build.VERSION.SDK_INT >= 26) defaultFocusHighlightEnabled = false
         val column = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             bar.title("Rules")
@@ -44,6 +51,8 @@ class RulesScreen(
             addView(bar.view, ui.matchWidth())
             note.visibility = View.GONE
             addView(note, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(ui.dp(12), ui.dp(4), ui.dp(12), ui.dp(6)) })
+            degraded.visibility = View.GONE
+            addView(degraded.apply { setPadding(ui.dp(16), ui.dp(4), ui.dp(16), ui.dp(4)) }, ui.matchWidth())
             list.orientation = LinearLayout.VERTICAL
             addView(ScrollView(context).apply {
                 addView(LinearLayout(context).apply {
@@ -59,16 +68,18 @@ class RulesScreen(
             }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         }
         addView(column, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        addView(ui.fab("New rule", io.yamsergey.dta.sidecar.R.drawable.dta_sidecar_ic_add) { newRule() }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.END).apply { setMargins(0, 0, ui.dp(16), ui.dp(16)) })
+        addView(ui.fab("New rule", io.yamsergey.dta.sidecar.R.drawable.dta_sidecar_ic_add) { onNewRule() }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.END).apply { setMargins(0, 0, ui.dp(16), ui.dp(16)) })
     }
 
     /** Draws the model's state; called on the main thread. */
     fun render() {
         val s = rules.state
         val on = s.rows.count { it.enabled }
-        bar.title("Rules", "$on on · ${session.appLabel} ${if (appRunning()) "running" else "not running"}")
+        bar.title("Rules", "$on on · ${session.appLabel} ${rulesAppState(appState())}")
         note.text = s.note.orEmpty()
         note.visibility = if (s.note == null) View.GONE else View.VISIBLE
+        degraded.text = s.degraded.joinToString("\n")
+        degraded.visibility = if (s.degraded.isEmpty()) View.GONE else View.VISIBLE
         problem.text = s.error.orEmpty()
         problem.visibility = if (s.error == null) View.GONE else View.VISIBLE
         empty.visibility = if (s.loaded && s.rows.isEmpty()) View.VISIBLE else View.GONE
@@ -84,6 +95,7 @@ class RulesScreen(
                     orientation = LinearLayout.VERTICAL
                     addView(ui.label(row.title, 16f, if (row.enabled) ui.text else ui.muted))
                     addView(ui.label(row.detail, 14f, ui.muted, lines = 2))
+                    if (row.degraded.isNotEmpty()) addView(ui.label(row.degraded.joinToString("\n"), 12.5f, ui.warn))
                 }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
                 addView(M3Switch(context, ui).apply {
                     set(row.enabled)
@@ -92,12 +104,15 @@ class RulesScreen(
                     contentDescription = row.title
                     onChange { on -> change { rules.setEnabled(row.id, on) } }
                 })
-                setOnLongClickListener { confirmRemove(row); true }
+                if (!row.isScript) setOnLongClickListener { confirmRemove(row); true }
             })
             list.addView(ui.divider())
         }
         actions.removeAllViews()
-        if (s.rows.any { it.enabled }) actions.addView(ui.button("Turn all off", tonal = true) { change { rules.turnAllOff() } })
+        if (s.rows.any { it.enabled && !it.isScript }) actions.addView(ui.button("Turn all off", tonal = true) { change { rules.turnAllOff() } }.apply {
+            isEnabled = !s.readOnly
+            alpha = if (s.readOnly) 0.5f else 1f
+        })
     }
 
     /** Runs a change off the main thread and states what the app refused. */
@@ -116,9 +131,5 @@ class RulesScreen(
         AlertDialog.Builder(context).setTitle("Remove ${row.title}?").setMessage(row.detail)
             .setPositiveButton("Remove") { _, _ -> change { rules.remove(row.id) } }
             .setNegativeButton("Keep", null).show()
-    }
-
-    private fun newRule() {
-        AddRuleSheet(context, session, rules, AddRuleModel.blank(socket = false), from = null) { render() }.show()
     }
 }

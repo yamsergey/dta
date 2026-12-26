@@ -9,6 +9,10 @@ import io.yamsergey.dta.protocol.layout.ScreenImageState
 import io.yamsergey.dta.protocol.layout.ViewNode
 import io.yamsergey.dta.protocol.layout.Visibility
 
+/** Says that captures over the [kept] limit are gone (data model: "last 5 kept, older deleted, stated"); null when none are. */
+internal fun olderCapturesNote(deleted: Int, kept: Int = 5): String? = if (deleted <= 0) null else
+    "The last $kept captures are kept: $deleted older ${if (deleted == 1) "one was" else "ones were"} deleted."
+
 /**
  * The Layout screen's state (feature 081, US6): the capture's windows as one flat list of rows (open and close nodes), the chosen
  * node, and the link between the tree and the screenshot through the nodes' bounds: a row's bounds are drawn on the picture, a
@@ -36,7 +40,9 @@ class LayoutModel(val capture: LayoutCapture) {
     val pictureNote: String? = if (image != null) "The picture holds the app's own windows. The notification shade, system dialogs and other apps are not in it." else null
 
     /** What the capture could not give, in words (the sidekick's degradation markers), for the screen to state. */
-    val notes: List<String> = capture.degraded.orEmpty().map { noteOf(it.reason) }.distinct()
+    val notes: List<String> = capture.degraded.orEmpty()
+        .filterNot { marker -> imageNote != null && imageNote in marker.reason } // why there is no picture is said once, under it
+        .map { noteOf(it.reason) }.distinct()
 
     init {
         capture.windows.forEachIndexed { w, window -> add(window.root, 0, -1, w) }
@@ -47,6 +53,17 @@ class LayoutModel(val capture: LayoutCapture) {
         val index = items.size
         items += Item(node, depth, parent, window, nameOf(node))
         node.children.forEach { add(it, depth + 1, index, window) }
+    }
+
+    /** The chosen node and the open rows, by their place in the capture, for a model built again from the same capture. */
+    class State(val selected: Int, val opened: Set<Int>)
+
+    fun state(): State = State(selectedIndex, opened.toSet())
+
+    fun restore(state: State) {
+        selectedIndex = state.selected
+        opened.clear()
+        opened += state.opened
     }
 
     /** The rows now on the list: a closed node hides its subtree. */

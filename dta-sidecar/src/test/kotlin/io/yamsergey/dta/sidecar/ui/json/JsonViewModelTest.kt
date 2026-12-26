@@ -114,8 +114,8 @@ class JsonViewModelTest {
 
     @Test
     fun `the graph is laid out with the given text measure`() {
-        val narrow = JsonViewModel("""{"key":"v"}""", settings()) { 1 }.graph().card("$")!!.width
-        val wide = JsonViewModel("""{"key":"v"}""", settings()) { 1000 }.graph().card("$")!!.width
+        val narrow = JsonViewModel("""{"key":"v"}""", settings(), { 1 }).graph().card("$")!!.width
+        val wide = JsonViewModel("""{"key":"v"}""", settings(), { 1000 }).graph().card("$")!!.width
         assertTrue(wide > narrow)
     }
 
@@ -210,5 +210,24 @@ class JsonViewModelTest {
         m.selectCard("$.b")
         m.toggleCard("$.b")
         assertNull(m.selectedCard)
+    }
+
+    @Test fun `the tree draws an arrow only for what has something under it`() {
+        val adapter = java.io.File("src/main/kotlin/io/yamsergey/dta/sidecar/ui/json/JsonTreeAdapter.kt").readText()
+        assertTrue("row.node.opens" in adapter)
+        assertTrue("row.node.container" !in adapter)
+    }
+
+    @Test fun `what is open in the tree and the graph goes to the model built again`() {
+        val first = model()
+        first.toggle("$.b")
+        first.expandAllCards()
+        val again = model()
+        again.restore(first.state())
+        assertEquals(first.treeRows().map { it.node.path }, again.treeRows().map { it.node.path })
+        assertEquals(first.graph().cards.map { it.path }, again.graph().cards.map { it.path })
+        first.collapseAllCards()
+        again.restore(first.state())
+        assertEquals(listOf("$"), again.graph().cards.map { it.path })
     }
 }

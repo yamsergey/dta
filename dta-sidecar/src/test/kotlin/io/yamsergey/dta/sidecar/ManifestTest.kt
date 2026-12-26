@@ -52,8 +52,7 @@ class ManifestTest {
         assertNotNull(alias.attr("icon"))
         val actions = (0 until alias.getElementsByTagName("action").length).map { (alias.getElementsByTagName("action").item(it) as Element).attr("name") }
         assertTrue("android.intent.action.MAIN" in actions)
-        val intentFilters = alias.getElementsByTagName("intent-filter").length
-        assertTrue(intentFilters >= 2, "the OPEN action the shortcuts use is answered by the alias")
+        assertEquals(1, alias.getElementsByTagName("intent-filter").length, "the alias is the launcher icon only: an app that hides it loses nothing else")
         assertEquals(0, alias.getElementsByTagName("meta-data").length, "static XML shortcuts are rejected by Android (extra tags without a target package); they are published as dynamic ones")
     }
 
@@ -85,10 +84,22 @@ class ManifestTest {
     }
 
     @Test
+    fun `an app hides the launcher icon with one line and the shortcuts still open the sidecar`() {
+        fun bool(dir: String, name: String) = File(res, "$dir/bools.xml").takeIf { it.exists() }?.readText()
+            ?.let { Regex("""<bool name="$name">([^<]+)</bool>""").find(it)?.groupValues?.get(1) }
+        assertEquals("@bool/dta_sidecar_launcher_shown", ours("activity-alias").single().attr("enabled"))
+        assertEquals("true", bool("values", "dta_sidecar_launcher"), "the app's line overrides this one")
+        assertEquals("false", bool("values", "dta_sidecar_launcher_shown"), "below Android 9 there is no icon")
+        assertEquals("@bool/dta_sidecar_launcher", bool("values-v28", "dta_sidecar_launcher_shown"))
+        // The shortcuts and the notification name the activity itself, not the alias an app may turn off.
+        SidecarShortcuts.all.forEach { assertEquals("io.yamsergey.dta.sidecar.ui.MainActivity", SidecarShortcuts.target("com.example.app", it).className) }
+    }
+
+    @Test
     fun `every component is gated by the enable flag`() {
         val components = listOf("activity", "activity-alias", "provider", "receiver", "service").flatMap(::ours)
         assertTrue(components.size >= 6)
-        components.forEach { assertEquals("@bool/dta_sidecar_enabled", it.attr("enabled"), "${it.attr("name")} is gated") }
+        components.filter { it.tagName != "activity-alias" }.forEach { assertEquals("@bool/dta_sidecar_enabled", it.attr("enabled"), "${it.attr("name")} is gated") }
     }
 
     @Test

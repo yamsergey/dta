@@ -25,6 +25,8 @@ class SidecarBridge private constructor(private val app: Application) {
     private val poster = NotificationPoster(app)
     private val counter = RequestCounter()
     private var lastVersion = -1
+    /** The number of rules on the shortcuts were last published with; -1 before the first time. */
+    private var shortcutRules = -1
     @Volatile private var live: Pair<io.yamsergey.dta.sidekick.network.store.NetworkStore, io.yamsergey.dta.sidekick.network.store.NetworkStore.LiveHandle>? = null
     private val ticker = java.util.concurrent.Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "dta-sidecar-notify").apply { isDaemon = true } }
 
@@ -36,6 +38,9 @@ class SidecarBridge private constructor(private val app: Application) {
         cancel = poster::cancel,
     )
 
+    /** Which activities are visible and resumed; told and read on the main thread. */
+    private val seen = ActivitiesSeen<Activity>()
+
     val coordinator = CaptureCoordinator(
         capturer = { LayoutCapturer(app).capture() },
         store = store,
@@ -43,7 +48,28 @@ class SidecarBridge private constructor(private val app: Application) {
         schedule = { delay, task -> val r = Runnable { task.run() }; main.postDelayed(r, delay); AutoCloseable { main.removeCallbacks(r) } },
         clock = System::currentTimeMillis,
         work = { pool.execute(it) },
+        front = {
+            front(
+                app.applicationInfo.loadLabel(app.packageManager).toString(),
+                screenOn = app.getSystemService(android.os.PowerManager::class.java)?.isInteractive != false,
+                locked = app.getSystemService(android.app.KeyguardManager::class.java)?.isKeyguardLocked == true,
+                visible = seen.visible(), covered = seen.covered(),
+            )
+        },
+        blocked = { if (seen.covered()) "A system dialog is over ${app.applicationInfo.loadLabel(app.packageManager)}: answer it, then Capture" else null },
     )
+
+    /** The shortcuts on the app's icon: published once, then when the number of rules on changes. On the ticker, never the main thread. */
+    private fun shortcuts() {
+        try {
+            val on = SidecarShortcuts.rulesOn(io.yamsergey.dta.sidekick.network.NetworkRuntime.scripts.list().scripts)
+            if (on == shortcutRules) return
+            SidecarShortcuts.publish(app, on)
+            shortcutRules = on
+        } catch (e: Throwable) {
+            android.util.Log.w("DtaSidecar", "shortcuts: ${e.javaClass.simpleName}: ${e.message}")
+        }
+    }
 
     /** The notification counter: follows what the sidekick's store records from now on (in this process, no socket), and posts when it moved. */
     private fun tick() {
@@ -80,7 +106,7 @@ class SidecarBridge private constructor(private val app: Application) {
         pool.execute {
             try {
                 val r = coordinator.captureNow()
-                if (r.id != null) notifier.captured(r.id) else notifier.failed(r.error ?: "The capture failed")
+                if (r.id != null && r.error == null) notifier.captured(r.id) else notifier.failed(r.error ?: "The capture failed")
             } finally { done() }
         }
     }
@@ -92,9 +118,10 @@ class SidecarBridge private constructor(private val app: Application) {
     }
 
     private fun install() {
-        ticker.scheduleWithFixedDelay({ tick() }, 1, 2, java.util.concurrent.TimeUnit.SECONDS)
+        ticker.scheduleWithFixedDelay({ shortcuts(); tick() }, 1, 2, java.util.concurrent.TimeUnit.SECONDS)
         app.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
             override fun onActivityResumed(activity: Activity) {
+                seen.resumed(activity)
                 val decor = activity.window?.decorView ?: return
                 val name = activity.javaClass.name
                 val shown = Runnable { coordinator.onActivityShown(name) }
@@ -109,9 +136,9 @@ class SidecarBridge private constructor(private val app: Application) {
                 decor.invalidate()
             }
             override fun onActivityCreated(a: Activity, s: Bundle?) = Unit
-            override fun onActivityStarted(a: Activity) = Unit
-            override fun onActivityPaused(a: Activity) = Unit
-            override fun onActivityStopped(a: Activity) = Unit
+            override fun onActivityStarted(a: Activity) = seen.started(a)
+            override fun onActivityPaused(a: Activity) = seen.paused(a)
+            override fun onActivityStopped(a: Activity) = seen.stopped(a)
             override fun onActivitySaveInstanceState(a: Activity, s: Bundle) = Unit
             override fun onActivityDestroyed(a: Activity) = Unit
         })

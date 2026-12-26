@@ -29,6 +29,9 @@ class MainActivity : Activity() {
     private lateinit var ui: Ui
     private lateinit var bar: io.yamsergey.dta.sidecar.ui.kit.TopAppBar
     private lateinit var nav: io.yamsergey.dta.sidecar.ui.kit.NavBar
+    /** A new run of the app, and its other processes ([Notices]): under the top bar, hidden with it. */
+    private lateinit var notices: android.widget.TextView
+    private var pushed = false
     private var title = ""
     private var subtitleText = ""
     private var network: NetworkScreen? = null
@@ -42,18 +45,30 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         io.yamsergey.dta.sidecar.CrashLog.install(this)
         session = SidecarSession.get(this)
-        keepAlive = io.yamsergey.dta.sidecar.link.KeepAlive(packageName, io.yamsergey.dta.sidecar.link.AppProcesses(this), io.yamsergey.dta.sidecar.link.KeepAliveBinding(this))
+        keepAlive = io.yamsergey.dta.sidecar.link.KeepAlive(io.yamsergey.dta.sidecar.link.KeepAliveBinding(this), onDied = { session.stale.appGone(dead = it) }) { session.processes.pidOf(packageName) }
         night = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
         ui = Ui(this)
         section = Section.of(savedInstanceState?.getString(STATE_SECTION)) ?: Section.of(intent?.getStringExtra(EXTRA_SCREEN)) ?: Section.NETWORK
         setContentView(build())
         registerBack()
-        show(section)
-        if (intent?.getStringExtra(EXTRA_SCREEN) == "rules") network?.openRules()
+        // After a recreate (day and night) the section's screen goes on where it was.
+        @Suppress("DEPRECATION")
+        show(section, lastNonConfigurationInstance)
+        // The intent's ask is for the first screen only; after a recreate the kept state says whether Rules is open.
+        if (savedInstanceState == null && intent?.getStringExtra(EXTRA_SCREEN) == "rules") network?.openRules()
+        val fromRecents = ((intent?.flags ?: 0) and android.content.Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0
+        if (asksForCapture(intent?.getStringExtra(EXTRA_SCREEN), savedInstanceState != null, fromRecents)) layout?.capture()
     }
+
+    @Deprecated("The platform's way to keep an object across recreate(); no AndroidX ViewModel here.")
+    override fun onRetainNonConfigurationInstance(): Any? = keep()
+
+    /** What is open in the section's screen, for the screen built after it. */
+    private fun keep(): Any? = network?.keep() ?: data?.keep() ?: viewModels?.keep() ?: layout?.keep()
 
     override fun onStart() {
         super.onStart()
+        session.runs.onStart()
         keepAlive.onStart()
         if (backCallback == null) registerBack()
     }
@@ -61,6 +76,7 @@ class MainActivity : Activity() {
     override fun onStop() {
         super.onStop()
         keepAlive.onStop()
+        session.runs.onStop()
     }
 
     override fun onResume() {
@@ -71,6 +87,7 @@ class MainActivity : Activity() {
         network?.onShown(session.link.status)
         data?.onShown(session.link.status)
         viewModels?.onShown(session.link.status)
+        layout?.onShown()
     }
 
     override fun onPause() {
@@ -81,11 +98,17 @@ class MainActivity : Activity() {
         network?.onHidden()
     }
 
+    override fun onDestroy() {
+        network?.closeSheet()
+        super.onDestroy()
+    }
+
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         Section.of(intent.getStringExtra(EXTRA_SCREEN))?.let(::show)
         if (intent.getStringExtra(EXTRA_SCREEN) == "rules") network?.openRules()
+        if (asksForCapture(intent.getStringExtra(EXTRA_SCREEN), restored = false, fromRecents = false)) layout?.capture()
     }
 
     /**
@@ -130,12 +153,14 @@ class MainActivity : Activity() {
         // Day and night: the window, the bars and every view took their colours when they were made; start over with the other resources.
         if (newConfig.uiMode and Configuration.UI_MODE_NIGHT_MASK != night) { recreate(); return }
         ui = Ui(this)
+        val kept = keep()
         network?.onHidden()
+        network?.closeSheet()
         network = null
         data = null
         viewModels = null
         layout = null
-        show(section)
+        show(section, kept)
         network?.onShown(session.link.status)
     }
 
@@ -149,12 +174,15 @@ class MainActivity : Activity() {
         bar = io.yamsergey.dta.sidecar.ui.kit.TopAppBar(ui)
         bar.actions(io.yamsergey.dta.sidecar.ui.kit.TopAppBar.Action(R.drawable.dta_sidecar_ic_settings, "Settings") { openSettings() })
         root.addView(bar.view, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        notices = ui.note("").apply { visibility = View.GONE }
+        root.addView(notices, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(dp(16), dp(4), dp(16), dp(8)) })
         content = FrameLayout(this)
         root.addView(content, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         nav = io.yamsergey.dta.sidecar.ui.kit.NavBar(ui, Section.entries.map { io.yamsergey.dta.sidecar.ui.kit.NavBar.Item(it.icon, getString(it.title)) }) { show(Section.entries[it]) }
         root.addView(nav.view, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         // A screen pushed over a section (an entry, the rules, a table) brings its own top bar: this one steps aside.
-        session.onPushed = { on -> session.runOnMain { bar.view.visibility = if (on) View.GONE else View.VISIBLE } }
+        // At once, not posted: posted, the list behind is laid out once more without the bar, and a list at its end moves.
+        session.onPushed = { on -> bar.view.visibility = if (on) View.GONE else View.VISIBLE; pushed = on; renderNotices() }
         return root
     }
 
@@ -165,12 +193,15 @@ class MainActivity : Activity() {
         settingsOpen = true
         network?.onHidden()
         content.removeAllViews()
+        // The count under the title is the section's own: none until this one has read.
+        dataCount = ""
         content.addView(io.yamsergey.dta.sidecar.ui.settings.SettingsScreen(this, session).view)
         bar.view.visibility = View.VISIBLE
         bar.title("Settings")
         bar.onBack { closeSettings() }
         bar.actions()
         nav.select(-1)
+        renderNotices()
     }
 
     private fun closeSettings(): Boolean {
@@ -182,13 +213,20 @@ class MainActivity : Activity() {
         return true
     }
 
-    private fun show(s: Section) {
+    private fun show(s: Section, kept: Any? = null) {
         if (settingsOpen) {
             settingsOpen = false
             bar.onBack(null)
             bar.actions(io.yamsergey.dta.sidecar.ui.kit.TopAppBar.Action(R.drawable.dta_sidecar_ic_settings, "Settings") { openSettings() })
         }
-        if (s != section) { network?.onHidden(); network = null; data = null; viewModels = null; layout = null }
+        // The same section built again (back from Settings, its bar item tapped again) goes on where it was.
+        val carried = kept ?: keep().takeIf { s == section }
+        network?.onHidden()
+        network?.closeSheet()
+        network = null
+        data = null
+        viewModels = null
+        layout = null
         section = s
         bar.actions(io.yamsergey.dta.sidecar.ui.kit.TopAppBar.Action(R.drawable.dta_sidecar_ic_settings, "Settings") { openSettings() })
         nav.select(Section.entries.indexOf(s))
@@ -196,20 +234,24 @@ class MainActivity : Activity() {
         content.removeAllViews()
         val widthDp = (resources.displayMetrics.widthPixels / resources.displayMetrics.density).toInt()
         if (s == Section.NETWORK) {
-            val screen = NetworkScreen(this, session, widthDp)
+            val screen = NetworkScreen(this, session, widthDp, carried as? NetworkScreen.Kept)
             screen.subtitleListener = { state -> renderTop(session.link.status, state) }
+            // The rules bar shows only while a rule is on; this is the way to Rules without one.
+            bar.actions(
+                io.yamsergey.dta.sidecar.ui.kit.TopAppBar.Action(R.drawable.dta_sidecar_ic_schedule, "Rules") { screen.openRules() },
+                io.yamsergey.dta.sidecar.ui.kit.TopAppBar.Action(R.drawable.dta_sidecar_ic_settings, "Settings") { openSettings() })
             network = screen
             content.addView(screen.view)
             screen.renderNote(session.link.status)
             if (lifecycleStarted()) screen.onShown(session.link.status)
         } else if (s == Section.DATA) {
-            val screen = io.yamsergey.dta.sidecar.ui.data.DataScreen(this, session, widthDp)
+            val screen = io.yamsergey.dta.sidecar.ui.data.DataScreen(this, session, widthDp, carried as? io.yamsergey.dta.sidecar.ui.data.DataScreen.Kept)
             screen.subtitleListener = { count -> dataCount = count; renderTop(session.link.status, null) }
             data = screen
             content.addView(screen.view)
             if (lifecycleStarted()) screen.onShown(session.link.status)
         } else if (s == Section.VIEWMODELS) {
-            val screen = io.yamsergey.dta.sidecar.ui.vm.ViewModelsScreen(this, session)
+            val screen = io.yamsergey.dta.sidecar.ui.vm.ViewModelsScreen(this, session, widthDp, carried as? io.yamsergey.dta.sidecar.ui.vm.ViewModelsScreen.Kept)
             screen.subtitleListener = { count -> dataCount = count; renderTop(session.link.status, null) }
             bar.actions(
                 io.yamsergey.dta.sidecar.ui.kit.TopAppBar.Action(R.drawable.dta_sidecar_ic_refresh, "Read again") { screen.reload() },
@@ -222,9 +264,21 @@ class MainActivity : Activity() {
             screen.subtitleListener = { line -> layoutLine = line; renderTop(session.link.status, null) }
             layout = screen
             content.addView(screen.view)
-            screen.load(intent?.getStringExtra(EXTRA_CAPTURE)?.also { intent.removeExtra(EXTRA_CAPTURE) })
+            screen.load(intent?.getStringExtra(EXTRA_CAPTURE)?.also { intent.removeExtra(EXTRA_CAPTURE) }, carried as? io.yamsergey.dta.sidecar.ui.layout.LayoutScreen.Kept)
         }
         renderTop(session.link.status, network?.model?.state)
+        renderNotices()
+    }
+
+    private fun renderNotices() {
+        val lines = ArrayList<String>()
+        if (session.runs.changed) lines += getString(R.string.dta_sidecar_note_run_changed, session.appLabel)
+        if (Notices.fromMainProcess(section)) {
+            val others = Notices.otherProcesses(packageName, session.processes.running())
+            if (others.isNotEmpty()) lines += getString(R.string.dta_sidecar_note_other_processes, session.appLabel, others.joinToString(", "))
+        }
+        notices.text = lines.joinToString("\n")
+        notices.visibility = if (lines.isEmpty() || settingsOpen || pushed) View.GONE else View.VISIBLE
     }
 
     private var dataCount = ""
@@ -233,6 +287,8 @@ class MainActivity : Activity() {
 
     private fun statusChanged(status: LinkStatus) {
         keepAlive.refresh()
+        if (status.state == LinkState.RUNNING) session.processes.pidOf(packageName)?.let(session.runs::onRunning)
+        renderNotices()
         renderTop(status, network?.model?.state)
         network?.onStatus(status)
         data?.onStatus(status)
@@ -242,12 +298,16 @@ class MainActivity : Activity() {
     private fun renderTop(status: LinkStatus, list: NetworkListModel.State?) {
         if (settingsOpen) return
         title = getString(R.string.dta_sidecar_top_title, session.appLabel, getString(section.title))
-        val count = list?.headline ?: "0 requests"
         if (section == Section.LAYOUT) { subtitleText = layoutLine; bar.title(title, subtitleText); return }
         subtitleText = when (status.state) {
             LinkState.CONNECTING -> getString(R.string.dta_sidecar_state_connecting)
-            LinkState.RUNNING -> getString(R.string.dta_sidecar_state_running, when (section) { Section.NETWORK -> count; Section.DATA, Section.VIEWMODELS -> dataCount.ifEmpty { "connected" }; else -> "connected" })
-            LinkState.NOT_RUNNING -> if (section == Section.DATA || section == Section.VIEWMODELS) "○ not running" + if (section == Section.DATA) " · ${dataCount.ifEmpty { "from files" }}" else "" else getString(R.string.dta_sidecar_state_not_running, count.removeSuffix(" requests").removeSuffix(" request"))
+            // No number before it is known: the state alone until the first page is read.
+            LinkState.RUNNING -> when (section) {
+                Section.NETWORK -> list?.headline?.let { getString(R.string.dta_sidecar_state_running, it) } ?: getString(R.string.dta_sidecar_state_running_uncounted)
+                Section.DATA, Section.VIEWMODELS -> getString(R.string.dta_sidecar_state_running, dataCount.ifEmpty { "connected" })
+                else -> getString(R.string.dta_sidecar_state_running, "connected")
+            }
+            LinkState.NOT_RUNNING -> if (section == Section.DATA || section == Section.VIEWMODELS) "○ not running" + if (section == Section.DATA) " · ${dataCount.ifEmpty { "from files" }}" else "" else list?.total?.let { getString(R.string.dta_sidecar_state_not_running, it) } ?: getString(R.string.dta_sidecar_state_not_running_uncounted)
             LinkState.PAUSED -> getString(R.string.dta_sidecar_state_paused)
             LinkState.INCOMPATIBLE -> getString(R.string.dta_sidecar_state_incompatible)
         }

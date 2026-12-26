@@ -83,8 +83,18 @@ object Statements {
         bodies.firstOrNull { isGap(it) }?.let { add(incomplete(it)) }
         entry.arr("interventions").forEach { element ->
             val i = element as? JsonObject ?: return@forEach
-            val changed = i.arr("changed").joinToString(",") { it.content }.ifEmpty { "nothing" }
-            add(Statement(StatementKind.SCRIPTED, detail = "script ${i.str("scriptId")} changed $changed" + (i.long("delayMs")?.let { ", delayed $it ms" } ?: "") +
+            val changed = i.arr("changed").joinToString(", ") { it.content }
+            // Called by its name, as the entry's detail calls it; the id stands in only for a script without one.
+            val script = i.str("scriptName")?.takeIf { it.isNotBlank() } ?: i.str("scriptId")
+            // An answer or a drop is the script's whole work, though no field "changed": the plugin's words for both.
+            val instead = when { i.bool("mocked") -> "answered by"; i.bool("dropped") -> "dropped by"; else -> null }
+            // A connection's own record says a script worked on its messages, or cut it.
+            val onSocket = instead == null && changed.isEmpty() && entry.str("type") == "ws-connection"
+            val did = if (i.bool("closedConnection") && onSocket) "connection cut by the script $script"
+                else if (onSocket) "script $script acted on its messages"
+                else if (instead == null) "script $script changed ${changed.ifEmpty { "nothing" }}"
+                else "$instead the script $script" + (if (changed.isEmpty()) "" else ", changed $changed")
+            add(Statement(StatementKind.SCRIPTED, detail = did + (i.long("delayMs")?.let { ", delayed $it ms" } ?: "") +
                 (i.str("description")?.let { " — $it" } ?: "")))
         }
         entry.obj("injected")?.let { add(injected(it)) }
@@ -149,7 +159,7 @@ object Statements {
             add(Statement(StatementKind.PENDING, code = "device-reading", detail = "the app is still reading its earlier history", explanation = "The app reads the history of its earlier runs in the background after it starts; until it is done the counts are not complete and new entries are not in the history yet. Ask again shortly."))
         }
         coverage?.long("hostLagRecords")?.takeIf { it > 0 }?.let {
-            add(Statement(StatementKind.PENDING, code = "host-lag", detail = "$it entries not read from the device yet", explanation = "This computer is still reading $it entries from the device; ask again for the rest."))
+            add(Statement(StatementKind.PENDING, code = "host-lag", detail = "$it records not read from the device yet", explanation = "This computer is still reading $it journal records from the device; ask again for the rest."))
         }
         coverage?.long("bodiesPending")?.takeIf { it > 0 }?.let {
             add(Statement(StatementKind.PENDING, code = "bodies-copying", detail = "$it bodies not copied to this computer yet", explanation = "$it bodies are still on the device only; they are copied in the background."))

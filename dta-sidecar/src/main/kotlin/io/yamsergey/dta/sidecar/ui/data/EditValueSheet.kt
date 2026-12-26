@@ -23,6 +23,7 @@ class EditValueSheet(
     private val key: String,
     private val type: String,
     private val current: String,
+    private val how: String = "saved through the app: it sees the new value at once",
     private val save: (String, (String?) -> Unit) -> Unit,
 ) {
     fun show() {
@@ -31,6 +32,7 @@ class EditValueSheet(
             setText(current)
             setTextColor(ui.text)
             textSize = 14f
+            maxLines = 6
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
             background = ui.rounded(ui.surface2, 8)
             setPadding(ui.dp(12), ui.dp(10), ui.dp(12), ui.dp(10))
@@ -42,7 +44,7 @@ class EditValueSheet(
             setPadding(ui.dp(16), ui.dp(12), ui.dp(16), ui.dp(16))
             background = ui.rounded(ui.surface, 24)
             addView(ui.label(key, 18f, ui.text, bold = true))
-            addView(ui.label("$type · saved through the app: it sees the new value at once", 12f, ui.muted, mono = true).apply { setPadding(0, ui.dp(2), 0, ui.dp(8)) })
+            addView(ui.label("$type · $how", 12f, ui.muted, mono = true).apply { setPadding(0, ui.dp(2), 0, ui.dp(8)) })
             addView(input, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             addView(problem.apply { setPadding(0, ui.dp(6), 0, 0) })
             addView(LinearLayout(context).apply {

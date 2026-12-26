@@ -114,22 +114,24 @@ internal class TrackedHttpURLConnection(
         }
         val records = InterventionDiff.records(ScriptHandler.REQUEST, result)
         if (timedOut() && result.effect == Effect.Drop) {
-            val reason = "no answer in ${limitMs}ms: the call was held by DTA network script ${result.parts.lastOrNull()?.script?.id ?: active.ids.first()}"
-            val id = recorder.httpDropped(NetworkLibraries.URLCONNECTION, original.requestMethod, original.url.toString(), originalHeaders, null, reason, records)
+            val script = result.parts.lastOrNull()?.script?.id ?: active.ids.first()
+            val reason = "no answer in ${limitMs}ms: the call was held by DTA network script $script"
+            val marks = records.map { if (it.scriptId == script) it.copy(description = reason) else it }
+            val id = recorder.httpDropped(NetworkLibraries.URLCONNECTION, original.requestMethod, original.url.toString(), originalHeaders, null, reason, marks, heldMs = result.delayMs)
             scripts.account(ScriptHandler.REQUEST, result, id)
             throw java.net.SocketTimeoutException(reason)
         }
         when (val effect = result.effect) {
             Effect.Drop -> {
                 val reason = "dropped by DTA network script ${result.parts.lastOrNull()?.script?.id ?: active.ids.first()}"
-                val id = recorder.httpDropped(NetworkLibraries.URLCONNECTION, original.requestMethod, original.url.toString(), originalHeaders, null, reason, records)
+                val id = recorder.httpDropped(NetworkLibraries.URLCONNECTION, original.requestMethod, original.url.toString(), originalHeaders, null, reason, records, heldMs = result.delayMs)
                 scripts.account(ScriptHandler.REQUEST, result, id)
                 throw IOException(reason)
             }
             is Effect.Mock -> {
                 val r = effect.response
                 val id = recorder.httpMocked(NetworkLibraries.URLCONNECTION, original.requestMethod, original.url.toString(), originalHeaders, null,
-                    r.status, r.headers, r.body, records)
+                    r.status, r.headers, r.body, records, heldMs = result.delayMs)
                 scripts.account(ScriptHandler.REQUEST, result, id)
                 served = Served(r.status, "Scripted by DTA", r.headers, ByteArrayInputStream(r.body))
                 return
@@ -139,14 +141,14 @@ internal class TrackedHttpURLConnection(
                 if (change.url != null || change.method != null || change.headers != null) {
                     target = reopen(original, change.url, change.method ?: original.requestMethod, change.headers ?: originalHeaders)
                 }
-                tracker.start()
+                tracker.start(heldMs = result.delayMs)
                 writeBuffered(change.body ?: originalBody)
                 tracker.id?.let { id ->
                     recorder.httpAppRequest(id, original.url.toString(), original.requestMethod, originalHeaders, originalBody, contentType)
                 }
             }
             Effect.None -> {
-                tracker.start()
+                tracker.start(heldMs = result.delayMs)
                 writeBuffered(originalBody)
             }
         }
