@@ -155,10 +155,19 @@ class NetworkListModel(
         refresh()
     }
 
-    /** The query and chips of the screen this one replaces; the next read applies them. */
+    /** The list as read, with where its next page starts. */
+    class Listing(val state: State, val cursor: String?)
+
+    fun listing() = Listing(state, cursor)
+
+    /**
+     * The query and chips of the screen this one replaces, and the list it showed: the next read applies them and replaces the
+     * list; a query line that cannot be read asks nothing, so the list stays.
+     */
     @Synchronized
-    fun restore(search: String, chips: Set<Chip>) {
-        state = state.copy(search = search, chips = chips)
+    fun restore(search: String, chips: Set<Chip>, listing: Listing? = null) {
+        state = (listing?.state ?: state).copy(search = search, chips = chips)
+        cursor = listing?.cursor
     }
 
     @Synchronized

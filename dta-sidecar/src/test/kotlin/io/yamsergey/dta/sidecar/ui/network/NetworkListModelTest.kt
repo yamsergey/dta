@@ -69,6 +69,24 @@ class NetworkListModelTest {
     }
 
     @Test
+    fun `a screen made again with a filter the app cannot read keeps the list it had`() {
+        val api = FakeNetworkApi(newestFirst(3))
+        val before = model(api, pageSize = 2)
+        before.refresh()
+        before.setSearch("path:/echo")
+        assertTrue(before.state.problem != null)
+        val after = model(api, pageSize = 2)
+        after.restore(before.state.search, before.state.chips, before.listing())
+        after.refresh()
+        assertEquals(before.state.items.map { it.id }, after.state.items.map { it.id })
+        assertTrue(after.state.loaded)
+        assertEquals(before.state.problem, after.state.problem)
+        assertEquals(before.state.count, after.state.count)
+        after.loadMore()
+        assertEquals(3, after.state.items.size, "where the next page starts is kept too")
+    }
+
+    @Test
     fun `a changed row says what the script did`() {
         val rule = InterventionRecord(scriptId = "a1", scriptName = "Delay 1.5 s", rule = true, delayMs = 1500, description = "delayed 1.5 s")
         val api = FakeNetworkApi(listOf(http(1, interventions = listOf(rule)), http(2)))

@@ -42,7 +42,7 @@ import io.yamsergey.dta.sidecar.ui.rules.RulesScreen
  */
 class NetworkScreen(private val context: Context, private val session: SidecarSession, widthDp: Int, restore: Kept? = null) {
     /** What a screen built again takes over: the query, the chips, the open detail with its tab, and whether the Rules screen was open. */
-    class Kept(val search: String, val chips: Set<NetworkListModel.Chip>, val pages: List<NetworkListModel.Item>, val tab: Int, val rules: Boolean, val sheet: AddRuleSheet.Kept?, val entry: EntryScreen.Kept?)
+    class Kept(val search: String, val chips: Set<NetworkListModel.Chip>, val pages: List<NetworkListModel.Item>, val tab: Int, val rules: Boolean, val sheet: AddRuleSheet.Kept?, val entry: EntryScreen.Kept?, val list: NetworkListModel.Listing)
 
     private val ui = Ui(context)
     private val main = Handler(Looper.getMainLooper())
@@ -121,7 +121,7 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
         listPane.orientation = LinearLayout.VERTICAL
         note.visibility = View.GONE
         listPane.addView(note, margins())
-        restore?.let { model.restore(it.search, it.chips) }
+        restore?.let { model.restore(it.search, it.chips, it.list) }
         search.apply {
             // Before the watcher: the restored text is the model's already.
             setText(restore?.search.orEmpty())
@@ -195,7 +195,7 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
         restore?.sheet?.let { showAddRule(it.model, it.from, it) }
     }
 
-    fun keep() = Kept(search.text.toString(), model.state.chips, history.all, detail?.tab ?: 0, rulesScreen != null, sheet?.keep(), detail?.keep())
+    fun keep() = Kept(search.text.toString(), model.state.chips, history.all, detail?.tab ?: 0, rulesScreen != null, sheet?.keep(), detail?.keep(), model.listing())
 
     private fun margins() = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(ui.dp(16), ui.dp(4), ui.dp(16), ui.dp(8)) }
 
