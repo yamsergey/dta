@@ -48,6 +48,14 @@ class SidecarBridge private constructor(private val app: Application) {
         schedule = { delay, task -> val r = Runnable { task.run() }; main.postDelayed(r, delay); AutoCloseable { main.removeCallbacks(r) } },
         clock = System::currentTimeMillis,
         work = { pool.execute(it) },
+        front = {
+            front(
+                app.applicationInfo.loadLabel(app.packageManager).toString(),
+                screenOn = app.getSystemService(android.os.PowerManager::class.java)?.isInteractive != false,
+                locked = app.getSystemService(android.app.KeyguardManager::class.java)?.isKeyguardLocked == true,
+                visible = seen.visible(), covered = seen.covered(),
+            )
+        },
         blocked = { if (seen.covered()) "A system dialog is over ${app.applicationInfo.loadLabel(app.packageManager)}: answer it, then Capture" else null },
     )
 
@@ -98,7 +106,7 @@ class SidecarBridge private constructor(private val app: Application) {
         pool.execute {
             try {
                 val r = coordinator.captureNow()
-                if (r.id != null) notifier.captured(r.id) else notifier.failed(r.error ?: "The capture failed")
+                if (r.id != null && r.error == null) notifier.captured(r.id) else notifier.failed(r.error ?: "The capture failed")
             } finally { done() }
         }
     }

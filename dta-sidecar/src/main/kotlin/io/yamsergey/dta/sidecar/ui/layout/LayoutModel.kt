@@ -36,7 +36,9 @@ class LayoutModel(val capture: LayoutCapture) {
     val pictureNote: String? = if (image != null) "The picture holds the app's own windows. The notification shade, system dialogs and other apps are not in it." else null
 
     /** What the capture could not give, in words (the sidekick's degradation markers), for the screen to state. */
-    val notes: List<String> = capture.degraded.orEmpty().map { noteOf(it.reason) }.distinct()
+    val notes: List<String> = capture.degraded.orEmpty()
+        .filterNot { marker -> imageNote != null && imageNote in marker.reason } // why there is no picture is said once, under it
+        .map { noteOf(it.reason) }.distinct()
 
     init {
         capture.windows.forEachIndexed { w, window -> add(window.root, 0, -1, w) }

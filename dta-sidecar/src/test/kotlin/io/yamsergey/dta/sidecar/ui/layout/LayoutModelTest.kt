@@ -172,6 +172,14 @@ class LayoutModelTest {
     }
 
     @Test
+    fun `why there is no picture is said once`() {
+        val m = LayoutModel(capture(ScreenImage(ScreenImageState.NOT_TAKEN, reason = "the app has no visible window"))
+            .copy(degraded = listOf(io.yamsergey.dta.protocol.rpc.DegradationMarker("layout", "screen not taken: the app has no visible window"))))
+        assertEquals("the app has no visible window", m.imageNote)
+        assertEquals(emptyList(), m.notes)
+    }
+
+    @Test
     fun `the first three levels are open at the start, the fourth is listed closed`() {
         val m = LayoutModel(capture())
         assertEquals(listOf(0, 1, 2, 2, 3, 3), m.rows.map { it.depth })

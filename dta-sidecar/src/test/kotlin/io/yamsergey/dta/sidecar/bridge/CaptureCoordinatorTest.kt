@@ -27,8 +27,10 @@ class CaptureCoordinatorTest {
     private val timers = Timers()
 
     private var blocked: String? = null
+    private var front = Front(null, null)
     private val coordinator = CaptureCoordinator(
         blocked = { blocked },
+        front = { front },
         capturer = { capturer() },
         store = store,
         start = { started += it },
@@ -137,6 +139,39 @@ class CaptureCoordinatorTest {
         assertNull(failed.id)
         assertEquals("no window", failed.error)
         assertEquals(1, store.list().size)
+    }
+
+    @Test
+    fun `what was in front is said by name where Android tells it`() {
+        fun said(screenOn: Boolean = true, locked: Boolean = false, visible: Boolean = true, covered: Boolean = false) = front("Shop", screenOn, locked, visible, covered)
+        assertEquals(Front(null, null), said())
+        assertEquals("The screen was off, so Shop's screen was not captured.", said(screenOn = false, visible = false).absent)
+        assertEquals("The lock screen was in front, so Shop's screen was not captured. Unlock the phone, then Capture.", said(locked = true, visible = false).absent)
+        assertEquals(
+            "Another app or the home screen was in front, not Shop, so its screen was not captured. Android does not tell an app which one. Open Shop, then Capture.",
+            said(visible = false).absent,
+        )
+        assertEquals("A system dialog (a permission request, for instance) was over Shop: it is not in the picture or the tree.", said(covered = true).over)
+        assertNull(said(covered = true).absent)
+        assertNull(said(locked = true).absent, "an activity shown over the lock screen is the app in front")
+    }
+
+    @Test
+    fun `capture now with another screen in front stores the reason and no tree`() {
+        front = Front("The lock screen was in front.", null)
+        val r = coordinator.captureNow()
+        assertEquals("The lock screen was in front.", r.error)
+        val meta = store.meta(r.id!!)!!
+        assertEquals("The lock screen was in front.", meta.error)
+        assertNull(store.tree(meta.id))
+    }
+
+    @Test
+    fun `capture now under a system dialog keeps the tree and says the dialog is not in it`() {
+        front = Front(null, "A system dialog was over Shop.")
+        val r = coordinator.captureNow()
+        assertNull(r.error)
+        assertEquals("A system dialog was over Shop.", store.meta(r.id!!)!!.note)
     }
 
     @Test
