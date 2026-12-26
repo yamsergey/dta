@@ -132,7 +132,8 @@ class EntryScreen(
             column.addView(LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
                 setPadding(ui.dp(16), ui.dp(3), ui.dp(16), ui.dp(3))
-                addView(ui.label(r.name, 14f, ui.muted), LinearLayout.LayoutParams(ui.dp(112), ViewGroup.LayoutParams.WRAP_CONTENT))
+                addView(ui.label(r.name, 14f, ui.muted).apply { text = io.yamsergey.dta.sidecar.ui.kit.HyphenWrap.wrap(r.name, ui.dp(112)) { kotlin.math.ceil(paint.measureText(it)).toInt() } },
+                    LinearLayout.LayoutParams(ui.dp(112), ViewGroup.LayoutParams.WRAP_CONTENT))
                 addView(ui.label(r.value, 14f, ui.text, mono = code(r)).apply { setTextIsSelectable(true) }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             })
         }
