@@ -246,9 +246,12 @@ class RuntimePagingTest : BasePlatformTestCase() {
         p.valueView.select(JsonValueView.Mode.TREE)
         p.setSize(900, 700); layout(p)
         assertTrue(p.valueView.treeHintShown)
+        // Whether it fits at 445 px depends on the machine's font (it fit on one Mac and not on another): either way it is never cut.
         p.setSize(445, 700); layout(p)
-        assertFalse(p.valueView.treeHintShown)
         assertEquals(0, p.valueView.actionsClippedPx())
+        // Too narrow for the hint beside Expand all / Collapse all on any font: dropped.
+        p.setSize(300, 700); layout(p)
+        assertFalse(p.valueView.treeHintShown)
     }
 
     // D-292 (077l): the aside on its own line has the height for it (it was sized for one line before its width was known).
