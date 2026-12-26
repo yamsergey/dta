@@ -93,7 +93,7 @@ internal object OkHttpWebSocketCapture {
                 EntryHooks.PROCEED
             }
             hooks.on(NetworkEvents.CLOSE, "onReadClose", "(ILjava/lang/String;)V") { self, params ->
-                sockets[self]?.let { recorder.wsClosed(it, params[0] as? Int, params[1] as? String) }
+                sockets[self]?.let { scripting.settle(it); recorder.wsClosed(it, params[0] as? Int, params[1] as? String) }
             }
             // The app's close(code, reason): when it comes first, its frame is the connection's close.
             hooks.on(NetworkEvents.CLOSING, "close", "(ILjava/lang/String;)Z") { self, params ->
@@ -103,6 +103,7 @@ internal object OkHttpWebSocketCapture {
             hooks.on(NetworkEvents.FAILURES, *FAILURE) { self, params ->
                 val id = sockets[self] ?: return@on
                 WsHandshakeScript.apply(recorder, contexts, id, WsHandshakeScript.callOf(self))
+                scripting.broken(id)
                 recorder.wsFailed(id, params[0] as? Throwable ?: IllegalStateException("websocket failed"))
             }
         }

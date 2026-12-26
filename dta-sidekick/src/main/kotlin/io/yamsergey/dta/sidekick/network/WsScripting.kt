@@ -15,8 +15,9 @@ import io.yamsergey.dta.sidekick.network.script.ScriptRuntime
  * by all three WebSocket adapters, so every library records interventions the same way:
  * `payload` is what went on (or came off) the wire, `appPayload` what the app sent or
  * received when the script changed it, and a dropped message is never sent or delivered.
+ * A held incoming one ([WsHolds]) is dropped here and delivered by DTA later.
  */
-internal class WsScripting(private val recorder: NetworkRecorder, private val scripts: ScriptRuntime) {
+internal class WsScripting(private val recorder: NetworkRecorder, private val scripts: ScriptRuntime, private val holds: WsHolds? = null) {
 
     /** What the adapter must do: deliver [text]/[bytes] instead (null = unchanged), or drop. */
     data class Decision(val text: String? = null, val bytes: ByteArray? = null, val dropped: Boolean = false)
@@ -30,7 +31,7 @@ internal class WsScripting(private val recorder: NetworkRecorder, private val sc
         val connection = recorder.connection(connectionId)
         if (active == null || handler !in active.handlers || connection == null) {
             recorder.wsMessage(connectionId, direction, opcode, payload, initiator)
-            return Decision()
+            return queued(connectionId, direction, opcode, text, bytes, Decision(), 0)
         }
         val message = if (opcode == MessageOpcode.TEXT) ScriptMessage(text, null, false) else ScriptMessage(null, payload, true)
         val scriptConnection = ScriptConnection(connection.url, connection.library, connectionId)
@@ -63,6 +64,26 @@ internal class WsScripting(private val recorder: NetworkRecorder, private val sc
                 scripts.log(io.yamsergey.dta.protocol.network.ScriptLogLevel.ERROR, handler, id, "close of $target failed: ${e.message ?: e}", result.parts.firstOrNull { it.result.closes.isNotEmpty() }?.script?.id)
             }
         }
+        return queued(connectionId, direction, opcode, text, bytes, decision, result.holdMs)
+    }
+
+    /** The server closed the connection: its close comes after the held messages. */
+    fun settle(connectionId: String) { holds?.drain(connectionId) }
+
+    /** The connection broke: what is held is lost with it. */
+    fun broken(connectionId: String) { holds?.discard(connectionId) }
+
+    /** [decision], or "dropped" when DTA keeps the incoming message to deliver it itself: held, or behind held ones. */
+    private fun queued(connectionId: String, direction: Direction, opcode: MessageOpcode, text: String?, bytes: ByteArray?, decision: Decision, holdMs: Long): Decision {
+        val holds = holds ?: return decision
+        if (direction != Direction.IN || decision.dropped || (holdMs <= 0 && !holds.busy(connectionId))) return decision
+        val message = if (opcode == MessageOpcode.TEXT) PushMessage(decision.text ?: text ?: return decision, null) else PushMessage(null, decision.bytes ?: bytes ?: return decision)
+        val taken = holds.take(connectionId, holdMs, message) { t ->
+            scripts.log(io.yamsergey.dta.protocol.network.ScriptLogLevel.ERROR, ScriptHandler.WS_RECEIVE, null, "delivering a held message failed: ${t.javaClass.simpleName}: ${t.message}", null)
+        }
+        if (taken) return Decision(dropped = true)
+        // No socket to deliver to later: the reading thread holds it.
+        if (holdMs > 0) Thread.sleep(holdMs)
         return decision
     }
 }

@@ -290,7 +290,8 @@ dta daemon status | stop
     `network.script.changed` after any change to the list; daemon `networkScriptSet/List/Status/Enable/Remove/Clear/Logs`.
   - Handlers `onRequest(req)`, `onResponse(res, req)`, `onWsSend(msg, conn)`,
     `onWsReceive(msg, conn)`; helpers `respond({...})` (mock), `drop()`, `conn.close()` (cuts a WebSocket like a network failure),
-    `sleep(ms)`, `throttle(bytesPerSecond)`, `description(text)` (a short line
+    `sleep(ms)`, `hold(ms)` (`onWsReceive`: the message reaches the app that long after it
+    arrived; messages are not delayed one after another), `throttle(bytesPerSecond)`, `description(text)` (a short line
     stored on the entry), `state`, `log`. Return the mutated
     object to change it; `null` is an error, never a silent drop. Bodies are read
     only when the script calls `text()`/`bytes()`/`json()`. Snippets for the

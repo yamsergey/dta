@@ -131,6 +131,7 @@ internal object NvWebSocketCapture {
             // The frame of the side that started the closing handshake is the connection's close.
             val closedByServer = params[2] as? Boolean ?: true
             val closeFrame = if (closedByServer) params[0] ?: params[1] else params[1] ?: params[0]
+            if (closeFrame == null) scripting.broken(id) else scripting.settle(id)
             recorder.wsClosed(id, closeFrame?.call("getCloseCode") as? Int, closeFrame?.call("getCloseReason") as? String)
         }
         listenerHooks.on(NetworkEvents.FAILURES, "callOnConnectError", "(Lcom/neovisionaries/ws/client/WebSocketException;)V") { self, params ->

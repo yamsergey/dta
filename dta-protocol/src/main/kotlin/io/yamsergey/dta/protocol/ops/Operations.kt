@@ -483,7 +483,7 @@ object Catalog {
                 "Define any of onRequest(req), onResponse(res, req), onWsSend(msg, conn), onWsReceive(msg, conn); a script with none is rejected. " +
                 "req: url, method, headers (an object, names spelled as the library sends them), library, id; res: status, headers; both read their body with text(), bytes() or json(). " +
                 "msg: text, binary, bytes(); conn: url, library, id, push(message, {delayMs}), close() (cuts the connection the way a network failure does: the app's client sees an abnormal close). " +
-                "Effects: sleep(ms) delays (it blocks the thread making the call); to change traffic set fields (req.url/method/headers/body, res.status/headers/body, msg.text/bytes) and return the object; " +
+                "Effects: sleep(ms) delays (it blocks the thread making the call); hold(ms) (onWsReceive only) delivers the message that long after it arrived, without holding up the ones behind it from being read, in order; to change traffic set fields (req.url/method/headers/body, res.status/headers/body, msg.text/bytes) and return the object; " +
                 "return respond({status, headers, body}) answers without the network (onRequest only); return drop() fails the call (the app sees a network failure) or drops the message; " +
                 "throttle(bytesPerSecond) slows a response body (onResponse only). " +
                 "Returning nothing changes nothing; returning null, or a plain object such as {delayMs: 2000} or {respond: …}, does nothing either. " +

@@ -77,10 +77,10 @@ internal object JavaWebSocketCapture {
             EntryHooks.PROCEED
         }
         client.on(NetworkEvents.CLOSE, "onWebsocketClose", "(${CONN}ILjava/lang/String;Z)V") { self, params ->
-            sockets[self]?.let { recorder.wsClosed(it, params[1] as? Int, params[2] as? String) }
+            sockets[self]?.let { if (params[1] == 1006) scripting.broken(it) else scripting.settle(it); recorder.wsClosed(it, params[1] as? Int, params[2] as? String) }
         }
         client.on(NetworkEvents.FAILURES, "onWebsocketError", "(${CONN}Ljava/lang/Exception;)V") { self, params ->
-            sockets[self]?.let { recorder.wsFailed(it, params[1] as? Throwable ?: IllegalStateException("websocket error")) }
+            sockets[self]?.let { scripting.broken(it); recorder.wsFailed(it, params[1] as? Throwable ?: IllegalStateException("websocket error")) }
         }
 
         // The request head as sent (the library writes its fields in name order, as it holds them):

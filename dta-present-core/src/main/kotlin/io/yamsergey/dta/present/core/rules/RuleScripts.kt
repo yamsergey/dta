@@ -187,7 +187,7 @@ object RuleScripts {
                     "function onWsSend(msg, conn){$g $describe conn.close(); return drop(); }",
                 )
             }
-            is RuleAction.DelayMessages -> listOf("function onWsReceive(msg, conn){ if(!match(conn)) return;$gate sleep(${a.ms}); $describe }")
+            is RuleAction.DelayMessages -> listOf("function onWsReceive(msg, conn){ if(!match(conn)) return;$gate hold(${a.ms}); $describe }")
             is RuleAction.PauseStream -> {
                 // The window is per connection; "next request" ends the rule once the first window has passed.
                 val done = if (once) " else { state.set(\"done\", true); }" else ""

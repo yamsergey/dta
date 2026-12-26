@@ -76,8 +76,9 @@ object NetworkRuntime {
         val loader = context.classLoader
         val initiators = Initiators()
         val callContexts = io.yamsergey.dta.sidekick.network.okhttp.CallContexts()
-        val wsScripting = WsScripting(recorder, scripts)
         val injector = WsInjector(recorder.pushRecorder(), io.yamsergey.dta.sidekick.util.ThreadScheduler("dta-ws-push"))
+        val wsHolds = WsHolds(injector::delivery)
+        val wsScripting = WsScripting(recorder, scripts, wsHolds)
         this.injector = injector
         scripts.host = ScriptPushes(injector)
         libraries = listOf(

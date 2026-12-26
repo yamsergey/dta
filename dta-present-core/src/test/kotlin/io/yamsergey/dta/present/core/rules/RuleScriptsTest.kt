@@ -56,7 +56,7 @@ class RuleScriptsTest {
         assertTrue(!offline.contains("match(req)"), "offline has no target check")
         assertTrue(offline.contains("onRequest") && offline.contains("drop()") && offline.contains("onWsReceive") && offline.contains("onWsSend") && offline.contains("conn.close()"), offline)
         assertTrue(offline.contains("description(\"offline (rule)\")"), offline)
-        assertTrue(body(7).contains("function onWsReceive(msg, conn){ if(!match(conn)) return; sleep(2000); description(\"messages delayed 2 s (rule)\"); }"), body(7))
+        assertTrue(body(7).contains("function onWsReceive(msg, conn){ if(!match(conn)) return; hold(2000); description(\"messages delayed 2 s (rule)\"); }"), body(7))
         assertTrue(body(8).contains("state.get(k) || (Date.now() + 10000)") && body(8).contains("description(\"stream paused 10 s (rule)\"); return drop();"), body(8))
         assertTrue(body(9).contains("description(\"connection dropped (rule)\"); conn.close(); return drop();"), body(9))
     }
