@@ -19,11 +19,17 @@ class RecordedRun private constructor(
     val journalId: String?,
     private val reader: JournalReader?,
     private val root: File?,
+    /** Entries the device no longer holds: evicted by the size limit, and removed after a computer (by its id) archived them. */
+    val evicted: Int = 0,
+    val archivedOnly: Map<String, Int> = emptyMap(),
 ) {
     /** One page: [more] entries are left after it; [next] continues it; [lost] segments vanished while reading (said, not hidden). */
     class Page(val entries: List<NetworkEntry>, val total: Int, val next: String?, val more: Int, val lost: List<Int> = emptyList())
 
-    /** Every entry as it was last recorded, in the order it was first recorded, and the segments that vanished while reading. */
+    /**
+     * Every entry as it was last recorded, oldest first by when it was made (its run's start, then its number: the order
+     * of the app's own list, whatever segment the journal wrote it to last), and the segments that vanished while reading.
+     */
     fun all(): Pair<List<NetworkEntry>, List<Int>> {
         val reader = reader ?: return emptyList<NetworkEntry>() to emptyList()
         val latest = LinkedHashMap<String, NetworkEntry>()
@@ -36,7 +42,7 @@ class RecordedRun private constructor(
             if (page.end) break
             cursor = page.next
         }
-        return latest.values.toList() to lost.distinct()
+        return latest.values.sortedWith(compareBy({ runStart(it.id) }, { it.id.substringAfterLast(':').toLongOrNull() ?: 0L })) to lost.distinct()
     }
 
     /** The stored file of one body (`bodies/<runId>_<seq>.<part>`), or null when the app did not keep it. */
@@ -64,10 +70,13 @@ class RecordedRun private constructor(
     companion object {
         private const val READ_PAGE = 500
 
+        /** The start time in an id `r<startMs>-<pid>:<n>`; 0 for an id of another shape, which keeps its place by write order. */
+        private fun runStart(id: String): Long = id.substringBeforeLast(':').removePrefix("r").substringBefore('-').toLongOrNull() ?: 0L
+
         /** The recorded run under [root]; null when the folder holds no network history. */
         fun open(root: File): RecordedRun? {
             val opened = JournalReader.open(root) ?: return null
-            return RecordedRun(opened.journalId, opened.reader, root)
+            return RecordedRun(opened.journalId, opened.reader, root, opened.evicted, opened.archivedOnly)
         }
 
         /** A run with nothing in it. */

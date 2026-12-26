@@ -49,6 +49,15 @@ class RecordedNetworkApiTest {
     }
 
     @Test
+    fun `the coverage of a recorded list says what the device no longer holds`() {
+        segment(0, http("r1", 3))
+        File(dir, "state.json").writeText("""{"journalId":"j1","evicted":4,"archivedOnly":{"mac":7}}""")
+        val coverage = api().list(query()).coverage
+        assertEquals(4, coverage.evicted)
+        assertEquals(mapOf("mac" to 7), coverage.archivedOnly)
+    }
+
+    @Test
     fun `status host and method words keep what they say`() {
         segment(0, http("r1", 1), http("r1", 2, status = 404), http("r1", 3, url = "http://127.0.0.1:8090/weather/places"), http("r1", 4, method = "POST"))
         assertEquals(listOf("r1:3", "r1:1"), api().list(query("status:200 host:127.0.0.1 method:GET")).entries.map { it.id })

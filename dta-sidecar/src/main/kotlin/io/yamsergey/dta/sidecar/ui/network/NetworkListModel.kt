@@ -3,6 +3,7 @@ package io.yamsergey.dta.sidecar.ui.network
 import io.yamsergey.dta.present.network.EntryKind
 import io.yamsergey.dta.present.network.EntryRow
 import io.yamsergey.dta.present.network.EntryRows
+import io.yamsergey.dta.protocol.network.Coverage
 import io.yamsergey.dta.protocol.network.EntryKind as WireKind
 import io.yamsergey.dta.protocol.network.FeedBatch
 import io.yamsergey.dta.protocol.network.FeedEnded
@@ -97,6 +98,8 @@ class NetworkListModel(
         val saved: SavedChips.View? = null,
         /** Why the filters from the computer could not be read (the list is then shown without them). */
         val savedError: String? = null,
+        /** What the app's history held and the device no longer does (size limit, or archived by a computer); null when nothing. */
+        val gone: String? = null,
     ) {
         val filtered: Boolean get() = search.isNotBlank() || chips.isNotEmpty() || (saved?.onCount ?: 0) > 0
 
@@ -105,6 +108,9 @@ class NetworkListModel(
 
         /** "3 requests"; "200 shown · more" when the app has more (it counts no matches, and its stored count includes socket messages). */
         val count: String
+            get() = listOfNotNull(shown, gone).joinToString(" · ")
+
+        private val shown: String
             get() = when {
                 saved != null -> "${items.size}${if (hasMore) "+" else ""} shown" + (stored?.let { " · $it in the history" } ?: "") + " · ${saved.summary}"
                 filtered || hasMore -> "${items.size} shown" + if (hasMore) " · more" else ""
@@ -195,7 +201,7 @@ class NetworkListModel(
             val page = api.list(query(queryLine(), null))
             cursor = page.next
             state = state.copy(items = page.entries.map(::item), hasMore = page.next != null, stored = page.coverage.stored.toLong(),
-                error = null, problem = null, recorded = api.recorded, loaded = true)
+                error = null, problem = null, recorded = api.recorded, loaded = true, gone = gone(page.coverage))
         } catch (e: Exception) {
             state = state.copy(error = failure("read the list", e), problem = null, recorded = api.recorded, loaded = true)
         }
@@ -314,6 +320,14 @@ class NetworkListModel(
 
     private fun query(line: String?, before: String?) =
         NetworkQuery(filter = NetworkFilter(kinds = listOf(WireKind.HTTP, WireKind.WS_CONNECTION, WireKind.WS_MESSAGE), runs = RunScope.CURRENT), limit = pageSize, before = before, q = line)
+
+    /** The plugin's and the CLI's words for an evicted history ("N older entries evicted"), and the phone's side of "kept on this computer only". */
+    private fun gone(coverage: Coverage): String? {
+        fun entries(n: Int, adjective: String = "") = "$n $adjective${if (n == 1) "entry" else "entries"}"
+        val evicted = coverage.evicted.takeIf { it > 0 }?.let { "${entries(it, "older ")} evicted" }
+        val archived = coverage.archivedOnly?.values?.sum()?.takeIf { it > 0 }?.let { "${entries(it)} kept on your computer only" }
+        return listOfNotNull(evicted, archived).joinToString(" · ").ifEmpty { null }
+    }
 
     private fun problemOf(line: String?): String? {
         val text = line ?: return null

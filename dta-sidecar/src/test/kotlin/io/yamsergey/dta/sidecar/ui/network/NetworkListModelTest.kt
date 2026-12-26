@@ -87,6 +87,21 @@ class NetworkListModelTest {
     }
 
     @Test
+    fun `the count says what the device no longer holds`() {
+        val api = FakeNetworkApi(newestFirst(3))
+        val m = model(api)
+        m.refresh()
+        assertEquals("3 requests", m.state.count)
+        api.evicted = 5
+        m.refresh()
+        assertEquals("3 requests · 5 older entries evicted", m.state.count)
+        api.evicted = 1
+        api.archivedOnly = mapOf("mac" to 4, "pc" to 3)
+        m.refresh()
+        assertEquals("3 requests · 1 older entry evicted · 7 entries kept on your computer only", m.state.count)
+    }
+
+    @Test
     fun `a changed row says what the script did`() {
         val rule = InterventionRecord(scriptId = "a1", scriptName = "Delay 1.5 s", rule = true, delayMs = 1500, description = "delayed 1.5 s")
         val api = FakeNetworkApi(listOf(http(1, interventions = listOf(rule)), http(2)))

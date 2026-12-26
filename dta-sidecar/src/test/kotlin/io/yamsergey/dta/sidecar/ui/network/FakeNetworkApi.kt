@@ -22,6 +22,8 @@ class FakeNetworkApi(
     override var recorded: Boolean = false,
     var stored: Int? = null,
 ) : NetworkApi {
+    var evicted = 0
+    var archivedOnly: Map<String, Int>? = null
     val queries = mutableListOf<NetworkQuery>()
     val details = mutableMapOf<String, NetworkEntryDetail>()
     val bodies = mutableMapOf<Pair<String, BodyPart>, ByteArray>()
@@ -37,7 +39,7 @@ class FakeNetworkApi(
         val page = entries.drop(start).take(query.limit)
         val more = start + page.size < entries.size
         return NetworkPage(page.map { it.summary() }, next = if (more) page.last().id else null,
-            coverage = Coverage(searched = entries.size, stored = stored ?: entries.size, persisted = true))
+            coverage = Coverage(searched = entries.size, stored = stored ?: entries.size, persisted = true, evicted = evicted, archivedOnly = archivedOnly))
     }
 
     /** What each entry read asked for: id, around, limit. */

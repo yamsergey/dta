@@ -44,6 +44,24 @@ class RecordedRunTest {
     }
 
     @Test
+    fun `entries come in the order they were made when older ones were written again into later segments`() {
+        // After eviction the journal rewrites what it keeps: older entries then stand behind newer ones.
+        segment(3, http("r1000-1:13"), http("r2000-2:1"))
+        segment(4, http("r1000-1:2"), http("r1000-1:14"))
+        val run = RecordedRun.open(dir)!!
+        assertEquals(listOf("r2000-2:1", "r1000-1:14", "r1000-1:13", "r1000-1:2"), run.list(limit = 10).entries.map { it.id })
+    }
+
+    @Test
+    fun `what the device no longer holds is read from the state file`() {
+        segment(0, http("r1-1:3"))
+        File(dir, "state.json").writeText("""{"journalId":"j1","evicted":4,"archivedOnly":{"mac":5,"pc":2}}""")
+        val run = RecordedRun.open(dir)!!
+        assertEquals(4, run.evicted)
+        assertEquals(mapOf("mac" to 5, "pc" to 2), run.archivedOnly)
+    }
+
+    @Test
     fun `pages continue after the last id and say how many are left`() {
         segment(0, *(1..5).map { http("r1-1:$it") }.toTypedArray())
         val run = RecordedRun.open(dir)!!
