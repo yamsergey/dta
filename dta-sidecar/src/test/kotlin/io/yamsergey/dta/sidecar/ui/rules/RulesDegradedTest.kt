@@ -18,7 +18,7 @@ class RulesDegradedTest {
     @Test
     fun `a rule that cannot reach an engine says it on its row, on the screen and when it is added`() {
         val api = FakeScriptsApi().apply { notReached = listOf(gap) }
-        val model = RulesModel(api, "not running")
+        val model = RulesModel(api, "not running", "paused")
         val added = ArrayList<String>()
         assertEquals(null, model.add(rule) { added += it })
         assertEquals(listOf(line), added)
@@ -33,7 +33,7 @@ class RulesDegradedTest {
 
     @Test
     fun `nothing is said when every library is reached`() {
-        val model = RulesModel(FakeScriptsApi(), "not running")
+        val model = RulesModel(FakeScriptsApi(), "not running", "paused")
         val added = ArrayList<String>()
         model.add(rule) { added += it }
         assertTrue(added.isEmpty())

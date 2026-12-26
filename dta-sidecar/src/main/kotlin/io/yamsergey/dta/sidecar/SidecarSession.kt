@@ -70,6 +70,7 @@ class SidecarSession private constructor(val context: Context) {
     val scripts: ScriptsApi = object : ScriptsApi {
         private val current: ScriptsApi get() = if (link.status.state == LinkState.RUNNING) liveScripts else recordedScripts
         override val recorded: Boolean get() = current.recorded
+        override val paused: Boolean get() = link.status.state == LinkState.PAUSED
         override fun list(): List<ScriptInfo> = current.list()
         override fun source(id: String): String? = current.source(id)
         override fun set(name: String, source: String, origin: ScriptOrigin): ScriptInfo = current.set(name, source, origin)

@@ -21,7 +21,8 @@ class RulesModelTest {
 
     private val api = FakeScriptsApi()
     private val note = "Weather isn't running. This is what was recorded; rules apply when it runs again."
-    private val model = RulesModel(api, note)
+    private val pausedNote = "Weather is paused by Android. This is what was recorded; rules apply when it runs again."
+    private val model = RulesModel(api, note, pausedNote)
     private val places = RuleTarget(TargetKind.PATH_ANY_QUERY, "http://127.0.0.1:8090/weather/places", "GET")
     private val forecast = RuleTarget(TargetKind.EXACT_URL, "http://127.0.0.1:8090/weather/forecast/oslo", "GET")
 
@@ -177,7 +178,7 @@ class RulesModelTest {
     fun `when the app is not running the rules are shown, read only, and every change is refused with the note`() {
         add("a", Rule(places, RuleAction.Delay(1500)))
         api.recorded = true
-        val model = RulesModel(api, note)
+        val model = RulesModel(api, note, pausedNote)
         model.refresh()
         assertTrue(model.state.readOnly)
         assertEquals(note, model.state.note)
@@ -187,6 +188,16 @@ class RulesModelTest {
         assertEquals(note, model.remove("a"))
         assertTrue(api.calls.isEmpty(), "nothing was asked of a stopped app: ${api.calls}")
         assertNotNull(model.state.rows.singleOrNull())
+    }
+
+    @Test
+    fun `a paused app is said to be paused, not stopped`() {
+        add("a", Rule(places, RuleAction.Delay(1500)))
+        api.recorded = true
+        api.paused = true
+        model.refresh()
+        assertEquals(pausedNote, model.state.note)
+        assertEquals(pausedNote, model.setEnabled("a", false))
     }
 
     @Test

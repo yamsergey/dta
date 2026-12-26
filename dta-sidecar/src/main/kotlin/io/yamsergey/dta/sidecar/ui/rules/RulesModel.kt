@@ -18,6 +18,8 @@ class RulesModel(
     private val api: ScriptsApi,
     /** "<App> isn't running. This is what was recorded; rules apply when it runs again." */
     private val notRunningNote: String,
+    /** The same for an app Android paused: it is there, it only does not answer. */
+    private val pausedNote: String,
     /** Runs a task later on the thread that makes the model's calls (a pushed change arrives on the connection's reader thread). */
     private val post: (() -> Unit) -> Unit = { it() },
 ) {
@@ -70,10 +72,12 @@ class RulesModel(
         try {
             build(api.list())
         } catch (e: Exception) {
-            state = State(readOnly = api.recorded, note = if (api.recorded) notRunningNote else null, error = e.message ?: e.javaClass.simpleName, loaded = true)
+            state = State(readOnly = api.recorded, note = if (api.recorded) why() else null, error = e.message ?: e.javaClass.simpleName, loaded = true)
             onChange()
         }
     }
+
+    private fun why(): String = if (api.paused) pausedNote else notRunningNote
 
     private fun ruleOf(info: ScriptInfo): Rule? {
         if (info.origin != ScriptOrigin.RULE) return null
@@ -104,7 +108,7 @@ class RulesModel(
             rows = rows,
             bar = bar(on),
             readOnly = !live,
-            note = if (live) null else notRunningNote,
+            note = if (live) null else why(),
             loaded = true,
         )
         onChange()
@@ -154,7 +158,7 @@ class RulesModel(
 
     /** Runs a change; the answer is null when it was made, else the words to show. */
     private fun change(block: () -> Unit): String? {
-        if (api.recorded) return notRunningNote
+        if (api.recorded) return why()
         return try {
             block()
             refresh()

@@ -26,6 +26,7 @@
     <string name="dta_sidecar_state_paused">❚❚ paused by Android</string>
     <string name="dta_sidecar_state_incompatible">▲ another DTA version</string>
     <string name="dta_sidecar_note_not_running">%1$s isn\'t running. This is what was recorded; rules apply when it runs again.</string>
+    <string name="dta_sidecar_rules_note_paused">%1$s is paused by Android. This is what was recorded; rules apply when it runs again.</string>
     <string name="dta_sidecar_note_paused">%1$s is paused by Android in the background. It resumes when you open the app.</string>
     <string name="dta_sidecar_note_incompatible">%1$s runs a DTA sidekick of another version (%2$s). Update the app\'s DTA dependency to match this sidecar.</string>
 

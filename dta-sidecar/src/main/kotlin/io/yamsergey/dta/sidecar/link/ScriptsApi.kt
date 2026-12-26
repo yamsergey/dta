@@ -21,6 +21,9 @@ interface ScriptsApi {
     /** The answers come from the app's files: it is not running. */
     val recorded: Boolean
 
+    /** The app is there and Android paused it: why the answers come from its files. */
+    val paused: Boolean get() = false
+
     /** The scripts in the order they run. */
     fun list(): List<ScriptInfo>
 
