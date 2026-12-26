@@ -7,13 +7,29 @@ import kotlin.test.assertNull
 /** T019: the device commands' output, as recorded from an emulator. */
 class AdbDeviceActionsTest {
 
+    private fun listing(vararg components: String) = buildString {
+        appendLine("${components.size} activities found:")
+        components.forEachIndexed { i, c ->
+            appendLine("  Activity #$i:")
+            appendLine("    priority=0 preferredOrder=0 match=0x108000 specificIndex=-1 isDefault=true")
+            appendLine("    $c")
+        }
+    }
+
     @Test
-    fun `the launcher activity is the last line of resolve-activity`() {
-        assertEquals(
-            "io.example.shop/.MainActivity",
-            AdbDeviceActions.parseLauncher("priority=0 preferredOrder=0 match=0x108000 specificIndex=-1 isDefault=false\nio.example.shop/.MainActivity\n"),
-        )
-        assertNull(AdbDeviceActions.parseLauncher("No activity found\n"))
+    fun `the launcher activity is the app's own, never the sidecar's icon`() {
+        val own = "io.example.shop/.MainActivity"
+        val sidecar = "io.example.shop/io.yamsergey.dta.sidecar.ui.Launcher"
+        assertEquals(own, AdbDeviceActions.parseLauncher(listing(own, sidecar)))
+        assertEquals(own, AdbDeviceActions.parseLauncher(listing(sidecar, own)))
+        assertEquals("io.example.shop/com.other.Start", AdbDeviceActions.parseLauncher(listing(sidecar, "io.example.shop/com.other.Start")))
+    }
+
+    @Test
+    fun `of several launchers of the app the first is started, and with only the sidecar's there is none`() {
+        assertEquals("io.example.shop/.MainActivity", AdbDeviceActions.parseLauncher(listing("io.example.shop/.MainActivity", "io.example.shop/.Second")))
+        assertNull(AdbDeviceActions.parseLauncher(listing("io.example.shop/io.yamsergey.dta.sidecar.ui.Launcher")))
+        assertNull(AdbDeviceActions.parseLauncher("No activities found\n"))
         assertNull(AdbDeviceActions.parseLauncher(""))
     }
 

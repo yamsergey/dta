@@ -7,12 +7,15 @@ import kotlin.concurrent.thread
 
 /**
  * The device commands of a run (research R4) through the daemon's adb ([adb] resolves it):
- * the launcher activity, `am start -W -S`, and the app's pid.
+ * the app's launcher activity, `am start -W -S`, and the app's pid.
  */
 class AdbDeviceActions(private val adb: suspend () -> String) : DeviceActions {
 
     override suspend fun resolveLauncher(serial: String, applicationId: String): String? =
-        parseLauncher(shell(serial, "cmd", "package", "resolve-activity", "--brief", "-c", "android.intent.category.LAUNCHER", applicationId).output)
+        parseLauncher(
+            // Every launcher entry, not resolve-activity: with two of them (the app's and the sidecar's icon) that names the system's chooser.
+            shell(serial, "cmd", "package", "query-activities", "--brief", "-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER", applicationId).output,
+        )
 
     override suspend fun start(serial: String, component: String): LaunchOutcome {
         val result = shell(serial, "am", "start", "-W", "-S", "--user", "current", "-n", component)
@@ -40,9 +43,12 @@ class AdbDeviceActions(private val adb: suspend () -> String) : DeviceActions {
     companion object {
         private const val TIMEOUT_SECONDS = 60L
 
-        /** `resolve-activity --brief` prints the match last, as `package/.Activity`. */
+        /** DTA's sidecar (feature 081) adds a launcher icon of its own to the app: it is never the app that is started. */
+        private const val SIDECAR_PACKAGE = "io.yamsergey.dta.sidecar."
+
+        /** `query-activities --brief` prints a `package/.Activity` line per entry; the app's first one that is not the sidecar's. */
         fun parseLauncher(output: String): String? =
-            output.lines().map { it.trim() }.lastOrNull { '/' in it && ' ' !in it && !it.startsWith("No activity") }
+            output.lines().map { it.trim() }.firstOrNull { '/' in it && ' ' !in it && !it.substringAfter('/').startsWith(SIDECAR_PACKAGE) }
 
         /** `am start -W` reports `Error: …` (or `Error type N` alone) when the activity did not start. */
         fun parseStart(output: String, exit: Int): LaunchOutcome {
