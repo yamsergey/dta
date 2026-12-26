@@ -1,6 +1,7 @@
 package io.yamsergey.dta.sidecar.ui.vm
 
 import io.yamsergey.dta.present.Clock
+import io.yamsergey.dta.present.Units
 import io.yamsergey.dta.present.network.DataNode
 import io.yamsergey.dta.present.network.DataTrees
 import io.yamsergey.dta.present.network.NodeKind
@@ -34,7 +35,14 @@ class ViewModelListModel(private val api: RuntimeApi, private val appLabel: Stri
         val loaded: Boolean = false,
     ) {
         val frameworkLine: String?
-            get() = framework.size.takeIf { it > 0 }?.let { n -> if (showFramework) "Hide $n framework ViewModels" else "Show $n framework ViewModels (Hilt, navigation, saved state)" }
+            get() = framework.size.takeIf { it > 0 }?.let { n ->
+                val count = Units.count(n, "framework ViewModel")
+                // Only what these classes are: an app without Hilt is not told about it.
+                val kinds = listOfNotNull("Hilt".takeIf { has("dagger.") || has("dagger/") }, "navigation".takeIf { has("androidx.navigation.") }, "saved state".takeIf { has("SavedStateHandle") })
+                if (showFramework) "Hide $count" else "Show $count" + if (kinds.isEmpty()) "" else kinds.joinToString(", ", " (", ")")
+            }
+
+        private fun has(part: String) = framework.any { part in it.className }
     }
 
     @Volatile var state = State()

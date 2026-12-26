@@ -44,7 +44,7 @@ class ShareSheet(
                 addView(option("cURL", view.entry.let { (it as? io.yamsergey.dta.protocol.network.HttpEntry)?.let { e -> "curl -X ${e.method} '${e.url.take(60)}'" } ?: "" }) { inBackground { shareCurl() } })
                 addView(option("Request and response as text", "headers and bodies") { inBackground { shareText() } })
             }
-            addView(option("HAR of this run", "$runCount · opens in browser DevTools") { inBackground { shareHar() } })
+            addView(option("HAR of this run", ShareModel.harLine(runCount, null)) { inBackground { shareHar() } }.also(::sizeHar))
             addView(status.apply { setPadding(0, ui.dp(8), 0, ui.dp(4)) })
             addView(maskLine())
         }
@@ -65,6 +65,14 @@ class ShareSheet(
         addView(ui.label(title, 16f, ui.text))
         addView(ui.label(sub, 14f, ui.muted, lines = 1))
         setOnClickListener { onClick() }
+    }
+
+    /** The HAR row's size, read off the main thread when the sheet opens. */
+    private fun sizeHar(row: LinearLayout) {
+        session.worker.execute {
+            val bytes = runCatching { share.bodiesBytes() }.getOrNull() ?: return@execute
+            session.runOnMain { (row.getChildAt(1) as TextView).text = ShareModel.harLine(runCount, bytes) }
+        }
     }
 
     private fun maskLine(): TextView = ui.label("", 12f, ui.muted).apply {

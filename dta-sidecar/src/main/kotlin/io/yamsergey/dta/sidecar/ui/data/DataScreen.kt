@@ -80,7 +80,7 @@ class DataScreen(private val context: Context, private val session: SidecarSessi
             }
         }
         if (s.noStores) root.addView(ui.label(context.getString(R.string.dta_sidecar_computer_line), 13f, ui.muted).apply { setPadding(ui.dp(16), ui.dp(16), ui.dp(16), ui.dp(12)) })
-        subtitleListener?.invoke(if (s.loaded) "${s.groups.sumOf { it.stores.size }} stores" else "")
+        subtitleListener?.invoke(if (s.loaded) io.yamsergey.dta.present.Units.count(s.groups.sumOf { it.stores.size }, "store") else "")
     }
 
     private fun storeRow(store: DataListModel.StoreRow): View = LinearLayout(context).apply {

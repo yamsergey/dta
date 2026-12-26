@@ -81,6 +81,24 @@ class ShareModel(
         return Shared(blocks.joinToString("\n\n"), places.size)
     }
 
+    /** What the run's bodies and socket messages weigh on the device, from the list alone: the HAR's size before it is made. */
+    fun bodiesBytes(): Long {
+        var bytes = 0L
+        var cursor: String? = null
+        do {
+            val page = api.list(NetworkQuery(filter = NetworkFilter(kinds = listOf(EntryKind.HTTP, EntryKind.WS_CONNECTION, EntryKind.WS_MESSAGE), runs = io.yamsergey.dta.protocol.network.RunScope.CURRENT), limit = NetworkQuery.MAX_LIMIT, before = cursor))
+            page.entries.forEach { e ->
+                bytes += when (e) {
+                    is HttpEntry -> (e.requestBody?.storedBytes ?: 0) + (e.responseBody?.storedBytes ?: 0)
+                    is WsMessageEntry -> e.payload.storedBytes
+                    else -> 0
+                }
+            }
+            cursor = page.next
+        } while (cursor != null)
+        return bytes
+    }
+
     /** Every request and socket of the run, oldest first, with bodies, as a HAR file under [dir]. */
     @OptIn(ExperimentalEncodingApi::class)
     fun har(): HarShare {
@@ -183,6 +201,10 @@ class ShareModel(
     private fun json(e: HttpEntry): JsonObject = DtaJson.encodeToJsonElement(NetworkEntry.serializer(), e).jsonObject
 
     companion object {
+        /** The share sheet's HAR row: what the run holds and, once read, what its bodies weigh. */
+        fun harLine(runCount: String, bodies: Long?): String =
+            listOfNotNull(runCount, bodies?.let { "bodies ${Units.bytes(it)}" }, "opens in browser DevTools").joinToString(" · ")
+
         const val MAX_MASKED = 10_000
         private const val PAGE = 256L * 1024
         private const val MAX_BODY = 8L * 1024 * 1024

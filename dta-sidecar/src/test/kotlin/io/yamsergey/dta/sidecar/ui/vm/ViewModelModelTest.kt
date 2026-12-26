@@ -32,6 +32,18 @@ class ViewModelModelTest {
     }
 
     @Test
+    fun `the framework line names only what is there`() {
+        fun line(vararg classes: String): String? {
+            val a = FakeRuntimeApi()
+            a.list = io.yamsergey.dta.protocol.data.ViewModelList(classes.mapIndexed { i, c -> FakeRuntimeApi.vm("f$i", c, null) })
+            return ViewModelListModel(a, "Markets").also { it.load() }.state.frameworkLine
+        }
+        assertEquals("Show 1 framework ViewModel (navigation)", line("androidx.navigation.NavControllerViewModel"))
+        assertEquals("Show 2 framework ViewModels (Hilt, saved state)", line("dagger.hilt.android.internal.managers.Holder", "androidx.lifecycle.SavedStateHandlesVM"))
+        assertEquals("Show 1 framework ViewModel", line("androidx.compose.ui.SomethingViewModel"))
+    }
+
+    @Test
     fun `the live ViewModels are listed by the screen that owns them`() {
         val m = ViewModelListModel(api(), "Weather"); m.load()
         assertEquals(listOf("back stack entry places", "back stack entry forecast"), m.state.groups.map { it.title })

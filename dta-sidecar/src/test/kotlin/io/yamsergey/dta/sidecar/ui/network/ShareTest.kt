@@ -182,4 +182,14 @@ class ShareTest {
         assertEquals(0, har.entries)
         assertEquals("0 requests · ${io.yamsergey.dta.present.Units.bytes(har.sizeBytes)}", har.summary)
     }
+
+    @Test
+    fun `the HAR row can say how much the bodies of the run weigh before anything is made`() {
+        val a = api(post(1), post(2))
+        val one = post(1).let { (it.requestBody?.storedBytes ?: 0) + (it.responseBody?.storedBytes ?: 0) }
+        assertEquals(2 * one, share(a).bodiesBytes())
+        assertEquals(io.yamsergey.dta.protocol.network.EntryKind.entries.filter { it.name.startsWith("WS") || it.name == "HTTP" }.toSet(), a.queries.last().filter!!.kinds!!.toSet())
+        assertEquals("2 requests · bodies ${io.yamsergey.dta.present.Units.bytes(2 * one)} · opens in browser DevTools", ShareModel.harLine("2 requests", 2 * one))
+        assertEquals("2 requests · opens in browser DevTools", ShareModel.harLine("2 requests", null))
+    }
 }

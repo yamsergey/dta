@@ -7,6 +7,7 @@ import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import io.yamsergey.dta.present.Units
 import io.yamsergey.dta.sidecar.R
 import io.yamsergey.dta.sidecar.SidecarSession
 import io.yamsergey.dta.sidecar.link.LinkState
@@ -89,7 +90,7 @@ class ViewModelsScreen(private val context: Context, private val session: Sideca
             column.addView(ui.label(line, 14f, ui.accent, bold = true).apply { setPadding(ui.dp(16), ui.dp(16), ui.dp(16), ui.dp(8)); background = ui.pressable(0, 0); isClickable = true; setOnClickListener { model.toggleFramework() } })
             if (s.showFramework) s.framework.forEach { column.addView(listRow(it)) }
         }
-        subtitleListener?.invoke(if (s.loaded && s.needsApp == null) "${s.groups.sumOf { it.items.size } + s.framework.size} ViewModels" else "")
+        subtitleListener?.invoke(if (s.loaded && s.needsApp == null) Units.count(s.groups.sumOf { it.items.size } + s.framework.size, "ViewModel") else "")
     }
 
     private fun row(item: ViewModelListModel.Item): View = LinearLayout(context).apply {
