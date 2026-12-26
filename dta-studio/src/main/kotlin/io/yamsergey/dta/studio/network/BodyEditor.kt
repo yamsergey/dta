@@ -80,8 +80,9 @@ class BodyEditor(private val project: Project) : JPanel(BorderLayout()) {
 
     private fun rebuild() {
         release()
-        // Put into a pane from a coroutine on the UI thread, this thread holds no read access; the document and the editor need it.
-        com.intellij.openapi.application.ApplicationManager.getApplication().runReadAction {
+        // Put into a pane from a coroutine on the UI thread, this thread holds no lock; the document and the editor need one.
+        // It has to be write intent, not a read action: the editor takes write intent itself, which is refused inside a read action.
+        com.intellij.openapi.application.WriteIntentReadAction.run(Runnable {
             val type = fileType(extension)
             val file = LightVirtualFile("body.${if (type == PlainTextFileType.INSTANCE) "txt" else extension}", type, text)
             // The file stays writable (a read-only one gets the IDE's "Reader Mode" badge); the viewer keeps it read-only.
@@ -110,7 +111,7 @@ class BodyEditor(private val project: Project) : JPanel(BorderLayout()) {
                 .expireWhen { created.isDisposed }
                 .finishOnUiThread(com.intellij.openapi.application.ModalityState.any()) { apply -> if (!created.isDisposed) { apply?.run(); mark(created) } }
                 .submit(com.intellij.util.concurrency.AppExecutorUtil.getAppExecutorService())
-        }
+        })
         revalidate()
         repaint()
     }

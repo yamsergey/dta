@@ -1,20 +1,37 @@
 package io.yamsergey.dta.studio.network
 
-import java.io.File
-import kotlin.test.Test
-import kotlin.test.assertTrue
+import com.intellij.openapi.application.runReadAction
+import com.intellij.openapi.editor.EditorFactory
+import com.intellij.testFramework.fixtures.BasePlatformTestCase
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 
 /**
- * The body editor is put into the tab from coroutines on the UI thread, which hold no read access (the IDE logs
- * "Read access is allowed from inside read-action only"); a test's own thread has it, so the source is what is checked.
+ * The editor a pane builds, on the thread the panels build it on: [BodyEditor.show] then the component added,
+ * from a coroutine on [Dispatchers.Main], which holds no lock of its own. Off the test's dispatch thread,
+ * which holds the write-intent lock and would hide both "no read access" and "WriteIntentReadAction from ReadAction".
  */
-class BodyEditorReadActionTest {
-    @Test
-    fun `the editor is built inside a read action`() {
-        val source = File("src/main/kotlin/io/yamsergey/dta/studio/network/BodyEditor.kt").readText()
-        val body = source.substringAfter("private fun rebuild()").substringBefore("private fun release()")
-        val action = body.indexOf("runReadAction")
-        assertTrue(action >= 0, "rebuild takes read access")
-        assertTrue(action < body.indexOf("FileDocumentManager.getInstance().getDocument"), "before the document is asked for")
+class BodyEditorReadActionTest : BasePlatformTestCase() {
+    override fun runInDispatchThread() = false
+
+    fun `test a body shown from a coroutine is an editor with its text`() = runBlocking {
+        withContext(Dispatchers.Main) {
+            val editor = BodyEditor(project)
+            editor.show("{\"a\":1}", "json")
+            try {
+                editor.addNotify() // displayable without a window: the editor is created
+                val created = EditorFactory.getInstance().allEditors.single { it.component.parent === editor }
+                assertEquals("{\"a\":1}", editor.text())
+                assertEquals(7, runReadAction { created.document.textLength })
+                delay(500) // folding and the marks come later; an error there fails the test
+                editor.show("second", "txt", editable = true)
+                assertEquals("second", editor.text())
+                assertEquals(1, editor.componentCount)
+            } finally {
+                editor.removeNotify()
+            }
+        }
     }
 }
