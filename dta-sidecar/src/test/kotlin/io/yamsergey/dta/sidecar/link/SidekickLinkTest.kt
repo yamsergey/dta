@@ -191,8 +191,41 @@ class SidekickLinkTest {
         val l2 = link(b.opener())
         l2.connect()
         assertEquals(LinkState.RUNNING, l2.status.state)
-        b.cutAll() // the process is still listed
+        frozen = true
+        b.cutAll() // the process is still listed, and frozen
         waitFor { l2.status.state == LinkState.PAUSED }
+    }
+
+    @Test
+    fun `a killed app still listed for a moment is never called paused`() {
+        val a = app()
+        processes += pkg
+        val l = link(a.opener())
+        l.screenShown()
+        assertEquals(LinkState.RUNNING, l.status.state)
+        a.cutAll() // kill -9: the socket ends before the system stops listing the process
+        waitFor { l.status.state != LinkState.RUNNING }
+        assertEquals(LinkState.CONNECTING, l.status.state)
+        processes -= pkg
+        clock.advance(500)
+        assertEquals(LinkState.NOT_RUNNING, l.status.state)
+        assertTrue(LinkState.PAUSED !in seen, "$seen")
+    }
+
+    @Test
+    fun `a process that goes while it is being connected to is notRunning`() {
+        processes += pkg
+        val l = link(SocketOpener { processes -= pkg; throw IOException("connection refused") })
+        l.connect()
+        assertEquals(LinkState.NOT_RUNNING, l.status.state)
+    }
+
+    @Test
+    fun `a zombie or a dead process is not one that runs`() {
+        assertTrue(deadStat("123 (com.example) Z 1 1"))
+        assertTrue(deadStat("123 (a) b) X 1 1"))
+        assertTrue(!deadStat("123 (com.example) S 1 1"))
+        assertTrue(!deadStat("123 (Z) R 1 1"))
     }
 
     @Test

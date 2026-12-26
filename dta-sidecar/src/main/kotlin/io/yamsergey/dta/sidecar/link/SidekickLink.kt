@@ -163,13 +163,18 @@ class SidekickLink(
         } catch (e: RpcErrorException) {
             opened?.close?.invoke()
             if (e.code == ErrorCodes.VERSION_INCOMPATIBLE) publish(LinkStatus(LinkState.INCOMPATIBLE, e.message))
-            else publish(LinkStatus(LinkState.PAUSED, e.message ?: "hello refused"))
+            else publish(unanswered(e.message ?: "hello refused"))
         } catch (e: Throwable) {
             opened?.close?.invoke()
-            publish(LinkStatus(LinkState.PAUSED, e.message ?: e.javaClass.simpleName))
+            publish(unanswered(e.message ?: e.javaClass.simpleName))
         }
         afterAttempt()
     }
+
+    /** Nothing answered: paused, unless the process is gone by now. */
+    private fun unanswered(reason: String): LinkStatus =
+        if (packageName in processes.running()) LinkStatus(LinkState.PAUSED, reason)
+        else LinkStatus(LinkState.NOT_RUNNING, "$packageName is not running")
 
     /**
      * Calls the sidekick; [NotRunningException] when the link is not running. A call that gets no answer in time means
@@ -240,10 +245,16 @@ class SidekickLink(
             client = null
         }
         runCatching { socket?.close?.invoke() }
-        publish(
-            if (packageName in processes.running()) LinkStatus(LinkState.PAUSED, reason)
-            else LinkStatus(LinkState.NOT_RUNNING, "$packageName stopped ($reason)"),
-        )
+        // A frozen process keeps its socket: a connection that ended is a process that is going, or one that dropped it.
+        when {
+            packageName !in processes.running() -> publish(LinkStatus(LinkState.NOT_RUNNING, "$packageName stopped ($reason)"))
+            processes.frozen(packageName) -> publish(LinkStatus(LinkState.PAUSED, reason))
+            else -> {
+                publish(LinkStatus(LinkState.CONNECTING, reason))
+                afterAttempt(LOST_LOOK_MS)
+                return
+            }
+        }
         afterAttempt()
     }
 
@@ -253,13 +264,13 @@ class SidekickLink(
     }
 
     /** The next look is queued only while a screen is shown: a retry, or for a running app whether it is frozen now. */
-    private fun afterAttempt() {
+    private fun afterAttempt(soon: Long? = null) {
         synchronized(state) {
             retry?.cancel()
             retry = null
             if (!shown || closed) return
             // A running app is only looked at (no socket): often enough to say "paused" about when it is.
-            val delay = if (status.state == LinkState.RUNNING) WATCH_MS else retryMs
+            val delay = soon ?: if (status.state == LinkState.RUNNING) WATCH_MS else retryMs
             retry = scheduler.schedule(delay) { execute { connect() } }
         }
     }
@@ -269,6 +280,7 @@ class SidekickLink(
         const val HELLO_TIMEOUT_MS = 1_500L
         const val RETRY_MS = 5_000L
         const val WATCH_MS = 1_000L
+        const val LOST_LOOK_MS = 500L
 
         /** The link of the running app's sidecar: its own socket, its own process list, the recorded run under the app's files. */
         fun create(context: Context, clientVersion: String, onStatus: (LinkStatus) -> Unit = {}, onEvent: (Event) -> Unit = {}): SidekickLink {
