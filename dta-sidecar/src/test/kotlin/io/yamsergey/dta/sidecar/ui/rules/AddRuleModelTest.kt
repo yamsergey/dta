@@ -94,6 +94,26 @@ class AddRuleModelTest {
     }
 
     @Test
+    fun `each status has its own body until one is typed`() {
+        val m = AddRuleModel.forHttp("GET", url)
+        m.select(AddRuleModel.Kind.ERROR)
+        val expected = listOf("Bad request", "Unauthorized", "Not found", "Too many requests", "Internal server error", "Service unavailable")
+        expected.forEachIndexed { i, words ->
+            m.choose(i)
+            assertEquals("""{"error":"$words"}""", m.body)
+            assertEquals("""{"error":"$words"}""", (m.rule()!!.action as RuleAction.Error).body)
+        }
+        m.custom("418")
+        assertEquals("""{"error":"Error 418"}""", m.body)
+        m.body = m.body // the field saying the default back is not typing
+        m.choose(2)
+        assertEquals("""{"error":"Not found"}""", m.body)
+        m.body = "mine"
+        m.choose(1)
+        assertEquals("mine", (m.rule()!!.action as RuleAction.Error).body)
+    }
+
+    @Test
     fun `fail is a dropped connection or a timeout`() {
         val m = AddRuleModel.forHttp("GET", url)
         m.select(AddRuleModel.Kind.FAIL)

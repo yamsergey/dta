@@ -123,9 +123,12 @@ class AddRuleSheet(
     }
 
     /** What the rule does and for how long, and "Turn on"; drawn by itself when the address turns into a socket's. */
+    private var bodyField: EditText? = null
+
     private fun renderChoices(column: LinearLayout, scopes: LinearLayout) {
         if (column.hasFocus()) this.column.requestFocus()
         column.removeAllViews()
+        bodyField = null
         column.addView(label("Do"))
         column.addView(flow(model.actions.map { a -> ui.choice(a.label, a.kind == model.kind) { model.select(a.kind); customOpen = false; render() } }))
         val presets = model.presets()
@@ -139,6 +142,7 @@ class AddRuleSheet(
         if (model.kind == AddRuleModel.Kind.ERROR) {
             column.addView(label("Body"))
             column.addView(EditText(context).apply {
+                bodyField = this
                 setText(model.body)
                 setTextColor(ui.text)
                 textSize = 12.5f
@@ -202,7 +206,11 @@ class AddRuleSheet(
         setSelection(text.length)
         addTextChangedListener(object : android.text.TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) { model.custom(s?.toString().orEmpty()) }
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {
+                model.custom(s?.toString().orEmpty())
+                // A status being typed changes the body that was not typed.
+                bodyField?.let { if (it.text.toString() != model.body) it.setText(model.body) }
+            }
             override fun afterTextChanged(s: android.text.Editable?) {}
         })
         requestFocus()

@@ -7,6 +7,7 @@ import io.yamsergey.dta.present.core.rules.RuleDuration
 import io.yamsergey.dta.present.core.rules.RuleScripts
 import io.yamsergey.dta.present.core.rules.RuleTarget
 import io.yamsergey.dta.present.core.rules.TargetKind
+import io.yamsergey.dta.present.core.rules.errorBody
 
 /**
  * The Add rule sheet (feature 081, FR-030, FR-030a): what a request or a socket offers to apply to, what to do, the
@@ -44,7 +45,13 @@ class AddRuleModel private constructor(
 
     var targetIndex = 1
     var duration = RuleDuration.UNTIL_OFF
-    var body = DEFAULT_BODY
+    /** The error's body: what the status says until one of the person's own is typed. */
+    var body: String
+        get() = typedBody ?: errorBody(status())
+        set(value) { typedBody = value.takeIf { it != errorBody(status()) } }
+    private var typedBody: String? = null
+
+    private fun status(): Int = customText?.toIntOrNull()?.takeIf { it in 100..599 } ?: STATUSES.getOrNull(choice) ?: 503
 
     var kind: Kind = if (socket) Kind.DELAY_MESSAGES else Kind.DELAY
         private set
@@ -152,7 +159,6 @@ class AddRuleModel private constructor(
     }
 
     companion object {
-        const val DEFAULT_BODY = """{"error":"Service unavailable"}"""
         private val STATUSES = listOf(400, 401, 404, 429, 500, 503)
         private val SCHEMES = setOf("http", "https", "ws", "wss")
         private val SOCKET_SCHEMES = setOf("ws", "wss")
