@@ -436,6 +436,7 @@ private fun PairScreen(model: MarketsModel, symbol: String, now: Long, offline: 
             Column(Modifier.weight(1f)) { bids.forEach { BookRow(PriceFormat.qty(it.qty), PriceFormat.price(it.price), (it.qty / maxQty).toFloat(), p.up, bid = true) } }
             Column(Modifier.weight(1f)) { asks.forEach { BookRow(PriceFormat.qty(it.qty), PriceFormat.price(it.price), (it.qty / maxQty).toFloat(), p.dn, bid = false) } }
           }
+          if (live.bookReloaded[symbol]?.let { now - it < 6_000 } == true) Text("The book missed updates: reloaded", color = p.warn, fontSize = 13.sp)
           if (book == null) Text("Waiting for the book…", color = p.mut, fontSize = 13.sp)
           NetFoot(model.live.line(now), showNet)
         }
