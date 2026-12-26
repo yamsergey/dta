@@ -1,0 +1,98 @@
+package io.yamsergey.dta.sidekick.network
+
+import io.yamsergey.dta.protocol.network.HttpEntry
+import io.yamsergey.dta.protocol.network.Initiator
+import io.yamsergey.dta.protocol.network.InitiatorSite
+import io.yamsergey.dta.sidekick.network.okhttp.CallContexts
+import io.yamsergey.dta.sidekick.network.okhttp.DtaInterceptor
+import io.yamsergey.dta.sidekick.network.okhttp.ScriptInterceptor
+import io.yamsergey.dta.sidekick.network.script.ScriptRuntime
+import io.yamsergey.dta.sidekick.network.store.NetworkStore
+import io.yamsergey.dta.sidekick.network.store.StorageDir
+import io.yamsergey.dta.sidekick.network.urlconnection.TrackedHttpURLConnection
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.io.TempDir
+import java.io.File
+import java.io.IOException
+import java.net.HttpURLConnection
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+/** A call a script holds (a delay or timeout rule) took that long for the app, and its entry says so (feature 081). */
+class HeldDurationTest {
+
+    @TempDir
+    lateinit var dir: File
+
+    private val server = MockWebServer().apply { start() }
+    private val store by lazy { NetworkStore(StorageDir(dir), pid = 7) }
+    private val recorder by lazy { NetworkRecorder(store) { _, _ -> } }
+    private val scripts = ScriptRuntime()
+    private val contexts = CallContexts()
+    private val client by lazy {
+        OkHttpClient.Builder()
+            .addInterceptor(ScriptInterceptor(recorder, contexts, Initiators(), scripts, null))
+            .addNetworkInterceptor(DtaInterceptor(recorder, contexts, Initiators()))
+            .build()
+    }
+
+    @AfterEach
+    fun close() {
+        server.shutdown()
+        store.close()
+    }
+
+    private fun only() = store.currentRunSnapshot().filterIsInstance<HttpEntry>().single()
+
+    private fun okHttp() = runCatching { client.newCall(Request.Builder().url(server.url("/x")).build()).execute().use { it.body!!.string() } }
+
+    private fun urlConnection() = runCatching {
+        val raw = server.url("/x").toUrl().openConnection() as HttpURLConnection
+        TrackedHttpURLConnection(raw, recorder, Initiator(thread = "main", site = InitiatorSite.CONNECT, missing = "test"), scripts) { error("not reopened") }
+            .inputStream.use { it.readBytes() }
+    }
+
+    private fun assertHeld() = assertTrue((only().durationMs ?: 0) >= 600, "the wait the app saw is in the duration: ${only().durationMs} ms")
+
+    @Test
+    fun `a delayed request counts its delay`() {
+        server.enqueue(MockResponse().setBody("x"))
+        scripts.install("""function onRequest(req) { sleep(600); }""")
+        okHttp().getOrThrow()
+        assertHeld()
+    }
+
+    @Test
+    fun `a request held and then dropped counts the hold`() {
+        scripts.install("""function onRequest(req) { sleep(600); return drop(); }""")
+        assertTrue(okHttp().exceptionOrNull() is IOException)
+        assertHeld()
+    }
+
+    @Test
+    fun `the same through HttpURLConnection`() {
+        server.enqueue(MockResponse().setBody("x"))
+        scripts.install("""function onRequest(req) { sleep(600); }""")
+        urlConnection().getOrThrow()
+        assertHeld()
+    }
+
+    @Test
+    fun `a held and dropped HttpURLConnection counts the hold`() {
+        scripts.install("""function onRequest(req) { sleep(600); return drop(); }""")
+        assertTrue(urlConnection().exceptionOrNull() is IOException)
+        assertHeld()
+    }
+
+    @Test
+    fun `a mocked answer stays at 0`() {
+        scripts.install("""function onRequest(req) { return respond({status:503, body:"no"}); }""")
+        okHttp().getOrThrow()
+        assertEquals(0, only().durationMs)
+    }
+}

@@ -65,12 +65,13 @@ internal class ScriptInterceptor(
         if (active != null && ScriptHandler.REQUEST in active.handlers) {
             val result = CallAbort.around({ chain.call().isCanceled() }) { active.onRequest(scriptRequest(original)) }
             requestResult = result
+            if (result.effect != Effect.Drop && result.effect !is Effect.Mock && result.delayMs > 0) contexts.held(chain.call(), result.delayMs)
             val records = InterventionDiff.records(ScriptHandler.REQUEST, result)
             when (val effect = result.effect) {
                 Effect.Drop -> {
                     val reason = "dropped by DTA network script ${result.parts.lastOrNull()?.script?.id ?: active.ids.first()}"
                     val id = recorder.httpDropped(NetworkLibraries.OKHTTP3, original.method, original.url.toString(), headers(original.headers),
-                        initiators.forCall(chain.call(), InitiatorSite.CALL), reason, records)
+                        initiators.forCall(chain.call(), InitiatorSite.CALL), reason, records, heldMs = result.delayMs)
                     noteHandshake(chain.call(), original, original, records)
                     scripts.account(ScriptHandler.REQUEST, result, id)
                     throw IOException(reason)
@@ -184,7 +185,7 @@ internal class ScriptInterceptor(
                 return
             }
             val id = recorder.httpStarted(NetworkLibraries.OKHTTP3, request.method, request.url.toString(), headers(request.headers),
-                initiators.forCall(chain.call(), InitiatorSite.CALL))
+                initiators.forCall(chain.call(), InitiatorSite.CALL), heldMs = contexts.takeHeld(chain.call()))
             recorder.httpFailed(id, error)
             contexts.entryCreated(chain.call(), id)
         } catch (_: Throwable) {

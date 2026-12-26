@@ -12,6 +12,15 @@ import java.util.WeakHashMap
 internal class CallContexts {
     private val entries: MutableMap<Call, MutableList<String>> = Collections.synchronizedMap(WeakHashMap())
 
+    private val holds: MutableMap<Call, Long> = Collections.synchronizedMap(WeakHashMap())
+
+    /** A script held [call] this long before it went on; the first entry made for it counts the wait. */
+    fun held(call: Call, ms: Long) {
+        holds[call] = ms
+    }
+
+    fun takeHeld(call: Call): Long = holds.remove(call) ?: 0
+
     fun entryCreated(call: Call, entryId: String) {
         synchronized(entries) { entries.getOrPut(call) { mutableListOf() } += entryId }
     }

@@ -59,11 +59,14 @@ class NetworkRecorder(
 
     // ---- HTTP -------------------------------------------------------------------------
 
-    /** [startedAtMs]: when the library says the request started (Ktor gives it), else now. */
-    fun httpStarted(library: String, method: String, url: String, headers: List<Header>, initiator: Initiator?, startedAtMs: Long? = null): String {
+    /**
+     * [startedAtMs]: when the library says the request started (Ktor gives it), else now less [heldMs], the time a script
+     * held it before it went on: the app waited that long too.
+     */
+    fun httpStarted(library: String, method: String, url: String, headers: List<Header>, initiator: Initiator?, startedAtMs: Long? = null, heldMs: Long = 0): String {
         val id = store.nextId()
         guard {
-            put(HttpEntry(id, store.runId, startedAtMs ?: clock(), library, initiator, method, url, HttpState.PENDING, requestHeaders = headers))
+            put(HttpEntry(id, store.runId, startedAtMs ?: (clock() - heldMs), library, initiator, method, url, HttpState.PENDING, requestHeaders = headers))
         }
         return id
     }
@@ -311,16 +314,16 @@ class NetworkRecorder(
         return id
     }
 
-    /** A request the script dropped: the app saw a failure, nothing went on the wire. */
+    /** A request the script dropped: the app saw a failure after [heldMs] of the script's hold, nothing went on the wire. */
     fun httpDropped(
         library: String, method: String, url: String, headers: List<Header>, initiator: Initiator?,
-        failure: String, records: List<InterventionRecord>,
+        failure: String, records: List<InterventionRecord>, heldMs: Long = 0,
     ): String {
         val id = store.nextId()
         guard {
             put(
                 HttpEntry(
-                    id, store.runId, clock(), library, initiator, method, url, HttpState.FAILED, failure = failure, durationMs = 0,
+                    id, store.runId, clock() - heldMs, library, initiator, method, url, HttpState.FAILED, failure = failure, durationMs = heldMs,
                     requestHeaders = headers, interventions = records,
                 ),
             )
