@@ -24,7 +24,8 @@ class DataListModel(private val api: DataApi, private val appLabel: String) {
     }
 
     class Group(val title: String, val kind: StoreKind, val stores: List<StoreRow>) {
-        val none: String? get() = if (stores.isEmpty()) "None in this app" else null
+        // A DataStore the app has not opened and not written leaves no trace: "none in this app" would be a guess.
+        val none: String? get() = if (stores.isNotEmpty()) null else if (kind == StoreKind.DATASTORE) "No DataStore file yet" else "None in this app"
     }
 
     data class State(
@@ -64,7 +65,8 @@ class DataListModel(private val api: DataApi, private val appLabel: String) {
 
     private fun row(info: StoreInfo): StoreRow {
         val unit = when (info.kind) { StoreKind.DATABASE -> "table"; else -> "key" }
-        val subtitle = listOfNotNull(info.flavor, info.entries?.let { Units.count(it, unit) }, info.sizeBytes?.let(Units::bytes)).joinToString(" · ")
+        val subtitle = listOfNotNull(info.flavor, info.entries?.let { Units.count(it, unit) }, info.sizeBytes?.let(Units::bytes),
+            "no file yet".takeIf { info.kind == StoreKind.DATASTORE && info.sizeBytes == null && info.access == Access.LIVE }).joinToString(" · ")
         return when {
             info.access == Access.UNREADABLE -> StoreRow(info, subtitle, Opens.NOTHING, info.accessNote.ifEmpty { "This store cannot be read now." })
             info.kind == StoreKind.DATASTORE && info.flavor == "proto" -> StoreRow(info, subtitle, Opens.NOTHING, "Proto DataStore: use DTA on your computer.")

@@ -21,14 +21,16 @@ import java.io.File
  * store writes it atomically); written through the app's live DataStore when it has one (its
  * `data` flow emits), else the file is rewritten and the app reads it on next open.
  */
-internal class DataStores(private val context: Context) {
-    private val dir get() = File(context.filesDir, "datastore")
+internal class DataStores(private val filesDir: File, private val instances: () -> List<Any>?) {
+    constructor(context: Context) : this(context.filesDir, { LiveObjects.of(DATASTORE, context.classLoader) })
+
+    private val dir get() = File(filesDir, "datastore")
 
     private fun files(): List<File> = dir.listFiles { f -> f.isFile && !f.name.endsWith(".tmp") }.orEmpty().sortedBy { it.name }
 
     fun list(): List<StoreInfo> {
         val live = live()
-        return files().map { f ->
+        val written = files().map { f ->
             val prefs = f.name.endsWith(PREFS_SUFFIX)
             val l = live?.get(Databases.canonical(f.path))
             val (access, note) = when {
@@ -39,11 +41,22 @@ internal class DataStores(private val context: Context) {
             val keys = if (prefs) runCatching { PreferencesCodec.decode(f.readBytes()).size }.getOrNull() else null
             StoreInfo(StoreIds.of(StoreKind.DATASTORE, f.name), StoreKind.DATASTORE, f.name, f.path, f.length(), if (prefs) "preferences" else "proto", access, note, keys)
         }
+        return (written + unwritten(live, written.map { it.name }.toSet())).sortedBy { it.name }
+    }
+
+    /** The DataStores the app has open and has written nothing to: no file, no size, no keys. */
+    private fun unwritten(live: Map<String, Any>?, written: Set<String>): List<StoreInfo> {
+        val home = Databases.canonical(dir.path)
+        return live?.keys.orEmpty().map(::File).filter { it.parent == home && !it.exists() && it.name !in written }.map { f ->
+            val flavor = if (f.name.endsWith(PREFS_SUFFIX)) "preferences" else "proto"
+            StoreInfo(StoreIds.of(StoreKind.DATASTORE, f.name), StoreKind.DATASTORE, f.name, f.path, null, flavor, Access.LIVE,
+                "no file yet: the app has opened it and written nothing; written through the app's DataStore", null)
+        }
     }
 
     fun readPrefs(store: String): PrefsContent {
         val (file, live) = locate(store, preferences = true)
-        val entries = try { PreferencesCodec.decode(file.readBytes()) } catch (e: IllegalArgumentException) { throw IllegalStateException("${file.name}: ${e.message}") }
+        val entries = try { PreferencesCodec.decode(bytesOf(file)) } catch (e: IllegalArgumentException) { throw IllegalStateException("${file.name}: ${e.message}") }
         return PrefsContent(store, entries, if (live != null) Access.LIVE else Access.FILE, if (live != null) "read from the file the app's DataStore writes" else "read from the file")
     }
 
@@ -74,7 +87,7 @@ internal class DataStores(private val context: Context) {
 
     fun readProto(store: String): ProtoContent {
         val (file, live) = locate(store, preferences = false)
-        val bytes = file.readBytes()
+        val bytes = bytesOf(file)
         return ProtoContent(store, Base64Compat.encode(bytes), bytes.size, if (live != null) Access.LIVE else Access.FILE, if (live != null) "read from the file the app's DataStore writes" else "read from the file")
     }
 
@@ -95,17 +108,21 @@ internal class DataStores(private val context: Context) {
         val (kind, name) = try { StoreIds.parse(store) } catch (e: IllegalArgumentException) { throw InvalidParamsException(e.message!!) }
         if (kind != StoreKind.DATASTORE) throw InvalidParamsException("$store is not a DataStore (datastore:<file>)")
         val file = File(dir, name)
-        if (!file.isFile) throw InvalidParamsException("no DataStore file $name in the app (data list shows them)")
+        val live = live()?.get(Databases.canonical(file.path))
+        if (!file.isFile && live == null) throw InvalidParamsException("no DataStore file $name in the app (data list shows them)")
         val isPrefs = name.endsWith(PREFS_SUFFIX)
         if (isPrefs != preferences) {
             throw InvalidParamsException(if (isPrefs) "$name is a Preferences DataStore: use data prefs read/set/remove" else "$name is a Proto DataStore: use data proto read/write")
         }
-        return file to live()?.get(Databases.canonical(file.path))
+        return file to live
     }
+
+    /** An open DataStore with no file yet holds nothing. */
+    private fun bytesOf(file: File): ByteArray = if (file.isFile) file.readBytes() else ByteArray(0)
 
     /** The app's DataStores by the canonical path of their file; null when they cannot be seen. */
     private fun live(): Map<String, Any>? {
-        val stores = LiveObjects.of(DATASTORE, context.classLoader) ?: return null
+        val stores = instances() ?: return null
         val out = LinkedHashMap<String, Any>()
         // A Preferences wrapper and the store it delegates to name the same file: the wrapper wins.
         for (s in stores.sortedBy { if (it.javaClass.name.contains("PreferenceDataStore")) 0 else 1 }) {
@@ -132,7 +149,7 @@ internal class DataStores(private val context: Context) {
 
     private fun findSerializer(o: Any, depth: Int = 0): Any? {
         if (depth > 4) return null
-        val serializerType = runCatching { Class.forName("androidx.datastore.core.Serializer", false, context.classLoader) }.getOrNull() ?: return null
+        val serializerType = runCatching { Class.forName("androidx.datastore.core.Serializer", false, o.javaClass.classLoader) }.getOrNull() ?: return null
         for (f in Reflect.fields(o.javaClass)) {
             val v = runCatching { f.get(o) }.getOrNull() ?: continue
             if (serializerType.isInstance(v)) return v

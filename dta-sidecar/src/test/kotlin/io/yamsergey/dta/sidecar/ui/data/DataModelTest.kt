@@ -139,4 +139,16 @@ class DataModelTest {
         assertTrue(a.sets.isEmpty())
         assertFalse(k.state.rows.any { it.editable })
     }
+
+    @Test
+    fun `an open DataStore with no file says so and none at all says no file`() {
+        val a = api()
+        a.stores = StoreList(listOf(FakeDataApi.store(StoreKind.DATASTORE, "settings.preferences_pb", "preferences")))
+        val m = DataListModel(a, "Weather"); m.load()
+        assertEquals("preferences · no file yet", m.state.groups[1].stores.single().subtitle)
+        assertEquals("None in this app", m.state.groups[2].none)
+        a.stores = StoreList(emptyList())
+        m.load()
+        assertEquals("No DataStore file yet", m.state.groups[1].none)
+    }
 }
