@@ -272,7 +272,24 @@ class NetworkRecorder(
                     is io.yamsergey.dta.protocol.network.LinkEntry -> return@guard
                 },
             )
+            if (current is WsMessageEntry) markConnection(current.connectionId, records)
         }
+    }
+
+    /**
+     * The connection says once what each script did to its messages, and whether one cut it: its row is marked as an HTTP
+     * row is. The messages' own numbers (delay, changed fields, dropped) stay with them.
+     */
+    private fun markConnection(id: String, records: List<InterventionRecord>) = updateWs(id) { connection ->
+        val byScript = LinkedHashMap<String, InterventionRecord>()
+        connection.interventions.forEach { byScript[it.scriptId] = it }
+        for (r in records) {
+            val had = byScript[r.scriptId]
+            val words = (listOfNotNull(had?.description, r.description).flatMap { it.split("; ") }).distinct().joinToString("; ").ifEmpty { null }
+            byScript[r.scriptId] = had?.copy(handlers = (had.handlers + r.handlers).distinct(), closedConnection = had.closedConnection || r.closedConnection, description = words)
+                ?: InterventionRecord(r.scriptId, r.scriptName, r.rule, handlers = r.handlers, closedConnection = r.closedConnection, description = words)
+        }
+        connection.copy(interventions = byScript.values.toList())
     }
 
     /** The request as the app built it, kept when the script changed it (FR-017). */
