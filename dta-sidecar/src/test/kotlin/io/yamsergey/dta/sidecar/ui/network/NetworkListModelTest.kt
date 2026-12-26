@@ -797,4 +797,35 @@ class NetworkListModelTest {
         assertEquals(0, api.feedOpened)
     }
 
+
+    @Test
+    fun `a chip says it is filtering until the app answered, never a count of rows it did not filter`() {
+        val api = FakeNetworkApi(newestFirst(3))
+        val m = model(api)
+        m.refresh()
+        val during = mutableListOf<String>()
+        var told = 0
+        m.onChange = { told++ }
+        api.onList = { during += m.countLine }
+        val task = m.choose(NetworkListModel.Chip.HTTP)
+        assertEquals("Filtering…", m.countLine, "at once, the worker may be waiting for the app")
+        assertEquals(1, told)
+        task()
+        assertEquals("Filtering…", during.first(), "while the app has not answered")
+        assertEquals("3 shown", m.countLine)
+        assertTrue(NetworkListModel.Chip.HTTP in m.state.chips)
+    }
+
+    @Test
+    fun `two chips chosen one after the other are filtering until the second is read`() {
+        val api = FakeNetworkApi(newestFirst(3))
+        val m = model(api)
+        m.refresh()
+        val first = m.choose(NetworkListModel.Chip.HTTP)
+        val second = m.choose(NetworkListModel.Chip.ERRORS)
+        first()
+        assertEquals("Filtering…", m.countLine)
+        second()
+        assertEquals("3 shown", m.countLine)
+    }
 }

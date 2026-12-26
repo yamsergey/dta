@@ -153,6 +153,34 @@ class NetworkListModel(
     /** Called after every change of [state], on whatever thread made it. */
     var onChange: () -> Unit = {}
 
+    /** Chips chosen on screen, those whose read has begun, and those it answered. */
+    private val asked = java.util.concurrent.atomic.AtomicInteger()
+    private var taken = 0
+    @Volatile private var answered = 0
+
+    /** The line over the list: a chip just chosen says so until the app (or its files) answered; the rows are not yet its rows. */
+    val countLine: String
+        get() = when {
+            asked.get() > answered -> "Filtering…"
+            state.loaded -> state.count
+            else -> "Reading…"
+        }
+
+    /**
+     * A chip tapped, on the caller's thread: said at once, as the model's own thread may be waiting for an app that does not
+     * answer. The returned task applies it and belongs on that thread.
+     */
+    fun choose(chip: Chip): () -> Unit {
+        asked.incrementAndGet()
+        onChange()
+        return {
+            synchronized(this) {
+                taken++
+                toggle(chip)
+            }
+        }
+    }
+
     private var cursor: String? = null
     private var feed: AutoCloseable? = null
     private var live = false
@@ -249,6 +277,7 @@ class NetworkListModel(
             state = state.copy(items = entries.distinctBy { it.id }.map(::item), hasMore = next != null, stored = page.coverage.stored.toLong(),
                 error = null, problem = problem, recorded = api.recorded, loaded = true, gone = gone(page.coverage),
                 run = if (filtered) before else Run(entries.size, next != null, entries.any { it is WsMessageEntry }), counting = filtered && before == null)
+            answered = taken
             // The list first: the top bar's count of the whole run is a second read, of its first page alone.
             if (filtered) {
                 onChange()
@@ -256,6 +285,7 @@ class NetworkListModel(
             }
         } catch (e: Exception) {
             state = state.copy(error = failure("read the list", e), problem = problem, recorded = api.recorded, loaded = true)
+            answered = taken
         }
         onChange()
     }

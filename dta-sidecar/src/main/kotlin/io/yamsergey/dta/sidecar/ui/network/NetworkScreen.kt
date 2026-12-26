@@ -237,6 +237,8 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
     fun onStatus(status: LinkStatus) {
         renderNote(status)
         if (status.state != LinkState.CONNECTING) sheet?.onStatus()
+        // At once, on this thread: the worker that reads the rules again may be waiting for the app.
+        rulesScreen?.render()
         onShown(status)
     }
 
@@ -273,11 +275,16 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
         if (chipsShown == model.state.chips && chips.childCount > 0) return
         chipsShown = model.state.chips
         chips.removeAllViews()
-        val all = ui.chip(context.getString(R.string.dta_sidecar_chip_all), model.state.chips.isEmpty()) { session.worker.execute { model.state.chips.forEach { model.toggle(it) } } }
+        val all = ui.chip(context.getString(R.string.dta_sidecar_chip_all), model.state.chips.isEmpty()) { model.state.chips.forEach(::choose) }
         chips.addView(all, chipParams())
         NetworkListModel.Chip.entries.forEach { chip ->
-            chips.addView(ui.chip(chip.label, chip in model.state.chips) { session.worker.execute { model.toggle(chip) } }, chipParams())
+            chips.addView(ui.chip(chip.label, chip in model.state.chips) { choose(chip) }, chipParams())
         }
+    }
+
+    private fun choose(chip: NetworkListModel.Chip) {
+        val apply = model.choose(chip)
+        session.worker.execute { apply() }
     }
 
     private fun chipParams() = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ui.chipHeight).apply { rightMargin = ui.dp(8) }
@@ -303,7 +310,7 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
         renderChips()
         savedRow.render(s.saved)
         drawList(s.items)
-        count.text = if (s.loaded) s.count else "Reading…"
+        count.text = model.countLine
         val trouble = s.problem ?: s.error ?: s.savedError
         problem.text = trouble ?: ""
         problem.visibility = if (trouble != null) View.VISIBLE else View.GONE
