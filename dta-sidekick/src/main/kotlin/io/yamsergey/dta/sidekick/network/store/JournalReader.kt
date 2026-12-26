@@ -120,13 +120,14 @@ class JournalReader internal constructor(
                 val n = if (colon < 0) null else id.substring(colon + 1).toLongOrNull()
                 n != null && (watermark[id.substring(0, colon)] ?: -1L) >= n
             }
-            return Opened(state?.journalId, JournalReader(segments, evicted), state?.evicted ?: 0, state?.archivedOnly.orEmpty())
+            return Opened(state?.journalId, JournalReader(segments, evicted), state?.evicted ?: 0, state?.archivedOnly.orEmpty(), state?.latestRun)
         }
     }
 
     /**
      * A reader with what its state file names: the journal id (null when there is no state file), the entries [evicted]
-     * by the size limit and those removed after a computer archived them ([archivedOnly], by that computer's id).
+     * by the size limit and those removed after a computer archived them ([archivedOnly], by that computer's id), and the
+     * process run that wrote to it last ([latestRun]), which may have recorded nothing.
      */
-    class Opened(val journalId: String?, val reader: JournalReader, val evicted: Int = 0, val archivedOnly: Map<String, Int> = emptyMap())
+    class Opened(val journalId: String?, val reader: JournalReader, val evicted: Int = 0, val archivedOnly: Map<String, Int> = emptyMap(), val latestRun: String? = null)
 }

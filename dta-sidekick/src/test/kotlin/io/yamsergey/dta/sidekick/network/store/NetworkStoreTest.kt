@@ -57,6 +57,27 @@ class NetworkStoreTest {
     }
 
     @Test
+    fun `a run that recorded nothing is still the latest one, for a reader of the files`() {
+        val first = store()
+        first.upsert(http(first))
+        first.close()
+        now += 1000
+        val second = store(pid = 43)
+        second.close()
+        assertEquals(second.runId, JournalReader.open(dir)!!.latestRun)
+    }
+
+    @Test
+    fun `clearing keeps the run the history belongs to`() {
+        val s = store()
+        s.upsert(http(s))
+        s.clear()
+        s.upsert(http(s))
+        s.close()
+        assertEquals(s.runId, JournalReader.open(dir)!!.latestRun)
+    }
+
+    @Test
     fun `ids are run-scoped and monotonic`() {
         val s = store()
         assertEquals("r1000-42", s.runId)

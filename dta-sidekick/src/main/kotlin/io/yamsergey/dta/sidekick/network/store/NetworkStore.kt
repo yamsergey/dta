@@ -50,6 +50,8 @@ internal data class StoreState(
     val ack: io.yamsergey.dta.protocol.network.ArchiveAck? = null,
     /** Entries removed after a computer archived them, by that computer's id (at most 4 ids). */
     val archivedOnly: Map<String, Int> = emptyMap(),
+    /** The process run that opened the store last: a reader of the files knows it though it recorded nothing (feature 081). */
+    val latestRun: String? = null,
 )
 
 /** The journal's identity; [reason] says why it is new in this process (`cleared`, `storage-new`). */
@@ -222,6 +224,7 @@ class NetworkStore(
             startWriter -> writer = thread(isDaemon = true, name = "dta-network-store") {
                 try {
                     synchronized(writeLock) {
+                        noteRun()
                         beforeLoad()
                         load()
                         runStartSegment = lastSegmentIndex + 1
@@ -237,6 +240,7 @@ class NetworkStore(
                 writerLoop()
             }
             else -> {
+                noteRun()
                 load()
                 runStartSegment = lastSegmentIndex + 1
                 loaded.countDown()
@@ -800,7 +804,7 @@ class NetworkStore(
             stored = 0
             earliestMs = null
             runLastTime.clear()
-            state = StoreState(clearedAtMs = clock(), journalId = UUID.randomUUID().toString(), keepBytes = state.keepBytes, warnBytes = state.warnBytes)
+            state = StoreState(clearedAtMs = clock(), journalId = UUID.randomUUID().toString(), keepBytes = state.keepBytes, warnBytes = state.warnBytes, latestRun = runId)
             journalReason = "cleared"
             count
         }
@@ -1111,6 +1115,12 @@ class NetworkStore(
                 runLastTime.forEach { (run, time) -> this.runLastTime[run] = maxOf(this.runLastTime[run] ?: 0, time) }
             }
         }
+    }
+
+    /** Written once a run, off the app's main thread. */
+    private fun noteRun() {
+        state = state.copy(latestRun = runId)
+        saveState()
     }
 
     private fun newJournal(reason: String) {

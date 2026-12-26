@@ -54,6 +54,7 @@ class SidecarSession private constructor(val context: Context) {
     private val recordedScripts = RecordedScriptsApi(
         { link.recordedRun()?.scripts() ?: RecordedRun.scriptsIn(root) },
         { (link.recordedRun() ?: RecordedRun.open(root))?.all()?.first.orEmpty() },
+        { entries -> (link.recordedRun() ?: RecordedRun.open(root))?.currentRun(entries).orEmpty() },
     )
 
     /** The running app's scripts (rules among them), or the stored ones read-only while it is not running. */

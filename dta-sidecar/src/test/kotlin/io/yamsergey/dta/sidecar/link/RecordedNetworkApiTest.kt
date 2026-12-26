@@ -49,6 +49,23 @@ class RecordedNetworkApiTest {
     }
 
     @Test
+    fun `a latest run that recorded nothing is an empty list, not the run before it`() {
+        segment(0, http("r100-1", 1), http("r100-1", 2))
+        File(dir, "state.json").writeText("""{"journalId":"j1","latestRun":"r200-2"}""")
+        val page = api().list(query())
+        assertEquals(emptyList(), page.entries.map { it.id })
+        assertEquals(2, page.coverage.stored, "the history is still there")
+        assertEquals("r100-1:2", api().entry("r100-1:2", null, null).entry.id)
+    }
+
+    @Test
+    fun `records of a run later than the one the state names are the latest`() {
+        segment(0, http("r100-1", 1), http("r300-3", 1))
+        File(dir, "state.json").writeText("""{"journalId":"j1","latestRun":"r200-2"}""")
+        assertEquals(listOf("r300-3:1"), api().list(query()).entries.map { it.id })
+    }
+
+    @Test
     fun `the coverage of a recorded list says what the device no longer holds`() {
         segment(0, http("r1", 3))
         File(dir, "state.json").writeText("""{"journalId":"j1","evicted":4,"archivedOnly":{"mac":7}}""")

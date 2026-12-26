@@ -22,6 +22,7 @@ class RecordedRun private constructor(
     /** Entries the device no longer holds: evicted by the size limit, and removed after a computer (by its id) archived them. */
     val evicted: Int = 0,
     val archivedOnly: Map<String, Int> = emptyMap(),
+    private val notedRun: String? = null,
 ) {
     /** One page: [more] entries are left after it; [next] continues it; [lost] segments vanished while reading (said, not hidden). */
     class Page(val entries: List<NetworkEntry>, val total: Int, val next: String?, val more: Int, val lost: List<Int> = emptyList())
@@ -44,6 +45,13 @@ class RecordedRun private constructor(
         }
         return latest.values.sortedWith(compareBy({ runStart(it.id) }, { it.id.substringAfterLast(':').toLongOrNull() ?: 0L })) to lost.distinct()
     }
+
+    /**
+     * The latest run of the app, which may have recorded nothing: the one its state file names, or the one of the newest
+     * of [entries] ([all]'s) when that is later. Empty when neither says.
+     */
+    fun currentRun(entries: List<NetworkEntry>): String =
+        listOfNotNull(entries.lastOrNull()?.runId, notedRun).maxByOrNull { runStart("$it:0") }.orEmpty()
 
     /** The stored file of one body (`bodies/<runId>_<seq>.<part>`), or null when the app did not keep it. */
     fun bodyFile(id: String, part: io.yamsergey.dta.protocol.network.BodyPart): File? =
@@ -76,7 +84,7 @@ class RecordedRun private constructor(
         /** The recorded run under [root]; null when the folder holds no network history. */
         fun open(root: File): RecordedRun? {
             val opened = JournalReader.open(root) ?: return null
-            return RecordedRun(opened.journalId, opened.reader, root, opened.evicted, opened.archivedOnly)
+            return RecordedRun(opened.journalId, opened.reader, root, opened.evicted, opened.archivedOnly, opened.latestRun)
         }
 
         /** A run with nothing in it. */

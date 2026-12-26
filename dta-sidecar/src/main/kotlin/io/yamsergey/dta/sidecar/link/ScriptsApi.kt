@@ -81,14 +81,19 @@ class LinkScriptsApi(
  * The app's stored scripts, read-only: nothing is written and the app is not woken. Their hits are counted from the recorded
  * requests and messages of the latest run (the counters themselves live in the app's process); errors and runs are not known (0).
  */
-class RecordedScriptsApi(private val stored: () -> List<StoredScript>, private val entries: () -> List<NetworkEntry> = { emptyList() }) : ScriptsApi {
+class RecordedScriptsApi(
+    private val stored: () -> List<StoredScript>,
+    private val entries: () -> List<NetworkEntry> = { emptyList() },
+    /** The latest run, given the recorded entries; it may have recorded nothing. */
+    private val currentRun: (List<NetworkEntry>) -> String = { it.lastOrNull()?.runId.orEmpty() },
+) : ScriptsApi {
     override val recorded: Boolean get() = true
 
     override fun list(): List<ScriptInfo> {
         val scripts = stored()
         if (scripts.isEmpty()) return emptyList()
         val recorded = entries()
-        val run = recorded.lastOrNull()?.runId
+        val run = currentRun(recorded)
         val latest = recorded.filter { it.runId == run }
         return scripts.map { s ->
             // As the app counts them: one for each handler that changed something.

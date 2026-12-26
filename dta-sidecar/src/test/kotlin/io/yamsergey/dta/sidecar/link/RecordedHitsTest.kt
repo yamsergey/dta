@@ -34,6 +34,12 @@ class RecordedHitsTest {
     }
 
     @Test
+    fun `a latest run that recorded nothing has no hits`() {
+        val entries = listOf(entry("r100-1", 1, 6_000, hit("a", ScriptHandler.REQUEST)))
+        assertEquals(listOf(0L, 0L), RecordedScriptsApi({ stored }, { entries }, { "r200-2" }).list().map { it.changes })
+    }
+
+    @Test
     fun `nothing recorded is no hit`() {
         assertEquals(listOf(0L, 0L), RecordedScriptsApi({ stored }, { emptyList() }).list().map { it.changes })
     }

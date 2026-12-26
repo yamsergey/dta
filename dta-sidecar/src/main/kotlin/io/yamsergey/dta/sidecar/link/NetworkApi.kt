@@ -196,7 +196,7 @@ class RecordedNetworkApi(private val run: () -> RecordedRun?) : NetworkApi {
             byId = { byId[it] },
             context = {
                 HistoryContext(
-                    runId = entries.lastOrNull()?.runId.orEmpty(),
+                    runId = recorded?.currentRun(entries).orEmpty(),
                     coverage = Coverage(searched = entries.size, stored = entries.size, earliestMs = entries.firstOrNull()?.timeMs, persisted = true,
                         evicted = recorded?.evicted ?: 0, archivedOnly = recorded?.archivedOnly?.takeIf { it.isNotEmpty() }),
                     capture = CapabilityStatus("network", CapabilityStatus.Status.AVAILABLE),
