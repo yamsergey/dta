@@ -52,7 +52,8 @@ data class Expansion(val paths: Set<String>, val truncated: Boolean)
 /**
  * The body as a graph of cards, left to right (feature 022, research R3): one card per shown
  * object, array or element; a parent is centred on its children; a column is as wide as its
- * widest card. Text widths come from [layout]'s `measure`, so the plugin lays out with its font.
+ * widest card. Text widths come from [layout]'s `measure` (and `measureTitle`, where a title is drawn otherwise than a row),
+ * so the plugin lays out with its fonts.
  */
 object GraphLayout {
     /** Marks a card showing all its rows: `path + MORE`. */
@@ -67,7 +68,13 @@ object GraphLayout {
 
     fun moreKey(path: String) = path + MORE
 
-    fun layout(root: DataNode, expanded: Set<String>, measure: (String) -> Int, style: GraphStyle = GraphStyle()): DataGraph {
+    fun layout(
+        root: DataNode,
+        expanded: Set<String>,
+        measure: (String) -> Int,
+        style: GraphStyle = GraphStyle(),
+        measureTitle: (String, NodeKind) -> Int = { title, _ -> measure(title) },
+    ): DataGraph {
         val cards = ArrayList<GraphCard>()
         val edges = ArrayList<GraphEdge>()
         val columnWidth = HashMap<Int, Int>()
@@ -83,7 +90,7 @@ object GraphLayout {
             }.toMutableList()
             val hidden = node.children.size - members.size
             if (hidden > 0) rows += GraphRow("", "+$hidden more", node.kind, node.path, container = false, expanded = false, more = hidden)
-            val text = (rows.map { if (it.key.isEmpty()) it.text else "${it.key}: ${it.text}" } + node.title).maxOf(measure)
+            val text = maxOf(rows.maxOfOrNull { measure(if (it.key.isEmpty()) it.text else "${it.key}: ${it.text}") } ?: 0, measureTitle(node.title, node.kind))
             val width = (text + style.padding * 2).coerceIn(style.minWidth, style.maxWidth)
             val height = style.titleHeight + rows.size * style.rowHeight + style.padding
             columnWidth.merge(depth, width, ::maxOf)
