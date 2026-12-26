@@ -25,6 +25,8 @@ class SidecarBridge private constructor(private val app: Application) {
     private val poster = NotificationPoster(app)
     private val counter = RequestCounter()
     private var lastVersion = -1
+    /** The number of rules on the shortcuts were last published with; -1 before the first time. */
+    private var shortcutRules = -1
     @Volatile private var live: Pair<io.yamsergey.dta.sidekick.network.store.NetworkStore, io.yamsergey.dta.sidekick.network.store.NetworkStore.LiveHandle>? = null
     private val ticker = java.util.concurrent.Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "dta-sidecar-notify").apply { isDaemon = true } }
 
@@ -44,6 +46,18 @@ class SidecarBridge private constructor(private val app: Application) {
         clock = System::currentTimeMillis,
         work = { pool.execute(it) },
     )
+
+    /** The shortcuts on the app's icon: published once, then when the number of rules on changes. On the ticker, never the main thread. */
+    private fun shortcuts() {
+        try {
+            val on = SidecarShortcuts.rulesOn(io.yamsergey.dta.sidekick.network.NetworkRuntime.scripts.list().scripts)
+            if (on == shortcutRules) return
+            SidecarShortcuts.publish(app, on)
+            shortcutRules = on
+        } catch (e: Throwable) {
+            android.util.Log.w("DtaSidecar", "shortcuts: ${e.javaClass.simpleName}: ${e.message}")
+        }
+    }
 
     /** The notification counter: follows what the sidekick's store records from now on (in this process, no socket), and posts when it moved. */
     private fun tick() {
@@ -92,7 +106,7 @@ class SidecarBridge private constructor(private val app: Application) {
     }
 
     private fun install() {
-        ticker.scheduleWithFixedDelay({ tick() }, 1, 2, java.util.concurrent.TimeUnit.SECONDS)
+        ticker.scheduleWithFixedDelay({ shortcuts(); tick() }, 1, 2, java.util.concurrent.TimeUnit.SECONDS)
         app.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
             override fun onActivityResumed(activity: Activity) {
                 val decor = activity.window?.decorView ?: return

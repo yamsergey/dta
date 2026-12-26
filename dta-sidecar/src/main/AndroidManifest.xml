@@ -17,10 +17,11 @@
             android:windowSoftInputMode="adjustResize"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|uiMode|density" />
 
-        <!-- The launcher entry ("<App> · DTA" when the app overrides the label). Its shortcuts are published by the bridge as dynamic ones. -->
+        <!-- The launcher icon only ("<App> · DTA" when the app overrides the label). An app hides it with one line,
+             <bool name="dta_sidecar_launcher">false</bool>; the shortcuts and the notification name the activity itself. -->
         <activity-alias
             android:name="io.yamsergey.dta.sidecar.ui.Launcher"
-            android:enabled="@bool/dta_sidecar_enabled"
+            android:enabled="@bool/dta_sidecar_launcher_shown"
             android:exported="true"
             android:icon="@drawable/dta_sidecar_launcher"
             android:label="@string/dta_sidecar_launcher_label"
@@ -28,10 +29,6 @@
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-            <intent-filter>
-                <action android:name="io.yamsergey.dta.sidecar.OPEN" />
-                <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity-alias>
 

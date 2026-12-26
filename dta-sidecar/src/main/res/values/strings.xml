@@ -9,10 +9,11 @@
     <string name="dta_sidecar_section_viewmodels">ViewModels</string>
     <string name="dta_sidecar_section_layout">Layout</string>
 
-    <string name="dta_sidecar_shortcut_network">Network</string>
-    <string name="dta_sidecar_shortcut_data">Data</string>
-    <string name="dta_sidecar_shortcut_capture">Capture screen</string>
-    <string name="dta_sidecar_shortcut_rules">Rules</string>
+    <string name="dta_sidecar_shortcut_network">DTA · Network</string>
+    <string name="dta_sidecar_shortcut_data">DTA · Data</string>
+    <string name="dta_sidecar_shortcut_capture">DTA · Capture screen</string>
+    <string name="dta_sidecar_shortcut_rules">DTA · Rules</string>
+    <string name="dta_sidecar_shortcut_rules_on">DTA · Rules (%1$d on)</string>
 
     <string name="dta_sidecar_section_empty">Nothing here yet.</string>
 
