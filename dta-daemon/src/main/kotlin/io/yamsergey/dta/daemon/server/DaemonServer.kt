@@ -830,7 +830,9 @@ class DaemonServer(
                 val changes = ops.scriptChanges(serial, pkg)
                 val job = scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
                     changes.collect { c ->
-                        val data = DtaJson.encodeToJsonElement(io.yamsergey.dta.protocol.network.ScriptsChanged.serializer(), c) as JsonObject
+                        // 072: an agent's connection reads names as its other answers give them.
+                        val shown = if (!redacts()) c else c.copy(scripts = c.scripts.map { io.yamsergey.dta.protocol.network.ScriptRedaction.script(it, ArrayList()) })
+                        val data = DtaJson.encodeToJsonElement(io.yamsergey.dta.protocol.network.ScriptsChanged.serializer(), shown) as JsonObject
                         send(Event(name = DaemonEvents.SCRIPTS_CHANGED, seq = seq.incrementAndGet(), data = JsonObject(data + mapOf("subscription" to JsonPrimitive(id), "device" to JsonPrimitive(serial), "app" to JsonPrimitive(pkg)))))
                     }
                 }

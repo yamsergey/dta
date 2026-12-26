@@ -191,14 +191,14 @@ open class FakeOperations : DaemonOperations {
         currentRun?.let { io.yamsergey.dta.protocol.network.HistoryScope(query.archive, if (query.archive) 4 else 2, outside = if (query.archive) null else 2) }
     override fun networkEvents(serial: String, pkg: String, onSubscribed: suspend () -> Unit): Flow<NetworkEntryEvent> =
         events.onSubscription { onSubscribed() }
-    override suspend fun networkScriptSet(serial: String, pkg: String, source: String, name: String, origin: io.yamsergey.dta.protocol.network.ScriptOrigin, id: String?) =
+    open override suspend fun networkScriptSet(serial: String, pkg: String, source: String, name: String, origin: io.yamsergey.dta.protocol.network.ScriptOrigin, id: String?) =
         ScriptInfo(id = id ?: "s1", name = name, origin = origin).also { calls += "script:$source"; calls += "script-name:$name:${origin.name}:${id ?: "-"}" }
-    override suspend fun networkScriptList(serial: String, pkg: String) = ScriptList(listOf(ScriptInfo("s1", "one")), listOf("s1"))
-    override suspend fun networkScriptStatus(serial: String, pkg: String, id: String) = ScriptInfo(id, "one", source = "src")
+    open override suspend fun networkScriptList(serial: String, pkg: String) = ScriptList(listOf(ScriptInfo("s1", "one")), listOf("s1"))
+    open override suspend fun networkScriptStatus(serial: String, pkg: String, id: String) = ScriptInfo(id, "one", source = "src")
     override suspend fun networkScriptEnable(serial: String, pkg: String, id: String, on: Boolean) = ScriptInfo(id, "one", enabled = on).also { calls += "script-enable:$id:$on" }
     override suspend fun networkScriptRemove(serial: String, pkg: String, id: String) = true.also { calls += "script-remove:$id" }
     override suspend fun networkScriptClear(serial: String, pkg: String, origin: io.yamsergey.dta.protocol.network.ScriptOrigin?) = 2.also { calls += "script-clear:${origin ?: "all"}" }
-    override suspend fun networkScriptLogs(serial: String, pkg: String, since: Long, id: String?) = ScriptLogPage(scriptLogLines.filter { it.seq >= since }, next = (scriptLogLines.lastOrNull()?.seq?.plus(1)) ?: since)
+    open override suspend fun networkScriptLogs(serial: String, pkg: String, since: Long, id: String?) = ScriptLogPage(scriptLogLines.filter { it.seq >= since }, next = (scriptLogLines.lastOrNull()?.seq?.plus(1)) ?: since)
     override suspend fun networkWsPush(serial: String, pkg: String, connection: String?, text: String?, base64: String?, waitMs: Long?) =
         io.yamsergey.dta.protocol.network.WsPushResult("r1-1:9", connection ?: "r1-1:4", io.yamsergey.dta.protocol.network.InjectionDelivery.READING_THREAD, 3)
             .also { calls += "push:$connection|$text|$base64|$waitMs" }
