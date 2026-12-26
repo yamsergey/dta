@@ -221,8 +221,11 @@ class AddRuleSheet(
         if (rule == null) { problem.text = if (model.address.isNullOrBlank() || model.targets.isEmpty()) "Give the address the rule is for." else "Choose a value."; problem.visibility = ViewGroup.VISIBLE; return }
         problem.text = ""
         session.worker.execute {
-            val refused = rules.add(rule)
+            var degraded = emptyList<String>()
+            val refused = rules.add(rule) { degraded = it }
             session.runOnMain {
+                // The rule is on, but not everything it says: told as the sheet goes, for a rule added from an entry too.
+                if (refused == null && degraded.isNotEmpty()) android.widget.Toast.makeText(context, degraded.joinToString("\n"), android.widget.Toast.LENGTH_LONG).show()
                 if (refused == null) { dialog.dismiss(); onDone() } else { problem.text = refused; problem.visibility = ViewGroup.VISIBLE }
             }
         }

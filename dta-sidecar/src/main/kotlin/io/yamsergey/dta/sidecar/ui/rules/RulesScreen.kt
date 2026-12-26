@@ -34,6 +34,7 @@ class RulesScreen(
     private val note = ui.note("")
     private val problem = ui.label("", 12.5f, ui.error)
     private val list = LinearLayout(context)
+    private val degraded = ui.label("", 12.5f, ui.warn)
     private val empty = ui.label("No rules yet. Add one from a request (Add rule), or with New rule.", 14f, ui.muted)
     private val actions = LinearLayout(context)
 
@@ -49,6 +50,8 @@ class RulesScreen(
             addView(bar.view, ui.matchWidth())
             note.visibility = View.GONE
             addView(note, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(ui.dp(12), ui.dp(4), ui.dp(12), ui.dp(6)) })
+            degraded.visibility = View.GONE
+            addView(degraded.apply { setPadding(ui.dp(16), ui.dp(4), ui.dp(16), ui.dp(4)) }, ui.matchWidth())
             list.orientation = LinearLayout.VERTICAL
             addView(ScrollView(context).apply {
                 addView(LinearLayout(context).apply {
@@ -74,6 +77,8 @@ class RulesScreen(
         bar.title("Rules", "$on on · ${session.appLabel} ${if (appRunning()) "running" else "not running"}")
         note.text = s.note.orEmpty()
         note.visibility = if (s.note == null) View.GONE else View.VISIBLE
+        degraded.text = s.degraded.joinToString("\n")
+        degraded.visibility = if (s.degraded.isEmpty()) View.GONE else View.VISIBLE
         problem.text = s.error.orEmpty()
         problem.visibility = if (s.error == null) View.GONE else View.VISIBLE
         empty.visibility = if (s.loaded && s.rows.isEmpty()) View.VISIBLE else View.GONE
@@ -89,6 +94,7 @@ class RulesScreen(
                     orientation = LinearLayout.VERTICAL
                     addView(ui.label(row.title, 16f, if (row.enabled) ui.text else ui.muted))
                     addView(ui.label(row.detail, 14f, ui.muted, lines = 2))
+                    if (row.degraded.isNotEmpty()) addView(ui.label(row.degraded.joinToString("\n"), 12.5f, ui.warn))
                 }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
                 addView(M3Switch(context, ui).apply {
                     set(row.enabled)

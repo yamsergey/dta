@@ -1,5 +1,6 @@
 package io.yamsergey.dta.sidecar.ui.rules
 
+import io.yamsergey.dta.present.StatementKind
 import io.yamsergey.dta.present.core.rules.Rule
 import io.yamsergey.dta.present.core.rules.RuleAction
 import io.yamsergey.dta.present.core.rules.RuleDuration
@@ -20,7 +21,11 @@ class RulesModel(
     /** Runs a task later on the thread that makes the model's calls (a pushed change arrives on the connection's reader thread). */
     private val post: (() -> Unit) -> Unit = { it() },
 ) {
-    class Row(val id: String, val rule: Rule, val title: String, val detail: String, val enabled: Boolean, val hits: Long)
+    class Row(
+        val id: String, val rule: Rule, val title: String, val detail: String, val enabled: Boolean, val hits: Long,
+        /** Why the rule does not do all it says ("▲ degraded · not applied to …"): empty for a rule that is off. */
+        val degraded: List<String> = emptyList(),
+    )
 
     class State(
         val rows: List<Row> = emptyList(),
@@ -30,7 +35,10 @@ class RulesModel(
         val note: String? = null,
         val error: String? = null,
         val loaded: Boolean = false,
-    )
+    ) {
+        /** What the rules that are on cannot do, each said once. */
+        val degraded: List<String> get() = rows.flatMap { it.degraded }.distinct()
+    }
 
     @Volatile var state = State()
         private set
@@ -104,7 +112,15 @@ class RulesModel(
             title = RuleScripts.actionText(rule.action).replaceFirstChar { it.uppercase() },
             detail = "$where · $hits ${if (hits == 1L) "hit" else "hits"}",
             enabled = info.enabled, hits = hits,
+            degraded = degradedOf(info),
         )
+    }
+
+    /** The plugin's degraded statements of a script: libraries it cannot reach, and why it cannot apply at all. */
+    private fun degradedOf(info: ScriptInfo): List<String> {
+        if (!info.enabled) return emptyList()
+        val kind = StatementKind.DEGRADED
+        return (info.notApplied + listOfNotNull(info.unavailable)).map { "${kind.glyph} ${kind.word} · $it" }
     }
 
     private fun bar(on: List<Row>): String? {
@@ -143,7 +159,11 @@ class RulesModel(
 
     fun turnAllOff(): String? = change { state.rows.filter { it.enabled }.forEach { api.enable(it.id, false) } }
 
-    fun add(rule: Rule): String? = change { api.set(RuleScripts.name(rule), RuleScripts.generate(rule), ScriptOrigin.RULE) }
+    /** Adds the rule; [degraded] is told what the app says it will not reach, when there is anything. */
+    fun add(rule: Rule, degraded: (List<String>) -> Unit = {}): String? = change {
+        val info = api.set(RuleScripts.name(rule), RuleScripts.generate(rule), ScriptOrigin.RULE)
+        degradedOf(info).takeIf { it.isNotEmpty() }?.let(degraded)
+    }
 
     fun remove(id: String): String? = change { api.remove(id) }
 }
