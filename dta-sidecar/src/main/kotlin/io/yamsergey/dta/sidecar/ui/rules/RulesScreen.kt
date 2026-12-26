@@ -103,12 +103,12 @@ class RulesScreen(
                     contentDescription = row.title
                     onChange { on -> change { rules.setEnabled(row.id, on) } }
                 })
-                setOnLongClickListener { confirmRemove(row); true }
+                if (!row.isScript) setOnLongClickListener { confirmRemove(row); true }
             })
             list.addView(ui.divider())
         }
         actions.removeAllViews()
-        if (s.rows.any { it.enabled }) actions.addView(ui.button("Turn all off", tonal = true) { change { rules.turnAllOff() } })
+        if (s.rows.any { it.enabled && !it.isScript }) actions.addView(ui.button("Turn all off", tonal = true) { change { rules.turnAllOff() } })
     }
 
     /** Runs a change off the main thread and states what the app refused. */

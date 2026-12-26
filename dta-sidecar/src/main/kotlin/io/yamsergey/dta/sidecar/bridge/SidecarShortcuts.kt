@@ -7,7 +7,6 @@ import android.content.pm.ShortcutManager
 import android.graphics.drawable.Icon
 import android.os.Build
 import io.yamsergey.dta.protocol.network.ScriptInfo
-import io.yamsergey.dta.protocol.network.ScriptOrigin
 import io.yamsergey.dta.sidecar.R
 
 /**
@@ -36,7 +35,7 @@ object SidecarShortcuts {
     fun target(packageName: String, spec: Spec) = Target(ACTION, packageName, ACTIVITY, spec.screen)
 
     /** The rules that are on: what "Rules" says beside its name. */
-    fun rulesOn(scripts: List<ScriptInfo>): Int = scripts.count { it.origin == ScriptOrigin.RULE && it.enabled }
+    fun rulesOn(scripts: List<ScriptInfo>): Int = scripts.count { it.enabled }
 
     /** The shortcut's words; [string] answers a string resource, with the number for the one that takes it. */
     fun label(spec: Spec, rulesOn: Int, string: (Int, Int?) -> String): String =

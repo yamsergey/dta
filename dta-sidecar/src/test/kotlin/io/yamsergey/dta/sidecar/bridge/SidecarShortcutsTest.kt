@@ -25,7 +25,7 @@ class SidecarShortcutsTest {
     }
 
     @Test
-    fun `the number is of the rules that are on`() {
+    fun `the number is of what is on, rules and scripts, as the Rules screen counts`() {
         fun script(id: String, origin: ScriptOrigin, enabled: Boolean) = ScriptInfo(id = id, name = id, origin = origin, enabled = enabled)
         val scripts = listOf(
             script("a", ScriptOrigin.RULE, true),
@@ -33,7 +33,7 @@ class SidecarShortcutsTest {
             script("c", ScriptOrigin.USER, true),
             script("d", ScriptOrigin.RULE, true),
         )
-        assertEquals(2, SidecarShortcuts.rulesOn(scripts))
+        assertEquals(3, SidecarShortcuts.rulesOn(scripts))
     }
 
     @Test

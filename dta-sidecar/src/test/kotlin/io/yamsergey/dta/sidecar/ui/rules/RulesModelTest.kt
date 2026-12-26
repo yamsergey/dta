@@ -45,12 +45,37 @@ class RulesModelTest {
     }
 
     @Test
-    fun `only rules are listed, a script of the user or a rule without its header is not`() {
+    fun `every script of the app is listed, one that is not a rule as a script with its name and hits`() {
         add("a", Rule(places, RuleAction.Delay(1500)))
-        api.put(ScriptInfo(id = "u", name = "mine", origin = ScriptOrigin.USER), "function onRequest(r){}")
-        api.put(ScriptInfo(id = "h", name = "hand edited", origin = ScriptOrigin.RULE), "function onRequest(r){}")
+        api.put(ScriptInfo(id = "u", name = "mine", origin = ScriptOrigin.USER, changes = 2), "function onRequest(r){}")
+        api.put(ScriptInfo(id = "h", name = "hand edited", origin = ScriptOrigin.RULE, enabled = false), "function onRequest(r){}")
         model.refresh()
-        assertEquals(listOf("a"), model.state.rows.map { it.id })
+        val rows = model.state.rows
+        assertEquals(listOf("a", "u", "h"), rows.map { it.id })
+        assertEquals(listOf("Delay 1.5 s", "mine", "hand edited"), rows.map { it.title })
+        assertEquals(listOf("user script · 2 hits", "user script · 0 hits"), rows.drop(1).map { it.detail })
+        assertEquals(listOf(false, true, true), rows.map { it.isScript })
+        assertEquals("1 rule on · delay · 1 script on", model.state.bar)
+    }
+
+    @Test
+    fun `a script switches as a rule does, is not removed from here, and Turn all off leaves it`() {
+        api.put(ScriptInfo(id = "u", name = "mine", origin = ScriptOrigin.USER), "function onRequest(r){}")
+        model.refresh()
+        assertEquals("1 script on", model.state.bar)
+        assertNull(model.setEnabled("u", false))
+        assertNull(model.state.bar)
+        assertNull(model.remove("u"))
+        assertEquals(listOf("enable u false"), api.calls)
+    }
+
+    @Test
+    fun `a rule whose script was replaced by hand is read again`() {
+        add("a", Rule(places, RuleAction.Delay(1500)))
+        model.refresh()
+        api.put(api.scripts.getValue("a").copy(installedAtMs = 5, name = "by hand"), "function onRequest(r){}")
+        model.refresh()
+        assertEquals("by hand", model.state.rows.single().title)
     }
 
     @Test
@@ -88,7 +113,7 @@ class RulesModelTest {
         assertNull(model.turnAllOff())
         assertEquals(listOf("enable a false", "enable b false"), api.calls)
         assertTrue(api.scripts.getValue("u").enabled, "a script of the user is not a rule")
-        assertNull(model.state.bar)
+        assertEquals("1 script on", model.state.bar)
     }
 
     @Test
