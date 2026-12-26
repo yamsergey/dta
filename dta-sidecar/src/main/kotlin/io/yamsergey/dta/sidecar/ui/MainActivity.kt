@@ -45,7 +45,7 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         io.yamsergey.dta.sidecar.CrashLog.install(this)
         session = SidecarSession.get(this)
-        keepAlive = io.yamsergey.dta.sidecar.link.KeepAlive(io.yamsergey.dta.sidecar.link.KeepAliveBinding(this)) { io.yamsergey.dta.sidecar.link.AppProcesses(this).pidOf(packageName) }
+        keepAlive = io.yamsergey.dta.sidecar.link.KeepAlive(io.yamsergey.dta.sidecar.link.KeepAliveBinding(this), onDied = { session.stale.appGone(dead = it) }) { session.processes.pidOf(packageName) }
         night = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
         ui = Ui(this)
         section = Section.of(savedInstanceState?.getString(STATE_SECTION)) ?: Section.of(intent?.getStringExtra(EXTRA_SCREEN)) ?: Section.NETWORK

@@ -42,7 +42,10 @@ class SidecarSession private constructor(val context: Context) {
 
     val link: SidekickLink = SidekickLink.create(
         context, io.yamsergey.dta.sidekick.BuildConfig.BUILD,
-        onStatus = { status -> main.post { listeners.forEach { it(status) } } },
+        onStatus = { status ->
+            if (status.state == LinkState.NOT_RUNNING) stale.appGone()
+            main.post { listeners.forEach { it(status) } }
+        },
         onEvent = events::dispatch,
     )
 
@@ -114,6 +117,11 @@ class SidecarSession private constructor(val context: Context) {
 
     val processes = io.yamsergey.dta.sidecar.link.AppProcesses(context)
 
+    /** Removes the app's notification when its process is gone; also now, at the sidecar's own start. */
+    val stale = io.yamsergey.dta.sidecar.link.StaleNotification({ processes.pidOf(context.packageName) }) {
+        (context.getSystemService(Context.NOTIFICATION_SERVICE) as? android.app.NotificationManager)?.cancel(io.yamsergey.dta.sidecar.bridge.NotificationPoster.ID)
+    }
+
     /** Lives as long as the sidecar's process, across activities: which run of the app was last shown. */
     val runs = io.yamsergey.dta.sidecar.link.RunWatch({ settings.openRunPid }, { settings.openRunPid = it })
 
@@ -128,6 +136,10 @@ class SidecarSession private constructor(val context: Context) {
     @Volatile var onPushed: ((Boolean) -> Unit)? = null
 
     fun runOnMain(block: () -> Unit) { main.post(block) }
+
+    init {
+        stale.appGone()
+    }
 
     companion object {
         @Volatile private var instance: SidecarSession? = null

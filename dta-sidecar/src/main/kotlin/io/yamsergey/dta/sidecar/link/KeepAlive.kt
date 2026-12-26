@@ -24,6 +24,8 @@ interface Binding {
  */
 class KeepAlive(
     private val binding: Binding,
+    /** Told the id of a bound process that died, on any thread. */
+    private val onDied: (Int) -> Unit = {},
     /** The id of the app's main process; null when it is not running. */
     private val mainPid: () -> Int?,
 ) {
@@ -51,10 +53,12 @@ class KeepAlive(
         if (bound == null && pid != null && pid != dead && binding.bind { died(pid) }) bound = pid
     }
 
-    @Synchronized
     private fun died(pid: Int) {
-        dead = pid
-        if (bound == pid) letGo()
+        synchronized(this) {
+            dead = pid
+            if (bound == pid) letGo()
+        }
+        onDied(pid)
     }
 
     private fun letGo() {
