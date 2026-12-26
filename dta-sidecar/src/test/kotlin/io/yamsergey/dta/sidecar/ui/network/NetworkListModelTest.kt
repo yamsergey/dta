@@ -761,4 +761,40 @@ class NetworkListModelTest {
         assertEquals(200, m.state.items.size, "a filter the person picks starts from the top")
     }
 
+    @Test
+    fun `while the app refuses a feed the list is read again, and the feed is opened when it can be`() {
+        // An app reading its history answers lists and refuses a feed: the list stayed as it was first read, "0 requests" with a socket writing.
+        val api = FakeNetworkApi(emptyList())
+        api.refuseFeed = true
+        val later = ArrayList<Pair<Long, () -> Unit>>()
+        val m = NetworkListModel(api, 200, utc, later = { d, t -> later += d to t })
+        m.refresh()
+        m.startLive()
+        assertEquals(listOf(NetworkListModel.FEED_RETRY_MS), later.map { it.first })
+        api.entries = newestFirst(3)
+        later.removeAt(0).second()
+        assertEquals(3, m.state.items.size, "what was written meanwhile is shown")
+        assertEquals(1, later.size)
+        api.refuseFeed = false
+        later.removeAt(0).second()
+        assertEquals(1, api.feedOpened)
+        assertTrue(later.isEmpty())
+        api.emit(http(4))
+        assertEquals(4, m.state.items.size)
+    }
+
+    @Test
+    fun `a list no longer followed asks for no feed`() {
+        val api = FakeNetworkApi(newestFirst(2))
+        api.refuseFeed = true
+        val later = ArrayList<Pair<Long, () -> Unit>>()
+        val m = NetworkListModel(api, 200, utc, later = { d, t -> later += d to t })
+        m.startLive()
+        m.stopLive()
+        val before = api.queries.size
+        later.forEach { it.second() }
+        assertEquals(before, api.queries.size)
+        assertEquals(0, api.feedOpened)
+    }
+
 }

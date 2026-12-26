@@ -293,7 +293,28 @@ class NetworkListModel(
         }
         openFeed()
         // The feed starts from now: what was written between the list's read and the feed opening comes with this read.
-        if (feed != null) reread()
+        if (feed != null) reread() else followLater()
+    }
+
+    private var followQueued = false
+
+    /**
+     * No feed from a running app (it refuses one while it reads its history after a start): the list is read again and the
+     * feed asked for again, until it opens. Without this the list stayed as it was first read.
+     */
+    private fun followLater() {
+        if (followQueued || !live || api.recorded) return
+        followQueued = true
+        later(FEED_RETRY_MS) { post { followAgain() } }
+    }
+
+    @Synchronized
+    private fun followAgain() {
+        followQueued = false
+        if (!live || feed != null) return
+        openFeed()
+        reread()
+        if (feed == null) followLater()
     }
 
     @Synchronized
@@ -377,6 +398,7 @@ class NetworkListModel(
     private fun feedEnded() {
         reread()
         openFeed()
+        if (feed == null) followLater()
     }
 
     /** A row for an entry the list does not hold (a message's connection, opened from its link). */
@@ -409,6 +431,9 @@ class NetworkListModel(
 
         /** Live records with a search on re-read the list at most this often. */
         const val REFRESH_GAP_MS = 1_000L
+
+        /** A feed the app refused is asked for again this much later, with a read of the list. */
+        const val FEED_RETRY_MS = 2_000L
 
         /** "okhttp3" reads as "okhttp"; the socket libraries keep their names. */
         fun libraryName(library: String): String = library.removeSuffix("3").removeSuffix("-ws").ifEmpty { library }

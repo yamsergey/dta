@@ -36,6 +36,8 @@ class FakeNetworkApi(
     fun lastLine(): String? = queries.lastOrNull { it.q != null }?.q
     var listener: FeedListener? = null
     var feedOpened = 0
+    /** The app cannot be followed now: it is still reading its history. */
+    var refuseFeed = false
 
     override fun list(query: NetworkQuery): NetworkPage {
         queries += query
@@ -67,7 +69,7 @@ class FakeNetworkApi(
     }
 
     override fun openFeed(listener: FeedListener): AutoCloseable? {
-        if (recorded) return null
+        if (recorded || refuseFeed) return null
         feedOpened++
         this.listener = listener
         return AutoCloseable { if (this.listener === listener) this.listener = null }
