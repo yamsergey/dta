@@ -82,6 +82,7 @@ class AddRuleSheet(
         column.removeAllViews()
         addressField = null
         val scopes = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        val choices = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
         column.addView(ui.label("Add rule", 24f, ui.text))
         from?.let { column.addView(ui.label(it, 14f, ui.muted, mono = true, lines = 1).apply { setPadding(0, ui.dp(2), 0, 0) }) }
         if (model.address == null || from == null) {
@@ -102,8 +103,11 @@ class AddRuleSheet(
                     override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
                     override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
                     override fun afterTextChanged(s: android.text.Editable?) {
+                        val socket = model.socket
                         takeAddress()
                         renderScopes(scopes)
+                        // ws:// or wss:// typed (or no longer): the actions below are the other ones.
+                        if (model.socket != socket) renderChoices(choices, scopes)
                         problem.text = ""
                         problem.visibility = ViewGroup.GONE
                     }
@@ -114,6 +118,14 @@ class AddRuleSheet(
         }
         column.addView(scopes, ui.matchWidth())
         renderScopes(scopes)
+        column.addView(choices, ui.matchWidth())
+        renderChoices(choices, scopes)
+    }
+
+    /** What the rule does and for how long, and "Turn on"; drawn by itself when the address turns into a socket's. */
+    private fun renderChoices(column: LinearLayout, scopes: LinearLayout) {
+        if (column.hasFocus()) this.column.requestFocus()
+        column.removeAllViews()
         column.addView(label("Do"))
         column.addView(flow(model.actions.map { a -> ui.choice(a.label, a.kind == model.kind) { model.select(a.kind); customOpen = false; render() } }))
         val presets = model.presets()
@@ -145,6 +157,8 @@ class AddRuleSheet(
             model.duration = if (it == 0) io.yamsergey.dta.present.core.rules.RuleDuration.NEXT_REQUEST else io.yamsergey.dta.present.core.rules.RuleDuration.UNTIL_OFF
             render()
         })
+        // Drawn anew, it moves from where it was.
+        (problem.parent as? ViewGroup)?.removeView(problem)
         column.addView(problem.apply { setPadding(0, ui.dp(8), 0, 0); visibility = if (text.isNullOrEmpty()) ViewGroup.GONE else ViewGroup.VISIBLE })
         column.addView(ui.button("Turn on", fill = true) { turnOn() }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = ui.dp(14) })
         column.addView(ui.label("A rule is a DTA script: Android Studio's Script tab shows it too.", 12f, ui.muted).apply { setPadding(0, ui.dp(10), 0, 0) })

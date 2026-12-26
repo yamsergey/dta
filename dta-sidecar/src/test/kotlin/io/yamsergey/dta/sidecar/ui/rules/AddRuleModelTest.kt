@@ -24,6 +24,23 @@ class AddRuleModelTest {
     }
 
     @Test
+    fun `a new rule offers the actions of what its address is, http or socket`() {
+        val m = AddRuleModel.blank(socket = false)
+        m.address = "wss://api.test/feed?k=1"
+        assertEquals(true, m.socket)
+        assertEquals(listOf("Delay messages", "Drop connection", "Pause stream"), m.actions.map { it.label })
+        assertEquals(AddRuleModel.Kind.DELAY_MESSAGES, m.kind)
+        assertEquals("Next message", m.durationLabels.first())
+        assertEquals(RuleAction.DelayMessages(2000), m.rule()!!.action)
+        m.address = "ws://api.test/feed"
+        m.select(AddRuleModel.Kind.PAUSE_STREAM)
+        m.address = "https://api.test/feed"
+        assertEquals("Delay", m.actions.first().label)
+        assertEquals(AddRuleModel.Kind.DELAY, m.kind)
+        assertEquals("GET", AddRuleModel.forHttp("GET", url).also { it.address = url }.rule()!!.target.method)
+    }
+
+    @Test
     fun `a request offers delay, slow network, error, fail and offline`() {
         assertEquals(listOf("Delay", "Slow network", "Error", "Fail", "Offline"), AddRuleModel.forHttp("GET", url).actions.map { it.label })
     }

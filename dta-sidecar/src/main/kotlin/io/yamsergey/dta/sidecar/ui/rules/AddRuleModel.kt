@@ -12,7 +12,12 @@ import io.yamsergey.dta.present.core.rules.TargetKind
  * The Add rule sheet (feature 081, FR-030, FR-030a): what a request or a socket offers to apply to, what to do, the
  * ready values, and the [Rule] they make. Plain Kotlin; the sheet reads it and writes the choices into it.
  */
-class AddRuleModel private constructor(val socket: Boolean, private val method: String?, address: String?) {
+class AddRuleModel private constructor(
+    /** Fixed by the entry the rule is made from; null for a new rule, where the typed address says it. */
+    private val from: Boolean?,
+    private val method: String?,
+    address: String?,
+) {
     enum class Kind(val label: String) {
         DELAY("Delay"), SLOW("Slow network"), ERROR("Error"), FAIL("Fail"), OFFLINE("Offline"),
         DELAY_MESSAGES("Delay messages"), DROP_CONNECTION("Drop connection"), PAUSE_STREAM("Pause stream"),
@@ -30,7 +35,12 @@ class AddRuleModel private constructor(val socket: Boolean, private val method: 
         set(value) {
             field = value
             targetIndex = 1
+            // Another kind of address offers other actions.
+            if (actions.none { it.kind == kind }) select(actions.first().kind)
         }
+
+    /** A WebSocket's rule, with a socket's actions. */
+    val socket: Boolean get() = from ?: (address?.trim()?.substringBefore("://", "")?.lowercase() in SOCKET_SCHEMES)
 
     var targetIndex = 1
     var duration = RuleDuration.UNTIL_OFF
@@ -41,11 +51,11 @@ class AddRuleModel private constructor(val socket: Boolean, private val method: 
     private var choice = defaultChoice(kind)
     private var customText: String? = null
 
-    val actions: List<ActionChoice> =
-        (if (socket) listOf(Kind.DELAY_MESSAGES, Kind.DROP_CONNECTION, Kind.PAUSE_STREAM)
+    val actions: List<ActionChoice>
+        get() = (if (socket) listOf(Kind.DELAY_MESSAGES, Kind.DROP_CONNECTION, Kind.PAUSE_STREAM)
         else listOf(Kind.DELAY, Kind.SLOW, Kind.ERROR, Kind.FAIL, Kind.OFFLINE)).map { ActionChoice(it, it.label) }
 
-    val durationLabels: List<String> = listOf(if (socket) "Next message" else "Next request", "Until turned off")
+    val durationLabels: List<String> get() = listOf(if (socket) "Next message" else "Next request", "Until turned off")
 
     /** Offline acts on everything: no target is asked for. */
     val targetApplies: Boolean get() = kind != Kind.OFFLINE
@@ -145,11 +155,12 @@ class AddRuleModel private constructor(val socket: Boolean, private val method: 
         const val DEFAULT_BODY = """{"error":"Service unavailable"}"""
         private val STATUSES = listOf(400, 401, 404, 429, 500, 503)
         private val SCHEMES = setOf("http", "https", "ws", "wss")
+        private val SOCKET_SCHEMES = setOf("ws", "wss")
 
         fun forHttp(method: String, url: String) = AddRuleModel(false, method, url)
         fun forSocket(url: String) = AddRuleModel(true, null, url)
 
         /** A new rule from the Rules screen: the address is typed, and the rule is for any method (no request names one). */
-        fun blank(socket: Boolean) = AddRuleModel(socket, null, null)
+        fun blank(socket: Boolean) = AddRuleModel(if (socket) true else null, null, null)
     }
 }
