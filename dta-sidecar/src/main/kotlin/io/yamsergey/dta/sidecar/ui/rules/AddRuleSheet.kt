@@ -81,6 +81,7 @@ class AddRuleSheet(
         if (column.hasFocus()) column.requestFocus()
         column.removeAllViews()
         addressField = null
+        val scopes = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
         column.addView(ui.label("Add rule", 24f, ui.text))
         from?.let { column.addView(ui.label(it, 14f, ui.muted, mono = true, lines = 1).apply { setPadding(0, ui.dp(2), 0, 0) }) }
         if (model.address == null || from == null) {
@@ -96,15 +97,23 @@ class AddRuleSheet(
                 background = ui.rounded(ui.surface2, 8)
                 setPadding(ui.dp(12), ui.dp(8), ui.dp(12), ui.dp(8))
                 setText(model.address.orEmpty())
+                // The scopes follow what is typed, so they are seen before "Turn on" without leaving the field.
+                addTextChangedListener(object : android.text.TextWatcher {
+                    override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                    override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                    override fun afterTextChanged(s: android.text.Editable?) {
+                        takeAddress()
+                        renderScopes(scopes)
+                        problem.text = ""
+                        problem.visibility = ViewGroup.GONE
+                    }
+                })
                 setOnFocusChangeListener { _, focused -> if (!focused) commitAddress(text.toString()) }
                 setOnEditorActionListener { _, _, _ -> commitAddress(text.toString()); true }
             }, ui.matchWidth())
         }
-        if (model.targetApplies && model.targets.isNotEmpty()) {
-            column.addView(label("Applies to"))
-            column.addView(ui.segmented(model.targets.map { it.label }, model.targetIndex) { model.targetIndex = it; render() })
-            column.addView(ui.label(model.targets[model.targetIndex.coerceIn(0, model.targets.lastIndex)].summary, 14f, ui.muted, mono = true, lines = 2).apply { setPadding(0, ui.dp(6), 0, 0) })
-        }
+        column.addView(scopes, ui.matchWidth())
+        renderScopes(scopes)
         column.addView(label("Do"))
         column.addView(flow(model.actions.map { a -> ui.choice(a.label, a.kind == model.kind) { model.select(a.kind); customOpen = false; render() } }))
         val presets = model.presets()
@@ -139,6 +148,15 @@ class AddRuleSheet(
         column.addView(problem.apply { setPadding(0, ui.dp(8), 0, 0); visibility = if (text.isNullOrEmpty()) ViewGroup.GONE else ViewGroup.VISIBLE })
         column.addView(ui.button("Turn on", fill = true) { turnOn() }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = ui.dp(14) })
         column.addView(ui.label("A rule is a DTA script: Android Studio's Script tab shows it too.", 12f, ui.muted).apply { setPadding(0, ui.dp(10), 0, 0) })
+    }
+
+    /** "Applies to", once there is an address; drawn by itself while the address is typed (the field stays). */
+    private fun renderScopes(into: LinearLayout) {
+        into.removeAllViews()
+        if (!model.targetApplies || model.targets.isEmpty()) return
+        into.addView(label("Applies to"))
+        into.addView(ui.segmented(model.targets.map { it.label }, model.targetIndex) { model.targetIndex = it; render() })
+        into.addView(ui.label(model.targets[model.targetIndex.coerceIn(0, model.targets.lastIndex)].summary, 14f, ui.muted, mono = true, lines = 2).apply { setPadding(0, ui.dp(6), 0, 0) })
     }
 
     private fun valueLabel() = when (model.kind) {

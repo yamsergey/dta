@@ -142,6 +142,14 @@ class AddRuleModelTest {
     }
 
     @Test
+    fun `a new rule with a typed address is for any method`() {
+        val m = AddRuleModel.blank(socket = false)
+        m.address = "http://127.0.0.1:8090/weather/forecast/oslo"
+        assertNull(m.rule()!!.target.method, "nothing on the sheet names a method, so the rule must not take one")
+        assertEquals("127.0.0.1:8090/weather/forecast/oslo?*", m.targets[1].summary)
+    }
+
+    @Test
     fun `secrets in the address are masked in the summary but kept in the rule`() {
         val m = AddRuleModel.forHttp("GET", "https://api.example.test/v1/list?token=abcdefghijklmnop")
         assertTrue("abcdefghijklmnop" !in m.targets[0].summary, m.targets[0].summary)

@@ -22,4 +22,11 @@ class SheetRedrawTest {
     fun `leaving the address field that way does not redraw inside the redraw, and keeps what was typed`() {
         assertTrue("f.onFocusChangeListener = null" in render && "takeAddress()" in render, render)
     }
+
+    @Test
+    fun `the scopes appear while the address is typed, before anything can be turned on`() {
+        val watcher = sheet.substringAfter("addressField = this").substringBefore("}, ui.matchWidth())")
+        assertTrue("addTextChangedListener" in watcher && "renderScopes(" in watcher, watcher)
+        assertTrue("problem." in watcher, "what asked for the address goes away once it is typed")
+    }
 }

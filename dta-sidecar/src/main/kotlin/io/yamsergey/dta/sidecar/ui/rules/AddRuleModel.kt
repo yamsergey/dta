@@ -151,7 +151,7 @@ class AddRuleModel private constructor(val socket: Boolean, private val method: 
         fun forHttp(method: String, url: String) = AddRuleModel(false, method, url)
         fun forSocket(url: String) = AddRuleModel(true, null, url)
 
-        /** A new rule from the Rules screen: the address is typed. */
-        fun blank(socket: Boolean) = AddRuleModel(socket, if (socket) null else "GET", null)
+        /** A new rule from the Rules screen: the address is typed, and the rule is for any method (no request names one). */
+        fun blank(socket: Boolean) = AddRuleModel(socket, null, null)
     }
 }
