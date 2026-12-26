@@ -236,6 +236,7 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
     /** The link changed: the list is read again, from the app or from its files. */
     fun onStatus(status: LinkStatus) {
         renderNote(status)
+        if (status.state != LinkState.CONNECTING) sheet?.onStatus()
         onShown(status)
     }
 

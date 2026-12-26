@@ -87,6 +87,13 @@ class RulesModel(
 
     private fun why(): String = if (api.paused) pausedNote else notRunningNote
 
+    /** What a note [shown] earlier says now: one about the app being away follows the app ("" once it runs), any other stays. */
+    fun noteNow(shown: String): String = when {
+        shown != pausedNote && shown != notRunningNote -> shown
+        api.recorded -> why()
+        else -> ""
+    }
+
     private fun ruleOf(info: ScriptInfo): Rule? {
         if (info.origin != ScriptOrigin.RULE) return null
         val key = "${info.id}|${info.installedAtMs}"
@@ -171,6 +178,8 @@ class RulesModel(
             block()
             refresh()
             null
+        } catch (e: io.yamsergey.dta.sidecar.link.NotRunningException) {
+            why()
         } catch (e: Exception) {
             e.message ?: e.javaClass.simpleName
         }

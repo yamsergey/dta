@@ -73,6 +73,15 @@ class AddRuleSheet(
     /** At once, for a screen that goes away: its window must not stay behind. */
     fun dismiss() = dialog.dismiss()
 
+    /** The app's state changed: a note saying it is paused or not running says what is so now; on the main thread. */
+    fun onStatus() {
+        val shown = problem.text.toString()
+        val now = rules.noteNow(shown)
+        if (now == shown) return
+        problem.text = now
+        problem.visibility = if (now.isEmpty()) ViewGroup.GONE else ViewGroup.VISIBLE
+    }
+
     private fun label(text: String) = ui.label(text, 12f, ui.muted).apply { setPadding(0, ui.dp(12), 0, ui.dp(6)) }
 
     private fun render() {

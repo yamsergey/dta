@@ -215,4 +215,19 @@ class RulesModelTest {
         api.failure = IllegalStateException("the app did not answer")
         assertEquals("the app did not answer", model.setEnabled("a", false))
     }
+
+    @Test
+    fun `a note about the app being away follows the app, anything else stays`() {
+        api.recorded = true
+        api.paused = true
+        assertEquals(pausedNote, model.noteNow(pausedNote))
+        api.paused = false // restarted: killed, then not running
+        assertEquals(note, model.noteNow(pausedNote))
+        api.recorded = false
+        assertEquals("", model.noteNow(pausedNote))
+        assertEquals("", model.noteNow(note))
+        assertEquals("Choose a value.", model.noteNow("Choose a value."))
+        assertEquals("", model.noteNow(""))
+    }
+
 }
