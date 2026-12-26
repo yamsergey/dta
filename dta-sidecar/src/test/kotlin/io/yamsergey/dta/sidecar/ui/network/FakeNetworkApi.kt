@@ -40,8 +40,8 @@ class FakeNetworkApi(
     override fun list(query: NetworkQuery): NetworkPage {
         queries += query
         failure?.let { throw it }
-        val start = if (query.before == null) 0 else entries.indexOfFirst { it.id == query.before } + 1
         val matching = if (query.q == null) entries else entries.filter(keeps)
+        val start = if (query.before == null) 0 else matching.indexOfFirst { it.id == query.before } + 1
         val page = matching.drop(start).take(query.limit)
         val more = start + page.size < matching.size
         return NetworkPage(page.map { it.summary() }, next = if (more) page.last().id else null,

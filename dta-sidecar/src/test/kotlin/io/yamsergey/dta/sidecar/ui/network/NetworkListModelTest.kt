@@ -720,4 +720,45 @@ class NetworkListModelTest {
         assertEquals(10_199L, m.state.items.first().id.substringAfter(":").toLong(), "the newest row is on top")
         assertEquals(NetworkListModel.MAX_ROWS, m.state.items.size)
     }
+    @Test
+    fun `a sync that changes nothing reads nothing and keeps the pages read`() {
+        val (m, api, filters) = withSaved(listOf(host), FakeNetworkApi(newestFirst(450)))
+        m.startLive()
+        m.loadMore()
+        val before = api.queries.size
+        filters.sync(listOf(host), at = 9_000)
+        assertEquals(before, api.queries.size)
+        assertEquals(400, m.state.items.size)
+        assertEquals(9_000L, m.state.saved!!.syncedAtMs, "the row still says when")
+    }
+
+    @Test
+    fun `changed filters are asked with as many rows as the list had`() {
+        val api = FakeNetworkApi(newestFirst(450))
+        api.keeps = { it.id != "r1:449" }
+        val (m, _, filters) = withSaved(listOf(), api)
+        m.startLive()
+        m.loadMore()
+        assertEquals(400, m.state.items.size)
+        filters.sync(listOf(host))
+        assertEquals(400, m.state.items.size)
+        assertTrue(m.state.items.none { it.id == "r1:449" })
+        assertTrue(m.state.hasMore)
+        m.loadMore()
+        assertEquals(449, m.state.items.size, "and the next page follows the last one read")
+    }
+
+    @Test
+    fun `a feed that ended keeps the pages read`() {
+        val api = FakeNetworkApi(newestFirst(450))
+        val m = model(api)
+        m.refresh()
+        m.startLive()
+        m.loadMore()
+        api.end("overflow")
+        assertEquals(400, m.state.items.size)
+        m.toggle(NetworkListModel.Chip.ERRORS)
+        assertEquals(200, m.state.items.size, "a filter the person picks starts from the top")
+    }
+
 }

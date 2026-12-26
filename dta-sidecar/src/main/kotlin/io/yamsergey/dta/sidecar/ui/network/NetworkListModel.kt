@@ -221,7 +221,13 @@ class NetworkListModel(
 
     /** The first page again, newest first. What is shown stays when the call fails, with the failure stated. */
     @Synchronized
-    fun refresh() {
+    fun refresh() = read(keep = 0)
+
+    /** The same list read again, not a new one the person asked for: as many rows as were read, so the place in it stays. */
+    @Synchronized
+    fun reread() = read(keep = state.items.size.coerceAtMost(MAX_ROWS))
+
+    private fun read(keep: Int) {
         lastRefreshAt = clock()
         saved?.let { it.loadIfNeeded(); state = state.copy(saved = it.view, savedError = it.error) }
         val problem = problemOf(line())
@@ -231,11 +237,18 @@ class NetworkListModel(
             // What the top bar counted before this read; kept while a filtered page waits for its own count.
             val before = if (state.total == null) null else state.whole
             val page = api.list(query(queryLine(), null))
-            cursor = page.next
+            val entries = page.entries.toMutableList()
+            var next = page.next
+            while (next != null && entries.size < keep) {
+                val more = api.list(query(queryLine(), next))
+                entries += more.entries
+                next = more.next
+            }
+            cursor = next
             val filtered = state.filtered
-            state = state.copy(items = page.entries.map(::item), hasMore = page.next != null, stored = page.coverage.stored.toLong(),
+            state = state.copy(items = entries.distinctBy { it.id }.map(::item), hasMore = next != null, stored = page.coverage.stored.toLong(),
                 error = null, problem = problem, recorded = api.recorded, loaded = true, gone = gone(page.coverage),
-                run = if (filtered) before else runOf(page), counting = filtered && before == null)
+                run = if (filtered) before else Run(entries.size, next != null, entries.any { it is WsMessageEntry }), counting = filtered && before == null)
             // The list first: the top bar's count of the whole run is a second read, of its first page alone.
             if (filtered) {
                 onChange()
@@ -272,10 +285,15 @@ class NetworkListModel(
     @Synchronized
     fun startLive() {
         live = true
-        saved?.listen { post { synchronized(this) { state = state.copy(saved = saved.view, savedError = saved.error) }; if (live) refresh() } }
+        saved?.listen { changed ->
+            post {
+                synchronized(this) { state = state.copy(saved = saved.view, savedError = saved.error) }
+                if (live) if (changed) reread() else onChange()
+            }
+        }
         openFeed()
         // The feed starts from now: what was written between the list's read and the feed opening comes with this read.
-        if (feed != null) refresh()
+        if (feed != null) reread()
     }
 
     @Synchronized
@@ -350,14 +368,14 @@ class NetworkListModel(
         later(wait) {
             post {
                 synchronized(this) { refreshQueued = false }
-                if (synchronized(this) { live }) refresh()
+                if (synchronized(this) { live }) reread()
             }
         }
     }
 
     @Synchronized
     private fun feedEnded() {
-        refresh()
+        reread()
         openFeed()
     }
 

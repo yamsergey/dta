@@ -214,7 +214,7 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
 
     /** Reads the list, then follows the app's feed; with no list there is nothing to follow yet. */
     private fun refreshAndFollow(status: LinkStatus) {
-        model.refresh()
+        model.reread()
         if (status.state == LinkState.RUNNING && model.state.error == null) model.startLive() else model.stopLive()
         rules.start()
     }
