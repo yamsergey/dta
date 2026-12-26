@@ -140,7 +140,7 @@ class LayoutScreen(private val context: Context, private val session: SidecarSes
         gravity = Gravity.CENTER
         setPadding(ui.dp(24), ui.dp(24), ui.dp(24), ui.dp(24))
         addView(ui.label("▢", 44f, ui.muted).apply { gravity = Gravity.CENTER })
-        addView(ui.label("Capture ${session.appLabel}'s screen", 16f, ui.text).apply { gravity = Gravity.CENTER; setPadding(0, ui.dp(8), 0, ui.dp(8)) })
+        addView(ui.label("Capture the screen of ${session.appLabel}", 16f, ui.text).apply { gravity = Gravity.CENTER; setPadding(0, ui.dp(8), 0, ui.dp(8)) })
         failure?.let { addView(ui.label(it, 13f, ui.error).apply { gravity = Gravity.CENTER; setPadding(0, 0, 0, ui.dp(8)) }) }
         addView(ui.label(
             if (capturing) "Opening ${session.appLabel}… it is captured once its screen is shown, then you come back here."

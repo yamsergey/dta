@@ -204,4 +204,11 @@ class LayoutModelTest {
         assertTrue("?: viewModels?.keep() ?: layout?.keep()" in activity)
         assertTrue("carried as? io.yamsergey.dta.sidecar.ui.layout.LayoutScreen.Kept" in activity)
     }
+
+    @Test
+    fun `the empty screen puts no possessive on the app's name`() {
+        val screen = java.io.File("src/main/kotlin/io/yamsergey/dta/sidecar/ui/layout/LayoutScreen.kt").readText()
+        assertTrue("Capture the screen of ${'$'}{session.appLabel}" in screen)
+        assertTrue("appLabel}'s" !in screen)
+    }
 }
