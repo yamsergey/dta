@@ -67,6 +67,15 @@ internal class ScriptInterceptor(
             requestResult = result
             if (result.effect != Effect.Drop && result.effect !is Effect.Mock && result.delayMs > 0) contexts.held(chain.call(), result.delayMs)
             val records = InterventionDiff.records(ScriptHandler.REQUEST, result)
+            // The app gave the call up (its cancel or its call timeout) before the script's own end: what the rule would
+            // answer or fail with no longer reaches anyone. The app gets what OkHttp gives without a rule.
+            if (chain.call().isCanceled() && (result.effect == Effect.Drop || result.effect is Effect.Mock)) {
+                val id = recorder.httpDropped(NetworkLibraries.OKHTTP3, original.method, original.url.toString(), headers(original.headers),
+                    initiators.forCall(chain.call(), InitiatorSite.CALL), cancelledWhileHeld(result, active), records, heldMs = result.delayMs)
+                noteHandshake(chain.call(), original, original, records)
+                scripts.account(ScriptHandler.REQUEST, result, id)
+                throw IOException(CANCELED)
+            }
             when (val effect = result.effect) {
                 Effect.Drop -> {
                     val reason = "dropped by DTA network script ${result.parts.lastOrNull()?.script?.id ?: active.ids.first()}"
@@ -109,6 +118,7 @@ internal class ScriptInterceptor(
                 Effect.Drop -> {
                     response.close()
                     finish(active, chain, original, request, requestResult, result, null)
+                    if (chain.call().isCanceled()) throw IOException(CANCELED)
                     throw IOException("response dropped by DTA network script ${result.parts.lastOrNull()?.script?.id ?: active.ids.first()}")
                 }
                 is Effect.Change -> delivered = applyResponse(response, effect.change) ?: run {
@@ -172,6 +182,9 @@ internal class ScriptInterceptor(
     }
 
     /** A WebSocket handshake has no HTTP entry (no network interceptor runs for it): keep what the script did for its connection entry. */
+    private fun cancelledWhileHeld(result: ScriptResult<RequestChange>, active: ScriptChain) =
+        "IOException: $CANCELED (cancelled by the app while held by DTA network script ${result.parts.lastOrNull()?.script?.id ?: active.ids.first()})"
+
     private fun noteHandshake(call: okhttp3.Call, original: Request, sent: Request, records: List<InterventionRecord>) {
         if (!original.header("Upgrade").equals("websocket", ignoreCase = true)) return
         val changed = sent !== original
@@ -292,4 +305,9 @@ internal class ScriptInterceptor(
     private fun headers(headers: Headers): List<Header> = (0 until headers.size).map { Header(headers.name(it), headers.value(it)) }
 
     private fun headersOf(list: List<Header>): Headers = Headers.Builder().apply { list.forEach { add(it.name, it.value) } }.build()
+
+    private companion object {
+        /** OkHttp's own words for a call its app cancelled. */
+        const val CANCELED = "Canceled"
+    }
 }

@@ -135,4 +135,49 @@ class HeldDurationTest {
         okHttp().getOrThrow()
         assertEquals(0, only().durationMs)
     }
+
+    /** The app's own `cancel()` while a rule holds the call: what OkHttp gives without a rule, not the rule's failure. */
+    private fun cancelledWhile(source: String) {
+        scripts.install(source)
+        val call = client.newCall(Request.Builder().url(server.url("/x")).build())
+        val canceller = Thread { Thread.sleep(200); call.cancel() }.apply { start() }
+        val error = runCatching { call.execute().use { it.body!!.string() } }.exceptionOrNull()
+        canceller.join()
+        assertEquals("java.io.IOException", error?.javaClass?.name, "$error")
+        assertEquals("Canceled", error?.message)
+    }
+
+    @Test
+    fun `a cancel during a hold that ends in a drop is the app's cancel`() {
+        cancelledWhile("""function onRequest(req) { sleep(60000); return drop(); }""")
+        assertTrue("cancelled by the app" in only().failure.orEmpty(), "${only().failure}")
+    }
+
+    @Test
+    fun `a cancel during a hold that ends in an answer is the app's cancel`() {
+        cancelledWhile("""function onRequest(req) { sleep(60000); return respond({status:200, body:"late"}); }""")
+        assertTrue("cancelled by the app" in only().failure.orEmpty(), "${only().failure}")
+    }
+
+    @Test
+    fun `a cancel during a delay is the app's cancel`() {
+        server.enqueue(MockResponse().setBody("x"))
+        cancelledWhile("""function onRequest(req) { sleep(60000); }""")
+        assertTrue("Canceled" in only().failure.orEmpty(), "${only().failure}")
+    }
+
+    @Test
+    fun `a cancel during a held response drop is the app's cancel`() {
+        server.enqueue(MockResponse().setBody("x"))
+        cancelledWhile("""function onResponse(res, req) { sleep(60000); return drop(); }""")
+    }
+
+    @Test
+    fun `the app's call timeout during a hold ends as OkHttp's timeout`() {
+        scripts.install("""function onRequest(req) { sleep(60000); return drop(); }""")
+        val call = client.newBuilder().callTimeout(200, java.util.concurrent.TimeUnit.MILLISECONDS).build()
+            .newCall(Request.Builder().url(server.url("/x")).build())
+        val error = runCatching { call.execute() }.exceptionOrNull()
+        assertTrue(error is java.io.InterruptedIOException && error.message == "timeout", "$error")
+    }
 }
