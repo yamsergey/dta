@@ -268,7 +268,7 @@ class EntryDetailPane(
         val statements = listOfNotNull(
             if (gone) Statement(StatementKind.EVICTED, word = "no longer in the list", detail = "no longer in the list") else null,
         ) + Statements.forNetworkTab(detail.statements).filterNot { detail.ending != null && it.kind == StatementKind.FAILED }
-        if (statements.isNotEmpty()) header.add(row(statements.map { StatementMark(it) }))
+        if (statements.isNotEmpty()) header.add(row(headerMarks(statements).map { StatementMark(it) }))
         // D-023: how a socket ended, in the failure colour (in place of the bare failed mark); it wraps when narrow.
         detail.ending?.let { header.add(io.yamsergey.dta.studio.ui.WrappingText(it, DtaColors.of("status-server")).apply { border = JBUI.Borders.emptyTop(4) }.left()) }
         if (shownUnlisted) header.add(JBLabel("Not in the list as filtered").apply { foreground = JBColor.GRAY }.left())
@@ -414,7 +414,15 @@ class EntryDetailPane(
 
     private fun editorFont() = com.intellij.openapi.editor.colors.EditorColorsManager.getInstance().globalScheme.editorFontName
 
-    private companion object {
+    internal companion object {
+        /** The header's marks: scripts that acted one after another are one "✎ scripted", its tooltip says each. */
+        fun headerMarks(statements: List<Statement>): List<Statement> {
+            val scripted = statements.filter { it.kind == StatementKind.SCRIPTED }
+            if (scripted.size < 2) return statements
+            val one = Statement(StatementKind.SCRIPTED, explanation = scripted.joinToString("<br>") { it.sentence })
+            return statements.mapNotNull { if (it === scripted.first()) one else it.takeIf { s -> s.kind != StatementKind.SCRIPTED } }
+        }
+
         const val SELECT = "Select an entry to see its headers, bodies and initiator."
         const val FOLLOW_MS = 700L
         const val INITIATOR_STATES = 64
