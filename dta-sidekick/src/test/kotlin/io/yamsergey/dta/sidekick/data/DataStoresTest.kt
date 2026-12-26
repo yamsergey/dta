@@ -40,4 +40,13 @@ class DataStoresTest {
         assertEquals(emptyList(), stores(FakeStore { File(filesDir, "other/x.preferences_pb") }).list())
         assertEquals(emptyList(), stores().list())
     }
+
+    @Test
+    fun `an encrypted file counts its decrypted keys, never the keysets`() {
+        val all = mapOf("token" to "s", "__androidx_security_crypto_encrypted_prefs_key_keyset__" to "k")
+        kotlin.test.assertEquals(1, Prefs.decryptedCount({ all }) { error("the live instance is enough") })
+        kotlin.test.assertEquals(1, Prefs.decryptedCount(null) { all })
+        kotlin.test.assertNull(Prefs.decryptedCount(null) { error("the default key does not open it") })
+        kotlin.test.assertNull(Prefs.decryptedCount(null) { null })
+    }
 }

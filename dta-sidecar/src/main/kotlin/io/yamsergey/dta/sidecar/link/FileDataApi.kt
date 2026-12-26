@@ -28,6 +28,24 @@ object SharedPrefsXml {
     private val SET = Regex("""<set\s+name="([^"]*)"\s*(?:/>|>([\s\S]*?)</set>)""")
     private val ITEM = Regex("""<string>([\s\S]*?)</string>""")
 
+    /** EncryptedSharedPreferences keeps its two keysets in the file it encrypts. */
+    fun isEncrypted(xml: String) = "__androidx_security_crypto_encrypted_prefs_" in xml
+
+    private fun unreadable(app: String) = "encrypted: readable only while $app runs"
+
+    /** A preferences file as it is listed from disk: an encrypted one has nothing to show without its app's keys. */
+    fun store(name: String, path: String, size: Long, xml: String?, app: String, note: String): StoreInfo {
+        val id = StoreIds.of(StoreKind.PREFS, name)
+        if (xml != null && isEncrypted(xml)) return StoreInfo(id, StoreKind.PREFS, name, path, size, "encrypted", Access.UNREADABLE, unreadable(app))
+        return StoreInfo(id, StoreKind.PREFS, name, path, size, "plain", Access.FILE, note, xml?.let { runCatching { parse(it).size }.getOrNull() })
+    }
+
+    /** The file's entries; an encrypted file is refused, its ciphertext is no value. */
+    fun entries(xml: String, app: String): List<io.yamsergey.dta.protocol.data.PrefEntry> {
+        check(!isEncrypted(xml)) { unreadable(app) }
+        return parse(xml)
+    }
+
     fun parse(xml: String): List<io.yamsergey.dta.protocol.data.PrefEntry> {
         val out = ArrayList<io.yamsergey.dta.protocol.data.PrefEntry>()
         val withoutSets = SET.replace(xml) { m ->
@@ -58,6 +76,8 @@ class FileDataApi(private val context: Context) : DataApi {
 
     private val dataDir get() = File(context.applicationInfo.dataDir)
 
+    private val appLabel get() = context.applicationInfo.loadLabel(context.packageManager).toString()
+
     private fun databases(): List<File> = File(dataDir, "databases").listFiles { f -> f.isFile && !f.name.endsWith("-journal") && !f.name.endsWith("-wal") && !f.name.endsWith("-shm") && !f.name.startsWith(".") }.orEmpty().sortedBy { it.name }
     private fun prefsFiles(): List<File> = File(dataDir, "shared_prefs").listFiles { f -> f.isFile && f.name.endsWith(".xml") }.orEmpty().sortedBy { it.name }
     private fun dataStores(): List<File> = File(dataDir, "files/datastore").listFiles { f -> f.isFile && !f.name.endsWith(".tmp") }.orEmpty().sortedBy { it.name }
@@ -75,9 +95,7 @@ class FileDataApi(private val context: Context) : DataApi {
                 if (info != null) note else "this file cannot be opened without the app (encrypted or not a database)", info?.second)
         }
         val prefs = prefsFiles().map { f ->
-            val name = f.name.removeSuffix(".xml")
-            val keys = runCatching { SharedPrefsXml.parse(f.readText()).size }.getOrNull()
-            StoreInfo(StoreIds.of(StoreKind.PREFS, name), StoreKind.PREFS, name, f.path, f.length(), "plain", Access.FILE, note, keys)
+            SharedPrefsXml.store(f.name.removeSuffix(".xml"), f.path, f.length(), runCatching { f.readText() }.getOrNull(), appLabel, note)
         }
         val stores = dataStores().map { f ->
             val preferences = f.name.endsWith(".preferences_pb")
@@ -90,11 +108,11 @@ class FileDataApi(private val context: Context) : DataApi {
     override fun readPrefs(store: String): PrefsContent {
         val (kind, name) = StoreIds.parse(store)
         val entries = if (kind == StoreKind.DATASTORE) PreferencesCodec.decode(File(File(dataDir, "files/datastore"), name).readBytes())
-        else SharedPrefsXml.parse(File(File(dataDir, "shared_prefs"), "$name.xml").readText())
+        else SharedPrefsXml.entries(File(File(dataDir, "shared_prefs"), "$name.xml").readText(), appLabel)
         return PrefsContent(store, entries, Access.FILE, "read from the file; the app is not running")
     }
 
-    private fun refuse(): Nothing = throw IllegalStateException("${context.applicationInfo.loadLabel(context.packageManager)} isn't running: shown from its files, changes need the app running.")
+    private fun refuse(): Nothing = throw IllegalStateException("$appLabel isn't running: shown from its files, changes need the app running.")
 
     override fun setPref(store: String, key: String, value: String, type: PrefType): DataWriteResult = refuse()
 
