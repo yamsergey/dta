@@ -7,39 +7,48 @@ import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import io.yamsergey.dta.sidecar.R
 import io.yamsergey.dta.sidecar.SidecarSession
 import io.yamsergey.dta.sidecar.link.LinkState
 import io.yamsergey.dta.sidecar.link.LinkStatus
+import io.yamsergey.dta.sidecar.ui.DetailStack
+import io.yamsergey.dta.sidecar.ui.Frame
 import io.yamsergey.dta.sidecar.ui.Ui
+import io.yamsergey.dta.sidecar.ui.kit.TwoPane
 
 /**
  * The ViewModels section (feature 081, US5): the live ViewModels by owner screen, the framework's folded; a tap opens one's
- * state ([StateScreen]). Nothing is watched: the list is read when the section is shown and on ↻.
+ * state ([StateScreen]), beside the list from 600 dp. Nothing is watched: the list is read when the section is shown and on ↻.
  */
-class ViewModelsScreen(private val context: Context, private val session: SidecarSession) {
+class ViewModelsScreen(private val context: Context, private val session: SidecarSession, widthDp: Int) {
     private val ui = Ui(context)
     private val model = ViewModelListModel(session.runtime, session.appLabel)
+    private val open = DetailStack<StateScreen>(Frame.twoPane(widthDp))
+    /** The open ViewModel: beside the list when wide, else the one thing on screen (the list itself with nothing open). */
     private val frame = FrameLayout(context)
     private val column = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
-    private var detail: StateScreen? = null
+    private val list = ScrollView(context).apply { addView(column) }
 
-    val view: View get() = frame
+    val view: View = if (open.twoPane) TwoPane.of(context, ui, list, frame) else frame
     var subtitleListener: ((String) -> Unit)? = null
 
     init {
         model.onChange = { session.runOnMain { render() } }
-        showList()
+        show()
         render()
     }
 
-    private fun showList() {
-        detail = null
-        session.onPushed?.invoke(false)
+    private fun show() {
         frame.removeAllViews()
-        frame.addView(LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            addView(ScrollView(context).apply { addView(column) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-        })
+        val current = open.current
+        frame.addView(
+            when {
+                current != null -> current.view
+                open.twoPane -> TwoPane.placeholder(context, ui, context.getString(R.string.dta_sidecar_pick_viewmodel))
+                else -> list
+            },
+        )
+        session.onPushed?.invoke(open.coversSection)
     }
 
     fun onShown(status: LinkStatus) {
@@ -50,8 +59,9 @@ class ViewModelsScreen(private val context: Context, private val session: Sideca
     fun onStatus(status: LinkStatus) = onShown(status)
 
     fun onBack(): Boolean {
-        if (detail == null) return false
-        showList()
+        if (!open.back()) return false
+        show()
+        render()
         return true
     }
 
@@ -68,16 +78,16 @@ class ViewModelsScreen(private val context: Context, private val session: Sideca
         s.notes.forEach { column.addView(ui.note(it), margins()) }
         s.empty?.let {
             column.addView(ui.label(it, 13f, ui.muted).apply { setPadding(ui.dp(16), ui.dp(12), ui.dp(16), ui.dp(12)) })
-            column.addView(ui.label(context.getString(io.yamsergey.dta.sidecar.R.string.dta_sidecar_computer_line), 13f, ui.muted).apply { setPadding(ui.dp(16), ui.dp(4), ui.dp(16), ui.dp(12)) })
+            column.addView(ui.label(context.getString(R.string.dta_sidecar_computer_line), 13f, ui.muted).apply { setPadding(ui.dp(16), ui.dp(4), ui.dp(16), ui.dp(12)) })
         }
         if (!s.loaded) column.addView(ui.label("Reading…", 14f, ui.muted).apply { setPadding(ui.dp(16), ui.dp(16), ui.dp(16), ui.dp(16)) })
         s.groups.forEach { g ->
             column.addView(ui.label(g.title, 13f, ui.accent, bold = true).apply { setPadding(ui.dp(16), ui.dp(14), ui.dp(16), ui.dp(4)) })
-            g.items.forEach { column.addView(row(it)) }
+            g.items.forEach { column.addView(listRow(it)) }
         }
         s.frameworkLine?.let { line ->
             column.addView(ui.label(line, 14f, ui.accent, bold = true).apply { setPadding(ui.dp(16), ui.dp(16), ui.dp(16), ui.dp(8)); background = ui.pressable(0, 0); isClickable = true; setOnClickListener { model.toggleFramework() } })
-            if (s.showFramework) s.framework.forEach { column.addView(row(it)) }
+            if (s.showFramework) s.framework.forEach { column.addView(listRow(it)) }
         }
         subtitleListener?.invoke(if (s.loaded && s.needsApp == null) "${s.groups.sumOf { it.items.size } + s.framework.size} ViewModels" else "")
     }
@@ -94,13 +104,15 @@ class ViewModelsScreen(private val context: Context, private val session: Sideca
     }
 
     private fun open(item: ViewModelListModel.Item) {
-        val screen = StateScreen(context, session, item.id, item.name) { showList(); render() }
-        detail = screen
-        session.onPushed?.invoke(true)
-        frame.removeAllViews()
-        frame.addView(screen.view)
+        val screen = StateScreen(context, session, item.id, item.name, open.twoPane) { onBack() }
+        open.open(item.id, screen)
+        show()
+        if (open.twoPane) render()
         screen.load()
     }
+
+    private fun listRow(item: ViewModelListModel.Item): View =
+        row(item).let { if (open.twoPane) TwoPane.row(context, ui, it, open.selected == item.id) { open(item) } else it }
 
     private fun margins() = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(ui.dp(12), ui.dp(6), ui.dp(12), ui.dp(4)) }
 }

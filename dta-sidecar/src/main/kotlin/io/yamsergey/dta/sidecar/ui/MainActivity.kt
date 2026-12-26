@@ -217,7 +217,7 @@ class MainActivity : Activity() {
             content.addView(screen.view)
             if (lifecycleStarted()) screen.onShown(session.link.status)
         } else if (s == Section.VIEWMODELS) {
-            val screen = io.yamsergey.dta.sidecar.ui.vm.ViewModelsScreen(this, session)
+            val screen = io.yamsergey.dta.sidecar.ui.vm.ViewModelsScreen(this, session, widthDp)
             screen.subtitleListener = { count -> dataCount = count; renderTop(session.link.status, null) }
             bar.actions(
                 io.yamsergey.dta.sidecar.ui.kit.TopAppBar.Action(R.drawable.dta_sidecar_ic_refresh, "Read again") { screen.reload() },

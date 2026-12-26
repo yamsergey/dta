@@ -160,12 +160,7 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
         listPane.addView(listFrame, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
         val inner = if (twoPane) {
-            LinearLayout(context).apply {
-                orientation = LinearLayout.HORIZONTAL
-                addView(listPane, LinearLayout.LayoutParams(ui.dp(380), ViewGroup.LayoutParams.MATCH_PARENT))
-                addView(View(context).apply { setBackgroundColor(ui.color(R.color.dta_sidecar_divider)) }, LinearLayout.LayoutParams(ui.dp(1), ViewGroup.LayoutParams.MATCH_PARENT))
-                addView(detailHost, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
-            }
+            io.yamsergey.dta.sidecar.ui.kit.TwoPane.of(context, ui, listPane, detailHost)
         } else {
             FrameLayout(context).apply {
                 addView(listPane, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))

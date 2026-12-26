@@ -11,20 +11,24 @@ import io.yamsergey.dta.sidecar.ui.Ui
 import io.yamsergey.dta.sidecar.ui.data.EditValueSheet
 
 /** One ViewModel's state in the JSON viewer (Formatted / Tree / Graph, the mode remembered) with the read time and ↻; a pencil on a value that can be set opens [EditValueSheet]. */
-class StateScreen(private val context: Context, private val session: SidecarSession, id: String, name: String, private val onClose: () -> Unit) {
+class StateScreen(private val context: Context, private val session: SidecarSession, id: String, name: String, twoPane: Boolean, private val onClose: () -> Unit) {
     private val ui = Ui(context)
     private val model = StateModel(session.runtime, id, settings = session.settings)
-    private val bar = io.yamsergey.dta.sidecar.ui.kit.TopAppBar(ui)
     private val vmName = name
+    private val refresh = io.yamsergey.dta.sidecar.ui.kit.TopAppBar.Action(io.yamsergey.dta.sidecar.R.drawable.dta_sidecar_ic_refresh, "Read again") { load() }
+    // Its own top bar on a phone (the activity's steps aside); beside the list, two lines of text as an entry has.
+    private val bar = if (twoPane) null else io.yamsergey.dta.sidecar.ui.kit.TopAppBar(ui)
+    private val header = if (twoPane) io.yamsergey.dta.sidecar.ui.kit.PaneHeader(ui, name, action = refresh) else null
     private val body = FrameLayout(context)
     private val problem = ui.label("", 12.5f, ui.error)
 
     val view = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
-        bar.title(vmName)
-        bar.onBack { onClose() }
-        bar.actions(io.yamsergey.dta.sidecar.ui.kit.TopAppBar.Action(io.yamsergey.dta.sidecar.R.drawable.dta_sidecar_ic_refresh, "Read again") { load() })
-        addView(bar.view, ui.matchWidth())
+        bar?.title(vmName)
+        bar?.onBack { onClose() }
+        bar?.actions(refresh)
+        bar?.let { addView(it.view, ui.matchWidth()) }
+        header?.let { addView(it.view, ui.matchWidth()) }
         addView(problem.apply { setPadding(ui.dp(16), ui.dp(6), ui.dp(16), 0) })
         addView(body, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
     }
@@ -35,7 +39,8 @@ class StateScreen(private val context: Context, private val session: SidecarSess
 
     private fun render() {
         val s = model.state
-        bar.title(vmName, s.readAt)
+        bar?.title(vmName, s.readAt)
+        header?.title(vmName, s.readAt)
         problem.text = s.error ?: s.needsApp.orEmpty()
         val json = s.json ?: return
         body.removeAllViews()

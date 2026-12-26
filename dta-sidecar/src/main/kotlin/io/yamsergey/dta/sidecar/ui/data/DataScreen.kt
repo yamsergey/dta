@@ -7,51 +7,58 @@ import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import io.yamsergey.dta.sidecar.R
 import io.yamsergey.dta.sidecar.SidecarSession
 import io.yamsergey.dta.sidecar.link.LinkState
 import io.yamsergey.dta.sidecar.link.LinkStatus
+import io.yamsergey.dta.sidecar.ui.DetailStack
+import io.yamsergey.dta.sidecar.ui.Frame
 import io.yamsergey.dta.sidecar.ui.Ui
+import io.yamsergey.dta.sidecar.ui.kit.PaneHeader
+import io.yamsergey.dta.sidecar.ui.kit.TopAppBar
+import io.yamsergey.dta.sidecar.ui.kit.TwoPane
 
 /**
  * The Data section (feature 081, US4): the stores by kind; a store opens as its keys or its tables, a table as its rows.
- * A small stack of screens inside the section; Back goes up one. Reading and writing run on the session's worker and the
+ * A small stack of screens inside the section ([DetailStack]): over the list on a phone, beside it from 600 dp; Back goes up one. Reading and writing run on the session's worker and the
  * views are updated on the main thread; while the app is not running the stores are read from files and nothing can change.
  */
 class DataScreen(private val context: Context, private val session: SidecarSession, private val widthDp: Int) {
     private val ui = Ui(context)
     private val model = DataListModel(session.data, session.appLabel)
+    private val open = DetailStack<Level>(Frame.twoPane(widthDp))
+    /** What is open: beside the store list when wide, else the one thing on screen (the list itself with nothing open). */
     private val frame = FrameLayout(context)
-    private val stack = ArrayList<Level>()
     private val root = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+    private val rootScroll = ScrollView(context).apply { addView(root) }
 
-    private fun rootView(): View = ScrollView(context).apply { addView(root) }
+    /** One level under the list: its view and how to read it again. */
+    private class Level(val view: View, val reload: () -> Unit)
 
-    /** One level of the stack: its view and how to read it again. */
-    private class Level(val title: String, val view: View, val reload: () -> Unit)
-
-    val view: View get() = frame
+    val view: View = if (open.twoPane) TwoPane.of(context, ui, rootScroll, frame) else frame
 
     /** The count line for the top bar. */
     var subtitleListener: ((String) -> Unit)? = null
 
     init {
-        model.onChange = { session.runOnMain { if (stack.size == 1) renderRoot() } }
-        stack += Level("Data", rootView(), ::loadRoot)
-        frame.addView(stack[0].view)
+        model.onChange = { session.runOnMain { if (open.twoPane || open.depth == 0) renderRoot() } }
+        show()
         renderRoot()
     }
 
     fun onShown(status: LinkStatus) {
         if (status.state == LinkState.CONNECTING) return
-        stack.last().reload()
+        if (open.twoPane || open.depth == 0) loadRoot()
+        open.current?.reload?.invoke()
     }
 
     fun onStatus(status: LinkStatus) = onShown(status)
 
-    /** Back goes up one level; false at the top. */
+    /** Back goes up one level; false with nothing open. */
     fun onBack(): Boolean {
-        if (stack.size <= 1) return false
-        pop()
+        if (!open.back()) return false
+        show()
+        if (open.twoPane || open.depth == 0) renderRoot()
         return true
     }
 
@@ -67,9 +74,12 @@ class DataScreen(private val context: Context, private val session: SidecarSessi
         s.groups.forEach { g ->
             root.addView(ui.label(g.title, 13f, ui.accent, bold = true).apply { setPadding(ui.dp(16), ui.dp(14), ui.dp(16), ui.dp(4)) })
             g.none?.let { root.addView(ui.label(it, 13f, ui.muted).apply { setPadding(ui.dp(16), ui.dp(8), ui.dp(16), ui.dp(8)) }) }
-            g.stores.forEach { store -> root.addView(storeRow(store)) }
+            g.stores.forEach { store ->
+                val row = storeRow(store)
+                root.addView(if (open.twoPane) TwoPane.row(context, ui, row, open.selected == store.id) { open(store) } else row)
+            }
         }
-        if (s.noStores) root.addView(ui.label(context.getString(io.yamsergey.dta.sidecar.R.string.dta_sidecar_computer_line), 13f, ui.muted).apply { setPadding(ui.dp(16), ui.dp(16), ui.dp(16), ui.dp(12)) })
+        if (s.noStores) root.addView(ui.label(context.getString(R.string.dta_sidecar_computer_line), 13f, ui.muted).apply { setPadding(ui.dp(16), ui.dp(16), ui.dp(16), ui.dp(12)) })
         subtitleListener?.invoke(if (s.loaded) "${s.groups.sumOf { it.stores.size }} stores" else "")
     }
 
@@ -87,33 +97,47 @@ class DataScreen(private val context: Context, private val session: SidecarSessi
 
     private fun open(store: DataListModel.StoreRow) {
         when (store.opens) {
-            DataListModel.Opens.KEYS -> push(store.name, KeyValueScreen(context, session, store.id).also { it.load() }.view) { }
+            DataListModel.Opens.KEYS -> level(store.id, store.name, KeyValueScreen(context, session, store.id).also { it.load() }.view) { }
             DataListModel.Opens.TABLES -> {
-                val tables = TablesScreen(context, session, store.id) { table -> push(table, TableScreen(context, session, store.id, table, widthDp).also { it.load() }.view) { } }
+                val tables = TablesScreen(context, session, store.id) { table ->
+                    level(null, table, TableScreen(context, session, store.id, table, widthDp).also { it.load() }.view) { }
+                }
                 tables.load()
-                push(store.name, tables.view) { tables.load() }
+                level(store.id, store.name, tables.view) { tables.load() }
             }
             DataListModel.Opens.NOTHING -> {}
         }
     }
 
-    private fun push(title: String, content: View, reload: () -> Unit) {
-        val level = LinearLayout(context).apply {
+    /** Opens [content] from the list's row [store], or one level under what is open (null). */
+    private fun level(store: String?, title: String, content: View, reload: () -> Unit) {
+        val head = when {
+            !open.twoPane -> TopAppBar(ui).also { it.title(title); it.onBack { onBack() } }.view
+            store != null -> PaneHeader(ui, title).view
+            else -> PaneHeader(ui, title, onBack = { onBack() }).view
+        }
+        val screen = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            addView(io.yamsergey.dta.sidecar.ui.kit.TopAppBar(ui).also { it.title(title); it.onBack { pop() } }.view, ui.matchWidth())
+            addView(head, ui.matchWidth())
             addView(content, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         }
-        stack += Level(title, level, reload)
-        session.onPushed?.invoke(true)
-        frame.removeAllViews()
-        frame.addView(level)
+        val level = Level(screen, reload)
+        if (store != null) open.open(store, level) else open.push(level)
+        show()
+        if (open.twoPane) renderRoot()
     }
 
-    private fun pop() {
-        stack.removeAt(stack.size - 1)
+    private fun show() {
         frame.removeAllViews()
-        frame.addView(stack.last().view)
-        if (stack.size == 1) { renderRoot(); session.onPushed?.invoke(false) }
+        val current = open.current
+        frame.addView(
+            when {
+                current != null -> current.view
+                open.twoPane -> TwoPane.placeholder(context, ui, context.getString(R.string.dta_sidecar_pick_store))
+                else -> rootScroll
+            },
+        )
+        session.onPushed?.invoke(open.coversSection)
     }
 
     private fun margins() = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(ui.dp(12), ui.dp(6), ui.dp(12), ui.dp(4)) }
