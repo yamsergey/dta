@@ -49,6 +49,7 @@ class StatementsInTextTest {
         val t = text("network.list", """{"entries":[],"coverage":{"searched":0,"hostLagRecords":10301}}""")
         assertTrue("No entries." !in t, t)
         assertEquals("Nothing to show yet: 10301 records not read from the device yet. Ask again shortly.", t.lines().first(), t)
+        assertEquals(1, Regex("records not read").findAll(t).count(), t)
     }
 
     @Test

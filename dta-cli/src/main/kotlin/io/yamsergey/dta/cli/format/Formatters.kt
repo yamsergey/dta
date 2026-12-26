@@ -463,7 +463,7 @@ class Formatters(private val style: Style) {
         if (scope?.runAllIgnored == true) append("\n" + style.paint(io.yamsergey.dta.present.network.ScopeCaption.RUN_ALL_HINT + " Add --archive to include earlier runs.", Token.INK_MUTED))
         o.str("next")?.let { append(style.paint("  next page: --before $it", Token.INK_MUTED)) }
         savedLine(o)?.let { append("\n" + style.paint(it, Token.INK_MUTED)) }
-        Statements.forNetworkList(o).forEach { append("\n" + style.mark(it)) }
+        Statements.forNetworkList(o).filterNot { behind != null && it.code == "host-lag" }.forEach { append("\n" + style.mark(it)) }
     }
 
     /** Feature 043: an answer says what the app's saved filters did to it. */
