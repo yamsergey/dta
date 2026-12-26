@@ -242,4 +242,10 @@ class RulesModelTest {
         val network = java.io.File("src/main/kotlin/io/yamsergey/dta/sidecar/ui/network/NetworkScreen.kt").readText()
         assertTrue("rulesScreen?.render()" in network.substringAfter("fun onStatus(").substringBefore("fun onBack"))
     }
+
+    @Test
+    fun `putting a switch back stops the movement the tap started`() {
+        val kit = java.io.File("src/main/kotlin/io/yamsergey/dta/sidecar/ui/kit/M3Switch.kt").readText()
+        assertTrue("moving?.cancel()" in kit.substringAfter("fun set(checked: Boolean)").substringBefore("override fun onMeasure"))
+    }
 }

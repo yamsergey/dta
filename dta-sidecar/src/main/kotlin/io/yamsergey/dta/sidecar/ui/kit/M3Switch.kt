@@ -22,6 +22,7 @@ class M3Switch(context: Context, private val ui: Ui) : View(context), Checkable 
     private var position = 0f // 0 off, 1 on
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private var listener: ((Boolean) -> Unit)? = null
+    private var moving: ValueAnimator? = null
 
     init {
         isClickable = true
@@ -38,14 +39,17 @@ class M3Switch(context: Context, private val ui: Ui) : View(context), Checkable 
     override fun setChecked(checked: Boolean) {
         if (checked == on) return
         on = checked
-        ValueAnimator.ofFloat(position, if (on) 1f else 0f).apply {
+        moving?.cancel()
+        moving = ValueAnimator.ofFloat(position, if (on) 1f else 0f).apply {
             duration = 150
             addUpdateListener { position = it.animatedValue as Float; invalidate() }
-        }.start()
+            start()
+        }
     }
 
     /** Sets the state without animating (a list that is drawn again). */
     fun set(checked: Boolean) {
+        moving?.cancel()
         on = checked
         position = if (on) 1f else 0f
         invalidate()
