@@ -18,7 +18,7 @@ class Notifier(
 
     class State(val requests: Int, val errors: Int, val last: Last?)
 
-    /** [captureId]: the capture "Open" shows (the Layout screen) instead of Network. */
+    /** [captureId]: the capture "Open" shows (the Layout screen, a failed one with its reason) instead of Network. */
     class Content(val title: String, val text: String?, val actions: List<Action>, val ongoing: Boolean = false, val captureId: String? = null)
 
     private var shown = false
@@ -59,9 +59,9 @@ class Notifier(
 
     /** The capture from the notification did not work: the reason, at once. */
     @Synchronized
-    fun failed(reason: String) {
+    fun failed(reason: String, captureId: String?) {
         if (!allowed()) return
-        send(Content("Screen not captured", reason, listOf(Action.OPEN)))
+        send(Content("Screen not captured", reason, listOf(Action.OPEN), captureId = captureId))
     }
 
     /** The app's process ends or the notification was turned off. */

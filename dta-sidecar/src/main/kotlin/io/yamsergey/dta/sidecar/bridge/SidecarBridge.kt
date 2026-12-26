@@ -106,7 +106,7 @@ class SidecarBridge private constructor(private val app: Application) {
         pool.execute {
             try {
                 val r = coordinator.captureNow()
-                if (r.id != null && r.error == null) notifier.captured(r.id) else notifier.failed(r.error ?: "The capture failed")
+                if (r.id != null && r.error == null) notifier.captured(r.id) else notifier.failed(r.error ?: "The capture failed", r.id)
             } finally { done() }
         }
     }

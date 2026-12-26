@@ -105,8 +105,9 @@ class NotifierTest {
 
     @Test
     fun `a capture that failed says why`() {
-        notifier.failed("no window")
+        notifier.failed("no window", "7")
         assertEquals("Screen not captured", posted.single().title)
         assertEquals("no window", posted.single().text)
+        assertEquals("7", posted.single().captureId, "Open shows Layout, where the reason is")
     }
 }
