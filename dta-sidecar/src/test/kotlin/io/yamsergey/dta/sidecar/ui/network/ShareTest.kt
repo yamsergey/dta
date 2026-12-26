@@ -71,6 +71,18 @@ class ShareTest {
     }
 
     @Test
+    fun `the sheet's cURL line shows what will be shared, masked or not`() {
+        val a = api(post().copy(url = "http://127.0.0.1:8099/echo?access_token=SEED-QUERY-123&page="))
+        val masked = share(a).curlPreview(view(a))
+        assertEquals(share(a).curl(view(a), requestBody).text.lineSequence().first().removeSuffix(" \\"), masked)
+        assertFalse("SEED-QUERY-123" in masked, masked)
+        assertTrue("[redacted len=14 #" in masked, masked)
+        assertTrue("SEED-QUERY-123" in share(a, mask = false).curlPreview(view(a)))
+        val sheet = File("src/main/kotlin/io/yamsergey/dta/sidecar/ui/network/ShareSheet.kt").readText()
+        assertTrue("curlPreview(" in sheet && "url.take(" !in sheet)
+    }
+
+    @Test
     fun `curl is as it was sent when masking is turned off`() {
         val a = api(post())
         val out = share(a, mask = false).curl(view(a), requestBody)

@@ -32,6 +32,7 @@ class ShareSheet(
     private val share = ShareModel(session.network, session.settings, io.yamsergey.dta.sidekick.BuildConfig.BUILD, SidecarShareProvider.directory(context))
     private val dialog = io.yamsergey.dta.sidecar.ui.kit.SheetDialog(context)
     private val status = ui.label("", 12.5f, ui.muted)
+    private var curlRow: LinearLayout? = null
 
     fun show() {
         val column = LinearLayout(context).apply {
@@ -41,7 +42,7 @@ class ShareSheet(
             addView(ui.label("Share", 24f, ui.text).apply { setPadding(0, 0, 0, ui.dp(8)) })
             if (view.isMessage) addView(option("Message as text", "details and payload") { inBackground { shareMessage() } })
             if (!view.isSocket && !view.isMessage) {
-                addView(option("cURL", view.entry.let { (it as? io.yamsergey.dta.protocol.network.HttpEntry)?.let { e -> "curl -X ${e.method} '${e.url.take(60)}'" } ?: "" }) { inBackground { shareCurl() } })
+                addView(option("cURL", share.curlPreview(view)) { inBackground { shareCurl() } }.also { curlRow = it })
                 addView(option("Request and response as text", "headers and bodies") { inBackground { shareText() } })
             }
             addView(option("HAR of this run", ShareModel.harLine(runCount, null)) { inBackground { shareHar() } }.also(::sizeHar))
@@ -81,7 +82,11 @@ class ShareSheet(
         }
         paint()
         isClickable = true
-        setOnClickListener { session.settings.maskSecretsInShare = !session.settings.maskSecretsInShare; paint() }
+        setOnClickListener {
+            session.settings.maskSecretsInShare = !session.settings.maskSecretsInShare
+            paint()
+            (curlRow?.getChildAt(1) as TextView?)?.text = share.curlPreview(view)
+        }
     }
 
     // Not named `run`: inside a view's `apply { }` that would be the standard library's run, on the main thread.

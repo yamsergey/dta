@@ -67,6 +67,13 @@ class ShareModel(
         return Shared(EntryCopy.curl(json(shown), body), places.size)
     }
 
+    /** The first line of what [curl] would share, for the sheet's row: masked whenever that is. */
+    fun curlPreview(view: EntryView): String {
+        val e = view.entry as? HttpEntry ?: return ""
+        // Only whether there is a body matters to the first line (it names the method then).
+        return curl(view, "".takeIf { e.requestBody != null }).text.lineSequence().first().removeSuffix(" \\")
+    }
+
     fun text(view: EntryView, requestBody: String?, responseBody: String?): Shared {
         val e = view.entry as? HttpEntry ?: return Shared(view.overview.joinToString("\n") { "${it.name}: ${it.value}" }, 0)
         val places = ArrayList<MaskedLocation>()
