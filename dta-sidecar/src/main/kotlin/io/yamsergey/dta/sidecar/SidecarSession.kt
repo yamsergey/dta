@@ -51,7 +51,10 @@ class SidecarSession private constructor(val context: Context) {
     val network: NetworkApi = io.yamsergey.dta.sidecar.link.SwitchingNetworkApi({ link.status.state == LinkState.RUNNING }, liveApi, recordedApi)
 
     private val liveScripts = LinkScriptsApi({ method, params, timeout -> link.call(method, params, timeout) }, events)
-    private val recordedScripts = RecordedScriptsApi { link.recordedRun()?.scripts() ?: RecordedRun.scriptsIn(root) }
+    private val recordedScripts = RecordedScriptsApi(
+        { link.recordedRun()?.scripts() ?: RecordedRun.scriptsIn(root) },
+        { (link.recordedRun() ?: RecordedRun.open(root))?.all()?.first.orEmpty() },
+    )
 
     /** The running app's scripts (rules among them), or the stored ones read-only while it is not running. */
     val scripts: ScriptsApi = object : ScriptsApi {
