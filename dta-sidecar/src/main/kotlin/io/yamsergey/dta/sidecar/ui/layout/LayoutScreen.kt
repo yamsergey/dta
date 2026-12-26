@@ -59,6 +59,9 @@ class LayoutScreen(private val context: Context, private val session: SidecarSes
         Kept(it.id, it.model.state(), list?.firstVisiblePosition ?: 0, list?.getChildAt(0)?.top ?: 0)
     }
 
+    /** The capture on screen, the one that failed included. */
+    private var shownId: String? = null
+
     val view: View get() = frame
     var subtitleListener: ((String) -> Unit)? = null
 
@@ -69,9 +72,6 @@ class LayoutScreen(private val context: Context, private val session: SidecarSes
         })
         render()
     }
-
-    /** The capture on screen, the one that failed included. */
-    private var shownId: String? = null
 
     /** The sidecar is in front again: a capture taken meanwhile (from the notification) is the one to show. */
     fun onShown() {
