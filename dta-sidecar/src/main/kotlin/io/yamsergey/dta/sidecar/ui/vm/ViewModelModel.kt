@@ -164,7 +164,8 @@ class StateModel(
         check(api.running) { "Open the app to read its ViewModels." }
         whyNotEditable(path)?.let { throw IllegalStateException(it) }
         val node = find(path)!!
-        val value: JsonElement = when (node.kind) {
+        // Whether the field is declared nullable is not in the answer: null goes to the app as the plugin and the CLI send it.
+        val value: JsonElement = if (text == "null" && node.kind != NodeKind.STRING) JsonNull else when (node.kind) {
             // The word null sets no value, as it reads in the tree; in quotes it is the word.
             NodeKind.STRING -> when (text) { "null" -> JsonNull; "\"null\"" -> JsonPrimitive("null"); else -> JsonPrimitive(text) }
             NodeKind.NUMBER -> text.toLongOrNull()?.let(::JsonPrimitive) ?: text.toDoubleOrNull()?.let(::JsonPrimitive) ?: throw IllegalArgumentException("${node.key} takes a number; got \"$text\"")

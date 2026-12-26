@@ -213,6 +213,17 @@ class ViewModelModelTest {
     }
 
     @Test
+    fun `a number or a boolean that holds a value can be set to null`() {
+        val a = api()
+        a.parts["vm1"] = FakeRuntimeApi.placesPart().let { p -> p.copy(children = listOf(PropertyInfo("state", "stateflow", "S", kotlinx.serialization.json.buildJsonObject {
+            put("cachedAt", JsonPrimitive(5)); put("on", JsonPrimitive(true))
+        }, true, null, name = "state", short = "S"))) }
+        val m = state(a); m.load()
+        m.set("$.state.cachedAt", "null"); m.set("$.state.on", "null")
+        assertEquals(listOf<kotlinx.serialization.json.JsonElement>(kotlinx.serialization.json.JsonNull, kotlinx.serialization.json.JsonNull), a.sets.map { it.third })
+    }
+
+    @Test
     fun `a value that cannot be set is refused with its reason and nothing is sent`() {
         val a = api(); val m = state(a); m.load()
         val e = assertFailsWith<IllegalStateException> { m.set("$.state.results[0].name", "x") }
