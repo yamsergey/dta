@@ -5,6 +5,7 @@ import java.nio.file.Files
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -25,7 +26,9 @@ class CaptureCoordinatorTest {
     }
     private val timers = Timers()
 
+    private var blocked: String? = null
     private val coordinator = CaptureCoordinator(
+        blocked = { blocked },
         capturer = { capturer() },
         store = store,
         start = { started += it },
@@ -80,6 +83,29 @@ class CaptureCoordinatorTest {
         // The late activity does not capture after the timeout.
         coordinator.onActivityShown("A")
         assertEquals(0, captures)
+    }
+
+    @Test
+    fun `an app that is in front under a system dialog is said to be, not said to be missing`() {
+        blocked = "A system dialog is over Shop: answer it, then Capture"
+        coordinator.captureWhenShown()
+        advance(10_000)
+        assertEquals("A system dialog is over Shop: answer it, then Capture", store.meta(started.single())?.error)
+    }
+
+    @Test
+    fun `an activity that is started and not resumed is one with something over it`() {
+        val seen = ActivitiesSeen<String>()
+        assertFalse(seen.covered())
+        seen.started("A"); seen.resumed("A")
+        assertFalse(seen.covered())
+        seen.paused("A")
+        assertTrue(seen.covered())
+        seen.stopped("A")
+        assertFalse(seen.covered())
+        // A dialog-themed activity of the app itself over another: the top one is resumed.
+        seen.started("A"); seen.started("B"); seen.resumed("B")
+        assertFalse(seen.covered())
     }
 
     @Test

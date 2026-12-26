@@ -38,6 +38,9 @@ class SidecarBridge private constructor(private val app: Application) {
         cancel = poster::cancel,
     )
 
+    /** Which activities are visible and resumed; told and read on the main thread. */
+    private val seen = ActivitiesSeen<Activity>()
+
     val coordinator = CaptureCoordinator(
         capturer = { LayoutCapturer(app).capture() },
         store = store,
@@ -45,6 +48,7 @@ class SidecarBridge private constructor(private val app: Application) {
         schedule = { delay, task -> val r = Runnable { task.run() }; main.postDelayed(r, delay); AutoCloseable { main.removeCallbacks(r) } },
         clock = System::currentTimeMillis,
         work = { pool.execute(it) },
+        blocked = { if (seen.covered()) "A system dialog is over ${app.applicationInfo.loadLabel(app.packageManager)}: answer it, then Capture" else null },
     )
 
     /** The shortcuts on the app's icon: published once, then when the number of rules on changes. On the ticker, never the main thread. */
@@ -109,6 +113,7 @@ class SidecarBridge private constructor(private val app: Application) {
         ticker.scheduleWithFixedDelay({ shortcuts(); tick() }, 1, 2, java.util.concurrent.TimeUnit.SECONDS)
         app.registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
             override fun onActivityResumed(activity: Activity) {
+                seen.resumed(activity)
                 val decor = activity.window?.decorView ?: return
                 val name = activity.javaClass.name
                 val shown = Runnable { coordinator.onActivityShown(name) }
@@ -123,9 +128,9 @@ class SidecarBridge private constructor(private val app: Application) {
                 decor.invalidate()
             }
             override fun onActivityCreated(a: Activity, s: Bundle?) = Unit
-            override fun onActivityStarted(a: Activity) = Unit
-            override fun onActivityPaused(a: Activity) = Unit
-            override fun onActivityStopped(a: Activity) = Unit
+            override fun onActivityStarted(a: Activity) = seen.started(a)
+            override fun onActivityPaused(a: Activity) = seen.paused(a)
+            override fun onActivityStopped(a: Activity) = seen.stopped(a)
             override fun onActivitySaveInstanceState(a: Activity, s: Bundle) = Unit
             override fun onActivityDestroyed(a: Activity) = Unit
         })

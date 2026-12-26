@@ -21,6 +21,8 @@ class CaptureCoordinator(
     private val clock: () -> Long,
     private val work: (Runnable) -> Unit,
     private val timeoutMs: Long = 10_000,
+    /** Why an app that is on top cannot be shown (a system dialog over it); null when it is simply not there. */
+    private val blocked: () -> String? = { null },
 ) {
     private val lock = Any()
     private var pending: AutoCloseable? = null
@@ -59,7 +61,8 @@ class CaptureCoordinator(
             waiting = false
             pending = null
         }
-        val id = store.save(clock(), null, null, null, "The app did not come on screen within ${timeoutMs / 1000} s, so nothing was captured.")
+        val why = blocked() ?: "The app did not come on screen within ${timeoutMs / 1000} s, so nothing was captured."
+        val id = store.save(clock(), null, null, null, why)
         start(id)
     }
 
@@ -69,4 +72,16 @@ class CaptureCoordinator(
         if (c.error != null && c.treeJson == null) return CaptureNowResult(null, c.error)
         return CaptureNowResult(store.save(clock(), c.activity, c.treeJson, c.png, c.error), null)
     }
+}
+
+/** The app's activities as its lifecycle callbacks tell them: [covered] when one is visible and none has the focus of a resumed one. */
+class ActivitiesSeen<A> {
+    private val visible = HashSet<A>()
+    private val front = HashSet<A>()
+
+    fun started(a: A) { visible += a }
+    fun resumed(a: A) { front += a }
+    fun paused(a: A) { front -= a }
+    fun stopped(a: A) { visible -= a; front -= a }
+    fun covered(): Boolean = visible.isNotEmpty() && front.isEmpty()
 }
