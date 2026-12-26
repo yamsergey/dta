@@ -62,7 +62,13 @@ class LayoutScreen(private val context: Context, private val session: SidecarSes
     val view: View get() = frame
     var subtitleListener: ((String) -> Unit)? = null
 
-    init { render() }
+    init {
+        frame.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) {}
+            override fun onViewDetachedFromWindow(v: View) = wait.answered()
+        })
+        render()
+    }
 
     /** The newest capture, or the one the bridge just stored. */
     fun load(captureId: String? = null, restore: Kept? = null) {

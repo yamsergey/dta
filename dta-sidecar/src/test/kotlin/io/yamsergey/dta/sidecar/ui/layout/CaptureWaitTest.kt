@@ -42,4 +42,11 @@ class CaptureWaitTest {
         assertTrue("session.worker" !in capture, "a call held by a frozen app must not hold the sidecar's one worker")
         assertTrue("wait.answered()" in source.substringAfter("fun load(").substringBefore("\n    }\n"))
     }
+
+    @Test
+    fun `a screen that was replaced waits for nothing and says nothing`() {
+        // The capture comes back to a new screen (onNewIntent builds one): the old one's timer must not set the top bar's line.
+        val source = File("src/main/kotlin/io/yamsergey/dta/sidecar/ui/layout/LayoutScreen.kt").readText()
+        assertTrue("wait.answered()" in source.substringAfter("onViewDetachedFromWindow", "").substringBefore('\n'))
+    }
 }
