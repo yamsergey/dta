@@ -205,6 +205,24 @@ class ScriptPanelTest : BasePlatformTestCase() {
         }
     }
 
+    /** A rule's long name in the heading ends in "…" inside the row, and the tooltip says it whole; so does a change in the table. */
+    fun testALongNameInTheChangesHeadingFitsAndIsSaidWhole() {
+        val long = "Delay 1.5 s · /echo?access_token=qaFakeSecret123456&and=a-much-longer-tail-than-the-tab-is-wide-at-420"
+        val p = panelOf(listOf(info(name = long) to "a", info(id = "r2r2r2r2r2r2", name = "Error 503 · /weather/alerts") to "a"))
+        until("link") { texts(p).any { it == "Show in Network →" } }
+        for (width in listOf(900, 420, 900, 420)) {
+            p.setSize(width, 800)
+            repeat(3) { layoutAll(p) }
+            val name = all(p).filterIsInstance<javax.swing.JLabel>().first { it.text.startsWith("Changed in this run") }
+            val inP = javax.swing.SwingUtilities.convertRectangle(name.parent, name.bounds, p)
+            assertTrue("$width: $inP inside the tab", inP.x >= 0 && inP.x + inP.width <= width && inP.height > 0)
+            assertEquals("Changed in this run · $long", name.toolTipText)
+        }
+        val table = all(p).filterIsInstance<javax.swing.JTable>().first { it.name == "script-changes" }
+        val cell = table.prepareRenderer(table.getCellRenderer(0, 2), 0, 2) as javax.swing.JComponent
+        assertEquals(table.getValueAt(0, 2), cell.toolTipText)
+    }
+
     /** S2: five buttons need about 700 px; at 420 px the row wraps instead of clipping Clear and Refresh. */
     fun testTheButtonsWrapAtNarrowWidth() {
         val p = panel(info())

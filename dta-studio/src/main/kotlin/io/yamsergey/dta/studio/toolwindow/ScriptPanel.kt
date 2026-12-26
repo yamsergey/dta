@@ -331,7 +331,11 @@ class ScriptPanel(
     /** A section's name and what goes with it; what does not fit beside the name goes under it (PLUGIN-103). */
     private fun heading(title: String, vararg right: javax.swing.JComponent) = WrappedRow(JBUI.scale(12), 0).apply {
         border = JBUI.Borders.emptyTop(6)
-        add(JBLabel(title).apply { font = font.deriveFont(java.awt.Font.BOLD) })
+        // A script's long name ends in "…" and is said whole by the tooltip: the column's room, as the row wraps by it.
+        add(FittedLabel(title) { label ->
+            val column = javax.swing.SwingUtilities.getAncestorOfClass(Column::class.java, label)
+            (column?.width ?: 0) - JBUI.scale(24) - 2 * JBUI.scale(12)
+        }.apply { font = font.deriveFont(java.awt.Font.BOLD) })
         right.forEach(::add)
     }
 
