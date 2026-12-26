@@ -44,6 +44,10 @@ class LayoutScreen(private val context: Context, private val session: SidecarSes
     private var loaded: Loaded? = null
     private var failure: String? = null
     private var capturing = false
+    private val main = android.os.Handler(android.os.Looper.getMainLooper())
+    private val wait = CaptureWait(session.appLabel, { ms, task -> main.postDelayed(task, ms); AutoCloseable { main.removeCallbacks(task) } }) {
+        if (capturing) { capturing = false; failure = it; loaded = null; render() }
+    }
     private var seq = 0
     private var shot: ScreenshotView? = null
     private var info: LinearLayout? = null
@@ -70,7 +74,7 @@ class LayoutScreen(private val context: Context, private val session: SidecarSes
             session.runOnMain {
                 if (mine != seq) return@runOnMain
                 // Only the capture that was waited for ends the waiting: the newest stored one may load after Capture was asked.
-                if (captureId != null) capturing = false
+                if (captureId != null) { capturing = false; wait.answered() }
                 if (id != null) { loaded = result?.first; failure = result?.second }
                 val kept = pending?.takeIf { it.captureId == id }
                 pending = null
@@ -100,17 +104,21 @@ class LayoutScreen(private val context: Context, private val session: SidecarSes
         capturing = true
         failure = null
         render()
-        session.worker.execute {
+        wait.begin()
+        // Its own thread: a call into a frozen app may not come back, and the sidecar's one worker serves every section.
+        kotlin.concurrent.thread(name = "dta-sidecar-capture-ask", isDaemon = true) {
             val error = try {
                 context.contentResolver.call(Uri.parse("content://${context.packageName}.dta-sidecar-bridge"), "captureWhenShown", null, null)
                     ?.getString("error")
             } catch (e: Exception) { "The app could not be reached: ${e.message ?: e.javaClass.simpleName}" }
             val launch = launchIntent()
             session.runOnMain {
+                // Already given up on: an answer this late opens nothing.
+                if (!capturing) return@runOnMain
                 when {
-                    error != null -> { capturing = false; failure = error; render() }
-                    launch == null -> { capturing = false; failure = "${session.appLabel} has no screen to open."; render() }
-                    else -> try { bringForward(launch) } catch (e: Exception) { capturing = false; failure = "${session.appLabel} could not be opened: ${e.message ?: e.javaClass.simpleName}"; render() }
+                    error != null -> { wait.answered(); capturing = false; failure = error; render() }
+                    launch == null -> { wait.answered(); capturing = false; failure = "${session.appLabel} has no screen to open."; render() }
+                    else -> try { bringForward(launch) } catch (e: Exception) { wait.answered(); capturing = false; failure = "${session.appLabel} could not be opened: ${e.message ?: e.javaClass.simpleName}"; render() }
                 }
             }
         }
