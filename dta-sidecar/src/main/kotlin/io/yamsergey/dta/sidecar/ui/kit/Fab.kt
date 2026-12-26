@@ -32,7 +32,7 @@ fun Ui.fab(label: String, icon: Int, onClick: () -> Unit): LinearLayout = Linear
  * clear button when there is text, and a 2 dp accent outline while it has focus.
  */
 fun Ui.searchBar(edit: EditText): FrameLayout = FrameLayout(context).apply {
-    val clear = iconButton(R.drawable.dta_sidecar_ic_close, "Clear", muted) { edit.setText("") }.apply { visibility = View.GONE }
+    val clear = iconButton(R.drawable.dta_sidecar_ic_close, "Clear", muted) { edit.setText("") }.apply { visibility = clearShown(edit.text) }
     fun paint(focused: Boolean) { background = rounded(surface2, 28, null).apply { if (focused) setStroke(dp(2), accent) } }
     paint(false)
     edit.background = null
@@ -41,10 +41,12 @@ fun Ui.searchBar(edit: EditText): FrameLayout = FrameLayout(context).apply {
     edit.setOnFocusChangeListener { _, f -> paint(f) }
     edit.addTextChangedListener(object : TextWatcher {
         override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-        override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) { clear.visibility = if (s.isNullOrEmpty()) View.GONE else View.VISIBLE }
+        override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) { clear.visibility = clearShown(s) }
         override fun afterTextChanged(s: Editable?) {}
     })
     addView(ImageView(context).apply { setImageDrawable(icon(R.drawable.dta_sidecar_ic_search, muted)) }, FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER_VERTICAL or Gravity.START).apply { leftMargin = dp(16) })
     addView(edit, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(56)).apply { leftMargin = dp(56); rightMargin = dp(56) })
     addView(clear, FrameLayout.LayoutParams(dp(48), dp(48), Gravity.CENTER_VERTICAL or Gravity.END).apply { rightMargin = dp(4) })
 }
+
+private fun clearShown(text: CharSequence?): Int = if (text.isNullOrEmpty()) View.GONE else View.VISIBLE
