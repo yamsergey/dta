@@ -91,15 +91,18 @@ class ViewModelsScreen(private val context: Context, private val session: Sideca
             column.addView(ui.label(context.getString(R.string.dta_sidecar_computer_line), 13f, ui.muted).apply { setPadding(ui.dp(16), ui.dp(4), ui.dp(16), ui.dp(12)) })
         }
         if (!s.loaded) column.addView(ui.label("Reading…", 14f, ui.muted).apply { setPadding(ui.dp(16), ui.dp(16), ui.dp(16), ui.dp(16)) })
-        s.groups.forEach { g ->
-            column.addView(ui.label(g.title, 13f, ui.accent, bold = true).apply { setPadding(ui.dp(16), ui.dp(14), ui.dp(16), ui.dp(4)) })
-            g.items.forEach { column.addView(listRow(it)) }
-        }
+        s.groups.forEach(::addGroup)
         s.frameworkLine?.let { line ->
             column.addView(ui.label(line, 14f, ui.accent, bold = true).apply { setPadding(ui.dp(16), ui.dp(16), ui.dp(16), ui.dp(8)); background = ui.pressable(0, 0); isClickable = true; setOnClickListener { model.toggleFramework() } })
-            if (s.showFramework) s.framework.forEach { column.addView(listRow(it)) }
+            if (s.showFramework) s.frameworkGroups.forEach(::addGroup)
         }
         subtitleListener?.invoke(if (s.loaded && s.needsApp == null) Units.count(s.groups.sumOf { it.items.size } + s.framework.size, "ViewModel") else "")
+    }
+
+    /** The owner screen's name over its ViewModels. */
+    private fun addGroup(g: ViewModelListModel.Group) {
+        column.addView(ui.label(g.title, 13f, ui.accent, bold = true).apply { setPadding(ui.dp(16), ui.dp(14), ui.dp(16), ui.dp(4)) })
+        g.items.forEach { column.addView(listRow(it)) }
     }
 
     private fun row(item: ViewModelListModel.Item): View = LinearLayout(context).apply {

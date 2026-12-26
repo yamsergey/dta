@@ -28,6 +28,7 @@ class ViewModelListModel(private val api: RuntimeApi, private val appLabel: Stri
     data class State(
         val groups: List<Group> = emptyList(),
         val framework: List<Item> = emptyList(),
+        val frameworkGroups: List<Group> = emptyList(),
         val showFramework: Boolean = false,
         val needsApp: String? = null,
         val empty: String? = null,
@@ -60,8 +61,8 @@ class ViewModelListModel(private val api: RuntimeApi, private val appLabel: Stri
         try {
             val list = api.viewModels()
             val (framework, mine) = list.viewModels.partition { isFramework(it.className) }
-            val groups = mine.groupBy { it.owner ?: "No owner known" }.map { (owner, vms) -> Group(owner, vms.map(::item)) }
-            state = State(groups, framework.map(::item), state.showFramework, empty = if (list.viewModels.isEmpty()) list.note ?: "No ViewModels alive." else null,
+            fun byOwner(vms: List<ViewModelInfo>) = vms.groupBy { it.owner ?: "No owner known" }.map { (owner, of) -> Group(owner, of.map(::item)) }
+            state = State(byOwner(mine), framework.map(::item), byOwner(framework), state.showFramework, empty = if (list.viewModels.isEmpty()) list.note ?: "No ViewModels alive." else null,
                 notes = list.completeness.map { it.reason }, loaded = true)
         } catch (e: Exception) {
             state = state.copy(error = failure("read the ViewModels", e), loaded = true)

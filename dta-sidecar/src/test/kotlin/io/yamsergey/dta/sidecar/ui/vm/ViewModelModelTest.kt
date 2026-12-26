@@ -63,6 +63,13 @@ class ViewModelModelTest {
     }
 
     @Test
+    fun `the framework's are grouped by owner screen as the app's are`() {
+        val m = ViewModelListModel(api(), "Weather"); m.load()
+        assertEquals(listOf("back stack entry places", "activity MainActivity", "No owner known"), m.state.frameworkGroups.map { it.title })
+        assertEquals(listOf(listOf("SavedStateHandlesVM"), listOf("NavControllerViewModel"), listOf("HiltViewModelFactory\$ActivityCreatorEntryPoint")), m.state.frameworkGroups.map { g -> g.items.map { it.name } })
+    }
+
+    @Test
     fun `a list with no framework ViewModel has no fold line`() {
         val a = api(); a.list = ViewModelList(listOf(vm("vm1", "io.example.A", "x")))
         val m = ViewModelListModel(a, "Weather"); m.load()
