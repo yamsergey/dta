@@ -4,11 +4,22 @@
 [![JetBrains Marketplace](https://img.shields.io/jetbrains/plugin/v/31236-dta---development-tools-for-android)](https://plugins.jetbrains.com/plugin/31236-dta---development-tools-for-android)
 [![Snyk Security](https://github.com/yamsergey/dta/actions/workflows/snyk-security.yml/badge.svg)](https://github.com/yamsergey/dta/actions/workflows/snyk-security.yml)
 
-DTA lets you and your AI agent see inside a running Android app: its screen as a View and Compose tree, its HTTP and WebSocket traffic with bodies, its data, its runtime state and what happened in what order. The same answers reach Android Studio, the terminal and any MCP client. Nothing degraded is hidden: when DTA cannot see something, it says what, why and what to do.
+DTA lets you and your AI agent see inside a running Android app: its screen as a View and Compose tree, its HTTP and WebSocket traffic with bodies, its data, its runtime state and what happened in what order. The same answers reach Android Studio, the terminal, any MCP client and, through a second icon next to the app, the phone itself. Nothing degraded is hidden: when DTA cannot see something, it says what, why and what to do.
 
 ![Searching "osl" in a weather app shows seven cities; DTA's Network, Timeline and Runtime tabs show why](docs/assets/readme/hero.gif)
 
 *"I searched for Oslo and the list shows seven cities": the older answer landed last. Both takes, in Android Studio and with an agent, are [on the site](https://yamsergey.github.io/dta/#see).*
+
+## Four ways in
+
+| | | |
+|---|---|---|
+| **Android Studio** | A tool window beside your code; nothing to change in the project | [Plugin](#android-studio-plugin) |
+| **Terminal** | `dta run`, then ask: plain text, or `--json` for scripts and CI | [CLI](#command-line) |
+| **Your agent** | An MCP server: the agent looks, changes the conditions and checks its fix | [Agents](#connect-your-ai-agent) |
+| **On the phone** | The sidecar: Network, Data, ViewModels and Layout on the device, no computer | [Sidecar](#on-the-phone) |
+
+**Try it in a minute:** the demo app has DTA and the sidecar built in. Install `dta-demo-<version>.apk` from the [latest release](https://github.com/yamsergey/dta/releases/latest) on an Android phone and open "Markets · DTA" (prices come from Kraken's public API; it is a debug build, so Android asks you to allow the install).
 
 ## What it shows
 
@@ -24,6 +35,19 @@ DTA lets you and your AI agent see inside a running Android app: its screen as a
 ![Network tab: four searches, the scripted ?q=o answer, and the Initiator down to PlacesViewModel.search](docs/assets/readme/network.png)
 
 *Network with the code that sent each request.*
+
+Where you see it:
+
+| | Android Studio | Terminal | Agent | Phone |
+|---|:-:|:-:|:-:|:-:|
+| Layout | ● | ● | ● | ● |
+| Network | ● | ● | ● | ● |
+| Scripts | ● | ● | ● | ready-made rules |
+| Data | ● | ● | ● | no files |
+| Runtime | ● | ● | ● | ViewModels |
+| Timeline | ● | ● | ● | – |
+| Links | ● | ● | ● | – |
+| Browser | ● | ● | ● | – |
 
 ## Quick start
 
@@ -46,6 +70,24 @@ dta network watch                            # follow it live
 
 `dta --help` lists every command; `--json` prints the full result for scripts.
 
+### Connect your AI agent
+
+- **With Android Studio**: open the Agents tab, turn the server on, and copy the configuration for Claude Code, Cursor, Gemini in Android Studio, Claude Desktop or VS Code. The server listens on loopback only, with a credential kept in the IDE's password safe.
+- **Claude Code without the IDE**: `/plugin marketplace add yamsergey/dta`, then `/plugin install dta@dta`. It needs the `dta` command on `PATH`.
+- **Any other MCP client**: run `dta mcp` as a stdio server.
+
+Answers to agents are bounded and say what they left out and how to get it.
+
+### On the phone
+
+The sidecar is a second launcher icon next to your debug app: the live Network list with the same search as the plugin, bodies as JSON tree or graph, ready-made rules (delay, slow network, an error status, a dropped connection, offline) that make the next request misbehave, the app's databases, preferences and DataStore, its ViewModels, and the screen with its View and Compose tree. It runs in its own process and asks for no permission; while one of its screens is open it keeps the app from being frozen, and lets go when you leave.
+
+- **Android Studio**: Settings › Tools › DTA › *Also add the on-device screen (sidecar)*.
+- **Terminal**: `dta run --sidecar`.
+- **Build file**: `debugImplementation("io.github.yamsergey:dta-sidecar:1.0.3")` next to the sidekick.
+
+The icon is called "DTA"; set the string `dta_sidecar_launcher_label` in your debug resources to name it, for example "Markets · DTA". Timeline, the heap and your own scripts stay on the computer.
+
 ### Add DTA to the build yourself (optional)
 
 `dta run` and the plugin inject DTA for you. To declare it in the project instead:
@@ -58,38 +100,22 @@ dependencies {
 
 It starts itself through AndroidX Startup. It is never added to release builds; `dta-state-noop` gives the `dta-state` API with empty bodies for them.
 
-## Connect your AI agent
-
-- **With Android Studio**: open the Agents tab, turn the server on, and copy the configuration for Claude Code, Cursor, Gemini in Android Studio, Claude Desktop or VS Code. The server listens on loopback only, with a credential kept in the IDE's password safe.
-- **Claude Code without the IDE**: `/plugin marketplace add yamsergey/dta`, then `/plugin install dta@dta`. It needs the `dta` command on `PATH`.
-- **Any other MCP client**: run `dta mcp` as a stdio server.
-
-Answers to agents are bounded and say what they left out and how to get it.
-
 ## Privacy
 
 - **Network history** is kept by default only while DTA runs: on this computer it is encrypted with a key held in DTA's memory and is unreadable once DTA stops. **Keep on disk** (the Network tab or Settings › Tools › DTA) keeps it across restarts, as it was sent, readable by your user only.
 - **Secrets are masked for agents** by default: credential headers, tokens, cookies and known secret fields read as `[redacted len=N #fingerprint]`, and equal fingerprints are equal values. Only the plugin's settings change this. The plugin's own views show real values.
 - DTA listens on loopback only and needs an owner-only token. Everything it keeps is under `~/.dta` (`DTA_HOME`); deleting that folder deletes it all.
 
-## Upgrading from 0.9
-
-1.0 is a rewrite. Nothing of 0.9 works with it:
-
-- update the plugin, the CLI and the sidekick together;
-- if your project declares `dta-sidekick`, change it to `1.0.2`;
-- copy your agent's configuration again from the Agents tab, or reinstall the Claude Code plugin;
-- network history kept by 0.9 is not read.
-
 ## Requirements
 
 - Java 21 or newer (the plugin uses Android Studio's own).
 - adb, found through `DTA_ADB`, `ANDROID_HOME`, `ANDROID_SDK_ROOT` or `PATH`.
-- A debuggable build. Network capture needs Android 9 (API 28) or newer; on older versions DTA says what it cannot see.
+- A debuggable build. Network capture needs Android 9 (API 28) or newer; on older versions DTA says what it cannot see. The sidecar runs on Android 7 (API 24) and newer.
 
 ## More
 
 - [Reference](docs/reference.md): every feature in detail, the CLI, the daemon, the modules.
+- [Release notes](docs/release-notes/); coming from 0.9: [upgrading](docs/release-notes/1.0.0.md#upgrading-from-09).
 - [Claude Code plugin](plugins/dta/README.md).
 - Issues and questions: [GitHub issues](https://github.com/yamsergey/dta/issues).
 
