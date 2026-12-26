@@ -96,7 +96,7 @@ The icon is called "DTA"; set the string `dta_sidecar_launcher_label` in your de
 
 ```kotlin
 dependencies {
-    debugImplementation("io.github.yamsergey:dta-sidekick:1.0.2")
+    debugImplementation("io.github.yamsergey:dta-sidekick:1.0.3")
 }
 ```
 
