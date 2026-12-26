@@ -417,6 +417,24 @@ class NetworkStoreArchiveTrimTest {
     }
 
     @Test
+    fun `an entry trimmed away leaves the list too, though a list was read before`() {
+        // The list kept what it had read: the running app showed rows beside "kept on your computer only" for the same ones.
+        val s = tiny()
+        repeat(10) { s.upsert(http(s)) }
+        s.flush()
+        assertEquals(10, s.snapshot().size)
+        assertEquals(10, s.currentRunSnapshot().size)
+        s.setBudgetForTest(s.diskBytes() / 2)
+        assertTrue(ack(s, through = "8:0").accepted)
+        s.trimArchived()
+        val kept = s.coverage().stored
+        assertTrue(kept < 10, "something was trimmed")
+        assertEquals(kept, s.snapshot().size)
+        assertEquals(kept, s.currentRunSnapshot().size)
+        assertEquals(10 - kept, s.coverage().archivedOnly!!.values.sum())
+    }
+
+    @Test
     fun `a body written before its entry says so still leaves with the entry`() {
         val later = ArrayDeque<Runnable>()
         val s = deferredStore(later)
