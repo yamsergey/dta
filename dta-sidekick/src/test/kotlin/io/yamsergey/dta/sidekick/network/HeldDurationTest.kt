@@ -14,6 +14,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.SocketPolicy
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.io.TempDir
 import java.io.File
@@ -100,6 +101,21 @@ class HeldDurationTest {
         assertTrue((first.durationMs ?: 0) >= 600)
         assertEquals(emptyList(), second.interventions, "nothing was done to the second attempt")
         assertTrue((second.durationMs ?: 0) < 600, "${second.durationMs} ms")
+    }
+
+    @Test
+    fun `the retry after a pooled connection the server closed carries no mark of the delay`() {
+        server.enqueue(MockResponse().setBody("warm"))
+        server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST))
+        server.enqueue(MockResponse().setBody("x"))
+        okHttp().getOrThrow()
+        scripts.install("""function onRequest(req) { description("delay (rule)"); sleep(600); }""")
+        okHttp().getOrThrow()
+        val (warm, stale, retried) = store.currentRunSnapshot().filterIsInstance<HttpEntry>().sortedBy { it.id.substringAfter(':').toInt() }
+        assertEquals(emptyList(), warm.interventions)
+        assertTrue((stale.interventions.single().delayMs ?: 0) >= 600, "the held attempt: ${stale.interventions}")
+        assertEquals(200, retried.status)
+        assertEquals(emptyList(), retried.interventions, "the retry was not held")
     }
 
     @Test

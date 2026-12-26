@@ -34,11 +34,14 @@ object InterventionDiff {
         )
     }
 
-    /** [records] for an exchange the script's wait was not part of: no delay, and no record at all of a script that only waited. */
+    /**
+     * [records] for an exchange the script's wait was not part of: no delay, and no record at all of a script that only waited —
+     * what it said about itself ("delay 1.5 s (rule)") names the wait, so it goes with it.
+     */
     fun withoutDelay(records: List<InterventionRecord>): List<InterventionRecord> = records.mapNotNull { r ->
         if (r.delayMs == null) return@mapNotNull r
         val rest = r.copy(delayMs = null)
-        rest.takeIf { it.changed.isNotEmpty() || it.throttleBytesPerSecond != null || it.mocked || it.dropped || it.closedConnection || it.error != null || it.description != null }
+        rest.takeIf { it.changed.isNotEmpty() || it.throttleBytesPerSecond != null || it.mocked || it.dropped || it.closedConnection || it.error != null }
     }
 
     /** Joins two lists of records (the request's and the response's, or an earlier and a later one): one record per script, in first-seen order. */
