@@ -72,8 +72,9 @@ class TableModel(
 
     private fun sql(offset: Int, limit: Int) = "SELECT * FROM ${SqlStatements.identifier(table)} LIMIT $limit OFFSET $offset"
 
+    /** The first page, or again as many rows as are shown. */
     @Synchronized
-    fun load() = read(maxOf(pageSize, 0))
+    fun load() = read(maxOf(pageSize, state.rows.size))
 
     @Synchronized
     fun loadMore() {

@@ -118,7 +118,11 @@ class DataScreen(private val context: Context, private val session: SidecarSessi
             openedTable = null
         }
         when (store.opens) {
-            DataListModel.Opens.KEYS -> level(store.id, store.name, KeyValueScreen(context, session, store.id).also { it.load() }.view) { }
+            DataListModel.Opens.KEYS -> {
+                val keys = KeyValueScreen(context, session, store.id)
+                keys.load()
+                level(store.id, store.name, keys.view) { keys.load() }
+            }
             DataListModel.Opens.TABLES -> {
                 val tables = TablesScreen(context, session, store.id) { table -> openTable(store.id, table) }
                 tables.load()
@@ -130,7 +134,9 @@ class DataScreen(private val context: Context, private val session: SidecarSessi
 
     private fun openTable(store: String, table: String) {
         openedTable = table
-        level(null, table, TableScreen(context, session, store, table, widthDp).also { it.load() }.view) { }
+        val rows = TableScreen(context, session, store, table, widthDp)
+        rows.load()
+        level(null, table, rows.view) { rows.load() }
     }
 
     /** Opens [content] from the list's row [store], or one level under what is open (null). */
