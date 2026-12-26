@@ -274,7 +274,10 @@ dta daemon status | stop
     `[redacted len=N #fingerprint]`: equal fingerprints are equal values (keyed
     HMAC, key in the DTA home), a JWT is masked by parts, and `redacted:#fingerprint`
     finds the entries a value is masked in. On by default; one setting in the DTA
-    home that only the plugin changes; exports follow it.
+    home that only the plugin changes; exports follow it. Network scripts follow it
+    too: the source, name and log lines an agent reads have their secrets masked;
+    the app runs the script as it was set, and a source that carries a mask is
+    refused by `network_script_set`.
   - Requirements: API 28+ and a debuggable app; otherwise the capability says
     why. Reductions use nine `network-*` degradation codes.
 

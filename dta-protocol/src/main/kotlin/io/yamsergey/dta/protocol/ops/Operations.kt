@@ -193,6 +193,7 @@ object Catalog {
     private val REDACTED_FOR_AGENTS = setOf(
         "network.list", "network.search", "network.entry", "network.body", "network.export", "network.watch", "links.list", "links.entry",
         "timeline.events", "timeline.watch", "timeline.causes", "timeline.sequence", "state.current", "state.graph", "state.path",
+        "network.script.set", "network.script.list", "network.script.status", "network.script.enable", "network.script.logs",
     )
 
     /** Feature 077 (FR-027): what an agent reads in every description whose answer shows the app's own values. */
