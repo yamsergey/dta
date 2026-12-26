@@ -138,6 +138,7 @@ class Runner(
             // Feature 067: a live view: search words list only the entries holding them, as in network list.
             else -> client.networkEvents(JsonObject(params + ("view" to kotlinx.serialization.json.JsonPrimitive("watch"))))
         }
+        val changed = io.yamsergey.dta.cli.format.ChangedLines()
         return try {
             events.collect { data ->
                 val selection = data["selection"]
@@ -170,7 +171,8 @@ class Runner(
                     // Feature 067: an entry that stopped matching (a request finished another way): said, not listed.
                     (data["decision"] as? kotlinx.serialization.json.JsonObject)?.get("left") != null ->
                         err.println("  ${(((data["event"] as? kotlinx.serialization.json.JsonObject)?.get("entry") as? kotlinx.serialization.json.JsonObject)?.get("id") as? kotlinx.serialization.json.JsonPrimitive)?.content ?: "an entry"} no longer matches")
-                    else -> out.println(formatters.watchLine(data))
+                    // An entry is written again as the app learns about it: one line each time it reads differently.
+                    else -> formatters.watchLine(data).takeIf { (data["event"] as? kotlinx.serialization.json.JsonObject)?.get("entry") == null || changed.isNew(it) }?.let(out::println)
                 }
                 out.flush()
             }
