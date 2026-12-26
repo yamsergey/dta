@@ -40,7 +40,10 @@ import io.yamsergey.dta.sidecar.ui.rules.RulesScreen
  * The Network section (feature 081, US1): the list with search and chips, and the entry beside it from 600 dp wide or
  * over it on a phone. All reading runs on the session's worker; the views are updated on the main thread.
  */
-class NetworkScreen(private val context: Context, private val session: SidecarSession, widthDp: Int) {
+class NetworkScreen(private val context: Context, private val session: SidecarSession, widthDp: Int, restore: Kept? = null) {
+    /** What a screen rebuilt for another theme or window size takes over: the query, the chips and the open detail with its tab. */
+    class Kept(val search: String, val chips: Set<NetworkListModel.Chip>, val pages: List<NetworkListModel.Item>, val tab: Int)
+
     private val ui = Ui(context)
     private val main = Handler(Looper.getMainLooper())
 
@@ -116,7 +119,10 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
         listPane.orientation = LinearLayout.VERTICAL
         note.visibility = View.GONE
         listPane.addView(note, margins())
+        restore?.let { model.restore(it.search, it.chips) }
         search.apply {
+            // Before the watcher: the restored text is the model's already.
+            setText(restore?.search.orEmpty())
             hint = context.getString(R.string.dta_sidecar_search_hint)
             setHintTextColor(ui.muted)
             setTextColor(ui.text)
@@ -177,7 +183,15 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
         showPlaceholder()
         renderChips()
         render()
+        restore?.takeIf { it.pages.isNotEmpty() }?.let {
+            history.restore(it.pages)
+            val page = it.pages.last()
+            selected = page.id
+            show(page, it.tab)
+        }
     }
+
+    fun keep() = Kept(search.text.toString(), model.state.chips, history.all, detail?.tab ?: 0)
 
     private fun margins() = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(ui.dp(16), ui.dp(4), ui.dp(16), ui.dp(8)) }
 
@@ -319,7 +333,7 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
         }
     }
 
-    private fun show(item: NetworkListModel.Item) {
+    private fun show(item: NetworkListModel.Item, tab: Int = 0) {
         val screen = EntryScreen(context, session, item, twoPane, { model.state.headline }, onAddRule = ::addRuleFor, onClose = { stepBack() }, onOpenConnection = ::openConnection)
         detail = screen
         detailHost.removeAllViews()
@@ -327,7 +341,7 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
         detailHost.visibility = View.VISIBLE
         showingDetail = true
         if (!twoPane) session.onPushed?.invoke(true)
-        screen.load()
+        screen.load(tab)
     }
 
     /** The rules bar and the Rules screen follow the rules model. */

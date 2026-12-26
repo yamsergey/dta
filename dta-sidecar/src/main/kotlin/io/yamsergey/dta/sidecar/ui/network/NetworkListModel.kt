@@ -155,6 +155,12 @@ class NetworkListModel(
         refresh()
     }
 
+    /** The query and chips of the screen this one replaces; the next read applies them. */
+    @Synchronized
+    fun restore(search: String, chips: Set<Chip>) {
+        state = state.copy(search = search, chips = chips)
+    }
+
     @Synchronized
     fun setSearch(text: String) {
         state = state.copy(search = text)

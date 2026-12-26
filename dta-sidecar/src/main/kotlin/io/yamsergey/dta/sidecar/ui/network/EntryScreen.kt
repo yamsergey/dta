@@ -38,7 +38,8 @@ class EntryScreen(
     private val body = FrameLayout(context)
     private val actions = LinearLayout(context)
     private var loaded: EntryView? = null
-    private var tab = 0
+    var tab = 0
+        private set
     private var shown: String? = null
     private var heading = item.method + " " + item.path
 
@@ -70,14 +71,15 @@ class EntryScreen(
         addView(actions, ui.matchWidth())
     }
 
-    /** Reads the entry off the main thread. */
-    fun load() {
+    /** Reads the entry off the main thread and shows [first] of its tabs. */
+    fun load(first: Int = 0) {
+        tab = first
         body.removeAllViews()
         body.addView(ui.label("Reading…", 14f, ui.muted).apply { gravity = Gravity.CENTER }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         session.worker.execute {
             val result = runCatching { EntryModel.load(session.network, item.id) }
             session.runOnMain {
-                result.onSuccess { loaded = it; if (it.isMessage) { heading = it.title; twoPaneTitle.text = it.title }; setSubtitle(it.subtitle); tab = 0; showTab(0) }
+                result.onSuccess { loaded = it; if (it.isMessage) { heading = it.title; twoPaneTitle.text = it.title }; setSubtitle(it.subtitle); showTab(first.coerceAtMost(tabNames(it).lastIndex)) }
                     .onFailure { fail(it.message ?: it.javaClass.simpleName) }
             }
         }

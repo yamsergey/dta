@@ -21,5 +21,10 @@ class DetailHistory<T> {
         return stack.lastOrNull()
     }
 
+    /** Every page, the list's row first. */
+    val all: List<T> get() = stack.toList()
+
+    fun restore(pages: List<T>) { stack.clear(); stack += pages }
+
     fun clear() = stack.clear()
 }

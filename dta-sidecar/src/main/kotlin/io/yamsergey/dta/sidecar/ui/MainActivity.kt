@@ -51,9 +51,14 @@ class MainActivity : Activity() {
         section = Section.of(savedInstanceState?.getString(STATE_SECTION)) ?: Section.of(intent?.getStringExtra(EXTRA_SCREEN)) ?: Section.NETWORK
         setContentView(build())
         registerBack()
-        show(section)
+        // After a recreate (day and night) the Network screen goes on where it was.
+        @Suppress("DEPRECATION")
+        show(section, lastNonConfigurationInstance as? NetworkScreen.Kept)
         if (intent?.getStringExtra(EXTRA_SCREEN) == "rules") network?.openRules()
     }
+
+    @Deprecated("The platform's way to keep an object across recreate(); no AndroidX ViewModel here.")
+    override fun onRetainNonConfigurationInstance(): Any? = network?.keep()
 
     override fun onStart() {
         super.onStart()
@@ -135,12 +140,13 @@ class MainActivity : Activity() {
         // Day and night: the window, the bars and every view took their colours when they were made; start over with the other resources.
         if (newConfig.uiMode and Configuration.UI_MODE_NIGHT_MASK != night) { recreate(); return }
         ui = Ui(this)
+        val kept = network?.keep()
         network?.onHidden()
         network = null
         data = null
         viewModels = null
         layout = null
-        show(section)
+        show(section, kept)
         network?.onShown(session.link.status)
     }
 
@@ -190,7 +196,7 @@ class MainActivity : Activity() {
         return true
     }
 
-    private fun show(s: Section) {
+    private fun show(s: Section, kept: NetworkScreen.Kept? = null) {
         if (settingsOpen) {
             settingsOpen = false
             bar.onBack(null)
@@ -204,7 +210,7 @@ class MainActivity : Activity() {
         content.removeAllViews()
         val widthDp = (resources.displayMetrics.widthPixels / resources.displayMetrics.density).toInt()
         if (s == Section.NETWORK) {
-            val screen = NetworkScreen(this, session, widthDp)
+            val screen = NetworkScreen(this, session, widthDp, kept)
             screen.subtitleListener = { state -> renderTop(session.link.status, state) }
             network = screen
             content.addView(screen.view)
