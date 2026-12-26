@@ -22,6 +22,9 @@ import kotlinx.serialization.json.put
 interface DataApi {
     val recorded: Boolean
 
+    /** Read from files because Android froze the app, not because it stopped. */
+    val paused: Boolean get() = false
+
     fun list(): StoreList
 
     fun readPrefs(store: String): PrefsContent

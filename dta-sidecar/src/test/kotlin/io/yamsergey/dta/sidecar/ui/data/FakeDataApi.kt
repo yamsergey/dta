@@ -28,6 +28,7 @@ class FakeDataApi(override var recorded: Boolean = false) : DataApi {
     val queries = mutableListOf<Triple<String, String, Pair<Int, Int>>>()
     val execs = mutableListOf<Pair<String, String>>()
     var failure: Exception? = null
+    override var paused = false
 
     override fun list(): StoreList { failure?.let { throw it }; return stores }
     override fun readPrefs(store: String): PrefsContent { failure?.let { throw it }; return PrefsContent(store, prefs[store].orEmpty(), if (recorded) Access.FILE else Access.LIVE, "") }

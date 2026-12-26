@@ -9,6 +9,7 @@ import io.yamsergey.dta.protocol.rpc.DegradationMarker
 import io.yamsergey.dta.sidecar.ui.data.FakeDataApi.Companion.store
 import kotlinx.serialization.json.JsonPrimitive
 import kotlin.test.Test
+import java.io.File
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
@@ -73,6 +74,18 @@ class DataModelTest {
         assertEquals("Weather isn't running: shown from its files, changes need the app running.", m.state.note)
         val live = DataListModel(api(), "Weather"); live.load()
         assertNull(live.state.note)
+    }
+
+    @Test
+    fun `an app Android paused is said to be paused, not to be stopped`() {
+        val a = api(recorded = true).also { it.paused = true }
+        val m = DataListModel(a, "Weather"); m.load()
+        assertEquals("Weather is paused by Android: shown from its files, changes need the app running.", m.state.note)
+        val k = KeyValueModel(a, "datastore:settings.preferences_pb"); k.load()
+        assertEquals("The app is paused by Android: shown from its files, changes need the app running.", k.state.why)
+        assertEquals(k.state.why, assertFailsWith<IllegalStateException> { k.save("units", "x") }.message)
+        val section = File("src/main/kotlin/io/yamsergey/dta/sidecar/ui/MainActivity.kt").readText()
+        assertTrue("dataCount = \"\"" in section.substringAfter("content.removeAllViews()"), "a section does not show the count of the one before")
     }
 
     @Test

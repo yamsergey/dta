@@ -191,6 +191,8 @@ class MainActivity : Activity() {
         settingsOpen = true
         network?.onHidden()
         content.removeAllViews()
+        // The count under the title is the section's own: none until this one has read.
+        dataCount = ""
         content.addView(io.yamsergey.dta.sidecar.ui.settings.SettingsScreen(this, session).view)
         bar.view.visibility = View.VISIBLE
         bar.title("Settings")

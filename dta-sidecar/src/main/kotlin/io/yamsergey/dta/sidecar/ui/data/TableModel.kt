@@ -115,7 +115,7 @@ class TableModel(
     }
 
     private fun reason(): String? = when {
-        api.recorded -> "The app isn't running: shown from its files, changes need the app running."
+        api.recorded -> recordedWhy("The app", api.paused)
         obj?.columns?.any { it.primaryKey > 0 } != true -> "The table has no primary key: rows cannot be told apart, so they cannot be changed here."
         else -> null
     }

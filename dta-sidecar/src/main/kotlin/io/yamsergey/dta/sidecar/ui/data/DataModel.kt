@@ -9,6 +9,10 @@ import io.yamsergey.dta.sidecar.link.DataApi
 
 private fun failure(what: String, e: Exception) = "Couldn't $what: ${e.message ?: e.javaClass.simpleName}"
 
+/** Why the data is read from files and cannot be changed, in the words of the app's state. */
+internal fun recordedWhy(app: String, paused: Boolean): String =
+    "$app ${if (paused) "is paused by Android" else "isn't running"}: shown from its files, changes need the app running."
+
 /** The app's stores by kind (feature 081, US4): databases, DataStore, SharedPreferences, each kind with its count or "None in this app". */
 class DataListModel(private val api: DataApi, private val appLabel: String) {
     /** What a store opens as: its tables, its keys, or nothing (and [StoreRow.why]). */
@@ -51,7 +55,7 @@ class DataListModel(private val api: DataApi, private val appLabel: String) {
                 Group("SharedPreferences", StoreKind.PREFS, rows.filter { it.info.kind == StoreKind.PREFS }),
             )
             state = State(groups, list.completeness.map { it.reason }, api.recorded,
-                if (api.recorded) "$appLabel isn't running: shown from its files, changes need the app running." else null, loaded = true)
+                if (api.recorded) recordedWhy(appLabel, api.paused) else null, loaded = true)
         } catch (e: Exception) {
             state = state.copy(error = failure("read the app's data", e), loaded = true)
         }
@@ -74,7 +78,7 @@ class DataListModel(private val api: DataApi, private val appLabel: String) {
 class KeyValueModel(private val api: DataApi, private val store: String) {
     class Row(val key: String, val type: String, val display: String, val editText: String, val editable: Boolean)
 
-    data class State(val rows: List<Row> = emptyList(), val readOnly: Boolean = false, val error: String? = null, val loaded: Boolean = false)
+    data class State(val rows: List<Row> = emptyList(), val readOnly: Boolean = false, val why: String? = null, val error: String? = null, val loaded: Boolean = false)
 
     @Volatile var state = State()
         private set
@@ -90,7 +94,7 @@ class KeyValueModel(private val api: DataApi, private val store: String) {
                 val display = if (e.type == PrefType.STRING) "\"$text\"" else text
                 Row(e.key, e.type.wireName, display, text, editable = !api.recorded)
             }
-            state = State(rows, api.recorded, loaded = true)
+            state = State(rows, api.recorded, if (api.recorded) recordedWhy("The app", api.paused) else null, loaded = true)
         } catch (e: Exception) {
             state = state.copy(error = failure("read $store", e), loaded = true)
         }
@@ -107,7 +111,7 @@ class KeyValueModel(private val api: DataApi, private val store: String) {
     /** Saves [text] under [key] with the key's own type; the app gets it at once. Returns what changed, in words. */
     @Synchronized
     fun save(key: String, text: String): String {
-        check(!api.recorded) { "The app isn't running: shown from its files, changes need the app running." }
+        check(!api.recorded) { recordedWhy("The app", api.paused) }
         val row = state.rows.firstOrNull { it.key == key } ?: throw IllegalArgumentException("$key is not a key of this store")
         val type = PrefType.ofWire(row.type)
         type.parseFor(key, text)

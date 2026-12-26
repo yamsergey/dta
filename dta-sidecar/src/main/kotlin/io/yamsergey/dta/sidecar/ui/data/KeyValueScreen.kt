@@ -22,7 +22,7 @@ class KeyValueScreen(private val context: Context, private val session: SidecarS
         val s = model.state
         column.removeAllViews()
         s.error?.let { column.addView(ui.label(it, 13f, ui.error).apply { setPadding(ui.dp(16), ui.dp(8), ui.dp(16), ui.dp(8)) }) }
-        if (s.readOnly) column.addView(ui.note("The app isn't running: shown from its files, changes need the app running."), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(ui.dp(12), ui.dp(6), ui.dp(12), ui.dp(4)) })
+        if (s.readOnly) column.addView(ui.note(s.why.orEmpty()), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(ui.dp(12), ui.dp(6), ui.dp(12), ui.dp(4)) })
         if (s.loaded && s.rows.isEmpty() && s.error == null) column.addView(ui.label("No keys.", 13f, ui.muted).apply { setPadding(ui.dp(16), ui.dp(12), ui.dp(16), ui.dp(12)) })
         s.rows.forEach { r ->
             column.addView(LinearLayout(context).apply {

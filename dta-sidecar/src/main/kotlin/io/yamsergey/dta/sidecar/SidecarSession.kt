@@ -102,6 +102,7 @@ class SidecarSession private constructor(val context: Context) {
     val data: io.yamsergey.dta.sidecar.link.DataApi = object : io.yamsergey.dta.sidecar.link.DataApi {
         private val current: io.yamsergey.dta.sidecar.link.DataApi get() = if (link.status.state == LinkState.RUNNING) liveData else fileData
         override val recorded: Boolean get() = current.recorded
+        override val paused: Boolean get() = link.status.state == LinkState.PAUSED
         override fun list() = current.list()
         override fun readPrefs(store: String) = current.readPrefs(store)
         override fun setPref(store: String, key: String, value: String, type: io.yamsergey.dta.protocol.data.PrefType) = current.setPref(store, key, value, type)
