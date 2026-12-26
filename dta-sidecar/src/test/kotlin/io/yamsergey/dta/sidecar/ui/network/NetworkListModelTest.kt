@@ -236,6 +236,35 @@ class NetworkListModelTest {
     }
 
     @Test
+    fun `a line with a problem keeps the list live under the last line that could be read`() {
+        val api = FakeNetworkApi(newestFirst(2))
+        val m = model(api)
+        m.refresh()
+        m.startLive()
+        m.setSearch("kind:http")
+        m.setSearch("kind:http status:banana")
+        api.entries = newestFirst(3)
+        api.emit(http(3))
+        assertEquals(3, m.state.items.size, "the new request joins the list")
+        assertEquals("kind:http", api.queries.last().q)
+        assertTrue(m.state.problem!!.contains("status"), "the mark stays: ${m.state.problem}")
+    }
+
+    @Test
+    fun `the last readable line goes with a screen made again, and more pages are read with it`() {
+        val api = FakeNetworkApi(newestFirst(3))
+        val before = model(api, pageSize = 2)
+        before.setSearch("kind:http")
+        before.setSearch("kind:http status:banana")
+        val after = model(api, pageSize = 2)
+        after.restore(before.state.search, before.state.chips, before.listing())
+        after.loadMore()
+        assertEquals("kind:http", api.queries.last().q)
+        after.refresh()
+        assertEquals("kind:http", api.queries.last().q)
+    }
+
+    @Test
     fun `a failure states what and why and keeps the rows`() {
         val api = FakeNetworkApi(newestFirst(2))
         val m = model(api)

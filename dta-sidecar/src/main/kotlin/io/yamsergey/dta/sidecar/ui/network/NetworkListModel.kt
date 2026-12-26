@@ -137,6 +137,8 @@ class NetworkListModel(
     private var cursor: String? = null
     private var feed: AutoCloseable? = null
     private var live = false
+    /** The last [line] that could be read: what the app is asked while the typed one cannot be (as the plugin does). */
+    private var applied: String? = null
 
     /** The query line the app is asked: chips first, then the search as typed; null when there is none. */
     fun line(): String? {
@@ -145,9 +147,9 @@ class NetworkListModel(
         return (words + listOfNotNull(s.search.takeIf { it.isNotBlank() })).joinToString(" ").ifEmpty { null }
     }
 
-    /** What the app is asked: the computer's saved filters that are on, then [line]; a key typed in the line wins over a saved one. */
+    /** What the app is asked: the computer's saved filters that are on, then the line last read; a key typed in the line wins over a saved one. */
     private fun queryLine(): String? {
-        val typed = line()
+        val typed = applied
         val words = saved?.applied().orEmpty()
         return if (words.isEmpty()) typed else SavedFilters.merge(words, typed).q
     }
@@ -161,25 +163,26 @@ class NetworkListModel(
         refresh()
     }
 
-    /** The list as read, with where its next page starts. */
-    class Listing(val state: State, val cursor: String?)
+    /** The list as read, with where its next page starts and the line it was read with. */
+    class Listing(val state: State, val cursor: String?, val applied: String?)
 
-    fun listing() = Listing(state, cursor)
+    fun listing() = Listing(state, cursor, applied)
 
     /**
      * The query and chips of the screen this one replaces, and the list it showed: the next read applies them and replaces the
-     * list; a query line that cannot be read asks nothing, so the list stays.
+     * list; under a query line that cannot be read it is asked with the line last read.
      */
     @Synchronized
     fun restore(search: String, chips: Set<Chip>, listing: Listing? = null) {
         state = (listing?.state ?: state).copy(search = search, chips = chips)
         cursor = listing?.cursor
+        applied = listing?.applied
     }
 
     @Synchronized
     fun setSearch(text: String) {
         state = state.copy(search = text)
-        refresh()
+        lineChanged()
     }
 
     @Synchronized
@@ -187,7 +190,14 @@ class NetworkListModel(
         // HTTP and WebSocket are one choice of kind (the line takes one kind: word): turning one on turns the other off.
         val other = when (chip) { Chip.HTTP -> Chip.WEBSOCKET; Chip.WEBSOCKET -> Chip.HTTP; else -> null }
         state = state.copy(chips = if (chip in state.chips) state.chips - chip else state.chips + chip - setOfNotNull(other))
-        refresh()
+        lineChanged()
+    }
+
+    /** A line that cannot be read asks nothing: the problem is stated and the list goes on under the last one. */
+    private fun lineChanged() {
+        val problem = problemOf(line()) ?: return refresh()
+        state = state.copy(problem = problem, error = null)
+        onChange()
     }
 
     /** The first page again, newest first. What is shown stays when the call fails, with the failure stated. */
@@ -196,14 +206,14 @@ class NetworkListModel(
         lastRefreshAt = clock()
         saved?.let { it.loadIfNeeded(); state = state.copy(saved = it.view, savedError = it.error) }
         val problem = problemOf(line())
-        if (problem != null) { state = state.copy(problem = problem, error = null); onChange(); return }
+        if (problem == null) applied = line()
         try {
             val page = api.list(query(queryLine(), null))
             cursor = page.next
             state = state.copy(items = page.entries.map(::item), hasMore = page.next != null, stored = page.coverage.stored.toLong(),
-                error = null, problem = null, recorded = api.recorded, loaded = true, gone = gone(page.coverage))
+                error = null, problem = problem, recorded = api.recorded, loaded = true, gone = gone(page.coverage))
         } catch (e: Exception) {
-            state = state.copy(error = failure("read the list", e), problem = null, recorded = api.recorded, loaded = true)
+            state = state.copy(error = failure("read the list", e), problem = problem, recorded = api.recorded, loaded = true)
         }
         onChange()
     }
