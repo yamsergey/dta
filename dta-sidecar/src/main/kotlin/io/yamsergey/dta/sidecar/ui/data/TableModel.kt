@@ -42,6 +42,7 @@ class TableModel(
     private val api: DataApi,
     private val store: String,
     private val table: String,
+    private val appLabel: String,
     private val zone: TimeZone = TimeZone.getDefault(),
     private val pageSize: Int = PAGE,
 ) {
@@ -115,7 +116,7 @@ class TableModel(
     }
 
     private fun reason(): String? = when {
-        api.recorded -> recordedWhy("The app", api.paused)
+        api.recorded -> recordedWhy(appLabel, api.paused)
         obj?.columns?.any { it.primaryKey > 0 } != true -> "The table has no primary key: rows cannot be told apart, so they cannot be changed here."
         else -> null
     }

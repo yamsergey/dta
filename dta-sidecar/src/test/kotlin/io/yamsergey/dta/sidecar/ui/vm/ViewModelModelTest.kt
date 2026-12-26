@@ -98,7 +98,7 @@ class ViewModelModelTest {
         assertTrue(m.state.error!!.contains("paused"), m.state.error)
     }
 
-    private fun state(a: FakeRuntimeApi = api(), now: Long = 1_766_580_245_000L, id: String = "vm1") = StateModel(a, id, utc, { now })
+    private fun state(a: FakeRuntimeApi = api(), now: Long = 1_766_580_245_000L, id: String = "vm1") = StateModel(a, id, "Weather", utc, { now })
 
     @Test
     fun `the state is read on open with its read time and shown as a tree with counts`() {
@@ -161,7 +161,7 @@ class ViewModelModelTest {
     @Test
     fun `refresh reads again and nothing is watched`() {
         val a = api(); var now = 1_766_580_245_000L
-        val m = StateModel(a, "vm1", utc, { now }); m.load()
+        val m = StateModel(a, "vm1", "Weather", utc, { now }); m.load()
         assertEquals(1, a.reads)
         now += 5_000
         m.load()
@@ -241,7 +241,7 @@ class ViewModelModelTest {
     @Test
     fun `an app that is not running cannot show or set state`() {
         val a = api(running = false); val m = state(a); m.load()
-        assertEquals("Open the app to read its ViewModels.", m.state.needsApp)
+        assertEquals("Open Weather to read its ViewModels.", m.state.needsApp)
         assertFalse(m.state.json != null)
         assertFailsWith<IllegalStateException> { m.set("$.state.query", "x") }
     }
@@ -261,13 +261,13 @@ class ViewModelModelTest {
         try {
             val settings = io.yamsergey.dta.sidecar.settings.SidecarSettings(java.io.File(dir, "settings.json"))
             val a = api()
-            val m = StateModel(a, "vm1", utc, { 1_766_580_245_000L }, settings = settings); m.load()
+            val m = StateModel(a, "vm1", "Weather", utc, { 1_766_580_245_000L }, settings = settings); m.load()
             val json = m.state.json!!
             assertEquals(io.yamsergey.dta.sidecar.settings.JsonMode.entries, json.modes, "Formatted, Tree and Graph")
             json.select(io.yamsergey.dta.sidecar.settings.JsonMode.GRAPH)
             m.load()
             assertEquals(io.yamsergey.dta.sidecar.settings.JsonMode.GRAPH, m.state.json!!.mode, "still Graph after reading again")
-            val other = StateModel(a, "vm1", utc, { 1_766_580_245_000L }, settings = io.yamsergey.dta.sidecar.settings.SidecarSettings(java.io.File(dir, "settings.json"))); other.load()
+            val other = StateModel(a, "vm1", "Weather", utc, { 1_766_580_245_000L }, settings = io.yamsergey.dta.sidecar.settings.SidecarSettings(java.io.File(dir, "settings.json"))); other.load()
             assertEquals(io.yamsergey.dta.sidecar.settings.JsonMode.GRAPH, other.state.json!!.mode, "and in a later session, as for Network bodies")
         } finally { dir.deleteRecursively() }
     }

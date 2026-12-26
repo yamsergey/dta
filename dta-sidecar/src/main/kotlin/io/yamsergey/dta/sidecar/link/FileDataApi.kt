@@ -94,7 +94,7 @@ class FileDataApi(private val context: Context) : DataApi {
         return PrefsContent(store, entries, Access.FILE, "read from the file; the app is not running")
     }
 
-    private fun refuse(): Nothing = throw IllegalStateException("The app isn't running: shown from its files, changes need the app running.")
+    private fun refuse(): Nothing = throw IllegalStateException("${context.applicationInfo.loadLabel(context.packageManager)} isn't running: shown from its files, changes need the app running.")
 
     override fun setPref(store: String, key: String, value: String, type: PrefType): DataWriteResult = refuse()
 

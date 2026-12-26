@@ -81,8 +81,8 @@ class DataModelTest {
         val a = api(recorded = true).also { it.paused = true }
         val m = DataListModel(a, "Weather"); m.load()
         assertEquals("Weather is paused by Android: shown from its files, changes need the app running.", m.state.note)
-        val k = KeyValueModel(a, "datastore:settings.preferences_pb"); k.load()
-        assertEquals("The app is paused by Android: shown from its files, changes need the app running.", k.state.why)
+        val k = KeyValueModel(a, "datastore:settings.preferences_pb", "Weather"); k.load()
+        assertEquals("Weather is paused by Android: shown from its files, changes need the app running.", k.state.why)
         assertEquals(k.state.why, assertFailsWith<IllegalStateException> { k.save("units", "x") }.message)
         val section = File("src/main/kotlin/io/yamsergey/dta/sidecar/ui/MainActivity.kt").readText()
         assertTrue("dataCount = \"\"" in section.substringAfter("content.removeAllViews()"), "a section does not show the count of the one before")
@@ -100,7 +100,7 @@ class DataModelTest {
 
     @Test
     fun `keys show their type and value`() {
-        val k = KeyValueModel(api(), "datastore:settings.preferences_pb")
+        val k = KeyValueModel(api(), "datastore:settings.preferences_pb", "Weather")
         k.load()
         assertEquals(listOf("count", "last_place", "units"), k.state.rows.map { it.key }, "sorted by key")
         val units = k.state.rows.first { it.key == "units" }
@@ -113,7 +113,7 @@ class DataModelTest {
     @Test
     fun `saving a value goes through the app with the key's own type and reloads`() {
         val a = api()
-        val k = KeyValueModel(a, "datastore:settings.preferences_pb"); k.load()
+        val k = KeyValueModel(a, "datastore:settings.preferences_pb", "Weather"); k.load()
         val change = k.save("units", "imperial")
         assertEquals<List<List<Any?>>>(listOf(listOf("datastore:settings.preferences_pb", "units", "imperial", PrefType.STRING)), a.sets)
         assertEquals("units = imperial (string)", change)
@@ -123,7 +123,7 @@ class DataModelTest {
     @Test
     fun `a value that does not fit the type is refused with the type's words and nothing is sent`() {
         val a = api()
-        val k = KeyValueModel(a, "datastore:settings.preferences_pb"); k.load()
+        val k = KeyValueModel(a, "datastore:settings.preferences_pb", "Weather"); k.load()
         val e = assertFailsWith<IllegalArgumentException> { k.save("count", "many") }
         assertTrue(e.message!!.contains("int"), e.message)
         assertTrue(a.sets.isEmpty())
@@ -132,7 +132,7 @@ class DataModelTest {
     @Test
     fun `from files nothing can change and the reason is the app is not running`() {
         val a = api(recorded = true)
-        val k = KeyValueModel(a, "datastore:settings.preferences_pb"); k.load()
+        val k = KeyValueModel(a, "datastore:settings.preferences_pb", "Weather"); k.load()
         assertTrue(k.state.readOnly)
         val e = assertFailsWith<IllegalStateException> { k.save("units", "imperial") }
         assertTrue(e.message!!.contains("isn't running"), e.message)

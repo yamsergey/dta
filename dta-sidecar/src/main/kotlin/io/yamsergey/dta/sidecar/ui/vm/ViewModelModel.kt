@@ -92,6 +92,7 @@ class ViewModelListModel(private val api: RuntimeApi, private val appLabel: Stri
 class StateModel(
     private val api: RuntimeApi,
     private val id: String,
+    private val appLabel: String,
     private val zone: TimeZone = TimeZone.getDefault(),
     private val now: () -> Long = System::currentTimeMillis,
     private val measure: (String) -> Int = { it.length * 7 },
@@ -119,7 +120,7 @@ class StateModel(
     @Synchronized
     fun load() {
         if (!api.running) {
-            state = State(needsApp = "Open the app to read its ViewModels.", loaded = true)
+            state = State(needsApp = "Open $appLabel to read its ViewModels.", loaded = true)
             onChange(); return
         }
         try {
@@ -162,7 +163,7 @@ class StateModel(
     /** Sets the simple value at [path] ([text] is what the person typed); returns what changed. The state is read again. */
     @Synchronized
     fun set(path: String, text: String): String {
-        check(api.running) { "Open the app to read its ViewModels." }
+        check(api.running) { "Open $appLabel to read its ViewModels." }
         whyNotEditable(path)?.let { throw IllegalStateException(it) }
         val node = find(path)!!
         // Whether the field is declared nullable is not in the answer: null goes to the app as the plugin and the CLI send it.

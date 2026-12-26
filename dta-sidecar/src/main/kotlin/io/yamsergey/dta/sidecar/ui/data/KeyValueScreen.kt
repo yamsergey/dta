@@ -10,7 +10,7 @@ import io.yamsergey.dta.sidecar.ui.Ui
 /** The keys of one preferences store: key, type and value; a tap on an editable key opens [EditValueSheet]. */
 class KeyValueScreen(private val context: Context, private val session: SidecarSession, store: String) {
     private val ui = Ui(context)
-    private val model = KeyValueModel(session.data, store)
+    private val model = KeyValueModel(session.data, store, session.appLabel)
     private val column = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
     val view = ScrollView(context).apply { addView(column) }
 

@@ -75,7 +75,7 @@ class DataListModel(private val api: DataApi, private val appLabel: String) {
 }
 
 /** The keys of a preferences store with their type and value, and editing one through the running app. */
-class KeyValueModel(private val api: DataApi, private val store: String) {
+class KeyValueModel(private val api: DataApi, private val store: String, private val appLabel: String) {
     class Row(val key: String, val type: String, val display: String, val editText: String, val editable: Boolean)
 
     data class State(val rows: List<Row> = emptyList(), val readOnly: Boolean = false, val why: String? = null, val error: String? = null, val loaded: Boolean = false)
@@ -94,7 +94,7 @@ class KeyValueModel(private val api: DataApi, private val store: String) {
                 val display = if (e.type == PrefType.STRING) "\"$text\"" else text
                 Row(e.key, e.type.wireName, display, text, editable = !api.recorded)
             }
-            state = State(rows, api.recorded, if (api.recorded) recordedWhy("The app", api.paused) else null, loaded = true)
+            state = State(rows, api.recorded, if (api.recorded) recordedWhy(appLabel, api.paused) else null, loaded = true)
         } catch (e: Exception) {
             state = state.copy(error = failure("read $store", e), loaded = true)
         }
@@ -111,7 +111,7 @@ class KeyValueModel(private val api: DataApi, private val store: String) {
     /** Saves [text] under [key] with the key's own type; the app gets it at once. Returns what changed, in words. */
     @Synchronized
     fun save(key: String, text: String): String {
-        check(!api.recorded) { recordedWhy("The app", api.paused) }
+        check(!api.recorded) { recordedWhy(appLabel, api.paused) }
         val row = state.rows.firstOrNull { it.key == key } ?: throw IllegalArgumentException("$key is not a key of this store")
         val type = PrefType.ofWire(row.type)
         type.parseFor(key, text)

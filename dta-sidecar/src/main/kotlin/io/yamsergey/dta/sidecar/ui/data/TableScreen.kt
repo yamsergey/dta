@@ -14,7 +14,7 @@ import io.yamsergey.dta.sidecar.ui.Ui
  */
 class TableScreen(private val context: Context, private val session: SidecarSession, store: String, table: String, private val widthDp: Int) {
     private val ui = Ui(context)
-    private val model = TableModel(session.data, store, table)
+    private val model = TableModel(session.data, store, table, session.appLabel)
     private val column = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
     val view = ScrollView(context).apply { addView(column) }
 
