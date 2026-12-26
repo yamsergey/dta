@@ -129,7 +129,7 @@ internal class TrackedHttpURLConnection(
             is Effect.Mock -> {
                 val r = effect.response
                 val id = recorder.httpMocked(NetworkLibraries.URLCONNECTION, original.requestMethod, original.url.toString(), originalHeaders, null,
-                    r.status, r.headers, r.body, records)
+                    r.status, r.headers, r.body, records, heldMs = result.delayMs)
                 scripts.account(ScriptHandler.REQUEST, result, id)
                 served = Served(r.status, "Scripted by DTA", r.headers, ByteArrayInputStream(r.body))
                 return

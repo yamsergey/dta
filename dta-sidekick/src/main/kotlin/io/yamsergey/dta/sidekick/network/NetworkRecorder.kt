@@ -312,10 +312,10 @@ class NetworkRecorder(
         }
     }
 
-    /** A request the script answered itself: nothing went on the wire. */
+    /** A request the script answered itself, after [heldMs] of its hold: nothing went on the wire. */
     fun httpMocked(
         library: String, method: String, url: String, headers: List<Header>, initiator: Initiator?,
-        status: Int, responseHeaders: List<Header>, body: ByteArray, records: List<InterventionRecord>,
+        status: Int, responseHeaders: List<Header>, body: ByteArray, records: List<InterventionRecord>, heldMs: Long = 0,
     ): String {
         val id = store.nextId()
         guard {
@@ -323,7 +323,7 @@ class NetworkRecorder(
             val info = storeBytes(id, BodyPart.RESPONSE, body, contentType, encoding = null)
             put(
                 HttpEntry(
-                    id, store.runId, clock(), library, initiator, method, url, HttpState.COMPLETE, status = status, durationMs = 0,
+                    id, store.runId, clock() - heldMs, library, initiator, method, url, HttpState.COMPLETE, status = status, durationMs = heldMs,
                     requestHeaders = headers, responseHeaders = responseHeaders, responseBody = info, interventions = records,
                 ),
             )

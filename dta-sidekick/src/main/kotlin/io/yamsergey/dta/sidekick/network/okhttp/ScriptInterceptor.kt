@@ -79,7 +79,7 @@ internal class ScriptInterceptor(
                 is Effect.Mock -> {
                     val r = effect.response
                     val id = recorder.httpMocked(NetworkLibraries.OKHTTP3, original.method, original.url.toString(), headers(original.headers),
-                        initiators.forCall(chain.call(), InitiatorSite.CALL), r.status, r.headers, r.body, records)
+                        initiators.forCall(chain.call(), InitiatorSite.CALL), r.status, r.headers, r.body, records, heldMs = result.delayMs)
                     scripts.account(ScriptHandler.REQUEST, result, id)
                     return mockResponse(original, r.status, r.headers, r.body)
                 }
