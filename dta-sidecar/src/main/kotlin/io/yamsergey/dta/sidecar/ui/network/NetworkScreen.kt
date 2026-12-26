@@ -417,8 +417,11 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
 class RowView(context: Context, private val ui: Ui) : LinearLayout(context) {
     private val bar = View(context)
     private val status = ui.label("", 13f, ui.statusOk, bold = true).apply { gravity = Gravity.CENTER }
-    private val path = ui.label("", 16f, ui.text, lines = 1)
+    // The whole path and query (never cut); a message's payload is one line.
+    private val path = ui.label("", 16f, ui.text)
     private val source = ui.label("", 14f, ui.muted, lines = 1)
+    /** What a rule or script did, on a line of its own: a long path cannot push it out of sight. */
+    private val mark = ui.label("", 13f, ui.warn).apply { visibility = View.GONE }
     // No ellipsis on these two: in a wrapped column a recycled row would keep the width of its last text.
     private val time = ui.label("", 12f, ui.muted).apply { gravity = Gravity.END }
     private val timing = ui.label("", 12f, ui.muted).apply { gravity = Gravity.END }
@@ -435,7 +438,7 @@ class RowView(context: Context, private val ui: Ui) : LinearLayout(context) {
         setPadding(0, ui.dp(8), ui.dp(16), ui.dp(8))
         addView(bar, LayoutParams(ui.dp(4), ui.dp(40)).apply { rightMargin = ui.dp(12) })
         addView(status, LayoutParams(ui.dp(40), ui.dp(40)).apply { rightMargin = ui.dp(12) })
-        addView(LinearLayout(context).apply { orientation = VERTICAL; addView(path); addView(source) }, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+        addView(LinearLayout(context).apply { orientation = VERTICAL; addView(path); addView(source); addView(mark) }, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
         addView(LinearLayout(context).apply { orientation = VERTICAL; addView(time); addView(timing) }, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { leftMargin = ui.dp(12) })
     }
 
@@ -445,6 +448,8 @@ class RowView(context: Context, private val ui: Ui) : LinearLayout(context) {
         if (shownMessage != false) {
             path.typeface = android.graphics.Typeface.DEFAULT
             path.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 16f)
+            path.maxLines = Int.MAX_VALUE
+            path.ellipsize = null
             shownMessage = false; shownTone = 0
         }
         status.text = item.statusCell
@@ -463,6 +468,8 @@ class RowView(context: Context, private val ui: Ui) : LinearLayout(context) {
             shownTone = tone
         }
         path.text = pathText(item)
+        item.changed?.let { mark.text = "✎ $it" }
+        mark.visibility = if (item.changed == null) View.GONE else View.VISIBLE
         source.text = if (socket) listOf(item.timing, item.status.removePrefix("101 · ")).filter { it.isNotEmpty() }.joinToString(" · ") else item.source
         time.text = item.time
         timing.text = if (socket) item.status.removePrefix("101 · ") else item.timing
@@ -476,6 +483,8 @@ class RowView(context: Context, private val ui: Ui) : LinearLayout(context) {
             status.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 18f)
             path.typeface = android.graphics.Typeface.MONOSPACE
             path.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 13f)
+            path.maxLines = 1
+            path.ellipsize = android.text.TextUtils.TruncateAt.END
             shownMessage = true; shownTone = 0
         }
         status.text = item.arrow
@@ -485,6 +494,8 @@ class RowView(context: Context, private val ui: Ui) : LinearLayout(context) {
             shownTone = tone
         }
         path.text = item.preview
+        item.changed?.let { mark.text = "✎ $it" }
+        mark.visibility = if (item.changed == null) View.GONE else View.VISIBLE
         source.text = item.messageSource
         time.text = item.time
         timing.text = ""
@@ -501,14 +512,12 @@ class RowView(context: Context, private val ui: Ui) : LinearLayout(context) {
     private fun pathText(item: NetworkListModel.Item): CharSequence {
         val method = if (item.row.kind == EntryKind.WS_CONNECTION) "" else item.method + " "
         val full = method + item.path
-        val changed = item.changed?.let { "  ✎ $it" }.orEmpty()
-        val s = SpannableString(full + changed)
+        val s = SpannableString(full)
         // The URL is code: monospace at 13 sp; the method stays in the text face.
         s.setSpan(TypefaceSpan("monospace"), method.length, full.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         s.setSpan(AbsoluteSizeSpan(13, true), method.length, full.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         val q = full.indexOf('?')
         if (q >= 0) s.setSpan(ForegroundColorSpan(ui.string), q, full.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        if (changed.isNotEmpty()) s.setSpan(ForegroundColorSpan(ui.warn), full.length, s.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         return s
     }
 }
