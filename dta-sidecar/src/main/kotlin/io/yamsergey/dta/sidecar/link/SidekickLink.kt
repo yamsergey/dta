@@ -178,6 +178,7 @@ class SidekickLink(
      */
     fun call(method: String, params: JsonObject? = null, timeoutMs: Long = 10_000): RpcReply {
         check(!onMainThread()) { "call($method) on the main thread: calls to the app run on the session's worker" }
+        if (processes.frozen(packageName)) connect() // drops the connection and says paused: nothing is waited for
         val c = synchronized(state) { client }?.takeIf { it.isOpen } ?: throw NotRunningException(status)
         try {
             return c.call(method, params, timeoutMs)
@@ -257,7 +258,9 @@ class SidekickLink(
             retry?.cancel()
             retry = null
             if (!shown || closed) return
-            retry = scheduler.schedule(retryMs) { execute { connect() } }
+            // A running app is only looked at (no socket): often enough to say "paused" about when it is.
+            val delay = if (status.state == LinkState.RUNNING) WATCH_MS else retryMs
+            retry = scheduler.schedule(delay) { execute { connect() } }
         }
     }
 
@@ -265,6 +268,7 @@ class SidekickLink(
         const val CLIENT_NAME = "dta-sidecar"
         const val HELLO_TIMEOUT_MS = 1_500L
         const val RETRY_MS = 5_000L
+        const val WATCH_MS = 1_000L
 
         /** The link of the running app's sidecar: its own socket, its own process list, the recorded run under the app's files. */
         fun create(context: Context, clientVersion: String, onStatus: (LinkStatus) -> Unit = {}, onEvent: (Event) -> Unit = {}): SidekickLink {

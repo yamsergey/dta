@@ -3,13 +3,7 @@ package io.yamsergey.dta.sidecar
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
-import io.yamsergey.dta.protocol.network.BodyPart
-import io.yamsergey.dta.protocol.network.NetworkEntryDetail
-import io.yamsergey.dta.protocol.network.NetworkPage
-import io.yamsergey.dta.protocol.network.NetworkQuery
-import io.yamsergey.dta.sidecar.link.BodyChunk
 import io.yamsergey.dta.sidecar.link.EventHub
-import io.yamsergey.dta.sidecar.link.FeedListener
 import io.yamsergey.dta.sidecar.link.LinkNetworkApi
 import io.yamsergey.dta.sidecar.link.LinkState
 import io.yamsergey.dta.sidecar.link.LinkStatus
@@ -54,14 +48,7 @@ class SidecarSession private constructor(val context: Context) {
     private val recordedApi = RecordedNetworkApi { link.recordedRun() ?: RecordedRun.open(root) }
 
     /** The running app's answers while it answers, else what it recorded. */
-    val network: NetworkApi = object : NetworkApi {
-        private val current: NetworkApi get() = if (link.status.state == LinkState.RUNNING) liveApi else recordedApi
-        override val recorded: Boolean get() = current.recorded
-        override fun list(query: NetworkQuery): NetworkPage = current.list(query)
-        override fun entry(id: String, around: String?, limit: Int?): NetworkEntryDetail = current.entry(id, around, limit)
-        override fun bodyRange(id: String, part: BodyPart, offset: Long, length: Long): BodyChunk = current.bodyRange(id, part, offset, length)
-        override fun openFeed(listener: FeedListener): AutoCloseable? = current.openFeed(listener)
-    }
+    val network: NetworkApi = io.yamsergey.dta.sidecar.link.SwitchingNetworkApi({ link.status.state == LinkState.RUNNING }, liveApi, recordedApi)
 
     private val liveScripts = LinkScriptsApi({ method, params, timeout -> link.call(method, params, timeout) }, events)
     private val recordedScripts = RecordedScriptsApi { link.recordedRun()?.scripts() ?: RecordedRun.scriptsIn(root) }

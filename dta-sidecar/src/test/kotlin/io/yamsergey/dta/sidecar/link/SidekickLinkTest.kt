@@ -1,6 +1,9 @@
 package io.yamsergey.dta.sidecar.link
 
+import io.yamsergey.dta.protocol.network.HttpEntry
+import io.yamsergey.dta.protocol.network.HttpState
 import io.yamsergey.dta.protocol.rpc.MethodRegistry
+import io.yamsergey.dta.sidecar.ui.network.FakeNetworkApi
 import io.yamsergey.dta.protocol.rpc.RpcConnectionLostException
 import io.yamsergey.dta.protocol.rpc.ServerSession
 import io.yamsergey.dta.protocol.rpc.ServerSessionConnectionListener
@@ -386,6 +389,38 @@ class SidekickLinkTest {
         assertEquals(LinkState.PAUSED, l.status.state)
         l.screenHidden()
         assertTrue(clock.pending.isEmpty(), "nothing watches a screen that is not shown")
+    }
+
+    @Test
+    fun `an app frozen since its hello is paused by the next call, which waits for nothing`() {
+        val a = app()
+        processes += pkg
+        val l = link(a.opener())
+        l.connect()
+        frozen = true
+        val started = System.nanoTime()
+        assertFailsWith<NotRunningException> { l.call("echo", timeoutMs = 5_000) }
+        assertEquals(LinkState.PAUSED, l.status.state)
+        assertTrue((System.nanoTime() - started) / 1_000_000 < 1_000)
+    }
+
+    @Test
+    fun `a running app is looked at again within a second and a half`() {
+        val a = app()
+        processes += pkg
+        val l = link(a.opener())
+        l.screenShown()
+        assertTrue(clock.pending.single().at - clock.now <= 1_500)
+    }
+
+    @Test
+    fun `an entry asked of an app that turns out frozen is answered from its files`() {
+        val live = FakeNetworkApi()
+        val files = FakeNetworkApi()
+        live.failure = NotRunningException(LinkStatus(LinkState.PAUSED))
+        files.entries = listOf(HttpEntry(id = "r1-1:1", runId = "r1-1", timeMs = 1, library = "okhttp3", method = "GET", url = "http://h/x", state = HttpState.COMPLETE))
+        val api = SwitchingNetworkApi({ true }, live, files)
+        assertEquals("r1-1:1", api.entry("r1-1:1").entry.id)
     }
 
     @Test

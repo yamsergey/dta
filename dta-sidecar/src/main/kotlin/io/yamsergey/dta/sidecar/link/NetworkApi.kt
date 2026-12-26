@@ -59,6 +59,29 @@ interface NetworkApi {
     fun openFeed(listener: FeedListener): AutoCloseable?
 }
 
+/**
+ * The running app's answers ([live]) while [running], else what it recorded ([files]). A read that finds the app frozen
+ * or gone on the way is answered from the files too: the person asked for the record, not for the app.
+ */
+class SwitchingNetworkApi(private val running: () -> Boolean, private val live: NetworkApi, private val files: NetworkApi) : NetworkApi {
+    private val current: NetworkApi get() = if (running()) live else files
+    override val recorded: Boolean get() = current.recorded
+    override fun list(query: NetworkQuery): NetworkPage = read { it.list(query) }
+    override fun entry(id: String, around: String?, limit: Int?): NetworkEntryDetail = read { it.entry(id, around, limit) }
+    override fun bodyRange(id: String, part: BodyPart, offset: Long, length: Long): BodyChunk = read { it.bodyRange(id, part, offset, length) }
+    override fun openFeed(listener: FeedListener): AutoCloseable? = current.openFeed(listener)
+
+    private fun <T> read(ask: (NetworkApi) -> T): T {
+        val asked = current
+        return try {
+            ask(asked)
+        } catch (e: NotRunningException) {
+            if (asked === files) throw e
+            ask(files)
+        }
+    }
+}
+
 /** Events the sidekick sent, handed on to whoever asked. */
 class EventHub {
     private val listeners = CopyOnWriteArrayList<(Event) -> Unit>()
