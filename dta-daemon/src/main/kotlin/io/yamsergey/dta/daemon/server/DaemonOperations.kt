@@ -36,6 +36,9 @@ import kotlinx.coroutines.flow.Flow
  */
 interface DaemonOperations {
     fun devices(): List<DeviceInfo>
+
+    /** [devices] without what has to be asked of a device: enough to choose one. */
+    fun deviceStates(): List<DeviceInfo> = devices()
     /** 079: Android froze [pkg]'s process (what the device scan says); a live read of it can only wait. */
     fun isPaused(serial: String, pkg: String): Boolean = false
     fun apps(serial: String): AppList
@@ -186,6 +189,7 @@ class LibraryOperations(private val daemon: DtaDaemon) : DaemonOperations {
     override fun archiveDelete(target: DeleteTarget, confirm: Boolean) = daemon.archiveDelete(target, confirm)
     override fun data(serial: String, pkg: String) = daemon.data(serial, pkg)
     override fun devices() = daemon.devices()
+    override fun deviceStates() = daemon.deviceStates()
     override fun apps(serial: String) = daemon.apps(serial)
     override fun appEvents(serial: String?) = daemon.appEvents(serial)
     override suspend fun capabilityReport(serial: String, pkg: String) = daemon.capabilityReport(serial, pkg)

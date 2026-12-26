@@ -604,7 +604,7 @@ class DtaDaemon(
                 }),
                 held = { connections.held(key) },
                 connect = { connections.connect(key) },
-                running = { discovery.listInstances().any { it.serial == key.serial && it.packageName == key.packageName } },
+                running = { discovery.listInstances(key.serial).any { it.packageName == key.packageName } },
             ).also { it.start(background) }
         }
 
@@ -754,7 +754,7 @@ class DtaDaemon(
 
     /** Feature 049: a flow starts after the newest row recorded; there must be an app to record it. */
     suspend fun timelineFlowStart(serial: String, pkg: String, name: String?): io.yamsergey.dta.protocol.timeline.FlowStarted {
-        if (discovery.listInstances().none { it.serial == serial && it.packageName == pkg }) {
+        if (discovery.listInstances(serial).none { it.packageName == pkg }) {
             throw io.yamsergey.dta.daemon.adb.AppNotRunningException("$pkg is not running with DTA inside on $serial, so a flow cannot start")
         }
         // D-154 (049 FR-009, 056 US2-AS4): the app's timeline records nothing while it is off, so a flow has nothing to mark.
@@ -1046,23 +1046,27 @@ class DtaDaemon(
     fun adbInfo(): AdbInfo = AdbInfo(path = adbPath, available = adbPath != null, reason = adbUnavailableReason)
 
     /** Connected devices with their state; the model for online ones. */
-    fun devices(): List<DeviceInfo> = discovery.listDevices().map { device ->
-        val online = device.state == Device.State.ONLINE
-        DeviceInfo(
-            serial = device.serial,
-            state = device.state.name.lowercase(),
-            model = if (online) {
-                runAdb(listOf("-s", device.serial, "shell", "getprop", "ro.product.model")).stdout.trim().ifEmpty { null }
-            } else {
-                null
-            },
-        )
+    fun devices(): List<DeviceInfo> {
+        val states = deviceStates()
+        // Asked side by side and waited for a short while each: a device that answers nothing has no model and holds up nobody.
+        val models = states.filter { it.state == "online" }.associate { d ->
+            d.serial to java.util.concurrent.CompletableFuture.supplyAsync({
+                runAdb(listOf("-s", d.serial, "shell", "getprop", "ro.product.model")).stdout.trim().ifEmpty { null }
+            }, { task -> Thread(task, "dta-model-${d.serial}").apply { isDaemon = true }.start() })
+        }
+        val deadline = System.currentTimeMillis() + MODEL_WAIT_MS
+        return states.map { d ->
+            d.copy(model = models[d.serial]?.let { f -> runCatching { f.get(maxOf(0, deadline - System.currentTimeMillis()), java.util.concurrent.TimeUnit.MILLISECONDS) }.getOrNull() })
+        }
     }
+
+    /** The connected devices and their state, from adb's own list: no device is asked anything. */
+    fun deviceStates(): List<DeviceInfo> = discovery.listDevices().map { DeviceInfo(serial = it.serial, state = it.state.name.lowercase()) }
 
     /** Apps on [serial] with a running sidekick, and the foreground app. */
     fun apps(serial: String): AppList {
         val (foreground, sidecar) = foregroundDetector.foreground(serial)
-        val withDta = discovery.listInstances().filter { it.serial == serial }.distinctBy { it.packageName }
+        val withDta = discovery.listInstances(serial).distinctBy { it.packageName }
         // 079: an app Android froze stays listed, as paused (it is not gone, and it is not running).
         return AppList(serial, foreground, withDta.map { i ->
             // A paused app says so by its state; an old connect error belongs to the app as it was.
@@ -1087,6 +1091,9 @@ class DtaDaemon(
     fun openConnections(): List<ConnectionKey> = connections.openKeys()
 
     companion object {
+        /** How long a list of devices waits for their models. */
+        private const val MODEL_WAIT_MS = 5_000L
+
         /** Pages of 1000 read for one answer: an endless stream does not make the sequence slow. */
         private const val SEQUENCE_SOCKET_PAGES = 5
         /** Larger response bodies are not searched for a shown text (feature 016, inferred `text-match`). */

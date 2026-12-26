@@ -696,8 +696,12 @@ class DaemonServer(
             try {
                 val device = (params["device"] as? JsonPrimitive)?.content
                 val app = (params["app"] as? JsonPrimitive)?.content
-                val serials = device?.let { listOf(it) } ?: ops.devices().filter { it.state == "online" }.map { it.serial }
-                val apps = serials.map { DtaJson.encodeToJsonElement(AppList.serializer(), ops.apps(it)) }
+                val serials = device?.let { listOf(it) } ?: ops.deviceStates().filter { it.state == "online" }.map { it.serial }
+                // Watching every device: one that does not answer is left out; a named one says why.
+                val apps = serials.mapNotNull { serial ->
+                    val list = try { ops.apps(serial) } catch (e: io.yamsergey.dta.daemon.adb.AdbTimeoutException) { if (device != null) throw e else null }
+                    list?.let { DtaJson.encodeToJsonElement(AppList.serializer(), it) }
+                }
                 val id = "s${subscriptionIds.incrementAndGet()}"
                 val events = ops.appEvents(device)
                 // D-052: following before the answer, sending after it. The answer means "watching": an

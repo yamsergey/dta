@@ -89,7 +89,8 @@ class SidekickDiscovery(
     fun listInstances(): List<SidekickInstance> =
         listDevices()
             .filter { it.state == Device.State.ONLINE }
-            .flatMap { device -> instancesIn(device.serial, scan(device.serial).stdout) }
+            // A device that answers nothing has no apps here and does not hide the others'.
+            .flatMap { device -> try { instancesIn(device.serial, scan(device.serial).stdout) } catch (_: io.yamsergey.dta.daemon.adb.AdbTimeoutException) { emptyList() } }
 }
 
 /**

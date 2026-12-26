@@ -1,6 +1,9 @@
 package io.yamsergey.dta.daemon
 
 import io.yamsergey.dta.daemon.adb.AdbExec
+import io.yamsergey.dta.daemon.adb.AdbTimeoutException
+import io.yamsergey.dta.daemon.server.Selector
+import io.yamsergey.dta.protocol.ops.Scope
 import kotlinx.coroutines.runBlocking
 import java.nio.file.Files
 import kotlin.test.Test
@@ -35,6 +38,30 @@ class DtaDaemonOpsTest {
         assertEquals("Pixel 8", devices[0].model)
         assertEquals("unauthorized", devices[1].state)
         assertEquals(null, devices[1].model)
+    }
+
+    /** A second device that answers nothing: adb lists it, every shell on it times out. */
+    private val withHung: (List<String>) -> AdbExec.Result = { args ->
+        when {
+            args == listOf("devices", "-l") -> AdbExec.Result(0, "List of devices attached\nemulator-5554 device\nemulator-5556 device\n", "")
+            "emulator-5556" in args -> throw AdbTimeoutException("Timed out: adb -s emulator-5556 shell")
+            else -> fake(args)
+        }
+    }
+
+    @Test
+    fun `a device that hangs does not fail the list of devices, it has no model`() {
+        assertEquals(listOf("emulator-5554" to "Pixel 8", "emulator-5556" to null), daemon(withHung).devices().map { it.serial to it.model })
+    }
+
+    @Test
+    fun `a command aimed at one device asks only that one`() {
+        val asked = java.util.concurrent.CopyOnWriteArrayList<List<String>>()
+        val d = daemon { args -> asked += args; withHung(args) }
+        val selector = Selector(d::deviceStates, d::apps)
+        assertEquals("com.example.shop", selector.resolve(Scope.APP, "emulator-5554", null).pkg)
+        assertEquals(emptyList(), asked.filter { "emulator-5556" in it })
+        assertEquals(emptyList(), asked.filter { "getprop" in it }, "choosing a device needs no model")
     }
 
     @Test
