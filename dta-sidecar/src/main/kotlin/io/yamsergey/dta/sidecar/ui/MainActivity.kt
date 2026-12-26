@@ -174,7 +174,10 @@ class MainActivity : Activity() {
         bar = io.yamsergey.dta.sidecar.ui.kit.TopAppBar(ui)
         bar.actions(io.yamsergey.dta.sidecar.ui.kit.TopAppBar.Action(R.drawable.dta_sidecar_ic_settings, "Settings") { openSettings() })
         root.addView(bar.view, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        notices = ui.note("").apply { visibility = View.GONE }
+        notices = ui.note("").apply {
+            visibility = View.GONE
+            setOnClickListener { session.runs.dismiss(); renderNotices() }
+        }
         root.addView(notices, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(dp(16), dp(4), dp(16), dp(8)) })
         content = FrameLayout(this)
         root.addView(content, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
@@ -277,7 +280,9 @@ class MainActivity : Activity() {
             val others = Notices.otherProcesses(packageName, session.processes.running())
             if (others.isNotEmpty()) lines += getString(R.string.dta_sidecar_note_other_processes, session.appLabel, others.joinToString(", "))
         }
-        notices.text = lines.joinToString("\n")
+        notices.text = lines.joinToString("\n") + if (session.runs.changed) "  ✕" else ""
+        // Only the run's line can be put away: a tap on the note does it.
+        notices.isClickable = session.runs.changed
         notices.visibility = if (lines.isEmpty() || settingsOpen || pushed) View.GONE else View.VISIBLE
     }
 
