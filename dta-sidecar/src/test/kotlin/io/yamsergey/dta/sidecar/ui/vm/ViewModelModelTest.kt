@@ -1,5 +1,6 @@
 package io.yamsergey.dta.sidecar.ui.vm
 
+import io.yamsergey.dta.present.network.NodeKind
 import io.yamsergey.dta.protocol.data.PropertyInfo
 import io.yamsergey.dta.protocol.data.ViewModelList
 import io.yamsergey.dta.protocol.rpc.DegradationMarker
@@ -90,8 +91,31 @@ class ViewModelModelTest {
         tree.expandAll()
         val rows = tree.treeRows().associate { it.node.path to it.node.summary }
         assertEquals("{4}", rows["$.state"])
+        assertEquals("{4} query \"osl\" · searching false · error null · results [2]", tree.summary(tree.treeRows().first { it.node.path == "$.state" }.node))
         assertEquals("\"osl\"", rows["$.state.query"])
         assertEquals("[2]", rows["$.state.results"])
+    }
+
+    @Test
+    fun `a reference reads as an arrow to its class and null as null, not as texts`() {
+        // What runtime_viewmodel answers (detailed): a reference's value is its class name; a null value comes as no value.
+        val a = api()
+        a.parts["vm1"] = FakeRuntimeApi.placesPart().let { p -> p.copy(children = listOf(
+            PropertyInfo("net", "reference", "Net", JsonPrimitive("io.example.data.Net"), false, "a reference", name = "net"),
+            PropertyInfo("alert", "stateflow", "null", null, true, name = "alert"),
+            PropertyInfo("title", "field", "String", null, true, name = "title"),
+            PropertyInfo("savedState", "savedstate", "SavedStateHandle", null, false, name = "savedState", short = "SavedStateHandle (2)", part = "vm1/savedState"),
+        )) }
+        val m = state(a); m.load()
+        val json = m.state.json!!
+        json.expandAll()
+        val rows = json.treeRows().drop(1).associate { it.node.key to (it.node.kind to json.summary(it.node)) }
+        assertEquals(NodeKind.ELEMENT to "→ Net", rows["net"])
+        assertEquals(NodeKind.NULL to "null", rows["alert"])
+        assertEquals(NodeKind.NULL to "null", rows["title"])
+        assertEquals(NodeKind.ELEMENT to "SavedStateHandle (2)", rows["savedState"])
+        assertTrue(json.graph().cards.first().rows.first().text == "→ Net")
+        assertTrue("io.example.data.Net" in json.formatted, "Formatted keeps the class's full name, as the plugin's viewer does")
     }
 
     @Test

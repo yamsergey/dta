@@ -83,7 +83,7 @@ class JsonTreeAdapter(
             background = ui.pressable(if (selected) ui.container else 0, 0)
             if (row.node.container) glyph.setImageDrawable(ui.icon(if (row.expanded) io.yamsergey.dta.sidecar.R.drawable.dta_sidecar_ic_drop_down else io.yamsergey.dta.sidecar.R.drawable.dta_sidecar_ic_drop_right, ui.muted)) else glyph.setImageDrawable(null)
             key.text = row.node.key
-            value.text = row.node.summary
+            value.text = model.summary(row.node)
             value.setTextColor(when (row.node.kind) {
                 NodeKind.STRING -> ui.string
                 NodeKind.NUMBER -> ui.number

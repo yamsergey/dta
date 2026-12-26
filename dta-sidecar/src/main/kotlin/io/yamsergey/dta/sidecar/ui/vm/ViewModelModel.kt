@@ -2,7 +2,9 @@ package io.yamsergey.dta.sidecar.ui.vm
 
 import io.yamsergey.dta.present.Clock
 import io.yamsergey.dta.present.network.DataNode
+import io.yamsergey.dta.present.network.DataTrees
 import io.yamsergey.dta.present.network.NodeKind
+import io.yamsergey.dta.protocol.data.PropertyInfo
 import io.yamsergey.dta.protocol.data.ViewModelInfo
 import io.yamsergey.dta.sidecar.link.RuntimeApi
 import io.yamsergey.dta.sidecar.ui.json.JsonViewModel
@@ -112,9 +114,16 @@ class StateModel(
         }
         try {
             val part = api.viewModel(id)
-            val tree = JsonObject(part.children.associate { (it.name ?: it.path) to (it.value ?: JsonPrimitive(it.short ?: it.type)) })
+            // No value is a null value (the answer's "value": null); saved state comes as a line and a part, not as a value.
+            fun lineOnly(p: PropertyInfo) = p.value == null && p.part != null
+            val tree = JsonObject(part.children.associate { (it.name ?: it.path) to (it.value ?: if (lineOnly(it)) JsonPrimitive(it.short ?: it.type) else JsonNull) })
+            // As the plugin's Runtime: a reference reads as an arrow to its class, never as a quoted name.
+            val labels = part.children.mapNotNull { p ->
+                val text = if (p.kind == "reference") "→ " + p.type else if (lineOnly(p)) p.short ?: p.type else null
+                text?.let { DataTrees.member("$", p.name ?: p.path) to it }
+            }.toMap()
             props = part.children.map { Prop(it.name ?: it.path, it.editable, it.note) }
-            state = State(part.name, "read " + Clock.time(now(), zone).take(8), JsonViewModel(tree.toString(), settings, measure).also { it.expandAll() }, loaded = true)
+            state = State(part.name, "read " + Clock.time(now(), zone).take(8), JsonViewModel(tree.toString(), settings, measure, labels, summaries = true).also { it.expandAll() }, loaded = true)
         } catch (e: Exception) {
             state = state.copy(error = failure("read the state", e), loaded = true)
         }
@@ -154,6 +163,4 @@ class StateModel(
         load()
         return change
     }
-
-    @Suppress("unused") private val unusedNull = JsonNull
 }

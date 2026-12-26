@@ -114,8 +114,8 @@ class JsonViewModelTest {
 
     @Test
     fun `the graph is laid out with the given text measure`() {
-        val narrow = JsonViewModel("""{"key":"v"}""", settings()) { 1 }.graph().card("$")!!.width
-        val wide = JsonViewModel("""{"key":"v"}""", settings()) { 1000 }.graph().card("$")!!.width
+        val narrow = JsonViewModel("""{"key":"v"}""", settings(), { 1 }).graph().card("$")!!.width
+        val wide = JsonViewModel("""{"key":"v"}""", settings(), { 1000 }).graph().card("$")!!.width
         assertTrue(wide > narrow)
     }
 

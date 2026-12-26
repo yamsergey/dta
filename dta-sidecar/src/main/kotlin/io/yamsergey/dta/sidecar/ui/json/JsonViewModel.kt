@@ -1,12 +1,15 @@
 package io.yamsergey.dta.sidecar.ui.json
 
+import io.yamsergey.dta.present.data.ValueSummary
 import io.yamsergey.dta.present.network.DataGraph
 import io.yamsergey.dta.present.network.DataNode
 import io.yamsergey.dta.present.network.DataTrees
 import io.yamsergey.dta.present.network.GraphLayout
+import io.yamsergey.dta.present.network.NodeKind
 import io.yamsergey.dta.present.network.PrettyJson
 import io.yamsergey.dta.sidecar.settings.JsonMode
 import io.yamsergey.dta.sidecar.settings.SidecarSettings
+import kotlinx.serialization.json.Json
 
 /** Where the whole graph sits in a view: [scale] and the offset of its top left corner, so it fits and is centred. */
 data class Fit(val scale: Float, val dx: Float, val dy: Float)
@@ -20,9 +23,25 @@ class JsonViewModel(
     private val text: String,
     private val settings: SidecarSettings?,
     private val measure: (String) -> Int,
+    /** Leaves shown in other words than their JSON: the node's path to the text (a ViewModel's reference, "→ Net"). */
+    private val labels: Map<String, String> = emptyMap(),
+    /** The Tree's object and list rows below the root read as one line of what is in them (a ViewModel's state, FR-051). */
+    private val summaries: Boolean = false,
 ) {
     /** The value as a tree; null when [text] is not an object or an array. */
-    val root: DataNode? = DataTrees.json(text) ?: DataTrees.jsonLines(text)
+    val root: DataNode? = (DataTrees.json(text) ?: DataTrees.jsonLines(text))?.let(::labelled)
+
+    private fun labelled(node: DataNode): DataNode {
+        if (labels.isEmpty()) return node
+        val label = labels[node.path]
+        return if (label != null) DataNode(node.key, NodeKind.ELEMENT, label, emptyList(), node.path, node.copyValue)
+        else DataNode(node.key, node.kind, node.value, node.children.map(::labelled), node.path, node.copyValue)
+    }
+
+    /** The Tree row's text. */
+    fun summary(node: DataNode): String =
+        if (!summaries || node.path == "$" || (node.kind != NodeKind.OBJECT && node.kind != NodeKind.ARRAY)) node.summary
+        else ValueSummary.of(Json.parseToJsonElement(node.copyValue))
 
     val modes: List<JsonMode> = if (root == null) listOf(JsonMode.FORMATTED) else JsonMode.entries
 
