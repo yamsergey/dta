@@ -83,8 +83,12 @@ object Statements {
         bodies.firstOrNull { isGap(it) }?.let { add(incomplete(it)) }
         entry.arr("interventions").forEach { element ->
             val i = element as? JsonObject ?: return@forEach
-            val changed = i.arr("changed").joinToString(",") { it.content }.ifEmpty { "nothing" }
-            add(Statement(StatementKind.SCRIPTED, detail = "script ${i.str("scriptId")} changed $changed" + (i.long("delayMs")?.let { ", delayed $it ms" } ?: "") +
+            val changed = i.arr("changed").joinToString(",") { it.content }
+            // An answer or a drop is the script's whole work, though no field "changed": the plugin's words for both.
+            val instead = when { i.bool("mocked") -> "answered by"; i.bool("dropped") -> "dropped by"; else -> null }
+            val did = if (instead == null) "script ${i.str("scriptId")} changed ${changed.ifEmpty { "nothing" }}"
+                else "$instead the script ${i.str("scriptId")}" + (if (changed.isEmpty()) "" else ", changed $changed")
+            add(Statement(StatementKind.SCRIPTED, detail = did + (i.long("delayMs")?.let { ", delayed $it ms" } ?: "") +
                 (i.str("description")?.let { " — $it" } ?: "")))
         }
         entry.obj("injected")?.let { add(injected(it)) }

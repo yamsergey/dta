@@ -338,4 +338,14 @@ class StatementsTest {
         assertTrue("Splash Screen pkg closed; the app's pixels changed in [0,0][1080,2400]" in line, line)
         assertTrue(!line.startsWith("Layout: screen-changed"), line)
     }
+
+    @Test
+    fun `a response the script answered or dropped is not said to have changed nothing`() {
+        fun said(intervention: String) = Statements.forEntry(kotlinx.serialization.json.Json.parseToJsonElement(
+            """{"id":"a","interventions":[$intervention]}""") as kotlinx.serialization.json.JsonObject).single().detail
+        assertEquals("answered by the script r1 — error 503 (rule)", said("""{"scriptId":"r1","mocked":true,"description":"error 503 (rule)"}"""))
+        assertEquals("answered by the script r1, delayed 20 ms", said("""{"scriptId":"r1","mocked":true,"delayMs":20}"""))
+        assertEquals("dropped by the script r1", said("""{"scriptId":"r1","dropped":true}"""))
+        assertEquals("script r1 changed nothing", said("""{"scriptId":"r1"}"""))
+    }
 }
