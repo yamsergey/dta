@@ -186,7 +186,7 @@ class ShareModel(
         val listedMasks = masked.values.take(MAX_MASKED)
         val document = Har.document(out.sortedBy { it.first }.map { it.second }, version, Har.Redaction(mask, listedMasks, (masked.size - MAX_MASKED).coerceAtLeast(0), fingerprints = false))
         dir.mkdirs()
-        dir.listFiles()?.filter { it.name.endsWith(".har") && System.currentTimeMillis() - it.lastModified() > DAY }?.forEach { it.delete() }
+        dir.listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > DAY }?.forEach { it.delete() }
         val file = File(dir, "dta-${System.currentTimeMillis()}.har")
         file.writeText(DtaJson.encodeToString(JsonObject.serializer(), document))
         return HarShare(file, out.size, messages, bodies, omitted, file.length(), masked.size, mask)

@@ -12,13 +12,15 @@ import java.io.File
 import java.io.FileNotFoundException
 
 /**
- * Serves the files Share made (a HAR) from the sidecar's own cache to the app the person picks, read only and one
+ * Serves the files Share made (a HAR, or text too large for the share intent) from the sidecar's own cache to the app the person picks, read only and one
  * file at a time through a granted URI. Not exported; the sidecar adds nothing of this to the app's process.
  */
 class SidecarShareProvider : ContentProvider() {
     override fun onCreate(): Boolean = true
 
-    override fun getType(uri: Uri): String? = if (uri.lastPathSegment.orEmpty().endsWith(".har")) "application/json" else "application/octet-stream"
+    override fun getType(uri: Uri): String? = uri.lastPathSegment.orEmpty().let {
+        if (it.endsWith(".har")) "application/json" else if (it.endsWith(".txt")) "text/plain" else "application/octet-stream"
+    }
 
     override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
         if (mode != "r") throw FileNotFoundException("read only")

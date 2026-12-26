@@ -299,6 +299,7 @@ class EntryScreen(
 
     private fun copy(v: EntryView) {
         val text = (if (tab == 0 && !v.isMessage) shown else copyBody()) ?: shown ?: return
+        OutgoingText.copyRefusal(text, shareable = !v.isSocket)?.let { Toast.makeText(context, it, Toast.LENGTH_LONG).show(); return }
         (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("DTA", text))
         Toast.makeText(context, "Copied", Toast.LENGTH_SHORT).show()
     }

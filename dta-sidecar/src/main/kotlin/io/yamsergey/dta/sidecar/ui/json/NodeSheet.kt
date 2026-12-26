@@ -41,6 +41,7 @@ class NodeSheet(private val context: Context, private val ui: Ui, private val mo
     }
 
     private fun copy(what: String, text: String) {
+        io.yamsergey.dta.sidecar.ui.network.OutgoingText.copyRefusal(text)?.let { Toast.makeText(context, it, Toast.LENGTH_LONG).show(); return }
         (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("DTA", text))
         Toast.makeText(context, "Copied $what", Toast.LENGTH_SHORT).show()
     }

@@ -11,6 +11,7 @@ import android.view.Window
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import io.yamsergey.dta.present.Units
 import io.yamsergey.dta.protocol.network.BodyInfo
 import io.yamsergey.dta.protocol.network.BodyPart
 import io.yamsergey.dta.sidecar.SidecarSession
@@ -129,11 +130,29 @@ class ShareSheet(
         send(out.text, out.masked, "Request and response")
     }
 
-    private fun send(text: String, masked: Int, subject: String) = session.runOnMain {
-        dialog.dismiss()
-        if (masked > 0) Toast.makeText(context, "$masked secret${if (masked == 1) "" else "s"} masked", Toast.LENGTH_SHORT).show()
-        val intent = Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_TEXT, text); putExtra(Intent.EXTRA_SUBJECT, subject) }
-        context.startActivity(Intent.createChooser(intent, "Share").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    /** On the worker: text too large for the intent is written to a file first. */
+    private fun send(text: String, masked: Int, subject: String) {
+        val file = OutgoingText.fileFor(SidecarShareProvider.directory(context), text)
+        session.runOnMain {
+            dialog.dismiss()
+            val notes = listOfNotNull(
+                masked.takeIf { it > 0 }?.let { "$it secret${if (it == 1) "" else "s"} masked" },
+                file?.let { "shared as a file, ${Units.bytes(it.length())}" },
+            )
+            if (notes.isNotEmpty()) Toast.makeText(context, notes.joinToString(" · "), Toast.LENGTH_SHORT).show()
+            val intent = Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_SUBJECT, subject) }
+            if (file == null) intent.putExtra(Intent.EXTRA_TEXT, text) else attach(intent, file)
+            val chooser = Intent.createChooser(intent, "Share").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (file != null) chooser.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            context.startActivity(chooser)
+        }
+    }
+
+    private fun attach(intent: Intent, file: java.io.File) {
+        val uri = SidecarShareProvider.uriOf(context, file)
+        intent.putExtra(Intent.EXTRA_STREAM, uri)
+        intent.clipData = android.content.ClipData.newRawUri(file.name, uri)
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
 
     private fun shareHar() {
