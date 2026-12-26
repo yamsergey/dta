@@ -178,6 +178,10 @@ pre.term { font-size: 12.5px; line-height: 1.5; overflow-x: auto; white-space: p
 .demo p { font-size: var(--text-sm); color: var(--color-ink-dim); margin: 0; max-width: 60ch; }
 .demo .btn { flex: none; }
 @media (max-width: 680px) { .demo { flex-direction: column; align-items: flex-start; } }
+.phone-clips { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 300px));
+  gap: var(--space-5); justify-content: center; margin-top: var(--space-5); }
+.phone-clips .clip { margin-top: 0; }
+.phone-clips video { aspect-ratio: 1080 / 2400; border-radius: 22px; }
 .aside { font-size: var(--text-sm); color: var(--color-ink-faint); margin-top: var(--space-3); }
 /* where ------------------------------------------------------------------- */
 .where { width: 100%; border-collapse: collapse; margin-top: var(--space-5); font-size: var(--text-sm); }
@@ -401,15 +405,25 @@ DecorView › LinearLayout › FrameLayout › ComposeView › AndroidComposeVie
       <figure class="phone"><img class="ph-dark" src="assets/phone/data-table-dark.png" alt="The app&rsquo;s databases, preferences and DataStore" loading="lazy"><img class="ph-light" src="assets/phone/data-table-light.png" alt="The app&rsquo;s databases, preferences and DataStore" loading="lazy"><figcaption>The app&rsquo;s databases, preferences and DataStore</figcaption></figure>
       <figure class="phone"><img class="ph-dark" src="assets/phone/layout-capture-dark.png" alt="The screen and its View and Compose tree" loading="lazy"><img class="ph-light" src="assets/phone/layout-capture-light.png" alt="The screen and its View and Compose tree" loading="lazy"><figcaption>The screen and its View and Compose tree</figcaption></figure>
     </div>
-    <figure class="clip">
-      <div class="clip-head"><span class="step">on the phone</span>
-        <span class="what">a rule from a request, and the app under it</span></div>
-      <video src="assets/clips/sidecar-rule.mp4" poster="assets/clips/sidecar-rule.jpg"
-             controls muted playsinline preload="none"></video>
-      <figcaption>Open a request, make its next answer a 503, go back to the app: the request fails and
-        the entry is marked as changed. The rule is an ordinary DTA script, so the plugin&rsquo;s Script
-        tab shows it too.</figcaption>
-    </figure>
+    <div class="phone-clips">
+      <figure class="clip">
+        <div class="clip-head"><span class="step">tour</span>
+          <span class="what">the four sections</span></div>
+        <video src="assets/clips/sidecar-tour.mp4" poster="assets/clips/sidecar-tour.jpg"
+               controls muted playsinline preload="none"></video>
+        <figcaption>Search the list, open a ticker message as a graph, then the app&rsquo;s stored data,
+          its ViewModels and a capture of its screen.</figcaption>
+      </figure>
+      <figure class="clip">
+        <div class="clip-head"><span class="step">rule</span>
+          <span class="what">make the next request fail</span></div>
+        <video src="assets/clips/sidecar-rule.mp4" poster="assets/clips/sidecar-rule.jpg"
+               controls muted playsinline preload="none"></video>
+        <figcaption>Open a request, make its next answer a 503, go back to the app: the request fails and
+          the entry says the rule did it. The rule is an ordinary DTA script, so the plugin&rsquo;s Script
+          tab shows it too.</figcaption>
+      </figure>
+    </div>
     <div class="demo">
       <div>
         <h3>Try it now: the demo app</h3>
