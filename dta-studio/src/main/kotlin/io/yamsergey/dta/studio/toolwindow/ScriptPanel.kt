@@ -293,7 +293,12 @@ class ScriptPanel(
                 isOpaque = false
                 addActionListener { run("network.script.enable", withParams("id" to JsonPrimitive(row.id), "off" to JsonPrimitive(!isSelected))) { refresh() } }
             })
-            add(JBLabel(row.name).apply { name = "script-name-${row.id}"; font = font.deriveFont(java.awt.Font.BOLD); if (!row.enabled) foreground = JBColor.GRAY })
+            // A long name ends in "…" and the tooltip says it whole: its room is the row's less the switch, origin and hits.
+            add(FittedLabel(row.name) { label ->
+                val column = javax.swing.SwingUtilities.getAncestorOfClass(Column::class.java, label)
+                val others = label.parent?.components?.filter { it !== label }.orEmpty()
+                if (column == null) 0 else (column.width - JBUI.scale(24 + 8) - others.sumOf { it.preferredSize.width } - JBUI.scale(8) * (others.size + 3)).coerceAtLeast(JBUI.scale(60))
+            }.apply { name = "script-name-${row.id}"; font = font.deriveFont(java.awt.Font.BOLD); if (!row.enabled) foreground = JBColor.GRAY })
             add(JBLabel(row.origin).apply { name = "script-origin-${row.id}"; foreground = JBColor.GRAY })
             add(JBLabel(row.hitsText).apply { name = "script-hits-${row.id}"; foreground = JBColor.GRAY; toolTipText = "${row.counters}. ${ScriptView.COUNTERS_TIP}" })
         }

@@ -172,6 +172,26 @@ function onRequest(req){ if(!match(req)) return; }"""
         assertEquals(4, daemon.ops.scripts.size)
     }
 
+    fun testALongRuleNameEndsInDotsOnItsRowWithTheWholeNameInTheTooltip() {
+        val long = "Delay one and a half seconds on every echo request of the channel fixture, whatever its query says, until it is turned off by hand"
+        val p = panel()
+        daemon.ops.scripts = listOf(user, delay.copy(name = long), error)
+        button(p, "Refresh").doClick()
+        until("renamed") { all(p).filterIsInstance<JLabel>().any { it.text == long } }
+        fun layout(c: Component) { c.doLayout(); (c as? Container)?.components?.forEach(::layout) }
+        for (width in listOf(420, 900, 420)) {
+            p.setSize(width, 900)
+            repeat(4) { layout(p) }
+            val name = all(p).filterIsInstance<JLabel>().single { it.name == "script-name-${delay.id}" }
+            assertEquals(long, name.toolTipText)
+            val parts = listOf(switchOf(p, delay.id), name) + listOf("origin", "hits").map { part -> all(p).single { it.name == "script-$part-${delay.id}" } }
+            val rects = parts.map { javax.swing.SwingUtilities.convertRectangle(it.parent, it.bounds, p) }
+            val line = rects.first()
+            rects.forEach { r -> assertTrue("$width px: one line, $rects", r.y < line.y + line.height && r.y + r.height > line.y && r.x + r.width <= width) }
+            assertTrue("$width px: the name keeps a readable part, ${name.width}", name.width > 100)
+        }
+    }
+
     fun testTheRowsFitAt420PxWithoutOverlap() {
         val p = panel()
         until("rule lines") { all(p).any { it.name == "script-rule-${error.id}" } }
