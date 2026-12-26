@@ -174,6 +174,24 @@ class ScriptPanelTest : BasePlatformTestCase() {
         p.shownNow(false)
     }
 
+    /** PLUGIN-103: at 420 px the heading with a script's name wraps, and "Show in Network →" keeps a height on its row. */
+    fun testTheChangesHeadingWrapsWithRealHeightAt420() {
+        val p = panelOf(listOf(info(name = "Delay 1.5 s · /weather/places") to "a", info(id = "r2r2r2r2r2r2", name = "Error 503 · /weather/alerts") to "a"))
+        until("link") { texts(p).any { it == "Show in Network →" } }
+        p.setSize(900, 800)
+        repeat(4) { layoutAll(p) }
+        for (width in listOf(420, 900, 420)) {
+            p.setSize(width, 800)
+            // Twice, as a resize and the revalidation after it.
+            repeat(2) { layoutAll(p) }
+            val link = all(p).filterIsInstance<ActionLink>().first { it.text == "Show in Network →" }
+            val row = link.parent
+            assertTrue("$width: the link ${link.bounds} is whole inside its row ${row.size}", link.height > 0 && link.y >= 0 && link.y + link.height <= row.height && link.x + link.width <= row.width)
+            val inP = javax.swing.SwingUtilities.convertRectangle(row, link.bounds, p)
+            assertTrue("$width: $inP is visible", java.awt.Rectangle(0, 0, width, 800).contains(inP))
+        }
+    }
+
     /** S2: five buttons need about 700 px; at 420 px the row wraps instead of clipping Clear and Refresh. */
     fun testTheButtonsWrapAtNarrowWidth() {
         val p = panel(info())

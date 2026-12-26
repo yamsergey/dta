@@ -135,7 +135,7 @@ class ScriptPanel(
     }
 
     /**
-     * The button row. Its height comes from the width the scrolled column gives it now, not from the width it had at the last layout:
+     * The button row and the section headings. Its height comes from the width the scrolled column gives it now, not from the width it had at the last layout:
      * the column asks for it before it lays the row out, so a wrap that came with a resize would cover the lines under it (079).
      */
     private class WrappedRow(private val hgap: Int, private val vgap: Int) : JPanel(com.intellij.util.ui.WrapLayout(FlowLayout.LEFT, hgap, vgap)) {
@@ -302,7 +302,8 @@ class ScriptPanel(
         loadChanges(view)
     }
 
-    private fun heading(title: String, vararg right: javax.swing.JComponent) = JPanel(FlowLayout(FlowLayout.LEFT, JBUI.scale(12), 0)).apply {
+    /** A section's name and what goes with it; what does not fit beside the name goes under it (PLUGIN-103). */
+    private fun heading(title: String, vararg right: javax.swing.JComponent) = WrappedRow(JBUI.scale(12), 0).apply {
         border = JBUI.Borders.emptyTop(6)
         add(JBLabel(title).apply { font = font.deriveFont(java.awt.Font.BOLD) })
         right.forEach(::add)
