@@ -158,6 +158,13 @@ class DaemonClient private constructor(private val timeout: Duration) {
     fun selectionChanges(params: JsonObject): Flow<JsonObject> =
         subscription(DaemonMethods.SELECTION_SUBSCRIBE, DaemonMethods.SELECTION_UNSUBSCRIBE, setOf(DaemonEvents.LAYOUT_SELECTION), params)
 
+    /**
+     * Spec 081: the app's network script list at every change (`network.script.watch`). The first element is
+     * `{"selection": Selected}`; then each `network.script.changed` event's data (`scripts`).
+     */
+    fun scriptChanges(params: JsonObject): Flow<JsonObject> =
+        subscription(DaemonMethods.SCRIPT_SUBSCRIBE, DaemonMethods.SCRIPT_UNSUBSCRIBE, setOf(DaemonEvents.SCRIPTS_CHANGED), params)
+
     private fun subscription(subscribe: String, unsubscribe: String, eventNames: Set<String>, params: JsonObject): Flow<JsonObject> = callbackFlow {
         // Listen before asking: the subscription's first events (a history replay) may follow the
         // answer at once, before a collector started afterwards would be listening.

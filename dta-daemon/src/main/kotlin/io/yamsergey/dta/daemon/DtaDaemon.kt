@@ -903,6 +903,10 @@ class DtaDaemon(
     suspend fun networkScriptSet(serial: String, pkg: String, source: String, name: String, origin: ScriptOrigin, id: String?): ScriptInfo =
         scriptService(serial, pkg).set(source, name, origin, id)
 
+    /** Spec 081: the app's script list at every change, while collected. */
+    fun scriptChanges(serial: String, pkg: String) =
+        io.yamsergey.dta.daemon.network.ScriptWatch({ connections.connect(ConnectionKey(serial, pkg)) }).watch()
+
     suspend fun networkScriptList(serial: String, pkg: String): ScriptList = scriptService(serial, pkg).list()
 
     suspend fun networkScriptStatus(serial: String, pkg: String, id: String): ScriptInfo = scriptService(serial, pkg).status(id)

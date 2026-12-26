@@ -162,6 +162,19 @@ class ScriptPanelTest : BasePlatformTestCase() {
         p.shownNow(false)
     }
 
+    /** PLUGIN-105 (spec 081, push over poll): a pushed change is shown at once, not at the next read of the clock. */
+    fun testAPushedChangeIsReadAtOnce() {
+        val p = panel(info(invocations = 3, changes = 3), refreshMs = 600_000)
+        p.shownNow(true)
+        until("first read") { "3 hits" in texts(p) }
+        until("subscribed") { daemon.ops.scriptPushes.subscriptionCount.value == 1 }
+        daemon.ops.scripts = listOf(info(invocations = 6, changes = 5))
+        daemon.ops.scriptPushes.tryEmit(io.yamsergey.dta.protocol.network.ScriptsChanged(daemon.ops.scripts))
+        until("shows the push") { "5 hits" in texts(p) }
+        p.shownNow(false)
+        until("a hidden tab watches nothing") { daemon.ops.scriptPushes.subscriptionCount.value == 0 }
+    }
+
     fun testAnUnchangedReadLeavesTheOpenedSourceAlone() {
         val p = panel(info(), source = source, refreshMs = 100)
         until("link") { texts(p).any { it == "Show all 25 lines" } }

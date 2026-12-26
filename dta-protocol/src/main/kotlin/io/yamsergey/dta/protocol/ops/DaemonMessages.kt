@@ -188,6 +188,8 @@ object DaemonEvents {
     const val LAYOUT_SIGNAL = "layout.signal"
     /** Feature 055: data `subscription`, `device`, `app`, `selection` (LayoutSelection), `by`. */
     const val LAYOUT_SELECTION = "layout.selection"
+    /** Spec 081: the app's script list or a script's counters changed: data `subscription`, `device`, `app`, `scripts` (ScriptsChanged). */
+    const val SCRIPTS_CHANGED = "network.script.changed"
     /** Feature 071: a streamed search's rows and state (FoundEvent). */
     const val NETWORK_FOUND = "network.found"
     /** Feature 073: the agent clients changed: data `subscription`, `clients` (list of ClientInfo). */
@@ -224,6 +226,9 @@ object DaemonMethods {
     /** Feature 055: the app's shared layout selection, now and at every change. */
     const val SELECTION_SUBSCRIBE = "selection.subscribe"
     const val SELECTION_UNSUBSCRIBE = "selection.unsubscribe"
+    /** Spec 081: the app's network script list at every change (`network.script.changed` events), while subscribed. */
+    const val SCRIPT_SUBSCRIBE = "network.script.watch"
+    const val SCRIPT_UNSUBSCRIBE = "network.script.unwatch"
     /** Feature 071 (the find contract): a streamed search; `network.found` events until a final state. */
     const val NETWORK_FIND = "network.find"
     /** Feature 071: more rows for a stream (`stream`, `n`). */

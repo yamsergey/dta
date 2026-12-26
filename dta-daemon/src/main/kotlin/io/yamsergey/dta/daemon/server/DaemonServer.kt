@@ -303,6 +303,7 @@ class DaemonServer(
                 DaemonMethods.TIMELINE_SUBSCRIBE -> scope.launch { subscribeTimeline(request) }
                 DaemonMethods.LAYOUT_SUBSCRIBE -> scope.launch { subscribeLayout(request) }
                 DaemonMethods.SELECTION_SUBSCRIBE -> scope.launch { subscribeSelection(request) }
+                DaemonMethods.SCRIPT_SUBSCRIBE -> scope.launch { subscribeScripts(request) }
                 DaemonMethods.CLIENTS_SUBSCRIBE -> subscribeClients(request)
                 DaemonMethods.AGENTS_REDACTION_SUBSCRIBE -> subscribeRedaction(request)
                 DaemonMethods.NETWORK_STORAGE_SUBSCRIBE -> subscribeStorage(request)
@@ -328,7 +329,7 @@ class DaemonServer(
                     if (call != null) { cancelled += id; call.cancel() }
                     respond(request.id, buildJsonObject { put("cancelled", call != null) })
                 }
-                DaemonMethods.NETWORK_UNSUBSCRIBE, DaemonMethods.APPS_UNSUBSCRIBE, DaemonMethods.TIMELINE_UNSUBSCRIBE, DaemonMethods.LAYOUT_UNSUBSCRIBE, DaemonMethods.SELECTION_UNSUBSCRIBE, DaemonMethods.CLIENTS_UNSUBSCRIBE, DaemonMethods.AGENTS_REDACTION_UNSUBSCRIBE, DaemonMethods.NETWORK_STORAGE_UNSUBSCRIBE -> {
+                DaemonMethods.NETWORK_UNSUBSCRIBE, DaemonMethods.APPS_UNSUBSCRIBE, DaemonMethods.TIMELINE_UNSUBSCRIBE, DaemonMethods.LAYOUT_UNSUBSCRIBE, DaemonMethods.SELECTION_UNSUBSCRIBE, DaemonMethods.SCRIPT_UNSUBSCRIBE, DaemonMethods.CLIENTS_UNSUBSCRIBE, DaemonMethods.AGENTS_REDACTION_UNSUBSCRIBE, DaemonMethods.NETWORK_STORAGE_UNSUBSCRIBE -> {
                     val id = (request.params?.get("subscription") as? JsonPrimitive)?.content
                     subscriptions.remove(id)?.cancel()
                     id?.let { networkTargets.remove(it) }
@@ -810,6 +811,31 @@ class DaemonServer(
                     request.id,
                     DtaJson.encodeToJsonElement(Selected.serializer(), Selected(resolution.statement, buildJsonObject { put("subscription", id) })),
                 )
+                job.start()
+            } catch (e: ClientException) {
+                error(request.id, e.code, e.message ?: "failed", e.data)
+            } catch (e: Exception) {
+                error(request.id, ErrorCodes.INTERNAL, "${e.javaClass.simpleName}: ${e.message}")
+            }
+        }
+
+        /** `network.script.watch` (spec 081): the app's script list at every change. */
+        private suspend fun subscribeScripts(request: Request) {
+            val params = request.params ?: JsonObject(emptyMap())
+            try {
+                val resolution = selector.resolve(Scope.APP, (params["device"] as? JsonPrimitive)?.content, (params["app"] as? JsonPrimitive)?.content)
+                val serial = resolution.serial!!
+                val pkg = resolution.pkg!!
+                val id = "s${subscriptionIds.incrementAndGet()}"
+                val changes = ops.scriptChanges(serial, pkg)
+                val job = scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
+                    changes.collect { c ->
+                        val data = DtaJson.encodeToJsonElement(io.yamsergey.dta.protocol.network.ScriptsChanged.serializer(), c) as JsonObject
+                        send(Event(name = DaemonEvents.SCRIPTS_CHANGED, seq = seq.incrementAndGet(), data = JsonObject(data + mapOf("subscription" to JsonPrimitive(id), "device" to JsonPrimitive(serial), "app" to JsonPrimitive(pkg)))))
+                    }
+                }
+                subscriptions[id] = job
+                respond(request.id, DtaJson.encodeToJsonElement(Selected.serializer(), Selected(resolution.statement, buildJsonObject { put("subscription", id) })))
                 job.start()
             } catch (e: ClientException) {
                 error(request.id, e.code, e.message ?: "failed", e.data)

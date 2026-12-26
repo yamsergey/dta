@@ -23,6 +23,7 @@ import io.yamsergey.dta.studio.ui.DtaColors
 import io.yamsergey.dta.studio.ui.StatementMark
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
@@ -37,7 +38,8 @@ import javax.swing.JPanel
  * The Script view (FR-013, spec 081): the app's network scripts as a list in the order they run — name,
  * origin, an on/off switch, hits this run, a rule's target and action, what keeps one from applying — and,
  * for the selected one, what it changed in this run and its source; install from a file or the current
- * editor; remove the selected one; turn all rules off; and the log. Refreshed when shown and after every action.
+ * editor; remove the selected one; turn all rules off; and the log. Refreshed when shown, after every action and when the
+ * app pushes a change (`network.script.changed`); read on a clock as well, for what no push tells (log lines, a lost watch).
  */
 class ScriptPanel(
     private val project: Project,
@@ -45,7 +47,7 @@ class ScriptPanel(
     private val scope: CoroutineScope,
     /** Feature 079: sets the Network query to this line and shows the Network tab. */
     private val showInNetwork: (String) -> Unit = {},
-    /** How often the tab reads again while it is visible (the cadence of the Network tab's script status). */
+    /** How often the tab reads again while it is visible, beside the pushed changes. */
     private val refreshMs: Long = 5_000,
 ) : JPanel(BorderLayout()) {
     private val status = JPanel(BorderLayout())
@@ -119,18 +121,39 @@ class ScriptPanel(
     }
 
     private var ticker: kotlinx.coroutines.Job? = null
+    private var watcher: kotlinx.coroutines.Job? = null
+    private var watched: JsonObject? = null
+    private var visibleNow = false
+    /** The read now running; an older one that answers late is dropped. */
+    private var refreshSeq = 0
 
-    /** The tab is shown or hidden: shown, it reads at once and then every [refreshMs]; hidden, it reads nothing. */
+    /** The tab is shown or hidden: shown, it reads at once, on every push and every [refreshMs]; hidden, it reads and watches nothing. */
     internal fun shownNow(visible: Boolean) {
         ticker?.cancel()
         ticker = null
-        if (!visible) return
+        visibleNow = visible
+        if (!visible) { watcher?.cancel(); watcher = null; return }
         refresh()
+        watch()
         ticker = scope.launch {
             while (true) {
                 kotlinx.coroutines.delay(refreshMs)
-                withContext(Dispatchers.Main) { refresh() }
+                withContext(Dispatchers.Main) { refresh(); if (watcher?.isActive != true) watch() }
             }
+        }
+    }
+
+    /** Follows the app's pushed script changes; each is read at once (the pushes that come while it is read, as one). */
+    private fun watch() {
+        watcher?.cancel()
+        watcher = null
+        val client = controller.client ?: return
+        val params = target ?: return
+        watched = params
+        watcher = scope.launch {
+            // A watch that ends (the daemon was replaced) is started again by the clock; until then the clock reads.
+            runCatching { client.scriptChanges(params).conflate().collect { withContext(Dispatchers.Main) { refresh() }?.join() } }
+                .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
         }
     }
 
@@ -184,16 +207,18 @@ class ScriptPanel(
             ruleSources.clear()
             log.text = ""
         }
+        if (visibleNow && (next != watched || watcher?.isActive != true)) watch()
         refresh()
     }
 
     private fun withParams(vararg extra: Pair<String, kotlinx.serialization.json.JsonElement>): JsonObject? = target?.let { JsonObject(it + extra) }
 
-    fun refresh() {
+    fun refresh(): kotlinx.coroutines.Job? {
         val client = controller.client
         val params = target
-        if (client == null || params == null) { renderList(null, "Choose an app with DTA inside."); renderSelected(null); return }
-        scope.launch {
+        val seq = ++refreshSeq
+        if (client == null || params == null) { renderList(null, "Choose an app with DTA inside."); renderSelected(null); return null }
+        return scope.launch {
             val list = runCatching { client.call("network.script.list", params).result.jsonObject }
             // A rule's row shows its target and action, read from its header: ask for the source once per rule and install.
             val keys = list.getOrNull()?.let(ScriptListView::ruleKeys).orEmpty()
@@ -205,6 +230,7 @@ class ScriptPanel(
             val detail = chosen?.let { c -> runCatching { ScriptView.from(client.call("network.script.status", JsonObject(params + ("id" to JsonPrimitive(c.id)))).result.jsonObject) } }
             val page = runCatching { ScriptView.log(client.call("network.script.logs", JsonObject(params + ("since" to JsonPrimitive(since)))).result.jsonObject) }.getOrNull()
             withContext(Dispatchers.Main) {
+                if (seq != refreshSeq) return@withContext
                 // The first script is the selected one until another is clicked; Clear takes the selected one.
                 selectedId = chosen?.id
                 renderList(view, list.exceptionOrNull()?.message)

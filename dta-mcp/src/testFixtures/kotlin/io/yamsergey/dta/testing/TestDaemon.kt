@@ -258,6 +258,9 @@ class CannedOperations(var deviceList: List<DeviceInfo> = listOf(DeviceInfo("emu
         if (timeline.pushed(event)) timelineLive.tryEmit(event)
     }
 
+    /** Spec 081: the script pushes a test drives. */
+    val scriptPushes = kotlinx.coroutines.flow.MutableSharedFlow<io.yamsergey.dta.protocol.network.ScriptsChanged>(extraBufferCapacity = 64)
+    override fun scriptChanges(serial: String, pkg: String): kotlinx.coroutines.flow.Flow<io.yamsergey.dta.protocol.network.ScriptsChanged> = scriptPushes
     /** Feature 057: the screen signal a test drives; [signalWatchers] counts who listens now. */
     val signal = kotlinx.coroutines.flow.MutableSharedFlow<io.yamsergey.dta.daemon.layout.LayoutSignalWatch.Update>(extraBufferCapacity = 64)
     val signalWatchers = java.util.concurrent.atomic.AtomicInteger()
