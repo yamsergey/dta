@@ -47,4 +47,10 @@ class CardTextTest {
         assertTrue("CardText.row(" in card)
         assertTrue("ValueSummary.cut(c.title" in card)
     }
+
+    @Test
+    fun `a ViewModel's cards are laid out with the graph's own font, not a guessed width`() {
+        val screen = File("src/main/kotlin/io/yamsergey/dta/sidecar/ui/vm/StateScreen.kt").readText()
+        assertTrue("measure = io.yamsergey.dta.sidecar.ui.json.GraphText.measure()" in screen)
+    }
 }
