@@ -206,6 +206,13 @@ class ViewModelModelTest {
     }
 
     @Test
+    fun `null in a string field sets null and the word in quotes sets the word`() {
+        val a = api(); val m = state(a); m.load()
+        m.set("$.state.query", "null"); m.set("$.state.query", "\"null\"")
+        assertEquals(listOf<kotlinx.serialization.json.JsonElement>(kotlinx.serialization.json.JsonNull, JsonPrimitive("null")), a.sets.map { it.third })
+    }
+
+    @Test
     fun `a value that cannot be set is refused with its reason and nothing is sent`() {
         val a = api(); val m = state(a); m.load()
         val e = assertFailsWith<IllegalStateException> { m.set("$.state.results[0].name", "x") }

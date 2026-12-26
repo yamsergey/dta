@@ -55,7 +55,9 @@ class StateScreen(private val context: Context, private val session: SidecarSess
     }
 
     private fun edit(path: String, key: String, type: String, current: String) {
-        EditValueSheet(context, ui, key, type, if (type == "null") "null" else current) { text, done ->
+        // A string that is the word null is offered in quotes, so saving it unchanged keeps it.
+        val offered = when { type == "null" -> "null"; type == "string" && current == "null" -> "\"null\""; else -> current }
+        EditValueSheet(context, ui, key, type, offered) { text, done ->
             session.worker.execute {
                 val error = try { model.set(path, text); null } catch (e: Exception) { e.message ?: e.javaClass.simpleName }
                 session.runOnMain { done(error) }

@@ -165,7 +165,8 @@ class StateModel(
         whyNotEditable(path)?.let { throw IllegalStateException(it) }
         val node = find(path)!!
         val value: JsonElement = when (node.kind) {
-            NodeKind.STRING -> JsonPrimitive(text)
+            // The word null sets no value, as it reads in the tree; in quotes it is the word.
+            NodeKind.STRING -> when (text) { "null" -> JsonNull; "\"null\"" -> JsonPrimitive("null"); else -> JsonPrimitive(text) }
             NodeKind.NUMBER -> text.toLongOrNull()?.let(::JsonPrimitive) ?: text.toDoubleOrNull()?.let(::JsonPrimitive) ?: throw IllegalArgumentException("${node.key} takes a number; got \"$text\"")
             NodeKind.BOOLEAN -> when (text) { "true" -> JsonPrimitive(true); "false" -> JsonPrimitive(false); else -> throw IllegalArgumentException("${node.key} takes true or false; got \"$text\"") }
             else -> (runCatching { Json.parseToJsonElement(text) }.getOrNull() as? JsonPrimitive) ?: throw IllegalArgumentException("${node.key} is null: give a JSON value (\"text\", 3, true, null); got \"$text\"")
