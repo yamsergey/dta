@@ -36,6 +36,11 @@ class OpenScreensKeptTest {
     }
 
     @Test
+    fun `a recreate does not open Rules again because of the intent that once asked for it`() {
+        assertTrue("""if (savedInstanceState == null && intent?.getStringExtra(EXTRA_SCREEN) == "rules")""" in activity)
+    }
+
+    @Test
     fun `the Rules screen is opened again`() {
         assertTrue("rulesScreen != null" in network.substringAfter("fun keep()").substringBefore("\n"))
         assertTrue("if (restore?.rules == true) openRules()" in network)

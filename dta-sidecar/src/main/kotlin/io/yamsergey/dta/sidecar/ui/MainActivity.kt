@@ -54,7 +54,8 @@ class MainActivity : Activity() {
         // After a recreate (day and night) the section's screen goes on where it was.
         @Suppress("DEPRECATION")
         show(section, lastNonConfigurationInstance)
-        if (intent?.getStringExtra(EXTRA_SCREEN) == "rules") network?.openRules()
+        // The intent's ask is for the first screen only; after a recreate the kept state says whether Rules is open.
+        if (savedInstanceState == null && intent?.getStringExtra(EXTRA_SCREEN) == "rules") network?.openRules()
     }
 
     @Deprecated("The platform's way to keep an object across recreate(); no AndroidX ViewModel here.")
