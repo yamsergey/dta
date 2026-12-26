@@ -37,7 +37,7 @@ class SettingsScreen(private val context: Context, private val session: SidecarS
         column.removeAllViews()
         val settings = SidecarSettings.fresh(file)
         val systemOn = context.getSystemService(NotificationManager::class.java)?.areNotificationsEnabled() == true
-        column.addView(toggle("Notification", if (systemOn) "Counts and the last request, with Capture screen. Removed when the app ends." else "Off for this app in the system settings. DTA never asks for that permission; allow it there to see the notification.", settings.notificationOn) { on ->
+        column.addView(toggle("Notification", if (systemOn) "Counts and the last request, with Capture screen. Removed when the app ends." else "Off for this app in the system settings, so no notification shows now; the switch is kept for when it is allowed there. DTA never asks for that permission.", settings.notificationOn) { on ->
             session.worker.execute {
                 try {
                     // A closed app is never started by the sidecar: its process is asked only when it is there.
