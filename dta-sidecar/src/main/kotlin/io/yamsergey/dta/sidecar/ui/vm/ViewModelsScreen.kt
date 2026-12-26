@@ -66,7 +66,10 @@ class ViewModelsScreen(private val context: Context, private val session: Sideca
         s.needsApp?.let { column.addView(ui.note(it), margins()) }
         s.error?.let { column.addView(ui.label(it, 13f, ui.error).apply { setPadding(ui.dp(16), ui.dp(8), ui.dp(16), ui.dp(8)) }) }
         s.notes.forEach { column.addView(ui.note(it), margins()) }
-        s.empty?.let { column.addView(ui.label(it, 13f, ui.muted).apply { setPadding(ui.dp(16), ui.dp(12), ui.dp(16), ui.dp(12)) }) }
+        s.empty?.let {
+            column.addView(ui.label(it, 13f, ui.muted).apply { setPadding(ui.dp(16), ui.dp(12), ui.dp(16), ui.dp(12)) })
+            column.addView(ui.label(context.getString(io.yamsergey.dta.sidecar.R.string.dta_sidecar_computer_line), 13f, ui.muted).apply { setPadding(ui.dp(16), ui.dp(4), ui.dp(16), ui.dp(12)) })
+        }
         if (!s.loaded) column.addView(ui.label("Reading…", 14f, ui.muted).apply { setPadding(ui.dp(16), ui.dp(16), ui.dp(16), ui.dp(16)) })
         s.groups.forEach { g ->
             column.addView(ui.label(g.title, 13f, ui.accent, bold = true).apply { setPadding(ui.dp(16), ui.dp(14), ui.dp(16), ui.dp(4)) })

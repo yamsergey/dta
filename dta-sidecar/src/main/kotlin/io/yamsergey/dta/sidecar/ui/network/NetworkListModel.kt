@@ -100,6 +100,9 @@ class NetworkListModel(
     ) {
         val filtered: Boolean get() = search.isNotBlank() || chips.isNotEmpty() || (saved?.onCount ?: 0) > 0
 
+        /** The empty state proper: read, nothing filtering, nothing failed, and the app has made no request. */
+        val noRequestsYet: Boolean get() = loaded && items.isEmpty() && !filtered && error == null && problem == null
+
         /** "3 requests"; "200 shown · more" when the app has more (it counts no matches, and its stored count includes socket messages). */
         val count: String
             get() = when {

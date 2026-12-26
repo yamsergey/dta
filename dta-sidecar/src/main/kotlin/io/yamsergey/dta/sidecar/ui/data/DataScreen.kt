@@ -69,6 +69,7 @@ class DataScreen(private val context: Context, private val session: SidecarSessi
             g.none?.let { root.addView(ui.label(it, 13f, ui.muted).apply { setPadding(ui.dp(16), ui.dp(8), ui.dp(16), ui.dp(8)) }) }
             g.stores.forEach { store -> root.addView(storeRow(store)) }
         }
+        if (s.noStores) root.addView(ui.label(context.getString(io.yamsergey.dta.sidecar.R.string.dta_sidecar_computer_line), 13f, ui.muted).apply { setPadding(ui.dp(16), ui.dp(16), ui.dp(16), ui.dp(12)) })
         subtitleListener?.invoke(if (s.loaded) "${s.groups.sumOf { it.stores.size }} stores" else "")
     }
 

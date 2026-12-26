@@ -30,7 +30,10 @@ class DataListModel(private val api: DataApi, private val appLabel: String) {
         val note: String? = null,
         val error: String? = null,
         val loaded: Boolean = false,
-    )
+    ) {
+        /** The empty state of the section: read without a failure and the app has no store of any kind. */
+        val noStores: Boolean get() = loaded && error == null && groups.all { it.stores.isEmpty() }
+    }
 
     @Volatile var state = State()
         private set

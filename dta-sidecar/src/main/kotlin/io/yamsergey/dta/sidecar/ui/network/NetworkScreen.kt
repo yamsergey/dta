@@ -291,6 +291,7 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
             !s.loaded || s.items.isNotEmpty() -> ""
             (s.saved?.onCount ?: 0) > 0 && s.search.isBlank() && s.chips.isEmpty() -> context.getString(R.string.dta_sidecar_saved_hide_all)
             s.filtered -> context.getString(R.string.dta_sidecar_no_match)
+            s.noRequestsYet -> context.getString(R.string.dta_sidecar_no_requests) + "\n\n" + context.getString(R.string.dta_sidecar_computer_line)
             else -> context.getString(R.string.dta_sidecar_no_requests)
         }
         empty.visibility = if (empty.text.isEmpty()) View.GONE else View.VISIBLE

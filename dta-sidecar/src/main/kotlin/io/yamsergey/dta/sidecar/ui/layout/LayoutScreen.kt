@@ -135,6 +135,7 @@ class LayoutScreen(private val context: Context, private val session: SidecarSes
         ).apply { gravity = Gravity.CENTER })
         addView(ui.button(if (capturing) "Capturing…" else "Capture", fill = true) { capture() }.apply { alpha = if (capturing) 0.6f else 1f }, LinearLayout.LayoutParams(ui.dp(160), ui.dp(44)).apply { topMargin = ui.dp(16) })
         addView(ui.label("Or use “Capture screen” on the app's icon or in the notification: it captures what is open now.", 12f, ui.muted).apply { gravity = Gravity.CENTER; setPadding(0, ui.dp(16), 0, 0) })
+        addView(ui.label(context.getString(io.yamsergey.dta.sidecar.R.string.dta_sidecar_computer_line), 12f, ui.muted).apply { gravity = Gravity.CENTER; setPadding(0, ui.dp(16), 0, 0) })
     }
 
     private fun captureView(l: Loaded): View {

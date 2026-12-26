@@ -35,5 +35,5 @@
     <string name="dta_sidecar_saved_hide_all">The saved filters from your computer hide every request. Tap a filter above to turn it off on this phone.</string>
     <string name="dta_sidecar_no_match">Nothing matches this search.</string>
     <string name="dta_sidecar_pick_request">Pick a request to read it.</string>
-    <string name="dta_sidecar_computer_line">On your computer: also Timeline, the heap and your own scripts. Android Studio plugin · brew install dta</string>
+    <string name="dta_sidecar_computer_line">On your computer: also Timeline, the heap and your own scripts. Android Studio plugin · brew install yamsergey/packages/dta-cli</string>
 </resources>
