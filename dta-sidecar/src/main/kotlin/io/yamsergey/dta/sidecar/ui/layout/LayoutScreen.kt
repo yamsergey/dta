@@ -15,6 +15,7 @@ import android.widget.ListView
 import io.yamsergey.dta.protocol.layout.LayoutCapture
 import io.yamsergey.dta.protocol.rpc.DtaJson
 import io.yamsergey.dta.sidecar.SidecarSession
+import io.yamsergey.dta.sidecar.bridge.CaptureMeta
 import io.yamsergey.dta.sidecar.bridge.CaptureStore
 import io.yamsergey.dta.sidecar.bridge.SidecarBridge
 import io.yamsergey.dta.sidecar.ui.Frame
@@ -26,6 +27,10 @@ import java.util.Locale
 /** Which of the app's tasks, by the class of their first activity, is the app's own (not the sidecar's); null when none is. */
 internal fun appTask(baseClasses: List<String?>): Int? =
     baseClasses.indexOfFirst { it != null && !it.startsWith("io.yamsergey.dta.sidecar.") }.takeIf { it >= 0 }
+
+/** The capture to show when [asked] is wanted: itself, or, when it failed, the latest kept one that did not; null: none. */
+internal fun captureToShow(asked: String, kept: List<CaptureMeta>): String? =
+    if (kept.none { it.id == asked && it.error != null }) asked else kept.firstOrNull { it.error == null }?.id
 
 /**
  * The Layout section (feature 081, US6). The app's screen cannot be captured while the sidecar is in front, so Capture asks the
@@ -46,7 +51,7 @@ class LayoutScreen(private val context: Context, private val session: SidecarSes
     private var capturing = false
     private val main = android.os.Handler(android.os.Looper.getMainLooper())
     private val wait = CaptureWait(session.appLabel, { ms, task -> main.postDelayed(task, ms); AutoCloseable { main.removeCallbacks(task) } }) {
-        if (capturing) { capturing = false; failure = it; loaded = null; render() }
+        if (capturing) { capturing = false; failure = it; render() }
     }
     private var seq = 0
     private var shot: ScreenshotView? = null
@@ -88,7 +93,11 @@ class LayoutScreen(private val context: Context, private val session: SidecarSes
         val mine = ++seq
         session.worker.execute {
             val id = captureId ?: store.list().firstOrNull()?.id
-            val result = id?.let { read(it) }
+            var result = id?.let { read(it) }
+            // It failed: the reason, over the latest capture that is kept.
+            if (result != null && result.first == null) {
+                captureToShow(id!!, store.list())?.takeIf { it != id }?.let { result = read(it).first to result!!.second }
+            }
             session.runOnMain {
                 if (mine != seq) return@runOnMain
                 // Only the capture that was waited for ends the waiting: the newest stored one may load after Capture was asked.
@@ -189,7 +198,7 @@ class LayoutScreen(private val context: Context, private val session: SidecarSes
         ).apply { gravity = Gravity.CENTER })
         addView(ui.button(if (capturing) "Capturing…" else "Capture", fill = true) { capture() }.apply { alpha = if (capturing) 0.6f else 1f }, LinearLayout.LayoutParams(ui.dp(160), ui.dp(44)).apply { topMargin = ui.dp(16) })
         addView(ui.label("Or use “Capture screen” on the app's icon or in the notification: it captures what is open now.", 12f, ui.muted).apply { gravity = Gravity.CENTER; setPadding(0, ui.dp(16), 0, 0) })
-        addView(ui.label(context.getString(io.yamsergey.dta.sidecar.R.string.dta_sidecar_computer_line), 12f, ui.muted).apply { gravity = Gravity.CENTER; setPadding(0, ui.dp(16), 0, 0) })
+        if (failure == null) addView(ui.label(context.getString(io.yamsergey.dta.sidecar.R.string.dta_sidecar_computer_line), 12f, ui.muted).apply { gravity = Gravity.CENTER; setPadding(0, ui.dp(16), 0, 0) })
     }
 
     private fun captureView(l: Loaded): View {
@@ -218,6 +227,7 @@ class LayoutScreen(private val context: Context, private val session: SidecarSes
         fillInfo(model)
         val left = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
+            failure?.let { addView(ui.label(it, 13f, ui.error).apply { setPadding(ui.dp(12), ui.dp(6), ui.dp(12), 0) }) }
             (listOfNotNull(l.note) + model.notes).forEach { n -> addView(ui.note(n), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(ui.dp(12), ui.dp(6), ui.dp(12), ui.dp(0)) }) }
             if (model.imageNote != null) addView(ui.note(model.imageNote!!), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(ui.dp(12), ui.dp(6), ui.dp(12), ui.dp(4)) })
             if (l.bitmap != null) addView(screenshot, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
