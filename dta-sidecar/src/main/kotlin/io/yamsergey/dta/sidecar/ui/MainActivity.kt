@@ -297,8 +297,13 @@ class MainActivity : Activity() {
         if (section == Section.LAYOUT) { subtitleText = layoutLine; bar.title(title, subtitleText); return }
         subtitleText = when (status.state) {
             LinkState.CONNECTING -> getString(R.string.dta_sidecar_state_connecting)
-            LinkState.RUNNING -> getString(R.string.dta_sidecar_state_running, when (section) { Section.NETWORK -> list?.headline ?: "0 requests"; Section.DATA, Section.VIEWMODELS -> dataCount.ifEmpty { "connected" }; else -> "connected" })
-            LinkState.NOT_RUNNING -> if (section == Section.DATA || section == Section.VIEWMODELS) "○ not running" + if (section == Section.DATA) " · ${dataCount.ifEmpty { "from files" }}" else "" else getString(R.string.dta_sidecar_state_not_running, list?.total ?: "0")
+            // No number before it is known: the state alone until the first page is read.
+            LinkState.RUNNING -> when (section) {
+                Section.NETWORK -> list?.headline?.let { getString(R.string.dta_sidecar_state_running, it) } ?: getString(R.string.dta_sidecar_state_running_uncounted)
+                Section.DATA, Section.VIEWMODELS -> getString(R.string.dta_sidecar_state_running, dataCount.ifEmpty { "connected" })
+                else -> getString(R.string.dta_sidecar_state_running, "connected")
+            }
+            LinkState.NOT_RUNNING -> if (section == Section.DATA || section == Section.VIEWMODELS) "○ not running" + if (section == Section.DATA) " · ${dataCount.ifEmpty { "from files" }}" else "" else list?.total?.let { getString(R.string.dta_sidecar_state_not_running, it) } ?: getString(R.string.dta_sidecar_state_not_running_uncounted)
             LinkState.PAUSED -> getString(R.string.dta_sidecar_state_paused)
             LinkState.INCOMPATIBLE -> getString(R.string.dta_sidecar_state_incompatible)
         }

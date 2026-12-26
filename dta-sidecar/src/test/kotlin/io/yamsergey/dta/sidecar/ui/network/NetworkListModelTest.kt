@@ -311,7 +311,25 @@ class NetworkListModelTest {
     @Test
     fun `not running, the number stands alone before recorded`() {
         val source = java.io.File("src/main/kotlin/io/yamsergey/dta/sidecar/ui/MainActivity.kt").readText()
-        assertTrue("R.string.dta_sidecar_state_not_running, list?.total ?: \"0\"" in source)
+        assertTrue("R.string.dta_sidecar_state_not_running, it)" in source)
+        assertTrue("?: \"0" !in source, "no number that was not read")
+    }
+
+    @Test
+    fun `no count is told before the first page, or when it could not be read`() {
+        val api = FakeNetworkApi(newestFirst(3))
+        val m = model(api)
+        assertNull(m.state.headline)
+        assertNull(m.state.total)
+        api.failure = IllegalStateException("busy")
+        m.refresh()
+        assertNull(m.state.headline, "a failed first read leaves it unknown")
+        api.failure = null
+        m.refresh()
+        assertEquals("3 requests", m.state.headline)
+        api.failure = IllegalStateException("busy")
+        m.refresh()
+        assertEquals("3 requests", m.state.headline, "what was counted stays")
     }
 
     @Test

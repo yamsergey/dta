@@ -203,7 +203,7 @@ class ShareModel(
     companion object {
         /** The share sheet's HAR row: what the run holds and, once read, what its bodies weigh. */
         fun harLine(runCount: String, bodies: Long?): String =
-            listOfNotNull(runCount, bodies?.let { "bodies ${Units.bytes(it)}" }, "opens in browser DevTools").joinToString(" · ")
+            listOfNotNull(runCount.ifEmpty { null }, bodies?.let { "bodies ${Units.bytes(it)}" }, "opens in browser DevTools").joinToString(" · ")
 
         const val MAX_MASKED = 10_000
         private const val PAGE = 256L * 1024

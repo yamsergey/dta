@@ -122,12 +122,13 @@ class NetworkListModel(
 
         private val whole: Run get() = run ?: Run(items.size, hasMore, items.any { it.isMessage })
 
-        /** The run's number for the top bar, never the filter's: "3", "200+" while more follow. */
-        val total: String get() = whole.let { "${it.size}${if (it.more) "+" else ""}" }
+        /** The run's number for the top bar, never the filter's: "3", "200+" while more follow; null until a page was read. */
+        val total: String? get() = if (stored == null) null else whole.let { "${it.size}${if (it.more) "+" else ""}" }
 
         /** The top bar's count: "3 requests", "200+ requests", "11 rows" with socket messages among them. */
-        val headline: String
+        val headline: String?
             get() = when {
+                total == null -> null
                 whole.messages -> "$total rows"
                 total == "1" -> "1 request"
                 else -> "$total requests"
