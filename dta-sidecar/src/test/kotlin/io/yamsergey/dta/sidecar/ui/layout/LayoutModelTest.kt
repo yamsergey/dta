@@ -180,6 +180,13 @@ class LayoutModelTest {
     }
 
     @Test
+    fun `older captures deleted are stated with their count`() {
+        assertNull(olderCapturesNote(0))
+        assertEquals("The last 5 captures are kept: 1 older one was deleted.", olderCapturesNote(1))
+        assertEquals("The last 5 captures are kept: 3 older ones were deleted.", olderCapturesNote(3))
+    }
+
+    @Test
     fun `the first three levels are open at the start, the fourth is listed closed`() {
         val m = LayoutModel(capture())
         assertEquals(listOf(0, 1, 2, 2, 3, 3), m.rows.map { it.depth })

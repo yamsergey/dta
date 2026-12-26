@@ -9,6 +9,10 @@ import io.yamsergey.dta.protocol.layout.ScreenImageState
 import io.yamsergey.dta.protocol.layout.ViewNode
 import io.yamsergey.dta.protocol.layout.Visibility
 
+/** Says that captures over the [kept] limit are gone (data model: "last 5 kept, older deleted, stated"); null when none are. */
+internal fun olderCapturesNote(deleted: Int, kept: Int = 5): String? = if (deleted <= 0) null else
+    "The last $kept captures are kept: $deleted older ${if (deleted == 1) "one was" else "ones were"} deleted."
+
 /**
  * The Layout screen's state (feature 081, US6): the capture's windows as one flat list of rows (open and close nodes), the chosen
  * node, and the link between the tree and the screenshot through the nodes' bounds: a row's bounds are drawn on the picture, a

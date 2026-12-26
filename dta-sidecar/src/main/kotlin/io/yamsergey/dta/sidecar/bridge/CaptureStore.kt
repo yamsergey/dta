@@ -14,9 +14,8 @@ class CaptureMeta(val id: String, val takenAtMs: Long, val activity: String?, va
  * its folder gets its `meta`, so a reader never sees a half-written capture.
  */
 class CaptureStore(private val dir: File, private val keep: Int = 5) {
-    /** How many captures this store deleted so far to stay within [keep]. */
-    @Volatile var deleted: Int = 0
-        private set
+    /** How many captures were deleted so far to stay within [keep]; kept in the folder, as the sidecar's process reads it. */
+    val deleted: Int get() = File(dir, DELETED).takeIf { it.isFile }?.readText()?.trim()?.toIntOrNull() ?: 0
 
     @Synchronized
     fun save(takenAtMs: Long, activity: String?, treeJson: String?, png: ByteArray?, error: String?, note: String? = null): String {
@@ -39,7 +38,12 @@ class CaptureStore(private val dir: File, private val keep: Int = 5) {
 
     private fun prune() {
         val all = list()
-        all.drop(keep).forEach { File(dir, it.id).deleteRecursively(); deleted++ }
+        val old = all.drop(keep)
+        if (old.isEmpty()) return
+        old.forEach { File(dir, it.id).deleteRecursively() }
+        val count = deleted + old.size
+        File(dir, "$DELETED.tmp").writeText(count.toString())
+        File(dir, "$DELETED.tmp").renameTo(File(dir, DELETED))
     }
 
     /** Newest first. */
@@ -62,5 +66,6 @@ class CaptureStore(private val dir: File, private val keep: Int = 5) {
         const val META_TMP = "meta.tmp"
         const val TREE = "tree.json"
         const val PNG = "screen.png"
+        const val DELETED = "deleted"
     }
 }

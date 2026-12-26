@@ -33,7 +33,7 @@ internal fun appTask(baseClasses: List<String?>): Int? =
  * the screenshot and the tree, linked both ways, and a sheet with the chosen node's details.
  */
 class LayoutScreen(private val context: Context, private val session: SidecarSession, private val widthDp: Int) {
-    private class Loaded(val id: String, val model: LayoutModel, val bitmap: android.graphics.Bitmap?, val takenAtMs: Long, val activity: String?, val note: String?)
+    private class Loaded(val id: String, val model: LayoutModel, val bitmap: android.graphics.Bitmap?, val takenAtMs: Long, val activity: String?, val note: String?, val older: String?)
 
     /** What a screen built again takes over for the same capture: the chosen node, the open rows and where the tree stood. */
     class Kept(val captureId: String, val tree: LayoutModel.State, val first: Int, val top: Int)
@@ -98,7 +98,7 @@ class LayoutScreen(private val context: Context, private val session: SidecarSes
         return try {
             val capture = DtaJson.decodeFromString(LayoutCapture.serializer(), json)
             val bmp = store.png(id)?.let { BitmapFactory.decodeFile(it.path) }
-            Loaded(id, LayoutModel(capture), bmp, meta.takenAtMs, meta.activity, meta.note) to null
+            Loaded(id, LayoutModel(capture), bmp, meta.takenAtMs, meta.activity, meta.note, olderCapturesNote(store.deleted)) to null
         } catch (e: Exception) {
             null to "The capture could not be read: ${e.message?.lineSequence()?.first() ?: e.javaClass.simpleName}"
         }
@@ -209,7 +209,7 @@ class LayoutScreen(private val context: Context, private val session: SidecarSes
             (listOfNotNull(l.note) + model.notes).forEach { n -> addView(ui.note(n), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(ui.dp(12), ui.dp(6), ui.dp(12), ui.dp(0)) }) }
             if (model.imageNote != null) addView(ui.note(model.imageNote!!), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(ui.dp(12), ui.dp(6), ui.dp(12), ui.dp(4)) })
             if (l.bitmap != null) addView(screenshot, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
-            model.pictureNote?.let { n -> addView(ui.label(n, 11.5f, ui.muted).apply { setPadding(ui.dp(12), ui.dp(2), ui.dp(12), ui.dp(2)) }) }
+            listOfNotNull(model.pictureNote, l.older).forEach { n -> addView(ui.label(n, 11.5f, ui.muted).apply { setPadding(ui.dp(12), ui.dp(2), ui.dp(12), ui.dp(2)) }) }
             addView(infoBar, ui.matchWidth())
         }
         val right = LinearLayout(context).apply {

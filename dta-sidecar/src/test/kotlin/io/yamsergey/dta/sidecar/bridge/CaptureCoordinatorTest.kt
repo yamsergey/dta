@@ -180,7 +180,8 @@ class CaptureCoordinatorTest {
         val kept = store.list()
         assertEquals(5, kept.size)
         assertEquals(2, store.deleted, "the store says how many it deleted")
+        assertEquals(2, CaptureStore(dir).deleted, "and so does the sidecar's process, which reads the same files")
         assertEquals(kept.map { it.id }.sortedDescending(), kept.map { it.id }, "newest first")
-        assertEquals(5, dir.listFiles()!!.size, "no files of deleted captures remain")
+        assertEquals(5, dir.listFiles { f -> f.isDirectory }!!.size, "no files of deleted captures remain")
     }
 }
