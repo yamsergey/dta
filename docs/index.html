@@ -150,6 +150,45 @@ footer a { color: var(--color-ink-dim); text-decoration: none; }
 footer a:hover { color: var(--color-accent); }
 footer .sp { margin-left: auto; }
 pre.term { font-size: 12.5px; line-height: 1.5; overflow-x: auto; white-space: pre; margin: 0; }
+/* four ways ------------------------------------------------------------- */
+.ways-strip { padding-block: 0 clamp(40px, 6vw, 72px); border-top: 0; }
+.four { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--space-2); }
+.four .w { border: var(--border); border-radius: var(--radius-md); padding: var(--space-3);
+  text-decoration: none; display: flex; flex-direction: column; gap: 8px;
+  transition: border-color var(--dur) var(--ease); }
+.four .w:hover { border-color: var(--color-accent); }
+.four .k { font-size: var(--text-xs); letter-spacing: var(--track-label); text-transform: uppercase;
+  color: var(--color-accent); }
+.four .d { font-size: var(--text-sm); color: var(--color-ink-dim); line-height: 1.55; }
+@media (max-width: 860px) { .four { grid-template-columns: 1fr 1fr; } }
+@media (max-width: 480px) { .four { grid-template-columns: 1fr; } }
+/* phones ------------------------------------------------------------------ */
+.phones { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(170px, 1fr);
+  gap: var(--space-3); overflow-x: auto; scroll-snap-type: x mandatory; padding-bottom: 8px; }
+.phone { margin: 0; scroll-snap-align: start; }
+.phone img { width: 100%; aspect-ratio: 1080 / 2400; object-fit: cover; display: block;
+  border-radius: 22px; border: var(--border-strong); background: var(--color-inset); }
+.phone figcaption { font-size: var(--text-sm); color: var(--color-ink-faint); margin-top: 10px; line-height: 1.5; }
+:root[data-theme="light"] .ph-dark, :root[data-theme="dark"] .ph-light { display: none; }
+@media (max-width: 680px) { .phones { grid-auto-columns: 62%; } }
+.demo { display: flex; gap: var(--space-4); align-items: center; justify-content: space-between;
+  border: var(--border); border-radius: var(--radius-md); padding: var(--space-4);
+  margin-top: var(--space-5); background: var(--color-accent-wash); }
+.demo h3 { font-size: var(--text-md); margin: 0 0 8px; color: var(--color-ink); }
+.demo p { font-size: var(--text-sm); color: var(--color-ink-dim); margin: 0; max-width: 60ch; }
+.demo .btn { flex: none; }
+@media (max-width: 680px) { .demo { flex-direction: column; align-items: flex-start; } }
+.aside { font-size: var(--text-sm); color: var(--color-ink-faint); margin-top: var(--space-3); }
+/* where ------------------------------------------------------------------- */
+.where { width: 100%; border-collapse: collapse; margin-top: var(--space-5); font-size: var(--text-sm); }
+.where th, .where td { padding: 10px 8px; border-bottom: var(--border); text-align: center; }
+.where thead th { font-size: var(--text-xs); letter-spacing: var(--track-label); text-transform: uppercase;
+  color: var(--color-ink-faint); font-weight: 400; }
+.where tbody th { text-align: left; color: var(--color-ink); font-weight: 700; }
+.where td { color: var(--color-signal); }
+.where td.part { color: var(--color-ink-dim); font-size: var(--text-xs); }
+.where td.no { color: var(--color-ink-faint); }
+@media (max-width: 560px) { .where thead th { font-size: 10px; letter-spacing: 0; } .where th, .where td { padding: 8px 4px; } }
 </style>
 </head>
 <body>
@@ -161,6 +200,7 @@ pre.term { font-size: 12.5px; line-height: 1.5; overflow-x: auto; white-space: p
       <a href="#see">Android Studio</a>
       <a href="#cli">Terminal</a>
       <a href="#agent">Agent</a>
+      <a href="#phone">On the phone</a>
       <a href="#reads">What it reads</a>
       <a href="#install">Install</a>
       <a href="https://github.com/yamsergey/dta">GitHub</a>
@@ -176,10 +216,11 @@ pre.term { font-size: 12.5px; line-height: 1.5; overflow-x: auto; white-space: p
     <h1><span class="setup">The screen, the traffic, the data, the&nbsp;state.</span><br>Of the app that is running right now.</h1>
     <p class="lead">DTA reads a running debug build: the View and Compose tree, every HTTP and WebSocket
       exchange with whole bodies and the code that sent it, databases and preferences, ViewModels, and a
-      timeline of what happened in what order. Look at it yourself in Android Studio or the terminal, or
-      hand it to your AI agent. All three get the same answers.</p>
+      timeline of what happened in what order. Look at it yourself in Android Studio or the terminal, hand
+      it to your AI agent, or open it on the phone itself, with no computer. They all get the same answers.</p>
     <div class="cta">
       <a class="btn btn-primary" href="https://plugins.jetbrains.com/plugin/31236-dta--development-tools-for-android">Get the plugin</a>
+      <a class="btn" href="#phone">Try the demo on your phone</a>
       <a class="btn" href="#install">Install the CLI</a>
       <a class="btn" href="#agent">Connect your agent</a>
       <a class="btn" href="https://github.com/yamsergey/dta">
@@ -189,6 +230,16 @@ pre.term { font-size: 12.5px; line-height: 1.5; overflow-x: auto; white-space: p
   </div>
 </section>
 
+<section id="ways" class="ways-strip">
+  <div class="wrap">
+    <div class="four">
+      <a class="w" href="#see"><span class="k">Android Studio</span><span class="d">A tool window beside your code. Nothing to change in the project.</span></a>
+      <a class="w" href="#cli"><span class="k">Terminal</span><span class="d"><code>dta run</code>, then ask. Plain text, or <code>--json</code> for scripts and CI.</span></a>
+      <a class="w" href="#agent"><span class="k">Your agent</span><span class="d">An MCP server: the agent looks, changes the conditions and checks its fix.</span></a>
+      <a class="w" href="#phone"><span class="k">On the phone</span><span class="d">A second icon next to the app: Network, Data, ViewModels and Layout, no computer.</span></a>
+    </div>
+  </div>
+</section>
 <section id="see">
   <div class="wrap">
     <h2>In Android Studio</h2>
@@ -337,6 +388,43 @@ DecorView › LinearLayout › FrameLayout › ComposeView › AndroidComposeVie
   </div>
 </section>
 
+<section id="phone">
+  <div class="wrap">
+    <h2>On the phone</h2>
+    <p class="sec-lead">The sidecar is a second icon next to your debug app, &ldquo;DTA&rdquo; or a name you
+      give it. It talks to the same sidekick the plugin does, from its own process, so whoever holds the
+      phone can see the requests, make the next one fail, look at the data and capture the screen. Debug
+      builds only, like the rest of DTA.</p>
+    <div class="phones">
+      <figure class="phone"><img class="ph-dark" src="assets/phone/network-list-dark.png" alt="Every request and WebSocket message, live, with the plugin&rsquo;s search" loading="lazy"><img class="ph-light" src="assets/phone/network-list-light.png" alt="Every request and WebSocket message, live, with the plugin&rsquo;s search" loading="lazy"><figcaption>Every request and WebSocket message, live, with the plugin&rsquo;s search</figcaption></figure>
+      <figure class="phone"><img class="ph-dark" src="assets/phone/json-graph-dark.png" alt="A JSON body as a graph: tap a card to open it" loading="lazy"><img class="ph-light" src="assets/phone/json-graph-light.png" alt="A JSON body as a graph: tap a card to open it" loading="lazy"><figcaption>A JSON body as a graph: tap a card to open it</figcaption></figure>
+      <figure class="phone"><img class="ph-dark" src="assets/phone/rules-sheet-dark.png" alt="Make the next request slow, fail or answer 503" loading="lazy"><img class="ph-light" src="assets/phone/rules-sheet-light.png" alt="Make the next request slow, fail or answer 503" loading="lazy"><figcaption>Make the next request slow, fail or answer 503</figcaption></figure>
+      <figure class="phone"><img class="ph-dark" src="assets/phone/data-table-dark.png" alt="The app&rsquo;s databases, preferences and DataStore" loading="lazy"><img class="ph-light" src="assets/phone/data-table-light.png" alt="The app&rsquo;s databases, preferences and DataStore" loading="lazy"><figcaption>The app&rsquo;s databases, preferences and DataStore</figcaption></figure>
+      <figure class="phone"><img class="ph-dark" src="assets/phone/layout-capture-dark.png" alt="The screen and its View and Compose tree" loading="lazy"><img class="ph-light" src="assets/phone/layout-capture-light.png" alt="The screen and its View and Compose tree" loading="lazy"><figcaption>The screen and its View and Compose tree</figcaption></figure>
+    </div>
+    <figure class="clip">
+      <div class="clip-head"><span class="step">on the phone</span>
+        <span class="what">a rule from a request, and the app under it</span></div>
+      <video src="assets/clips/sidecar-rule.mp4" poster="assets/clips/sidecar-rule.jpg"
+             controls muted playsinline preload="none"></video>
+      <figcaption>Open a request, make its next answer a 503, go back to the app: the request fails and
+        the entry is marked as changed. The rule is an ordinary DTA script, so the plugin&rsquo;s Script
+        tab shows it too.</figcaption>
+    </figure>
+    <div class="demo">
+      <div>
+        <h3>Try it now: the demo app</h3>
+        <p>A small markets app with DTA and the sidecar built in; prices come from Kraken&rsquo;s public
+          API. Install the APK from the latest release and open &ldquo;Markets · DTA&rdquo;. It is a debug
+          build, which app stores do not take, so Android asks you to allow the install.</p>
+      </div>
+      <a class="btn btn-primary" href="https://github.com/yamsergey/dta/releases/latest">Download the demo APK</a>
+    </div>
+    <p class="aside">On your computer there is more: the Timeline, the heap, your own scripts, and an agent
+      that can do all of it for you. The sidecar says so too, with links to the plugin and
+      <code>brew install</code>.</p>
+  </div>
+</section>
 <section id="reads">
   <div class="wrap">
     <h2>What it reads, and what it can do</h2>
@@ -386,6 +474,19 @@ DecorView › LinearLayout › FrameLayout › ComposeView › AndroidComposeVie
           default.</p>
       </div>
     </div>
+    <table class="where">
+      <thead><tr><th></th><th>Android Studio</th><th>Terminal</th><th>Agent</th><th>Phone</th></tr></thead>
+      <tbody>
+        <tr><th>Layout</th><td>●</td><td>●</td><td>●</td><td>●</td></tr>
+        <tr><th>Network</th><td>●</td><td>●</td><td>●</td><td>●</td></tr>
+        <tr><th>Scripts</th><td>●</td><td>●</td><td>●</td><td class="part">ready-made rules</td></tr>
+        <tr><th>Data</th><td>●</td><td>●</td><td>●</td><td class="part">no files</td></tr>
+        <tr><th>Runtime</th><td>●</td><td>●</td><td>●</td><td class="part">ViewModels</td></tr>
+        <tr><th>Timeline</th><td>●</td><td>●</td><td>●</td><td class="no">–</td></tr>
+        <tr><th>Links</th><td>●</td><td>●</td><td>●</td><td class="no">–</td></tr>
+        <tr><th>Browser</th><td>●</td><td>●</td><td>●</td><td class="no">–</td></tr>
+      </tbody>
+    </table>
   </div>
 </section>
 
@@ -421,6 +522,12 @@ dta --help</pre>
           <span class="tag">Claude Code</span><span class="tag">Cursor</span><span class="tag">Claude Desktop</span>
           <span class="tag">Android Studio&nbsp;Gemini</span><span class="tag">VS&nbsp;Code</span>
         </div>
+      </div>
+      <div class="way">
+        <h3>On the phone</h3>
+        <p>In the plugin: Settings › Tools › DTA › <b>Also add the on-device screen</b>. From the
+          terminal: <code>dta run --sidecar</code>. Or in the build file, next to the sidekick:</p>
+<pre><span class="kw">debugImplementation</span>(<span class="ok">"io.github.yamsergey:dta-sidecar:1.0.3"</span>)</pre>
       </div>
     </div>
 
