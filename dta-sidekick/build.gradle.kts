@@ -134,6 +134,8 @@ dependencies {
     testImplementation(libs.koin.core)
     testImplementation(libs.metro.runtime)
     testImplementation(libs.ktor.client.mock)
+    // The engine on the OkHttp the tests (and the hooks) are built against, not the one it brings.
+    testImplementation(libs.ktor.client.okhttp) { exclude(group = "com.squareup.okhttp3") }
     testImplementation(libs.okhttp.mockwebserver)
     testRuntimeOnly(libs.junit.platform.launcher)
 }
