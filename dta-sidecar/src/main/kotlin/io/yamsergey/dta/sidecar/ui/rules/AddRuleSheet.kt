@@ -36,6 +36,9 @@ class AddRuleSheet(
     private val dialog = io.yamsergey.dta.sidecar.ui.kit.SheetDialog(context)
     private val column = LinearLayout(context)
     private val problem = ui.label(restore?.problem.orEmpty(), 12.5f, ui.error)
+    /** The live state's note, apart from [problem], which is about what was entered. */
+    private val away = ui.label("", 12.5f, ui.error)
+    private var turnOnButton: TextView? = null
     private var customOpen = restore?.customOpen ?: false
 
     fun show() {
@@ -54,6 +57,7 @@ class AddRuleSheet(
             setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         }
         render()
+        showAway()
         dialog.show()
     }
 
@@ -73,13 +77,21 @@ class AddRuleSheet(
     /** At once, for a screen that goes away: its window must not stay behind. */
     fun dismiss() = dialog.dismiss()
 
-    /** The app's state changed: a note saying it is paused or not running says what is so now; on the main thread. */
+    /** The app's state changed (the link's, with or without a tap); on the main thread. */
     fun onStatus() {
-        val shown = problem.text.toString()
-        val now = rules.noteNow(shown)
-        if (now == shown) return
-        problem.text = now
-        problem.visibility = if (now.isEmpty()) ViewGroup.GONE else ViewGroup.VISIBLE
+        showAway()
+    }
+
+    /** Says that the app is paused or not running while it is, with "Turn on" off meanwhile; true when it is away. */
+    private fun showAway(): Boolean {
+        val note = rules.awayNote(session.link.status.state)
+        away.text = note.orEmpty()
+        away.visibility = if (note == null) ViewGroup.GONE else ViewGroup.VISIBLE
+        turnOnButton?.apply {
+            isEnabled = note == null
+            alpha = if (note == null) 1f else 0.5f
+        }
+        return note != null
     }
 
     private fun label(text: String) = ui.label(text, 12f, ui.muted).apply { setPadding(0, ui.dp(12), 0, ui.dp(6)) }
@@ -173,7 +185,10 @@ class AddRuleSheet(
         // Drawn anew, it moves from where it was.
         (problem.parent as? ViewGroup)?.removeView(problem)
         column.addView(problem.apply { setPadding(0, ui.dp(8), 0, 0); visibility = if (text.isNullOrEmpty()) ViewGroup.GONE else ViewGroup.VISIBLE })
-        column.addView(ui.button("Turn on", fill = true) { turnOn() }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = ui.dp(14) })
+        (away.parent as? ViewGroup)?.removeView(away)
+        column.addView(away.apply { setPadding(0, ui.dp(8), 0, 0) })
+        column.addView(ui.button("Turn on", fill = true) { turnOn() }.also { turnOnButton = it }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = ui.dp(14) })
+        showAway()
         column.addView(ui.label("A rule is a DTA script: Android Studio's Script tab shows it too.", 12f, ui.muted).apply { setPadding(0, ui.dp(10), 0, 0) })
     }
 
@@ -247,6 +262,7 @@ class AddRuleSheet(
     private var addressField: EditText? = null
 
     private fun turnOn() {
+        if (showAway()) return
         if (addressField?.isAttachedToWindow == true) takeAddress()
         val rule = model.rule()
         if (rule == null) { problem.text = if (model.address.isNullOrBlank() || model.targets.isEmpty()) "Give the address the rule is for." else "Choose a value."; problem.visibility = ViewGroup.VISIBLE; return }
@@ -257,7 +273,8 @@ class AddRuleSheet(
             session.runOnMain {
                 // The rule is on, but not everything it says: told as the sheet goes, for a rule added from an entry too.
                 if (refused == null && degraded.isNotEmpty()) android.widget.Toast.makeText(context, degraded.joinToString("\n"), android.widget.Toast.LENGTH_LONG).show()
-                if (refused == null) { dialog.dismiss(); onDone() } else { problem.text = refused; problem.visibility = ViewGroup.VISIBLE }
+                // Refused because the app went away meanwhile: the live note says it, once.
+                if (refused == null) { dialog.dismiss(); onDone() } else if (!(showAway() && refused == away.text.toString())) { problem.text = refused; problem.visibility = ViewGroup.VISIBLE }
             }
         }
     }

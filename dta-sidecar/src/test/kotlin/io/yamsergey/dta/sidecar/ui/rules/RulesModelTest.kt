@@ -217,17 +217,12 @@ class RulesModelTest {
     }
 
     @Test
-    fun `a note about the app being away follows the app, anything else stays`() {
-        api.recorded = true
-        api.paused = true
-        assertEquals(pausedNote, model.noteNow(pausedNote))
-        api.paused = false // restarted: killed, then not running
-        assertEquals(note, model.noteNow(pausedNote))
-        api.recorded = false
-        assertEquals("", model.noteNow(pausedNote))
-        assertEquals("", model.noteNow(note))
-        assertEquals("Choose a value.", model.noteNow("Choose a value."))
-        assertEquals("", model.noteNow(""))
+    fun `the away note is what the app's live state says, on open and after every change`() {
+        assertEquals(pausedNote, model.awayNote(LinkState.PAUSED), "opened while paused")
+        assertEquals(null, model.awayNote(LinkState.RUNNING))
+        assertEquals(note, model.awayNote(LinkState.NOT_RUNNING), "killed again")
+        assertEquals(null, model.awayNote(LinkState.RUNNING))
+        assertEquals(null, model.awayNote(LinkState.CONNECTING), "not known yet: nothing is said")
     }
 
 }

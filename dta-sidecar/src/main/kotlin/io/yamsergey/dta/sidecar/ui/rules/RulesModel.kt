@@ -87,11 +87,11 @@ class RulesModel(
 
     private fun why(): String = if (api.paused) pausedNote else notRunningNote
 
-    /** What a note [shown] earlier says now: one about the app being away follows the app ("" once it runs), any other stays. */
-    fun noteNow(shown: String): String = when {
-        shown != pausedNote && shown != notRunningNote -> shown
-        api.recorded -> why()
-        else -> ""
+    /** What a form that would change rules says while the app is in [state]: paused or not running; null otherwise. */
+    fun awayNote(state: LinkState): String? = when (state) {
+        LinkState.PAUSED -> pausedNote
+        LinkState.NOT_RUNNING -> notRunningNote
+        else -> null
     }
 
     private fun ruleOf(info: ScriptInfo): Rule? {
