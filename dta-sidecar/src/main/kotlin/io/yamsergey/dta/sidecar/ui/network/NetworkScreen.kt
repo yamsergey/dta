@@ -41,8 +41,8 @@ import io.yamsergey.dta.sidecar.ui.rules.RulesScreen
  * over it on a phone. All reading runs on the session's worker; the views are updated on the main thread.
  */
 class NetworkScreen(private val context: Context, private val session: SidecarSession, widthDp: Int, restore: Kept? = null) {
-    /** What a screen rebuilt for another theme or window size takes over: the query, the chips and the open detail with its tab. */
-    class Kept(val search: String, val chips: Set<NetworkListModel.Chip>, val pages: List<NetworkListModel.Item>, val tab: Int)
+    /** What a screen built again takes over: the query, the chips, the open detail with its tab, and whether the Rules screen was open. */
+    class Kept(val search: String, val chips: Set<NetworkListModel.Chip>, val pages: List<NetworkListModel.Item>, val tab: Int, val rules: Boolean)
 
     private val ui = Ui(context)
     private val main = Handler(Looper.getMainLooper())
@@ -189,9 +189,10 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
             selected = page.id
             show(page, it.tab)
         }
+        if (restore?.rules == true) openRules()
     }
 
-    fun keep() = Kept(search.text.toString(), model.state.chips, history.all, detail?.tab ?: 0)
+    fun keep() = Kept(search.text.toString(), model.state.chips, history.all, detail?.tab ?: 0, rulesScreen != null)
 
     private fun margins() = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(ui.dp(16), ui.dp(4), ui.dp(16), ui.dp(8)) }
 

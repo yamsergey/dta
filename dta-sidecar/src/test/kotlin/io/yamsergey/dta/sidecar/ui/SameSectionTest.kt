@@ -14,10 +14,10 @@ class SameSectionTest {
 
     @Test
     fun `the same section built again takes over the replaced screen's state`() {
-        val take = show.indexOf("val carried = kept ?: network?.takeIf { s == section }?.keep()")
+        val take = show.indexOf("val carried = kept ?: keep().takeIf { s == section }")
         assertTrue(take >= 0, show)
         assertTrue(take < show.indexOf("network = null"), "taken before the old screen is dropped")
-        assertTrue("NetworkScreen(this, session, widthDp, carried" in show)
+        assertTrue("NetworkScreen(this, session, widthDp, carried as? NetworkScreen.Kept" in show)
     }
 
     @Test

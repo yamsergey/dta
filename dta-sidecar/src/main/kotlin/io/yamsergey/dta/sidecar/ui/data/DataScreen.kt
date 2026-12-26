@@ -23,7 +23,12 @@ import io.yamsergey.dta.sidecar.ui.kit.TwoPane
  * A small stack of screens inside the section ([DetailStack]): over the list on a phone, beside it from 600 dp; Back goes up one. Reading and writing run on the session's worker and the
  * views are updated on the main thread; while the app is not running the stores are read from files and nothing can change.
  */
-class DataScreen(private val context: Context, private val session: SidecarSession, private val widthDp: Int) {
+class DataScreen(private val context: Context, private val session: SidecarSession, private val widthDp: Int, restore: Kept? = null) {
+    /** What a screen built again takes over: the open store and, in a database, the open table. */
+    class Kept(val store: DataListModel.StoreRow?, val table: String?)
+
+    private var openedStore: DataListModel.StoreRow? = null
+    private var openedTable: String? = null
     private val ui = Ui(context)
     private val model = DataListModel(session.data, session.appLabel)
     private val open = DetailStack<Level>(Frame.twoPane(widthDp))
@@ -44,7 +49,14 @@ class DataScreen(private val context: Context, private val session: SidecarSessi
         model.onChange = { session.runOnMain { if (open.twoPane || open.depth == 0) renderRoot() } }
         show()
         renderRoot()
+        restore?.store?.let {
+            val table = restore.table
+            open(it)
+            if (table != null) openTable(it.id, table)
+        }
     }
+
+    fun keep() = Kept(openedStore, openedTable)
 
     fun onShown(status: LinkStatus) {
         if (status.state == LinkState.CONNECTING) return
@@ -57,8 +69,13 @@ class DataScreen(private val context: Context, private val session: SidecarSessi
     /** Back goes up one level; false with nothing open. */
     fun onBack(): Boolean {
         if (!open.back()) return false
+        if (openedTable != null) openedTable = null else openedStore = null
         show()
-        if (open.twoPane || open.depth == 0) renderRoot()
+        if (open.twoPane || open.depth == 0) {
+            // A screen that was built with something open has not read the list yet.
+            if (!model.state.loaded) loadRoot()
+            renderRoot()
+        }
         return true
     }
 
@@ -96,17 +113,24 @@ class DataScreen(private val context: Context, private val session: SidecarSessi
     }
 
     private fun open(store: DataListModel.StoreRow) {
+        if (store.opens != DataListModel.Opens.NOTHING) {
+            openedStore = store
+            openedTable = null
+        }
         when (store.opens) {
             DataListModel.Opens.KEYS -> level(store.id, store.name, KeyValueScreen(context, session, store.id).also { it.load() }.view) { }
             DataListModel.Opens.TABLES -> {
-                val tables = TablesScreen(context, session, store.id) { table ->
-                    level(null, table, TableScreen(context, session, store.id, table, widthDp).also { it.load() }.view) { }
-                }
+                val tables = TablesScreen(context, session, store.id) { table -> openTable(store.id, table) }
                 tables.load()
                 level(store.id, store.name, tables.view) { tables.load() }
             }
             DataListModel.Opens.NOTHING -> {}
         }
+    }
+
+    private fun openTable(store: String, table: String) {
+        openedTable = table
+        level(null, table, TableScreen(context, session, store, table, widthDp).also { it.load() }.view) { }
     }
 
     /** Opens [content] from the list's row [store], or one level under what is open (null). */

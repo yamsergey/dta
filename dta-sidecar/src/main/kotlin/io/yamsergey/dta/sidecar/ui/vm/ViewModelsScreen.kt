@@ -21,7 +21,11 @@ import io.yamsergey.dta.sidecar.ui.kit.TwoPane
  * The ViewModels section (feature 081, US5): the live ViewModels by owner screen, the framework's folded; a tap opens one's
  * state ([StateScreen]), beside the list from 600 dp. Nothing is watched: the list is read when the section is shown and on ↻.
  */
-class ViewModelsScreen(private val context: Context, private val session: SidecarSession, widthDp: Int) {
+class ViewModelsScreen(private val context: Context, private val session: SidecarSession, widthDp: Int, restore: Kept? = null) {
+    /** What a screen built again takes over: the open ViewModel and whether the framework's are shown. */
+    class Kept(val open: ViewModelListModel.Item?, val framework: Boolean)
+
+    private var opened: ViewModelListModel.Item? = null
     private val ui = Ui(context)
     private val model = ViewModelListModel(session.runtime, session.appLabel)
     private val open = DetailStack<StateScreen>(Frame.twoPane(widthDp))
@@ -37,7 +41,11 @@ class ViewModelsScreen(private val context: Context, private val session: Sideca
         model.onChange = { session.runOnMain { render() } }
         show()
         render()
+        if (restore?.framework == true) model.toggleFramework()
+        restore?.open?.let(::open)
     }
+
+    fun keep() = Kept(opened, model.state.showFramework)
 
     private fun show() {
         frame.removeAllViews()
@@ -61,6 +69,7 @@ class ViewModelsScreen(private val context: Context, private val session: Sideca
 
     fun onBack(): Boolean {
         if (!open.back()) return false
+        opened = null
         show()
         render()
         return true
@@ -105,6 +114,7 @@ class ViewModelsScreen(private val context: Context, private val session: Sideca
     }
 
     private fun open(item: ViewModelListModel.Item) {
+        opened = item
         val screen = StateScreen(context, session, item.id, item.name, open.twoPane) { onBack() }
         open.open(item.id, screen)
         show()
