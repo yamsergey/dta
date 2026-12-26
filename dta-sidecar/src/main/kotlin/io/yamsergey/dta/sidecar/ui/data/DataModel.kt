@@ -80,7 +80,10 @@ class DataListModel(private val api: DataApi, private val appLabel: String) {
 class KeyValueModel(private val api: DataApi, private val store: String, private val appLabel: String) {
     class Row(val key: String, val type: String, val display: String, val editText: String, val editable: Boolean)
 
-    data class State(val rows: List<Row> = emptyList(), val readOnly: Boolean = false, val why: String? = null, val error: String? = null, val loaded: Boolean = false)
+    data class State(val rows: List<Row> = emptyList(), val readOnly: Boolean = false, val why: String? = null, val error: String? = null, val loaded: Boolean = false, val access: Access = Access.LIVE) {
+        /** What saving does to this store, as the running app reaches it now. */
+        val savedHow: String get() = if (access == Access.FILE) "written to the file: the app reads it on next open" else "saved through the app: it sees the new value at once"
+    }
 
     @Volatile var state = State()
         private set
@@ -96,7 +99,7 @@ class KeyValueModel(private val api: DataApi, private val store: String, private
                 val display = if (e.type == PrefType.STRING) "\"$text\"" else text
                 Row(e.key, e.type.wireName, display, text, editable = !api.recorded)
             }
-            state = State(rows, api.recorded, if (api.recorded) recordedWhy(appLabel, api.paused) else null, loaded = true)
+            state = State(rows, api.recorded, if (api.recorded) recordedWhy(appLabel, api.paused) else null, loaded = true, access = content.access)
         } catch (e: Exception) {
             state = state.copy(error = failure("read $store", e), loaded = true)
         }

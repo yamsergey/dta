@@ -141,6 +141,16 @@ class DataModelTest {
     }
 
     @Test
+    fun `the sheet says how this store is written`() {
+        val a = api()
+        val k = KeyValueModel(a, "datastore:settings.preferences_pb", "Weather"); k.load()
+        assertEquals("saved through the app: it sees the new value at once", k.state.savedHow)
+        a.prefsAccess = Access.FILE
+        k.load()
+        assertEquals("written to the file: the app reads it on next open", k.state.savedHow)
+    }
+
+    @Test
     fun `an open DataStore with no file says so and none at all says no file`() {
         val a = api()
         a.stores = StoreList(listOf(FakeDataApi.store(StoreKind.DATASTORE, "settings.preferences_pb", "preferences")))

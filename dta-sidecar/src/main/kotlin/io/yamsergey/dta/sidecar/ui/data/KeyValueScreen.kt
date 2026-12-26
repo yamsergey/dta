@@ -46,7 +46,7 @@ class KeyValueScreen(private val context: Context, private val session: SidecarS
     private fun edit(key: String) {
         session.worker.execute {
             val now = model.fresh(key) ?: return@execute
-            session.runOnMain { EditValueSheet(context, ui, now.key, now.type, now.editText) { text, done -> save(now.key, text, done) }.show() }
+            session.runOnMain { EditValueSheet(context, ui, now.key, now.type, now.editText, model.state.savedHow) { text, done -> save(now.key, text, done) }.show() }
         }
     }
 
