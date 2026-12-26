@@ -36,6 +36,10 @@ class ViewModelListModel(private val api: RuntimeApi, private val appLabel: Stri
         val error: String? = null,
         val loaded: Boolean = false,
     ) {
+        /** Said when everything alive is the framework's: the folded line alone reads like a list cut short. */
+        val noneOfItsOwn: String?
+            get() = "The app has no ViewModels of its own alive now.".takeIf { groups.isEmpty() && framework.isNotEmpty() }
+
         val frameworkLine: String?
             get() = framework.size.takeIf { it > 0 }?.let { n ->
                 val count = Units.count(n, "framework ViewModel")

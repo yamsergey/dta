@@ -271,4 +271,17 @@ class ViewModelModelTest {
             assertEquals(io.yamsergey.dta.sidecar.settings.JsonMode.GRAPH, other.state.json!!.mode, "and in a later session, as for Network bodies")
         } finally { dir.deleteRecursively() }
     }
+    @Test
+    fun `only the framework's ViewModels alive is said of the app's own`() {
+        val a = api(); a.list = ViewModelList(listOf(vm("vm1", "androidx.navigation.NavControllerViewModel", "x")))
+        val m = ViewModelListModel(a, "Weather"); m.load()
+        assertEquals("The app has no ViewModels of its own alive now.", m.state.noneOfItsOwn)
+        a.list = ViewModelList(listOf(vm("vm2", "io.example.A", "x"), vm("vm1", "androidx.navigation.NavControllerViewModel", "x")))
+        m.load()
+        assertNull(m.state.noneOfItsOwn)
+        a.list = ViewModelList(emptyList(), note = "No ViewModels alive.")
+        m.load()
+        assertNull(m.state.noneOfItsOwn)
+    }
+
 }
