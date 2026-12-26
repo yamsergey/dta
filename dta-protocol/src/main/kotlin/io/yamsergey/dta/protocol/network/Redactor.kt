@@ -249,7 +249,7 @@ object Redactor {
         }
         fun hdrs(list: List<Header>?, name: String) = list?.let { headers(it, "$at $name").also { (_, m) -> masked += m }.first }
         fun said(value: String?, name: String) = value?.let { text(it, "$at $name").also { (_, m) -> masked += m }.first }
-        fun script(records: List<InterventionRecord>) = records.map { record -> record.copy(error = said(record.error, "script error"), description = said(record.description, "script description")) }
+        fun script(records: List<InterventionRecord>) = records.map { record -> record.copy(scriptName = said(record.scriptName, "script name"), error = said(record.error, "script error"), description = said(record.description, "script description")) }
 
         val redacted = when (entry) {
             is HttpEntry -> {

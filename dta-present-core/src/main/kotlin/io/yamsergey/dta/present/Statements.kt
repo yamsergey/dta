@@ -83,15 +83,17 @@ object Statements {
         bodies.firstOrNull { isGap(it) }?.let { add(incomplete(it)) }
         entry.arr("interventions").forEach { element ->
             val i = element as? JsonObject ?: return@forEach
-            val changed = i.arr("changed").joinToString(",") { it.content }
+            val changed = i.arr("changed").joinToString(", ") { it.content }
+            // Called by its name, as the entry's detail calls it; the id stands in only for a script without one.
+            val script = i.str("scriptName")?.takeIf { it.isNotBlank() } ?: i.str("scriptId")
             // An answer or a drop is the script's whole work, though no field "changed": the plugin's words for both.
             val instead = when { i.bool("mocked") -> "answered by"; i.bool("dropped") -> "dropped by"; else -> null }
             // A connection's own record says a script worked on its messages, or cut it.
             val onSocket = instead == null && changed.isEmpty() && entry.str("type") == "ws-connection"
-            val did = if (i.bool("closedConnection") && onSocket) "connection cut by the script ${i.str("scriptId")}"
-                else if (onSocket) "script ${i.str("scriptId")} acted on its messages"
-                else if (instead == null) "script ${i.str("scriptId")} changed ${changed.ifEmpty { "nothing" }}"
-                else "$instead the script ${i.str("scriptId")}" + (if (changed.isEmpty()) "" else ", changed $changed")
+            val did = if (i.bool("closedConnection") && onSocket) "connection cut by the script $script"
+                else if (onSocket) "script $script acted on its messages"
+                else if (instead == null) "script $script changed ${changed.ifEmpty { "nothing" }}"
+                else "$instead the script $script" + (if (changed.isEmpty()) "" else ", changed $changed")
             add(Statement(StatementKind.SCRIPTED, detail = did + (i.long("delayMs")?.let { ", delayed $it ms" } ?: "") +
                 (i.str("description")?.let { " — $it" } ?: "")))
         }
