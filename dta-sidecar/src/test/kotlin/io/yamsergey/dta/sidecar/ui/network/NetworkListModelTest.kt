@@ -183,7 +183,7 @@ class NetworkListModelTest {
         val api = FakeNetworkApi(newestFirst(2))
         val m = model(api)
         m.setSearch("status:error host:example.org  oslo")
-        assertEquals("status:error host:example.org  oslo", api.queries.last().q)
+        assertEquals("status:error host:example.org  oslo", api.lastLine())
     }
 
     @Test
@@ -191,16 +191,16 @@ class NetworkListModelTest {
         val api = FakeNetworkApi(newestFirst(2))
         val m = model(api)
         m.toggle(NetworkListModel.Chip.ERRORS)
-        assertEquals("status:error", api.queries.last().q)
+        assertEquals("status:error", api.lastLine())
         m.toggle(NetworkListModel.Chip.SLOW)
-        assertEquals("status:error duration:>1s", api.queries.last().q)
+        assertEquals("status:error duration:>1s", api.lastLine())
         m.toggle(NetworkListModel.Chip.WEBSOCKET)
         m.toggle(NetworkListModel.Chip.CHANGED)
-        assertEquals("status:error duration:>1s kind:ws has:intervention", api.queries.last().q)
+        assertEquals("status:error duration:>1s kind:ws has:intervention", api.lastLine())
         m.setSearch("oslo")
-        assertEquals("status:error duration:>1s kind:ws has:intervention oslo", api.queries.last().q)
+        assertEquals("status:error duration:>1s kind:ws has:intervention oslo", api.lastLine())
         m.toggle(NetworkListModel.Chip.ERRORS)
-        assertEquals("duration:>1s kind:ws has:intervention oslo", api.queries.last().q)
+        assertEquals("duration:>1s kind:ws has:intervention oslo", api.lastLine())
         assertEquals(setOf(NetworkListModel.Chip.SLOW, NetworkListModel.Chip.WEBSOCKET, NetworkListModel.Chip.CHANGED), m.state.chips)
     }
 
@@ -209,17 +209,17 @@ class NetworkListModelTest {
         val api = FakeNetworkApi(newestFirst(2))
         val m = model(api)
         m.toggle(NetworkListModel.Chip.HTTP)
-        assertEquals("kind:http", api.queries.last().q)
+        assertEquals("kind:http", api.lastLine())
         assertEquals(null, m.state.problem)
         m.toggle(NetworkListModel.Chip.WEBSOCKET)
-        assertEquals("kind:ws", api.queries.last().q)
+        assertEquals("kind:ws", api.lastLine())
         assertEquals(setOf(NetworkListModel.Chip.WEBSOCKET), m.state.chips)
         m.toggle(NetworkListModel.Chip.ERRORS)
         m.toggle(NetworkListModel.Chip.HTTP)
-        assertEquals("status:error kind:http", api.queries.last().q)
+        assertEquals("status:error kind:http", api.lastLine())
         assertEquals(setOf(NetworkListModel.Chip.ERRORS, NetworkListModel.Chip.HTTP), m.state.chips)
         m.toggle(NetworkListModel.Chip.HTTP)
-        assertEquals("status:error", api.queries.last().q)
+        assertEquals("status:error", api.lastLine())
     }
 
     @Test
@@ -246,7 +246,7 @@ class NetworkListModelTest {
         api.entries = newestFirst(3)
         api.emit(http(3))
         assertEquals(3, m.state.items.size, "the new request joins the list")
-        assertEquals("kind:http", api.queries.last().q)
+        assertEquals("kind:http", api.lastLine())
         assertTrue(m.state.problem!!.contains("status"), "the mark stays: ${m.state.problem}")
     }
 
@@ -257,9 +257,9 @@ class NetworkListModelTest {
         m.setSearch("echo")
         m.setSearch("status:banana")
         m.toggle(NetworkListModel.Chip.HTTP)
-        assertEquals("kind:http echo", api.queries.last().q)
+        assertEquals("kind:http echo", api.lastLine())
         m.toggle(NetworkListModel.Chip.HTTP)
-        assertEquals("echo", api.queries.last().q)
+        assertEquals("echo", api.lastLine())
         assertTrue(m.state.problem!!.contains("status"), m.state.problem)
     }
 
@@ -272,9 +272,9 @@ class NetworkListModelTest {
         val after = model(api, pageSize = 2)
         after.restore(before.state.search, before.state.chips, before.listing())
         after.loadMore()
-        assertEquals("kind:http", api.queries.last().q)
+        assertEquals("kind:http", api.lastLine())
         after.refresh()
-        assertEquals("kind:http", api.queries.last().q)
+        assertEquals("kind:http", api.lastLine())
     }
 
     @Test
@@ -313,6 +313,25 @@ class NetworkListModelTest {
         val source = java.io.File("src/main/kotlin/io/yamsergey/dta/sidecar/ui/MainActivity.kt").readText()
         assertTrue("R.string.dta_sidecar_state_not_running, it)" in source)
         assertTrue("?: \"0" !in source, "no number that was not read")
+    }
+
+    @Test
+    fun `a filtered list is shown before the run is counted for the top bar`() {
+        val api = FakeNetworkApi(newestFirst(5))
+        api.keeps = { it.id == "r1:1" }
+        val m = model(api)
+        val seen = ArrayList<Pair<Int, String?>>()
+        val asked = ArrayList<String?>()
+        m.onChange = { seen += m.state.items.size to m.state.headline; asked += api.queries.last().q }
+        m.restore("", setOf(NetworkListModel.Chip.HTTP))
+        m.refresh()
+        assertEquals("kind:http", asked.first(), "the page of the list is asked first")
+        assertEquals(listOf<Pair<Int, String?>>(1 to null, 1 to "5 requests"), seen)
+        // Filtering a list already counted keeps its number while the run is counted again.
+        m.toggle(NetworkListModel.Chip.HTTP)
+        seen.clear()
+        m.toggle(NetworkListModel.Chip.HTTP)
+        assertEquals(listOf<Pair<Int, String?>>(1 to "5 requests", 1 to "5 requests"), seen)
     }
 
     @Test
@@ -458,7 +477,7 @@ class NetworkListModelTest {
         val before = api.queries.size
         api.emit(http(3, status = 503))
         assertEquals(before + 2, api.queries.size, "one read of the list and one of the run, for its count")
-        assertEquals("status:error", api.queries.last().q)
+        assertEquals("status:error", api.lastLine())
     }
 
     @Test
@@ -552,7 +571,7 @@ class NetworkListModelTest {
     fun `saved filters are applied by default and the query line starts with them`() {
         val (m, api, _) = withSaved(listOf(host, health))
         m.refresh()
-        assertEquals("$host $health", api.queries.last().q)
+        assertEquals("$host $health", api.lastLine())
         assertEquals(listOf(host, health), m.state.saved!!.chips.map { it.word })
     }
 
@@ -562,7 +581,7 @@ class NetworkListModelTest {
         m.refresh()
         m.toggle(NetworkListModel.Chip.SLOW)
         m.setSearch("token status:5xx")
-        assertEquals("$host duration:>1s token status:5xx", api.queries.last().q, "the typed status wins over the saved one")
+        assertEquals("$host duration:>1s token status:5xx", api.lastLine(), "the typed status wins over the saved one")
     }
 
     @Test
@@ -571,12 +590,12 @@ class NetworkListModelTest {
         m.refresh()
         val reads = filters.reads
         m.toggleSaved(host)
-        assertEquals(health, api.queries.last().q)
+        assertEquals(health, api.lastLine())
         assertEquals("1 saved filter on (1 off on this phone)", m.state.saved!!.summary)
         m.toggleSaved(health)
         assertNull(api.queries.last().q, "none on: nothing is added")
         m.toggleSaved(host)
-        assertEquals(host, api.queries.last().q)
+        assertEquals(host, api.lastLine())
         assertEquals(reads, filters.reads, "a tap reads nothing from the device")
     }
 
@@ -603,7 +622,7 @@ class NetworkListModelTest {
         m.startLive()
         val before = api.queries.size
         filters.sync(listOf(host, health), at = 3_000)
-        assertEquals("$host $health", api.queries.last().q)
+        assertEquals("$host $health", api.lastLine())
         assertTrue(api.queries.size > before)
         assertEquals(3_000L, m.state.saved!!.syncedAtMs)
         m.stopLive()
@@ -627,7 +646,7 @@ class NetworkListModelTest {
     fun `a saved filter with a problem is not sent`() {
         val (m, api, _) = withSaved(listOf("nosuchkey:1", health))
         m.refresh()
-        assertEquals(health, api.queries.last().q)
+        assertEquals(health, api.lastLine())
         assertEquals("3 shown · 412 in the history · 1 saved filter on (1 not applied)", m.state.count)
     }
 

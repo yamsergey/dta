@@ -31,6 +31,9 @@ class FakeNetworkApi(
     val bodies = mutableMapOf<Pair<String, BodyPart>, ByteArray>()
     val ranges = mutableListOf<Triple<String, Long, Long>>()
     var failure: Exception? = null
+
+    /** The last line a list was asked with: the top bar's own count read, which follows a filtered list, has none. */
+    fun lastLine(): String? = queries.lastOrNull { it.q != null }?.q
     var listener: FeedListener? = null
     var feedOpened = 0
 

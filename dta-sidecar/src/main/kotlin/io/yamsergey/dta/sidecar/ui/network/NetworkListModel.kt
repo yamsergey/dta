@@ -102,6 +102,8 @@ class NetworkListModel(
         val gone: String? = null,
         /** The whole run, counted apart while something filters the list; null when the list is the run. */
         val run: Run? = null,
+        /** A filtered page is shown and the run behind it was never counted yet. */
+        val counting: Boolean = false,
     ) {
         val filtered: Boolean get() = search.isNotBlank() || chips.isNotEmpty() || (saved?.onCount ?: 0) > 0
 
@@ -120,10 +122,10 @@ class NetworkListModel(
                 else -> if (items.size == 1) "1 request" else "${items.size} requests"
             }
 
-        private val whole: Run get() = run ?: Run(items.size, hasMore, items.any { it.isMessage })
+        internal val whole: Run get() = run ?: Run(items.size, hasMore, items.any { it.isMessage })
 
         /** The run's number for the top bar, never the filter's: "3", "200+" while more follow; null until a page was read. */
-        val total: String? get() = if (stored == null) null else whole.let { "${it.size}${if (it.more) "+" else ""}" }
+        val total: String? get() = if (stored == null || counting) null else whole.let { "${it.size}${if (it.more) "+" else ""}" }
 
         /** The top bar's count: "3 requests", "200+ requests", "11 rows" with socket messages among them. */
         val headline: String?
@@ -220,13 +222,20 @@ class NetworkListModel(
         if (problem == null) { applied = line(); appliedSearch = state.search }
         else line(appliedSearch).let { if (problemOf(it) == null) applied = it }
         try {
-            val asked = queryLine()
-            // The top bar counts the run whatever the list is filtered to: its first page is read for that alone.
-            val run = if (!state.filtered) null else api.list(query(null, null)).let { all -> Run(all.entries.size, all.next != null, all.entries.any { it is WsMessageEntry }) }
-            val page = api.list(query(asked, null))
+            // What the top bar counted before this read; kept while a filtered page waits for its own count.
+            val before = if (state.total == null) null else state.whole
+            val page = api.list(query(queryLine(), null))
             cursor = page.next
+            val filtered = state.filtered
             state = state.copy(items = page.entries.map(::item), hasMore = page.next != null, stored = page.coverage.stored.toLong(),
-                error = null, problem = problem, recorded = api.recorded, loaded = true, gone = gone(page.coverage), run = run)
+                error = null, problem = problem, recorded = api.recorded, loaded = true, gone = gone(page.coverage),
+                run = if (filtered) before else null, counting = filtered && before == null)
+            // The list first: the top bar's count of the whole run is a second read, of its first page alone.
+            if (filtered) {
+                onChange()
+                val all = api.list(query(null, null))
+                state = state.copy(run = Run(all.entries.size, all.next != null, all.entries.any { it is WsMessageEntry }), counting = false)
+            }
         } catch (e: Exception) {
             state = state.copy(error = failure("read the list", e), problem = problem, recorded = api.recorded, loaded = true)
         }
