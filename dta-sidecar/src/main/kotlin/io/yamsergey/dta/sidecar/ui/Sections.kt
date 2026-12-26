@@ -21,6 +21,12 @@ enum class Section(val screen: String, val title: Int, val icon: Int) {
     }
 }
 
+/**
+ * The "Capture screen" shortcut asks for a capture, as the Capture button does (the app is not on screen then), once: not
+ * again when the activity is made again, nor when its task is opened from Recents with the same intent.
+ */
+fun asksForCapture(screen: String?, restored: Boolean, fromRecents: Boolean): Boolean = screen == "capture" && !restored && !fromRecents
+
 /** Where the list and the detail sit: side by side from [TWO_PANE_DP] wide, one at a time below. */
 object Frame {
     const val TWO_PANE_DP = 600

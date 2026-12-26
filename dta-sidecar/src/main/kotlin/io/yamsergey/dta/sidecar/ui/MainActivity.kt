@@ -56,6 +56,8 @@ class MainActivity : Activity() {
         show(section, lastNonConfigurationInstance)
         // The intent's ask is for the first screen only; after a recreate the kept state says whether Rules is open.
         if (savedInstanceState == null && intent?.getStringExtra(EXTRA_SCREEN) == "rules") network?.openRules()
+        val fromRecents = ((intent?.flags ?: 0) and android.content.Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0
+        if (asksForCapture(intent?.getStringExtra(EXTRA_SCREEN), savedInstanceState != null, fromRecents)) layout?.capture()
     }
 
     @Deprecated("The platform's way to keep an object across recreate(); no AndroidX ViewModel here.")
@@ -105,6 +107,7 @@ class MainActivity : Activity() {
         setIntent(intent)
         Section.of(intent.getStringExtra(EXTRA_SCREEN))?.let(::show)
         if (intent.getStringExtra(EXTRA_SCREEN) == "rules") network?.openRules()
+        if (asksForCapture(intent.getStringExtra(EXTRA_SCREEN), restored = false, fromRecents = false)) layout?.capture()
     }
 
     /**

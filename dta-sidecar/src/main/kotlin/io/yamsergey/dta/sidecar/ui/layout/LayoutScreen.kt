@@ -64,7 +64,8 @@ class LayoutScreen(private val context: Context, private val session: SidecarSes
             val result = id?.let { read(it) }
             session.runOnMain {
                 if (mine != seq) return@runOnMain
-                capturing = false
+                // Only the capture that was waited for ends the waiting: the newest stored one may load after Capture was asked.
+                if (captureId != null) capturing = false
                 if (id != null) { loaded = result?.first; failure = result?.second }
                 val kept = pending?.takeIf { it.captureId == id }
                 pending = null
@@ -88,7 +89,8 @@ class LayoutScreen(private val context: Context, private val session: SidecarSes
         }
     }
 
-    private fun capture() {
+    /** Brings the app forward to be captured once its screen is shown; the capture then opens here. */
+    fun capture() {
         if (capturing) return
         capturing = true
         failure = null

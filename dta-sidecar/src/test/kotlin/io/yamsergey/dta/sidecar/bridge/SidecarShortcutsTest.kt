@@ -4,6 +4,8 @@ import io.yamsergey.dta.protocol.network.ScriptInfo
 import io.yamsergey.dta.protocol.network.ScriptOrigin
 import java.io.File
 import kotlin.test.Test
+import kotlin.test.assertTrue
+import kotlin.test.assertFalse
 import kotlin.test.assertEquals
 
 /** The labels on a long press of the app's icon (FR-070, US7): "DTA · …", and Rules with the number on. */
@@ -42,5 +44,21 @@ class SidecarShortcutsTest {
         assertEquals("${rules.label}:", SidecarShortcuts.label(rules, 0, text))
         assertEquals("${io.yamsergey.dta.sidecar.R.string.dta_sidecar_shortcut_rules_on}:2", SidecarShortcuts.label(rules, 2, text))
         assertEquals("${network.label}:", SidecarShortcuts.label(network, 2, text))
+    }
+
+    @Test
+    fun `Capture screen on the app's icon captures, once`() {
+        assertTrue(io.yamsergey.dta.sidecar.ui.asksForCapture("capture", restored = false, fromRecents = false))
+        assertFalse(io.yamsergey.dta.sidecar.ui.asksForCapture("capture", restored = true, fromRecents = false), "a recreate does not capture again")
+        assertFalse(io.yamsergey.dta.sidecar.ui.asksForCapture("capture", restored = false, fromRecents = true), "nor does coming back from Recents")
+        assertFalse(io.yamsergey.dta.sidecar.ui.asksForCapture("layout", restored = false, fromRecents = false))
+        val activity = java.io.File("src/main/kotlin/io/yamsergey/dta/sidecar/ui/MainActivity.kt").readText()
+        assertEquals(2, Regex("""asksForCapture\(""").findAll(activity).count(), "a new task and a shown one")
+        assertEquals(2, Regex("""layout\?\.capture\(\)""").findAll(activity).count())
+    }
+
+    @Test
+    fun `the Rules shortcut has the rules icon`() {
+        assertEquals(io.yamsergey.dta.sidecar.R.drawable.dta_sidecar_ic_schedule, SidecarShortcuts.all.single { it.id == "rules" }.icon)
     }
 }

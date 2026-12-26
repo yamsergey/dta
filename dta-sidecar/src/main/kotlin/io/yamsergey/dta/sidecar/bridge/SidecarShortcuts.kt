@@ -23,7 +23,7 @@ object SidecarShortcuts {
         Spec("network", "network", R.string.dta_sidecar_shortcut_network, R.drawable.dta_sidecar_ic_network),
         Spec("data", "data", R.string.dta_sidecar_shortcut_data, R.drawable.dta_sidecar_ic_data),
         Spec("capture", "capture", R.string.dta_sidecar_shortcut_capture, R.drawable.dta_sidecar_ic_layout),
-        Spec("rules", "rules", R.string.dta_sidecar_shortcut_rules, R.drawable.dta_sidecar_ic_network),
+        Spec("rules", "rules", R.string.dta_sidecar_shortcut_rules, R.drawable.dta_sidecar_ic_schedule),
     )
 
     const val ACTION = "io.yamsergey.dta.sidecar.OPEN"
