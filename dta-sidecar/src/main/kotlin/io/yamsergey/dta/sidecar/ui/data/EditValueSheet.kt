@@ -31,6 +31,7 @@ class EditValueSheet(
             setText(current)
             setTextColor(ui.text)
             textSize = 14f
+            maxLines = 6
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
             background = ui.rounded(ui.surface2, 8)
             setPadding(ui.dp(12), ui.dp(10), ui.dp(12), ui.dp(10))
