@@ -1,0 +1,25 @@
+package io.yamsergey.dta.sidecar.ui.rules
+
+import java.io.File
+import kotlin.test.Test
+import kotlin.test.assertTrue
+
+/**
+ * A tap on a choice redraws the sheet while a text field has the focus. Removing that field made the platform look for the next
+ * focus in a half removed tree ("parameter must be a descendant of this view"): the sheet holds the focus while it redraws.
+ */
+class SheetRedrawTest {
+    private val sheet = File("src/main/kotlin/io/yamsergey/dta/sidecar/ui/rules/AddRuleSheet.kt").readText()
+    private val render = sheet.substringAfter("private fun render()").substringBefore("column.removeAllViews()")
+
+    @Test
+    fun `the focus leaves the fields before they are removed`() {
+        assertTrue("column.isFocusableInTouchMode = true" in sheet)
+        assertTrue("if (column.hasFocus()) column.requestFocus()" in render, render)
+    }
+
+    @Test
+    fun `leaving the address field that way does not redraw inside the redraw, and keeps what was typed`() {
+        assertTrue("f.onFocusChangeListener = null" in render && "takeAddress()" in render, render)
+    }
+}

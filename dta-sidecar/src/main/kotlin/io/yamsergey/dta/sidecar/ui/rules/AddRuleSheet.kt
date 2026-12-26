@@ -40,6 +40,7 @@ class AddRuleSheet(
 
     fun show() {
         column.orientation = LinearLayout.VERTICAL
+        column.isFocusableInTouchMode = true
         column.setPadding(ui.dp(16), ui.dp(10), ui.dp(16), ui.dp(16))
         val sheet = ScrollView(context).apply {
             background = ui.rounded(ui.surface, 24)
@@ -59,8 +60,14 @@ class AddRuleSheet(
     /** Null once the sheet is closed. An address typed and not yet taken is taken now. */
     fun keep(): Kept? {
         if (!dialog.isShowing) return null
-        addressField?.let { f -> f.text.toString().trim().let { if (it != model.address.orEmpty()) model.address = it } }
+        takeAddress()
         return Kept(model, from, customOpen, problem.text.toString())
+    }
+
+    /** What is typed in the address field and not yet the model's. */
+    private fun takeAddress() {
+        val typed = addressField?.text?.toString()?.trim() ?: return
+        if (typed != model.address.orEmpty()) model.address = typed
     }
 
     /** At once, for a screen that goes away: its window must not stay behind. */
@@ -69,6 +76,9 @@ class AddRuleSheet(
     private fun label(text: String) = ui.label(text, 12f, ui.muted).apply { setPadding(0, ui.dp(12), 0, ui.dp(6)) }
 
     private fun render() {
+        // The focus must not be in what is removed: the platform then searches a half removed tree and throws.
+        addressField?.let { f -> f.onFocusChangeListener = null; takeAddress() }
+        if (column.hasFocus()) column.requestFocus()
         column.removeAllViews()
         addressField = null
         column.addView(ui.label("Add rule", 24f, ui.text))
@@ -188,7 +198,7 @@ class AddRuleSheet(
     private var addressField: EditText? = null
 
     private fun turnOn() {
-        addressField?.takeIf { it.isAttachedToWindow }?.let { f -> f.text.toString().trim().let { if (it != model.address) model.address = it } }
+        if (addressField?.isAttachedToWindow == true) takeAddress()
         val rule = model.rule()
         if (rule == null) { problem.text = if (model.address.isNullOrBlank() || model.targets.isEmpty()) "Give the address the rule is for." else "Choose a value."; problem.visibility = ViewGroup.VISIBLE; return }
         problem.text = ""
