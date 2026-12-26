@@ -259,6 +259,8 @@ class NetworkService(
         )
         val r = when {
             structured.json != null -> Redactor.body(structured.json, "application/json", location)
+            // Nothing in it to mask, whatever its type says: it is kept (an empty body is a fact of the exchange).
+            wire.isEmpty() -> Redactor.body("", "text/plain", location)
             info.binary -> return withheld("$location (binary${decoding.reason?.let { ", not decoded: $it" } ?: ""})")
             else -> {
                 val decoded = BodyCodec.decode(wire, info.encoding)
