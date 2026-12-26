@@ -68,9 +68,9 @@ interface Scheduler {
  * The sidecar's one connection to the sidekick (feature 081): the same socket and protocol as the daemon's, as one
  * more client (`hello` names it `dta-sidecar`). States: `connecting`, then `running` (hello answered), `paused` (the
  * app's main process is there and says nothing within [helloTimeoutMs]: Android froze it), `notRunning` (no main
- * process: nothing is opened) or `incompatible` (hello refused: another protocol version). It retries every
- * [retryMs] only while a screen is shown ([screenShown], [screenHidden]) and never holds or wakes the app: it opens
- * a socket and nothing else. When the app is not running or paused, [recordedRun] stands in with what the app recorded.
+ * process: nothing is opened) or `incompatible` (hello refused: another protocol version). A process the system shows
+ * as frozen is `paused` at once, without waiting for silence. It looks again every [retryMs] only while a screen is
+ * shown ([screenShown], [screenHidden]) and never holds or wakes the app: it opens a socket and nothing else. When the app is not running or paused, [recordedRun] stands in with what the app recorded.
  *
  * @param execute runs a connection attempt (they block up to [helloTimeoutMs]) off the caller's thread.
  */
@@ -127,7 +127,19 @@ class SidekickLink(
 
     private fun connectOnce() {
         if (synchronized(state) { closed }) return
-        if (status.state == LinkState.RUNNING && client?.isOpen == true) return
+        val connected = status.state == LinkState.RUNNING && client?.isOpen == true
+        val frozen = processes.frozen(packageName)
+        if (connected && !frozen) {
+            afterAttempt()
+            return
+        }
+        if (frozen) {
+            // Known from the process itself: no waiting for a hello or a call to time out, and nothing is sent to it.
+            drop(synchronized(state) { client })
+            publish(LinkStatus(LinkState.PAUSED, "$packageName is frozen by Android"))
+            afterAttempt()
+            return
+        }
         // The first attempt says connecting; a retry of a paused or stopped app keeps what it said (no flicker every 5 s).
         if (status.state == LinkState.CONNECTING || status.state == LinkState.INCOMPATIBLE) publish(LinkStatus(LinkState.CONNECTING))
         if (packageName !in processes.running()) {
@@ -180,20 +192,26 @@ class SidekickLink(
      * only slow (reading its history after a start), so the link stays running and the caller may ask again.
      */
     private fun afterTimeout(timedOut: RpcClient, reason: String): Nothing {
+        drop(timedOut)
+        connect()
+        if (status.state == LinkState.RUNNING) throw AppBusyException("$packageName is still running but did not answer in time ($reason); it may be reading its history after a start")
+        throw NotRunningException(status)
+    }
+
+    /** Closes [dropped] and its socket, if it is still the link's connection; what it says afterwards is not listened to. */
+    private fun drop(dropped: RpcClient?) {
+        if (dropped == null) return
         val s: LinkSocket?
         synchronized(state) {
-            if (client === timedOut && !closed) {
+            if (client === dropped && !closed) {
                 client = null
                 s = socket
                 socket = null
                 generation++
             } else s = null
         }
-        runCatching { timedOut.close() }
+        runCatching { dropped.close() }
         runCatching { s?.close?.invoke() }
-        connect()
-        if (status.state == LinkState.RUNNING) throw AppBusyException("$packageName is still running but did not answer in time ($reason); it may be reading its history after a start")
-        throw NotRunningException(status)
     }
 
     /** The recorded run while the app is not running or paused; null while it answers or before it is known. */
@@ -233,12 +251,12 @@ class SidekickLink(
         onStatus(next)
     }
 
-    /** The next retry is queued only while a screen is shown and the app is not answering. */
+    /** The next look is queued only while a screen is shown: a retry, or for a running app whether it is frozen now. */
     private fun afterAttempt() {
         synchronized(state) {
             retry?.cancel()
             retry = null
-            if (!shown || closed || status.state == LinkState.RUNNING) return
+            if (!shown || closed) return
             retry = scheduler.schedule(retryMs) { execute { connect() } }
         }
     }

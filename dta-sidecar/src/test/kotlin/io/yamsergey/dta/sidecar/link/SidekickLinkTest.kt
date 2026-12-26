@@ -95,6 +95,7 @@ class SidekickLinkTest {
     private val apps = ArrayList<FakeApp>()
     private val links = ArrayList<SidekickLink>()
     private val processes = HashSet<String>()
+    private var frozen = false
     private val clock = FakeClock()
     private val seen = CopyOnWriteArrayList<LinkState>()
 
@@ -105,7 +106,10 @@ class SidekickLinkTest {
     private fun link(opener: SocketOpener, recorded: () -> RecordedRun? = { null }, helloTimeoutMs: Long = 400) =
         SidekickLink(
             packageName = pkg,
-            processes = ProcessList { processes.toSet() },
+            processes = object : ProcessList {
+                override fun running() = processes.toSet()
+                override fun frozen(processName: String) = frozen
+            },
             opener = opener,
             recorded = recorded,
             scheduler = clock,
@@ -219,7 +223,7 @@ class SidekickLinkTest {
         a.answers = true
         clock.advance(5_000)
         assertEquals(LinkState.RUNNING, l.status.state)
-        assertTrue(clock.pending.isEmpty(), "a running link is not retried")
+        assertEquals(1, a.hellos.size, "a running link is not connected again")
     }
 
     @Test
@@ -347,6 +351,49 @@ class SidekickLinkTest {
         clock.advance(5_000)
         assertEquals(LinkState.RUNNING, l.status.state)
         assertEquals("empty", (l.call("echo").result as JsonPrimitive).content)
+    }
+
+    @Test
+    fun `an app Android froze is paused as soon as a screen is shown, before any call, and nothing is sent to it`() {
+        val a = app()
+        processes += pkg
+        val recorded = RecordedRun.empty()
+        val l = link(a.opener(), recorded = { recorded })
+        l.screenShown()
+        assertEquals(LinkState.RUNNING, l.status.state)
+        l.screenHidden()
+        frozen = true
+        l.screenShown()
+        assertEquals(LinkState.PAUSED, l.status.state)
+        assertSame(recorded, l.recordedRun())
+        assertEquals(1, a.hellos.size)
+        frozen = false
+        clock.advance(5_000)
+        assertEquals(LinkState.RUNNING, l.status.state)
+        assertEquals("empty", (l.call("echo").result as JsonPrimitive).content)
+    }
+
+    @Test
+    fun `an app frozen while a screen is shown is found paused without a call`() {
+        val a = app()
+        processes += pkg
+        val l = link(a.opener())
+        l.screenShown()
+        clock.advance(5_000) // still thawed: the connection is kept
+        assertEquals(1, a.hellos.size)
+        frozen = true
+        clock.advance(5_000)
+        assertEquals(LinkState.PAUSED, l.status.state)
+        l.screenHidden()
+        assertTrue(clock.pending.isEmpty(), "nothing watches a screen that is not shown")
+    }
+
+    @Test
+    fun `only the freezer's wait channel means frozen`() {
+        assertTrue(frozenWaitChannel("do_freezer_trap"))
+        assertTrue(frozenWaitChannel("__refrigerator\n"))
+        assertTrue(!frozenWaitChannel("do_epoll_wait"))
+        assertTrue(!frozenWaitChannel("0"))
     }
 
     @Test
