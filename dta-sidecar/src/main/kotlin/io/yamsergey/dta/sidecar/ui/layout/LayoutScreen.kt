@@ -70,6 +70,18 @@ class LayoutScreen(private val context: Context, private val session: SidecarSes
         render()
     }
 
+    /** The capture on screen, the one that failed included. */
+    private var shownId: String? = null
+
+    /** The sidecar is in front again: a capture taken meanwhile (from the notification) is the one to show. */
+    fun onShown() {
+        if (capturing || pending != null) return
+        session.worker.execute {
+            val newest = store.list().firstOrNull()?.id
+            session.runOnMain { if (!capturing && newest != null && shownId != null && newest != shownId) load() }
+        }
+    }
+
     /** The newest capture, or the one the bridge just stored. */
     fun load(captureId: String? = null, restore: Kept? = null) {
         pending = restore
@@ -81,7 +93,7 @@ class LayoutScreen(private val context: Context, private val session: SidecarSes
                 if (mine != seq) return@runOnMain
                 // Only the capture that was waited for ends the waiting: the newest stored one may load after Capture was asked.
                 if (captureId != null) { capturing = false; wait.answered() }
-                if (id != null) { loaded = result?.first; failure = result?.second }
+                if (id != null) { loaded = result?.first; failure = result?.second; shownId = id }
                 val kept = pending?.takeIf { it.captureId == id }
                 pending = null
                 if (kept != null) loaded?.model?.restore(kept.tree)

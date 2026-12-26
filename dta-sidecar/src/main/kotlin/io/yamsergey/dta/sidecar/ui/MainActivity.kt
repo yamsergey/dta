@@ -87,6 +87,7 @@ class MainActivity : Activity() {
         network?.onShown(session.link.status)
         data?.onShown(session.link.status)
         viewModels?.onShown(session.link.status)
+        layout?.onShown()
     }
 
     override fun onPause() {
