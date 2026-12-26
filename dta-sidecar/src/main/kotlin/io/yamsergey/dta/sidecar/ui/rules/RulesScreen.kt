@@ -109,7 +109,10 @@ class RulesScreen(
             list.addView(ui.divider())
         }
         actions.removeAllViews()
-        if (s.rows.any { it.enabled && !it.isScript }) actions.addView(ui.button("Turn all off", tonal = true) { change { rules.turnAllOff() } })
+        if (s.rows.any { it.enabled && !it.isScript }) actions.addView(ui.button("Turn all off", tonal = true) { change { rules.turnAllOff() } }.apply {
+            isEnabled = !s.readOnly
+            alpha = if (s.readOnly) 0.5f else 1f
+        })
     }
 
     /** Runs a change off the main thread and states what the app refused. */
