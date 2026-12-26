@@ -149,7 +149,13 @@ data class AppInfo(
 }
 
 @Serializable
-data class AppList(val device: String, val foreground: String? = null, val apps: List<AppInfo>)
+data class AppList(
+    val device: String,
+    val foreground: String? = null,
+    val apps: List<AppInfo>,
+    /** 081: what is in front is DTA's on-device screen of the [foreground] app, which runs without the app's own process. */
+    val foregroundSidecar: Boolean = false,
+)
 
 @Serializable
 data class ConnectionInfo(val device: String, val app: String, val state: String)

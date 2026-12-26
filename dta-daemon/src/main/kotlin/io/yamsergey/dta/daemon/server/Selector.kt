@@ -37,6 +37,11 @@ class Selector(
         if (foreground != null && foreground !in paused && list.apps.any { it.packageName == foreground }) {
             return Resolution(serial, foreground, SelectionStatement(serial, deviceRule, foreground, AppRule.FOREGROUND))
         }
+        // 081: the app's DTA screen is in front while the app is dead. It is the app meant; it answers what was recorded.
+        if (scope == Scope.APP && foreground != null && list.foregroundSidecar && list.apps.none { it.packageName == foreground }) {
+            val note = "$foreground is not running (its DTA screen is in front)"
+            return Resolution(serial, foreground, SelectionStatement(serial, deviceRule, foreground, AppRule.FOREGROUND, note = note))
+        }
         if (scope == Scope.APP_OR_FALLBACK) {
             val note = if (foreground == null) {
                 "no foreground app detected; the system fallback captures the screen"
