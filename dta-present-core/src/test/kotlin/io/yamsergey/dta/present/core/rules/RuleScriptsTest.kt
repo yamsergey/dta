@@ -3,6 +3,8 @@ package io.yamsergey.dta.present.core.rules
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
+import io.yamsergey.dta.protocol.network.FingerprintKey
+import io.yamsergey.dta.protocol.network.Redactor
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -108,6 +110,24 @@ class RuleScriptsTest {
         assertTrue(RuleScripts.generate(rule).contains("s3cr3t"), "the source must match the real URL")
         assertNotNull(RuleScripts.parse(RuleScripts.generate(rule)))
         assertTrue(!RuleScripts.line(rule).contains("s3cr3t"))
+    }
+
+    @Test
+    fun `a rule's name says the same on the device and on the computer, whose fingerprint keys differ`() {
+        val url = "https://api.test/echo?access_token=SEED-QUERY-123&page=2"
+        val rule = Rule(RuleTarget(TargetKind.EXACT_URL, url, "POST"), RuleAction.Delay(1500), RuleDuration.UNTIL_OFF)
+        fun <T> under(key: Byte, block: () -> T): T {
+            Redactor.use(FingerprintKey(ByteArray(32) { key }))
+            return try { block() } finally { Redactor.use(null) }
+        }
+        val device = under(1) { RuleScripts.name(rule) }
+        val computer = under(2) { RuleScripts.name(rule) }
+        assertEquals("Delay 1.5 s · /echo?access_token=[redacted len=14]&page=2", device)
+        assertEquals(device, computer)
+        // Where the computer does say a fingerprint of the value, it is the one its entries have.
+        val line = under(2) { RuleScripts.line(rule) }
+        val entryUrl = under(2) { Redactor.url(url, "entry").first }
+        assertTrue(entryUrl.substringAfter("access_token=").substringBefore('&') in line, "$line / $entryUrl")
     }
 
     @Test

@@ -48,8 +48,14 @@ object RuleScripts {
         }
     }
 
-    /** The script's name: "Delay 1.5 s · /weather/places"; secrets of the URL are masked (never in the source). */
-    fun name(rule: Rule): String = actionText(rule.action).replaceFirstChar { it.uppercase() } + " · " + where(rule.target)
+    /**
+     * The script's name: "Delay 1.5 s · /weather/places"; secrets of the URL are masked (never in the source). The mask
+     * says no fingerprint: the name is stored as it is and read on the phone and on the computer, whose fingerprint keys
+     * differ (the computer's never leaves it, 072 FR-007), so a stored one would contradict the computer's.
+     */
+    fun name(rule: Rule): String = actionText(rule.action).replaceFirstChar { it.uppercase() } + " · " + where(rule.target).replace(FINGERPRINT, "")
+
+    private val FINGERPRINT = Regex(" #[0-9a-f]{${io.yamsergey.dta.protocol.network.FingerprintKey.FINGERPRINT_CHARS}}")
 
     /** "GET /weather/places → delay 1.5 s · until turned off": what a rule row says. */
     fun line(rule: Rule): String =
