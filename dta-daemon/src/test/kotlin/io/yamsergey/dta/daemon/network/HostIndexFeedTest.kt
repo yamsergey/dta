@@ -102,6 +102,15 @@ class HostIndexFeedTest {
     }
 
     @Test
+    fun `what a normal restart leaves behind, about ten thousand records, is read by the first answer`() = runBlocking<Unit> {
+        val app = FakeJournalApp()
+        repeat(10_500) { http(app) }
+        val host = index(app).apply { readInBackground() }
+        val page = host.list(NetworkQuery(limit = 1))
+        assertEquals(null, page.coverage.hostLagRecords)
+    }
+
+    @Test
     fun `a long backlog is not read by the answer, which says how far behind it is`() = runBlocking<Unit> {
         val app = FakeJournalApp()
         repeat(30) { http(app) }

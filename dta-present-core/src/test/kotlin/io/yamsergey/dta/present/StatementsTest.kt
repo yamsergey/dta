@@ -134,7 +134,7 @@ class StatementsTest {
         assertEquals(listOf(DEGRADED, DEGRADED, PENDING, PENDING, NOT_CAPTURED), s.kinds())
         assertEquals("archiving stopped: disk full", s[0].detail)
         assertEquals("2 bodies not archived", s[1].detail)
-        assertEquals("120 entries not read from the device yet", s[2].detail)
+        assertEquals("120 records not read from the device yet", s[2].detail)
         assertEquals("3 bodies not copied to this computer yet", s[3].detail)
         assertEquals("4 archived epochs not shown (archive list; --archive)", s[4].detail)
     }

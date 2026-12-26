@@ -1379,7 +1379,8 @@ class HostIndex(
         const val CLEAR_COPY_MS = 20_000L
         /** How often a clear looks again at a body another copy is taking. */
         private const val CLEAR_WAIT_MS = 20L
-        private const val SHORT_BACKLOG_RECORDS = 5_000L
+        // Measured on an emulator, about 95 ms per 1000 records over the 1.35 s of a first connection: a normal restart leaves about 10k.
+        private const val SHORT_BACKLOG_RECORDS = 12_000L
         /** Feature 067: an answer's own body copying; measured, a backlog of 100k bodies took 871 s. */
         const val SEARCH_COPY_MS = 2_000L
         const val MAX_KEEP = 2_000

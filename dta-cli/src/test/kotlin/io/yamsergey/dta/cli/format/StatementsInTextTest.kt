@@ -45,6 +45,13 @@ class StatementsInTextTest {
     }
 
     @Test
+    fun `a list that is empty only because this computer is behind says so first, not that there are no entries`() {
+        val t = text("network.list", """{"entries":[],"coverage":{"searched":0,"hostLagRecords":10301}}""")
+        assertTrue("No entries." !in t, t)
+        assertEquals("Nothing to show yet: 10301 records not read from the device yet. Ask again shortly.", t.lines().first(), t)
+    }
+
+    @Test
     fun `an answer without a filter keeps its text, and a statement the text already has is not printed twice`() {
         val plain = text("network.list", """{"entries":[],"coverage":{"searched":0}}""")
         assertTrue("No entries." in plain && "nothing matched" !in plain, plain)

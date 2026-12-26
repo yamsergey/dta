@@ -159,7 +159,7 @@ object Statements {
             add(Statement(StatementKind.PENDING, code = "device-reading", detail = "the app is still reading its earlier history", explanation = "The app reads the history of its earlier runs in the background after it starts; until it is done the counts are not complete and new entries are not in the history yet. Ask again shortly."))
         }
         coverage?.long("hostLagRecords")?.takeIf { it > 0 }?.let {
-            add(Statement(StatementKind.PENDING, code = "host-lag", detail = "$it entries not read from the device yet", explanation = "This computer is still reading $it entries from the device; ask again for the rest."))
+            add(Statement(StatementKind.PENDING, code = "host-lag", detail = "$it records not read from the device yet", explanation = "This computer is still reading $it journal records from the device; ask again for the rest."))
         }
         coverage?.long("bodiesPending")?.takeIf { it > 0 }?.let {
             add(Statement(StatementKind.PENDING, code = "bodies-copying", detail = "$it bodies not copied to this computer yet", explanation = "$it bodies are still on the device only; they are copied in the background."))
