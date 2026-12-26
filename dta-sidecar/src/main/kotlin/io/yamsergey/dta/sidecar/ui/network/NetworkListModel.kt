@@ -47,7 +47,9 @@ class NetworkListModel(
     }
 
     /** A row as the screen draws it: the plugin's row ([EntryRows]) in the sidecar's words. */
-    class Item(val entry: NetworkEntry, val row: EntryRow) {
+    class Item(val entry: NetworkEntry, make: () -> EntryRow) {
+        /** Worked out when first drawn: a page holds 200 rows and a screen shows a few, and on a cold start each costs. */
+        val row: EntryRow by lazy(make)
         val id: String get() = entry.id
         val status: String get() = row.outcome.text
 
@@ -350,7 +352,7 @@ class NetworkListModel(
     /** A row for an entry the list does not hold (a message's connection, opened from its link). */
     fun itemFor(entry: NetworkEntry): Item = item(entry.summary())
 
-    private fun item(entry: NetworkEntry) = Item(entry, EntryRows.of(DtaJson.encodeToJsonElement(NetworkEntry.serializer(), entry).jsonObject, zone))
+    private fun item(entry: NetworkEntry) = Item(entry) { EntryRows.of(DtaJson.encodeToJsonElement(NetworkEntry.serializer(), entry).jsonObject, zone) }
 
     private fun query(line: String?, before: String?) =
         NetworkQuery(filter = NetworkFilter(kinds = listOf(WireKind.HTTP, WireKind.WS_CONNECTION, WireKind.WS_MESSAGE), runs = RunScope.CURRENT), limit = pageSize, before = before, q = line)

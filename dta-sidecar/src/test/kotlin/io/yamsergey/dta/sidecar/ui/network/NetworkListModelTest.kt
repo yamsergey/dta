@@ -335,6 +335,20 @@ class NetworkListModelTest {
     }
 
     @Test
+    fun `a row is worked out only when it is drawn`() {
+        var made = 0
+        val entry = http(1)
+        val row = NetworkListModel(FakeNetworkApi()).itemFor(entry).row
+        val item = NetworkListModel.Item(entry) { made++; row }
+        assertEquals("r1:1", item.id)
+        assertEquals(false, item.isMessage)
+        assertEquals(0, made, "a page of 200 rows is read without formatting any")
+        item.status
+        item.path
+        assertEquals(1, made)
+    }
+
+    @Test
     fun `no count is told before the first page, or when it could not be read`() {
         val api = FakeNetworkApi(newestFirst(3))
         val m = model(api)
