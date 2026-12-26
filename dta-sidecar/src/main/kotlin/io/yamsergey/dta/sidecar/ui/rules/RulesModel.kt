@@ -94,6 +94,12 @@ class RulesModel(
         else -> null
     }
 
+    /** Whether the Rules screen takes changes, and what it says, with the app as [link] says it is now: the list may be older. */
+    fun shown(link: LinkState): Pair<Boolean, String?> {
+        val away = awayNote(link)
+        return (state.readOnly || away != null) to (away ?: state.note)
+    }
+
     private fun ruleOf(info: ScriptInfo): Rule? {
         if (info.origin != ScriptOrigin.RULE) return null
         val key = "${info.id}|${info.installedAtMs}"

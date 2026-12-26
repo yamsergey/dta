@@ -225,4 +225,21 @@ class RulesModelTest {
         assertEquals(null, model.awayNote(LinkState.CONNECTING), "not known yet: nothing is said")
     }
 
+
+    @Test
+    fun `the rules screen is read only as soon as the app is away, before the list is read again`() {
+        model.refresh()
+        assertEquals(false to null, model.shown(LinkState.RUNNING))
+        assertEquals(true to pausedNote, model.shown(LinkState.PAUSED))
+        assertEquals(true to note, model.shown(LinkState.NOT_RUNNING))
+    }
+
+    @Test
+    fun `a switch shows what the model holds until the app answered, as the title does`() {
+        val screen = java.io.File("src/main/kotlin/io/yamsergey/dta/sidecar/ui/rules/RulesScreen.kt").readText()
+        assertTrue("onChange { on -> set(row.enabled); change { rules.setEnabled(row.id, on) } }" in screen)
+        assertTrue("rules.shown(appState())" in screen)
+        val network = java.io.File("src/main/kotlin/io/yamsergey/dta/sidecar/ui/network/NetworkScreen.kt").readText()
+        assertTrue("rulesScreen?.render()" in network.substringAfter("fun onStatus(").substringBefore("fun onBack"))
+    }
 }

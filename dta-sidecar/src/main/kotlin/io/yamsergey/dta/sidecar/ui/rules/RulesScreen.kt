@@ -76,8 +76,9 @@ class RulesScreen(
         val s = rules.state
         val on = s.rows.count { it.enabled }
         bar.title("Rules", "$on on · ${session.appLabel} ${rulesAppState(appState())}")
-        note.text = s.note.orEmpty()
-        note.visibility = if (s.note == null) View.GONE else View.VISIBLE
+        val (readOnly, said) = rules.shown(appState())
+        note.text = said.orEmpty()
+        note.visibility = if (said == null) View.GONE else View.VISIBLE
         degraded.text = s.degraded.joinToString("\n")
         degraded.visibility = if (s.degraded.isEmpty()) View.GONE else View.VISIBLE
         problem.text = s.error.orEmpty()
@@ -99,10 +100,11 @@ class RulesScreen(
                 }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
                 addView(M3Switch(context, ui).apply {
                     set(row.enabled)
-                    isEnabled = !s.readOnly
-                    alpha = if (s.readOnly) 0.5f else 1f
+                    isEnabled = !readOnly
+                    alpha = if (readOnly) 0.5f else 1f
                     contentDescription = row.title
-                    onChange { on -> change { rules.setEnabled(row.id, on) } }
+                    // Back to what is held: it moves when the app has made the change, together with the count in the title.
+                    onChange { on -> set(row.enabled); change { rules.setEnabled(row.id, on) } }
                 })
                 if (!row.isScript) setOnLongClickListener { confirmRemove(row); true }
             })
@@ -110,8 +112,8 @@ class RulesScreen(
         }
         actions.removeAllViews()
         if (s.rows.any { it.enabled && !it.isScript }) actions.addView(ui.button("Turn all off", tonal = true) { change { rules.turnAllOff() } }.apply {
-            isEnabled = !s.readOnly
-            alpha = if (s.readOnly) 0.5f else 1f
+            isEnabled = !readOnly
+            alpha = if (readOnly) 0.5f else 1f
         })
     }
 
