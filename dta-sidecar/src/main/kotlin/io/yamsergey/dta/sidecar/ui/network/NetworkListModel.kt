@@ -9,6 +9,7 @@ import io.yamsergey.dta.protocol.network.FeedBatch
 import io.yamsergey.dta.protocol.network.FeedEnded
 import io.yamsergey.dta.protocol.network.NetworkEntry
 import io.yamsergey.dta.protocol.network.NetworkFilter
+import io.yamsergey.dta.protocol.network.NetworkPage
 import io.yamsergey.dta.protocol.network.NetworkQuery
 import io.yamsergey.dta.protocol.network.QueryLine
 import io.yamsergey.dta.protocol.network.RunScope
@@ -102,7 +103,10 @@ class NetworkListModel(
         val savedError: String? = null,
         /** What the app's history held and the device no longer does (size limit, or archived by a computer); null when nothing. */
         val gone: String? = null,
-        /** The whole run, counted apart while something filters the list; null when the list is the run. */
+        /**
+         * The whole run as the top bar counts it: taken from the first page read (of the run itself, apart, while something
+         * filters the list). An exact count grows with what arrives; a lower bound stays as it was read.
+         */
         val run: Run? = null,
         /** A filtered page is shown and the run behind it was never counted yet. */
         val counting: Boolean = false,
@@ -231,18 +235,19 @@ class NetworkListModel(
             val filtered = state.filtered
             state = state.copy(items = page.entries.map(::item), hasMore = page.next != null, stored = page.coverage.stored.toLong(),
                 error = null, problem = problem, recorded = api.recorded, loaded = true, gone = gone(page.coverage),
-                run = if (filtered) before else null, counting = filtered && before == null)
+                run = if (filtered) before else runOf(page), counting = filtered && before == null)
             // The list first: the top bar's count of the whole run is a second read, of its first page alone.
             if (filtered) {
                 onChange()
-                val all = api.list(query(null, null))
-                state = state.copy(run = Run(all.entries.size, all.next != null, all.entries.any { it is WsMessageEntry }), counting = false)
+                state = state.copy(run = runOf(api.list(query(null, null))), counting = false)
             }
         } catch (e: Exception) {
             state = state.copy(error = failure("read the list", e), problem = problem, recorded = api.recorded, loaded = true)
         }
         onChange()
     }
+
+    private fun runOf(first: NetworkPage) = Run(first.entries.size, first.next != null, first.entries.any { it is WsMessageEntry })
 
     /** The next page after the last row; nothing is asked when there is no more. */
     @Synchronized
@@ -253,7 +258,10 @@ class NetworkListModel(
             val page = api.list(query(queryLine(), before))
             cursor = page.next
             val known = state.items.map { it.id }.toSet()
-            state = state.copy(items = state.items + page.entries.filter { it.id !in known }.map(::item), hasMore = page.next != null, error = null)
+            val items = state.items + page.entries.filter { it.id !in known }.map(::item)
+            // Read to the end with nothing filtering, the run is counted whole.
+            val run = if (!state.filtered && page.next == null) Run(items.size, false, items.any { it.isMessage }) else state.run
+            state = state.copy(items = items, hasMore = page.next != null, error = null, run = run)
         } catch (e: Exception) {
             state = state.copy(error = failure("read more", e))
         }
@@ -301,6 +309,8 @@ class NetworkListModel(
         if (state.filtered) { refreshSoon(); return }
         val items = state.items.toMutableList()
         var changed = false
+        var new = 0
+        var messages = false
         for (record in records) {
             if (record.id.isEmpty()) continue
             val shown = record.summary()
@@ -310,8 +320,9 @@ class NetworkListModel(
                 else -> {
                     // Older than what is loaded: it comes with its page.
                     val position = items.indexOfFirst { it.entry.timeMs < record.timeMs }
-                    if (position >= 0) { items.add(position, item(shown)); changed = true }
-                    else if (!state.hasMore) { items.add(item(shown)); changed = true }
+                    if (position >= 0) { items.add(position, item(shown)); changed = true; new++ }
+                    else if (!state.hasMore) { items.add(item(shown)); changed = true; new++ }
+                    if (record is WsMessageEntry) messages = true
                 }
             }
         }
@@ -319,7 +330,8 @@ class NetworkListModel(
         val dropped = items.size > MAX_ROWS
         while (items.size > MAX_ROWS) items.removeAt(items.size - 1)
         val added = records.count { r -> r.id.isNotEmpty() && state.items.none { it.id == r.id } }
-        state = state.copy(items = items, hasMore = state.hasMore || dropped, stored = state.stored?.plus(added))
+        val run = state.run?.let { if (it.more) it else Run(it.size + new, false, it.messages || messages) }
+        state = state.copy(items = items, hasMore = state.hasMore || dropped, stored = state.stored?.plus(added), run = run)
         if (dropped) cursor = items.last().id
         onChange()
     }

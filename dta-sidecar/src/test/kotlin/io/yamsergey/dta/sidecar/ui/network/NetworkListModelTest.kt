@@ -349,6 +349,34 @@ class NetworkListModelTest {
     }
 
     @Test
+    fun `an exact count grows with what arrives, and the end reached by scrolling makes it exact`() {
+        val api = FakeNetworkApi(newestFirst(2))
+        val m = model(api, pageSize = 3)
+        m.refresh()
+        m.startLive()
+        api.emit(http(3), http(4))
+        assertEquals("4", m.state.total)
+        api.emit(http(4, status = 503))
+        assertEquals("4", m.state.total, "an update is not a new request")
+    }
+
+    @Test
+    fun `a lower bound stays what it was read as`() {
+        val api = FakeNetworkApi(newestFirst(5))
+        val m = model(api, pageSize = 3)
+        m.refresh()
+        m.startLive()
+        assertEquals("3+", m.state.total)
+        api.entries = newestFirst(7)
+        api.emit(http(6), http(7))
+        assertEquals("3+", m.state.total, "live arrivals don't add to it")
+        assertEquals("3+ requests", m.state.headline)
+        m.loadMore()
+        m.loadMore()
+        assertEquals("7", m.state.total, "read to the end, it is counted")
+    }
+
+    @Test
     fun `no count is told before the first page, or when it could not be read`() {
         val api = FakeNetworkApi(newestFirst(3))
         val m = model(api)
