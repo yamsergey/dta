@@ -62,7 +62,7 @@ class MainActivity : Activity() {
     override fun onRetainNonConfigurationInstance(): Any? = keep()
 
     /** What is open in the section's screen, for the screen built after it. */
-    private fun keep(): Any? = network?.keep() ?: data?.keep() ?: viewModels?.keep()
+    private fun keep(): Any? = network?.keep() ?: data?.keep() ?: viewModels?.keep() ?: layout?.keep()
 
     override fun onStart() {
         super.onStart()
@@ -253,7 +253,7 @@ class MainActivity : Activity() {
             screen.subtitleListener = { line -> layoutLine = line; renderTop(session.link.status, null) }
             layout = screen
             content.addView(screen.view)
-            screen.load(intent?.getStringExtra(EXTRA_CAPTURE)?.also { intent.removeExtra(EXTRA_CAPTURE) })
+            screen.load(intent?.getStringExtra(EXTRA_CAPTURE)?.also { intent.removeExtra(EXTRA_CAPTURE) }, carried as? io.yamsergey.dta.sidecar.ui.layout.LayoutScreen.Kept)
         }
         renderTop(session.link.status, network?.model?.state)
         renderNotices()

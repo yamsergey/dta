@@ -49,6 +49,17 @@ class LayoutModel(val capture: LayoutCapture) {
         node.children.forEach { add(it, depth + 1, index, window) }
     }
 
+    /** The chosen node and the open rows, by their place in the capture, for a model built again from the same capture. */
+    class State(val selected: Int, val opened: Set<Int>)
+
+    fun state(): State = State(selectedIndex, opened.toSet())
+
+    fun restore(state: State) {
+        selectedIndex = state.selected
+        opened.clear()
+        opened += state.opened
+    }
+
     /** The rows now on the list: a closed node hides its subtree. */
     val rows: List<Row>
         get() {

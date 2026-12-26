@@ -28,7 +28,10 @@ import java.util.Locale
  * the screenshot and the tree, linked both ways, and a sheet with the chosen node's details.
  */
 class LayoutScreen(private val context: Context, private val session: SidecarSession, private val widthDp: Int) {
-    private class Loaded(val model: LayoutModel, val bitmap: android.graphics.Bitmap?, val takenAtMs: Long, val activity: String?)
+    private class Loaded(val id: String, val model: LayoutModel, val bitmap: android.graphics.Bitmap?, val takenAtMs: Long, val activity: String?)
+
+    /** What a screen built again takes over for the same capture: the chosen node, the open rows and where the tree stood. */
+    class Kept(val captureId: String, val tree: LayoutModel.State, val first: Int, val top: Int)
 
     private val ui = Ui(context)
     private val store = CaptureStore(SidecarBridge.captureDir(context))
@@ -40,6 +43,12 @@ class LayoutScreen(private val context: Context, private val session: SidecarSes
     private var shot: ScreenshotView? = null
     private var info: LinearLayout? = null
     private var list: ListView? = null
+    /** Handed in by [load] and not applied yet: the capture is read first. */
+    private var pending: Kept? = null
+
+    fun keep(): Kept? = pending ?: loaded?.let {
+        Kept(it.id, it.model.state(), list?.firstVisiblePosition ?: 0, list?.getChildAt(0)?.top ?: 0)
+    }
 
     val view: View get() = frame
     var subtitleListener: ((String) -> Unit)? = null
@@ -47,7 +56,8 @@ class LayoutScreen(private val context: Context, private val session: SidecarSes
     init { render() }
 
     /** The newest capture, or the one the bridge just stored. */
-    fun load(captureId: String? = null) {
+    fun load(captureId: String? = null, restore: Kept? = null) {
+        pending = restore
         val mine = ++seq
         session.worker.execute {
             val id = captureId ?: store.list().firstOrNull()?.id
@@ -56,7 +66,11 @@ class LayoutScreen(private val context: Context, private val session: SidecarSes
                 if (mine != seq) return@runOnMain
                 capturing = false
                 if (id != null) { loaded = result?.first; failure = result?.second }
+                val kept = pending?.takeIf { it.captureId == id }
+                pending = null
+                if (kept != null) loaded?.model?.restore(kept.tree)
                 render()
+                if (kept != null) list?.setSelectionFromTop(kept.first, kept.top)
             }
         }
     }
@@ -68,7 +82,7 @@ class LayoutScreen(private val context: Context, private val session: SidecarSes
         return try {
             val capture = DtaJson.decodeFromString(LayoutCapture.serializer(), json)
             val bmp = store.png(id)?.let { BitmapFactory.decodeFile(it.path) }
-            Loaded(LayoutModel(capture), bmp, meta.takenAtMs, meta.activity) to null
+            Loaded(id, LayoutModel(capture), bmp, meta.takenAtMs, meta.activity) to null
         } catch (e: Exception) {
             null to "The capture could not be read: ${e.message?.lineSequence()?.first() ?: e.javaClass.simpleName}"
         }
