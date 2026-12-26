@@ -15,6 +15,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
 import android.widget.AbsListView
 import android.widget.BaseAdapter
 import android.widget.EditText
@@ -96,6 +97,8 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
     private var pendingSearch: Runnable? = null
     @Volatile private var searchGeneration = 0
     private var showingDetail = false
+    /** The list and what is open beside or over it; the rules screen lies over this. */
+    private lateinit var inner: View
     private val history = DetailHistory<NetworkListModel.Item>()
     private var retry: Runnable? = null
     private var chipsShown: Set<NetworkListModel.Chip>? = null
@@ -167,7 +170,7 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
             FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
         listPane.addView(listFrame, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
 
-        val inner = if (twoPane) {
+        inner = if (twoPane) {
             io.yamsergey.dta.sidecar.ui.kit.TwoPane.of(context, ui, listPane, detailHost)
         } else {
             FrameLayout(context).apply {
@@ -345,6 +348,7 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
         detailHost.visibility = View.VISIBLE
         showingDetail = true
         if (!twoPane) session.onPushed?.invoke(true)
+        cover()
         screen.load(tab, kept)
     }
 
@@ -362,6 +366,7 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
         rulesHost.removeAllViews()
         rulesHost.addView(screen.view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         rulesHost.visibility = View.VISIBLE
+        cover()
         session.onPushed?.invoke(true)
         screen.render()
         session.worker.execute { rules.refresh() }
@@ -372,6 +377,7 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
         if (!(showingDetail && !twoPane)) session.onPushed?.invoke(false)
         rulesHost.removeAllViews()
         rulesScreen = null
+        cover()
     }
 
     /** Add rule from an entry: a request offers request rules, a WebSocket offers socket rules. */
@@ -417,7 +423,23 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
         showingDetail = false
         showPlaceholder()
         if (!twoPane) { detailHost.visibility = View.GONE; if (rulesHost.visibility != View.VISIBLE) session.onPushed?.invoke(false) }
+        cover()
         adapter.notifyDataSetChanged()
+    }
+
+    /**
+     * What lies under another screen is made invisible: it keeps its place and state, but takes no focus and no typed text
+     * and is not in the accessibility tree; the keyboard open for the search field goes with it.
+     */
+    private fun cover() {
+        val typing = search.hasFocus()
+        val layers = Layers.of(rulesHost.visibility == View.VISIBLE, showingDetail, twoPane)
+        inner.visibility = if (layers.screen) View.VISIBLE else View.INVISIBLE
+        listPane.visibility = if (layers.list) View.VISIBLE else View.INVISIBLE
+        if (typing && !(layers.screen && layers.list)) {
+            search.clearFocus()
+            (context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(view.windowToken, 0)
+        }
     }
 
     /** The list's rows, recycled by the ListView. */
