@@ -216,10 +216,10 @@ class NetworkStoreTest {
     // ---- persistence (US5) ----------------------------------------------------------
 
     /** A new process on the same storage, once it has read the earlier runs. */
-    private fun restart(s: NetworkStore, pid: Int = 43, bounds: StoreBounds = StoreBounds()): NetworkStore {
+    private fun restart(s: NetworkStore, pid: Int = 43, bounds: StoreBounds = StoreBounds(), startWriter: Boolean = true): NetworkStore {
         s.close()
         now += 1000
-        return store(pid = pid, bounds = bounds)
+        return store(pid = pid, bounds = bounds, startWriter = startWriter)
     }
 
     @Test
@@ -385,7 +385,9 @@ class NetworkStoreTest {
         // D-036: the entries left pending get a process-ended record in the new run; the history
         // is then over its bound and the oldest are evicted until a segment can go.
         val bounds = StoreBounds(historyBytes = 6_000, segmentBytes = 1_000)
-        val s = store(bounds = bounds)
+        // No writer threads: a writer evicts whenever it is idle, and where it closes the segment then decides which
+        // records share it, so how many go. Here the test writes and evicts, and the layout is one.
+        val s = store(bounds = bounds, startWriter = false)
         val first = http(s, "http://h/first")
         s.upsert(first)
         s.openBodySink(first.id, BodyPart.RESPONSE)!!.apply { write(ByteArray(5_000), 0, 5_000); close() }
@@ -396,7 +398,7 @@ class NetworkStoreTest {
         s.flush()
         s.evictIfNeeded()
         assertEquals(1, s.coverage().evicted)
-        val again = restart(s, bounds = bounds)
+        val again = restart(s, bounds = bounds, startWriter = false)
         again.flush()
         again.evictIfNeeded()
         assertTrue(again.diskBytes() <= 6_000, "within the bound: ${again.diskBytes()}")
