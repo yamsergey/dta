@@ -32,7 +32,14 @@ class EntryScreen(
     /** A message's "Connection ›": opens the connection of that id. */
     private val onOpenConnection: (String) -> Unit = {},
 ) {
+    /** What an entry built again takes over, for the tab it shows: the scroll position and each body by "id/part". */
+    class Kept(val scrollY: Int, val bodies: Map<String, BodyView.Kept>)
+
     private val ui = Ui(context)
+    private var scroller: ScrollView? = null
+    private val bodies = LinkedHashMap<String, BodyView>()
+    /** Handed in by [load] and not drawn yet: the entry is read first. */
+    private var pending: Kept? = null
     private val bar = io.yamsergey.dta.sidecar.ui.kit.TopAppBar(ui)
     private val tabs = io.yamsergey.dta.sidecar.ui.kit.Tabs(ui) { showTab(it) }
     private val body = FrameLayout(context)
@@ -72,8 +79,9 @@ class EntryScreen(
     }
 
     /** Reads the entry off the main thread and shows [first] of its tabs. */
-    fun load(first: Int = 0) {
+    fun load(first: Int = 0, restore: Kept? = null) {
         tab = first
+        pending = restore
         body.removeAllViews()
         body.addView(ui.label("Reading…", 14f, ui.muted).apply { gravity = Gravity.CENTER }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         session.worker.execute {
@@ -84,6 +92,11 @@ class EntryScreen(
             }
         }
     }
+
+    fun keep(): Kept = pending ?: Kept(scroller?.scrollY ?: 0, bodies.mapNotNull { (key, b) -> b.keep()?.let { key to it } }.toMap())
+
+    private fun bodyView(id: String, part: BodyPart, info: io.yamsergey.dta.protocol.network.BodyInfo): BodyView =
+        BodyView(context, session, id, part, info, pending?.bodies?.get("$id/$part")).also { bodies["$id/$part"] = it }
 
     private fun fail(message: String) {
         body.removeAllViews()
@@ -112,6 +125,7 @@ class EntryScreen(
         tabs.set(tabNames(v), i)
         val column = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; setPadding(0, ui.dp(4), 0, ui.dp(16)) }
         shown = null
+        bodies.clear()
         when {
             v.isMessage -> messagePage(column, v)
             i == 0 -> overview(column, v)
@@ -121,8 +135,19 @@ class EntryScreen(
             else -> v.response?.let { side(column, it) }
         }
         body.removeAllViews()
-        val scroller = ScrollView(context).apply { addView(column) }
-        body.addView(scroller, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        val scroll = ScrollView(context).apply { addView(column) }
+        scroller = scroll
+        pending?.scrollY?.takeIf { it > 0 }?.let { y ->
+            // Once the page has its height.
+            scroll.addOnLayoutChangeListener(object : View.OnLayoutChangeListener {
+                override fun onLayoutChange(v: View, l: Int, t: Int, r: Int, b: Int, ol: Int, ot: Int, or: Int, ob: Int) {
+                    v.removeOnLayoutChangeListener(this)
+                    scroll.scrollTo(0, y)
+                }
+            })
+        }
+        pending = null
+        body.addView(scroll, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         renderActions(v)
     }
 
@@ -166,7 +191,7 @@ class EntryScreen(
         val info = v.messageBody
         if (info != null) {
             column.addView(ui.label("Message", 12f, ui.muted).apply { setPadding(ui.dp(16), ui.dp(12), ui.dp(16), ui.dp(4)) })
-            val bodyView = BodyView(context, session, item.id, BodyPart.MESSAGE, info)
+            val bodyView = bodyView(item.id, BodyPart.MESSAGE, info)
             column.addView(bodyView.view, margins())
             bodyView.load()
             copyBody = { bodyView.text() }
@@ -184,7 +209,7 @@ class EntryScreen(
         val part = s.part
         if (info != null && part != null) {
             column.addView(ui.label("Body", 12f, ui.muted).apply { setPadding(ui.dp(16), ui.dp(12), ui.dp(16), ui.dp(4)) })
-            val bodyView = BodyView(context, session, item.id, part, info)
+            val bodyView = bodyView(item.id, part, info)
             column.addView(bodyView.view, margins())
             bodyView.load()
             copyBody = { bodyView.text() }
@@ -248,7 +273,7 @@ class EntryScreen(
                     if (expanded.visibility == View.VISIBLE) expanded.visibility = View.GONE
                     else {
                         if (expanded.childCount == 0) {
-                            val b = BodyView(context, session, m.id, BodyPart.MESSAGE, m.body)
+                            val b = bodyView(m.id, BodyPart.MESSAGE, m.body)
                             expanded.addView(b.view, margins())
                             b.load()
                         }

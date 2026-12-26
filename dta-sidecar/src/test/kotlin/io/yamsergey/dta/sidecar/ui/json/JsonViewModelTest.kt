@@ -217,4 +217,17 @@ class JsonViewModelTest {
         assertTrue("row.node.opens" in adapter)
         assertTrue("row.node.container" !in adapter)
     }
+
+    @Test fun `what is open in the tree and the graph goes to the model built again`() {
+        val first = model()
+        first.toggle("$.b")
+        first.expandAllCards()
+        val again = model()
+        again.restore(first.state())
+        assertEquals(first.treeRows().map { it.node.path }, again.treeRows().map { it.node.path })
+        assertEquals(first.graph().cards.map { it.path }, again.graph().cards.map { it.path })
+        first.collapseAllCards()
+        again.restore(first.state())
+        assertEquals(listOf("$"), again.graph().cards.map { it.path })
+    }
 }

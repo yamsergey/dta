@@ -42,7 +42,7 @@ import io.yamsergey.dta.sidecar.ui.rules.RulesScreen
  */
 class NetworkScreen(private val context: Context, private val session: SidecarSession, widthDp: Int, restore: Kept? = null) {
     /** What a screen built again takes over: the query, the chips, the open detail with its tab, and whether the Rules screen was open. */
-    class Kept(val search: String, val chips: Set<NetworkListModel.Chip>, val pages: List<NetworkListModel.Item>, val tab: Int, val rules: Boolean, val sheet: AddRuleSheet.Kept?)
+    class Kept(val search: String, val chips: Set<NetworkListModel.Chip>, val pages: List<NetworkListModel.Item>, val tab: Int, val rules: Boolean, val sheet: AddRuleSheet.Kept?, val entry: EntryScreen.Kept?)
 
     private val ui = Ui(context)
     private val main = Handler(Looper.getMainLooper())
@@ -189,13 +189,13 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
             history.restore(it.pages)
             val page = it.pages.last()
             selected = page.id
-            show(page, it.tab)
+            show(page, it.tab, it.entry)
         }
         if (restore?.rules == true) openRules()
         restore?.sheet?.let { showAddRule(it.model, it.from, it) }
     }
 
-    fun keep() = Kept(search.text.toString(), model.state.chips, history.all, detail?.tab ?: 0, rulesScreen != null, sheet?.keep())
+    fun keep() = Kept(search.text.toString(), model.state.chips, history.all, detail?.tab ?: 0, rulesScreen != null, sheet?.keep(), detail?.keep())
 
     private fun margins() = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(ui.dp(16), ui.dp(4), ui.dp(16), ui.dp(8)) }
 
@@ -337,7 +337,7 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
         }
     }
 
-    private fun show(item: NetworkListModel.Item, tab: Int = 0) {
+    private fun show(item: NetworkListModel.Item, tab: Int = 0, kept: EntryScreen.Kept? = null) {
         val screen = EntryScreen(context, session, item, twoPane, { model.state.headline }, onAddRule = ::addRuleFor, onClose = { stepBack() }, onOpenConnection = ::openConnection)
         detail = screen
         detailHost.removeAllViews()
@@ -345,7 +345,7 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
         detailHost.visibility = View.VISIBLE
         showingDetail = true
         if (!twoPane) session.onPushed?.invoke(true)
-        screen.load(tab)
+        screen.load(tab, kept)
     }
 
     /** The rules bar and the Rules screen follow the rules model. */

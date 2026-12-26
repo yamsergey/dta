@@ -24,16 +24,36 @@ class BodyView(
     id: String,
     part: BodyPart,
     private val info: BodyInfo,
+    restore: Kept? = null,
 ) {
+    /** What a body built again takes over: the pages read so far and what was open in the Tree and the Graph. */
+    class Kept(val model: BodyModel, val content: BodyContent, val json: JsonViewModel.State?)
+
     private val ui = Ui(context)
-    private val model = BodyModel(session.network, id, part, info)
+    private val model = restore?.model ?: BodyModel(session.network, id, part, info)
     private var content: BodyContent? = null
+    private var json: JsonViewModel? = null
+    private var openBefore = restore?.json
 
     val view: LinearLayout = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
         background = ui.rounded(ui.surface, 12)
         setPadding(ui.dp(12), ui.dp(10), ui.dp(12), ui.dp(10))
         addView(ui.label("Reading…", 13f, ui.muted))
+    }
+
+    init {
+        restore?.let { content = it.content; render(it.content) }
+    }
+
+    fun keep(): Kept? = content?.let { Kept(model, it, json?.state() ?: openBefore) }
+
+    private fun json(text: String): View {
+        val viewModel = JsonViewModel(text, session.settings, GraphText.measure())
+        openBefore?.let(viewModel::restore)
+        openBefore = null
+        json = viewModel
+        return JsonView(context, viewModel)
     }
 
     /** The text as far as it is read, for Copy; null when the body is not text. */
@@ -43,7 +63,9 @@ class BodyView(
         else -> null
     }
 
-    fun load() = inBackground { model.read() }
+    fun load() {
+        if (content == null) inBackground { model.read() }
+    }
 
     // Not named `run`: inside a view's `apply { }` that would be the standard library's run, on the main thread.
     private fun inBackground(step: () -> BodyContent) {
@@ -58,7 +80,7 @@ class BodyView(
         when (c) {
             is BodyContent.Text -> {
                 c.note?.let { view.addView(ui.label(it, 12f, ui.muted).apply { setPadding(0, 0, 0, ui.dp(6)) }) }
-                if (c.json) view.addView(JsonView(context, JsonViewModel(c.text, session.settings, GraphText.measure())))
+                if (c.json) view.addView(json(c.text))
                 else view.addView(ui.label(c.text, 12.5f, ui.text, mono = true).apply { setTextIsSelectable(true) })
                 more(c)
             }
@@ -70,7 +92,7 @@ class BodyView(
             is BodyContent.Protobuf -> {
                 view.addView(ui.label(c.note, 12f, ui.muted).apply { setPadding(0, 0, 0, ui.dp(6)) })
                 c.problem?.let { view.addView(ui.label("Reading stopped: $it", 12f, ui.warn).apply { setPadding(0, 0, 0, ui.dp(6)) }) }
-                view.addView(JsonView(context, JsonViewModel(c.json, session.settings, GraphText.measure())))
+                view.addView(json(c.json))
             }
             is BodyContent.Binary -> {
                 c.note?.let { view.addView(ui.label(it, 12f, ui.muted).apply { setPadding(0, 0, 0, ui.dp(6)) }) }

@@ -66,6 +66,17 @@ class JsonViewModel(
         settings?.jsonMode = next
     }
 
+    /** What is open in the Tree and in the Graph (null cards: the usual ones), for a model built again from the same text. */
+    class State(val open: Set<String>, val cards: Set<String>?)
+
+    fun state(): State = State(open.toSet(), cards)
+
+    fun restore(state: State) {
+        open.clear()
+        open += state.open
+        cards = state.cards
+    }
+
     // ---- Tree
 
     /** One visible row of the tree. */
