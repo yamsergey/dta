@@ -265,6 +265,43 @@ class NetworkListModelTest {
     }
 
     @Test
+    fun `the top bar counts the whole run whatever the filter`() {
+        val api = FakeNetworkApi(newestFirst(5))
+        api.keeps = { it.id == "r1:1" }
+        val m = model(api)
+        m.refresh()
+        m.toggle(NetworkListModel.Chip.HTTP)
+        assertEquals(1, m.state.items.size)
+        assertEquals("1 shown", m.state.count)
+        assertEquals("5 requests", m.state.headline)
+        assertEquals("5", m.state.total)
+        m.startLive()
+        api.entries = newestFirst(6)
+        api.emit(http(6))
+        assertEquals("6 requests", m.state.headline)
+        m.toggle(NetworkListModel.Chip.HTTP)
+        assertEquals("6", m.state.total)
+    }
+
+    @Test
+    fun `a run longer than a page is counted with a plus, filtered or not`() {
+        val api = FakeNetworkApi(newestFirst(3))
+        api.keeps = { it.id == "r1:1" }
+        val m = model(api, pageSize = 2)
+        m.refresh()
+        assertEquals("2+", m.state.total)
+        m.toggle(NetworkListModel.Chip.HTTP)
+        assertEquals("2+", m.state.total)
+        assertEquals("2+ requests", m.state.headline)
+    }
+
+    @Test
+    fun `not running, the number stands alone before recorded`() {
+        val source = java.io.File("src/main/kotlin/io/yamsergey/dta/sidecar/ui/MainActivity.kt").readText()
+        assertTrue("R.string.dta_sidecar_state_not_running, list?.total ?: \"0\"" in source)
+    }
+
+    @Test
     fun `a failure states what and why and keeps the rows`() {
         val api = FakeNetworkApi(newestFirst(2))
         val m = model(api)
@@ -389,7 +426,7 @@ class NetworkListModelTest {
         m.startLive()
         val before = api.queries.size
         api.emit(http(3, status = 503))
-        assertEquals(before + 1, api.queries.size)
+        assertEquals(before + 2, api.queries.size, "one read of the list and one of the run, for its count")
         assertEquals("status:error", api.queries.last().q)
     }
 
@@ -439,7 +476,7 @@ class NetworkListModelTest {
         assertEquals(1, later.size, "one read is waiting, the other 49 records only mark it")
         assertTrue(later.single().first in 1..NetworkListModel.REFRESH_GAP_MS, "and not before the gap since the last read: ${later.single().first}")
         later.single().second()
-        assertEquals(before + 1, api.queries.size)
+        assertEquals(before + 2, api.queries.size)
         api.emit(http(200, status = 503))
         assertEquals(2, later.size, "after it ran the next record arms the next read")
     }
@@ -484,7 +521,7 @@ class NetworkListModelTest {
     fun `saved filters are applied by default and the query line starts with them`() {
         val (m, api, _) = withSaved(listOf(host, health))
         m.refresh()
-        assertEquals("$host $health", api.queries.single().q)
+        assertEquals("$host $health", api.queries.last().q)
         assertEquals(listOf(host, health), m.state.saved!!.chips.map { it.word })
     }
 
@@ -559,7 +596,7 @@ class NetworkListModelTest {
     fun `a saved filter with a problem is not sent`() {
         val (m, api, _) = withSaved(listOf("nosuchkey:1", health))
         m.refresh()
-        assertEquals(health, api.queries.single().q)
+        assertEquals(health, api.queries.last().q)
         assertEquals("3 shown · 412 in the history · 1 saved filter on (1 not applied)", m.state.count)
     }
 

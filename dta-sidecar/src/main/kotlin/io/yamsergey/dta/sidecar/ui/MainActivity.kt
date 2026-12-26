@@ -294,12 +294,11 @@ class MainActivity : Activity() {
     private fun renderTop(status: LinkStatus, list: NetworkListModel.State?) {
         if (settingsOpen) return
         title = getString(R.string.dta_sidecar_top_title, session.appLabel, getString(section.title))
-        val count = list?.headline ?: "0 requests"
         if (section == Section.LAYOUT) { subtitleText = layoutLine; bar.title(title, subtitleText); return }
         subtitleText = when (status.state) {
             LinkState.CONNECTING -> getString(R.string.dta_sidecar_state_connecting)
-            LinkState.RUNNING -> getString(R.string.dta_sidecar_state_running, when (section) { Section.NETWORK -> count; Section.DATA, Section.VIEWMODELS -> dataCount.ifEmpty { "connected" }; else -> "connected" })
-            LinkState.NOT_RUNNING -> if (section == Section.DATA || section == Section.VIEWMODELS) "○ not running" + if (section == Section.DATA) " · ${dataCount.ifEmpty { "from files" }}" else "" else getString(R.string.dta_sidecar_state_not_running, count.removeSuffix(" requests").removeSuffix(" request"))
+            LinkState.RUNNING -> getString(R.string.dta_sidecar_state_running, when (section) { Section.NETWORK -> list?.headline ?: "0 requests"; Section.DATA, Section.VIEWMODELS -> dataCount.ifEmpty { "connected" }; else -> "connected" })
+            LinkState.NOT_RUNNING -> if (section == Section.DATA || section == Section.VIEWMODELS) "○ not running" + if (section == Section.DATA) " · ${dataCount.ifEmpty { "from files" }}" else "" else getString(R.string.dta_sidecar_state_not_running, list?.total ?: "0")
             LinkState.PAUSED -> getString(R.string.dta_sidecar_state_paused)
             LinkState.INCOMPATIBLE -> getString(R.string.dta_sidecar_state_incompatible)
         }

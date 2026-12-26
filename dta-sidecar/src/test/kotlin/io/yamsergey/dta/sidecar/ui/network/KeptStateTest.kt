@@ -14,7 +14,7 @@ class KeptStateTest {
         model.restore("places", setOf(NetworkListModel.Chip.HTTP))
         assertEquals(0, api.queries.size, "nothing is read until the screen is shown")
         model.refresh()
-        assertEquals("kind:http places", api.queries.single().q)
+        assertEquals("kind:http places", api.queries.last().q)
         assertEquals(setOf(NetworkListModel.Chip.HTTP), model.state.chips)
     }
 

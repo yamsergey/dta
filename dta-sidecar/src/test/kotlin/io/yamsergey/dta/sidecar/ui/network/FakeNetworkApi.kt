@@ -23,6 +23,8 @@ class FakeNetworkApi(
     var stored: Int? = null,
 ) : NetworkApi {
     var evicted = 0
+    /** What a query line keeps; every entry without one. */
+    var keeps: (NetworkEntry) -> Boolean = { true }
     var archivedOnly: Map<String, Int>? = null
     val queries = mutableListOf<NetworkQuery>()
     val details = mutableMapOf<String, NetworkEntryDetail>()
@@ -36,8 +38,9 @@ class FakeNetworkApi(
         queries += query
         failure?.let { throw it }
         val start = if (query.before == null) 0 else entries.indexOfFirst { it.id == query.before } + 1
-        val page = entries.drop(start).take(query.limit)
-        val more = start + page.size < entries.size
+        val matching = if (query.q == null) entries else entries.filter(keeps)
+        val page = matching.drop(start).take(query.limit)
+        val more = start + page.size < matching.size
         return NetworkPage(page.map { it.summary() }, next = if (more) page.last().id else null,
             coverage = Coverage(searched = entries.size, stored = stored ?: entries.size, persisted = true, evicted = evicted, archivedOnly = archivedOnly))
     }
