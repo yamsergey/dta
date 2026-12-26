@@ -26,4 +26,20 @@ class ShownTest {
     assertEquals("The request timed out. Showing the chart from 21:27.", Failure.chartDetail(Failure.Kind.TIMEOUT, null, "21:27", chosen = Range.Y1, kept = Range.Y1))
     assertEquals("Service unavailable. Live price still updates.", Failure.chartDetail(Failure.Kind.HTTP, 503, null, chosen = Range.W1, kept = null))
   }
+
+  @Test fun `every failure that keeps a chart says which chart and from when`() {
+    assertEquals(
+      "1W did not load. Server error. Live price still updates. Showing the 1D chart from 21:27.",
+      Failure.chartDetail(Failure.Kind.HTTP, 500, "21:27", chosen = Range.W1, kept = Range.D1),
+    )
+    assertEquals("Server error. Live price still updates. Showing the chart from 21:27.", Failure.chartDetail(Failure.Kind.HTTP, 500, "21:27", chosen = Range.D1, kept = Range.D1))
+  }
+
+  @Test fun `the card that retries by itself names the kept chart too`() {
+    assertEquals("1W did not load. Retrying by itself in 12 s. Showing the 1D chart from 21:27.", Failure.chartRetry("12 s", "21:27", chosen = Range.W1, kept = Range.D1))
+    assertEquals("Retrying by itself in 12 s. Showing the chart from 21:27.", Failure.chartRetry("12 s", "21:27", chosen = Range.D1, kept = Range.D1))
+    assertEquals("Retrying by itself in 12 s", Failure.chartRetry("12 s", null, chosen = Range.D1, kept = null))
+    assertEquals("Retrying by itself in 12 s. Showing prices from 21:27.", Failure.retryDetail("12 s", "prices", "21:27"))
+    assertEquals("Retrying by itself in 12 s", Failure.retryDetail("12 s", null, null))
+  }
 }

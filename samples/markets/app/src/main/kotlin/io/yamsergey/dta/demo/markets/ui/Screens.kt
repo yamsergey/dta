@@ -157,7 +157,7 @@ private fun FetchErrorCard(fetch: Fetch<*>, now: Long, what: String?, liveStillU
   val since = if (fetch.dataAt > 0) clock(fetch.dataAt) else null
   val retryAt = fetch.retryAt
   if (retryAt != null) {
-    ErrorCard("⏳", Failure.title(Failure.Kind.HTTP, 429, timeoutMs), "Retrying by itself in ${RetryPolicy.countdown(retryAt - now)}", e.requestLine) {
+    ErrorCard("⏳", Failure.title(Failure.Kind.HTTP, 429, timeoutMs), said ?: Failure.retryDetail(RetryPolicy.countdown(retryAt - now), what, since), e.requestLine) {
       SmallButton("Try now", onClick = onTryAgain)
     }
     return
@@ -411,7 +411,10 @@ private fun PairScreen(model: MarketsModel, symbol: String, now: Long, offline: 
       // The chart on screen may be an earlier range's: it keeps its own name while another loads or after one failed.
       val kept = if (chartF.data != null) Range.ofPath(chartF.dataPath) else null
       item { if (chartF.error != null) FetchErrorCard(chartF, now, null, true, { if (chartF.retryAt != null) model.loadChart(symbol, range) else model.chart.retry() }, timeout,
-        Failure.chartDetail(chartF.error!!.kind, chartF.error!!.status, chartF.dataAt.takeIf { it > 0 }?.let(::clock), range, kept)) }
+        chartF.dataAt.takeIf { it > 0 }?.let(::clock).let { since ->
+          val retryAt = chartF.retryAt
+          if (retryAt != null) Failure.chartRetry(RetryPolicy.countdown(retryAt - now), since, range, kept) else Failure.chartDetail(chartF.error!!.kind, chartF.error!!.status, since, range, kept)
+        }) }
       item {
         Card(Modifier.padding(top = 6.dp)) {
           val drawsPartial = chartF.running && (chartF.partial?.size ?: 0) >= 2
