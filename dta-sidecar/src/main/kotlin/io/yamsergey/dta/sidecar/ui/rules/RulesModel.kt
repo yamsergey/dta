@@ -7,7 +7,15 @@ import io.yamsergey.dta.present.core.rules.RuleDuration
 import io.yamsergey.dta.present.core.rules.RuleScripts
 import io.yamsergey.dta.protocol.network.ScriptInfo
 import io.yamsergey.dta.protocol.network.ScriptOrigin
+import io.yamsergey.dta.sidecar.link.LinkState
 import io.yamsergey.dta.sidecar.link.ScriptsApi
+
+/** How the Rules title says where the app is. */
+internal fun rulesAppState(state: LinkState): String = when (state) {
+    LinkState.RUNNING -> "running"
+    LinkState.PAUSED -> "paused by Android"
+    else -> "not running"
+}
 
 /**
  * The rules of the app (feature 081, US3): every script of the app (FR-031), one of origin rule read as the rule it was made

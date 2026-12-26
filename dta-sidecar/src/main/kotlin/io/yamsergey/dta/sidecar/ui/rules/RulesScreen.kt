@@ -11,6 +11,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Toast
 import io.yamsergey.dta.sidecar.SidecarSession
+import io.yamsergey.dta.sidecar.link.LinkState
 import io.yamsergey.dta.sidecar.ui.Ui
 import io.yamsergey.dta.sidecar.ui.kit.M3Switch
 import io.yamsergey.dta.sidecar.ui.kit.fab
@@ -24,7 +25,7 @@ class RulesScreen(
     private val context: Context,
     private val session: SidecarSession,
     private val rules: RulesModel,
-    private val appRunning: () -> Boolean,
+    private val appState: () -> LinkState,
     private val onClose: () -> Unit,
     /** New rule: the sheet is its owner's, which keeps it across a rebuild. */
     private val onNewRule: () -> Unit,
@@ -74,7 +75,7 @@ class RulesScreen(
     fun render() {
         val s = rules.state
         val on = s.rows.count { it.enabled }
-        bar.title("Rules", "$on on · ${session.appLabel} ${if (appRunning()) "running" else "not running"}")
+        bar.title("Rules", "$on on · ${session.appLabel} ${rulesAppState(appState())}")
         note.text = s.note.orEmpty()
         note.visibility = if (s.note == null) View.GONE else View.VISIBLE
         degraded.text = s.degraded.joinToString("\n")

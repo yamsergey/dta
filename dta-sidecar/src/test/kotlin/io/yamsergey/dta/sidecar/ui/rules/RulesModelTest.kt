@@ -12,6 +12,7 @@ import io.yamsergey.dta.protocol.network.ScriptOrigin
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import io.yamsergey.dta.sidecar.link.LinkState
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -198,6 +199,13 @@ class RulesModelTest {
         model.refresh()
         assertEquals(pausedNote, model.state.note)
         assertEquals(pausedNote, model.setEnabled("a", false))
+    }
+
+    @Test
+    fun `the Rules title says paused for a paused app`() {
+        assertEquals("running", rulesAppState(LinkState.RUNNING))
+        assertEquals("paused by Android", rulesAppState(LinkState.PAUSED))
+        assertEquals("not running", rulesAppState(LinkState.NOT_RUNNING))
     }
 
     @Test

@@ -365,7 +365,7 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
 
     /** Opens the Rules screen over the list (the "Rules" shortcut and the bar). */
     fun openRules() {
-        val screen = rulesScreen ?: RulesScreen(context, session, rules, { session.link.status.state == LinkState.RUNNING }, onClose = { closeRules() }, onNewRule = { showAddRule(AddRuleModel.blank(socket = false), from = null) }).also { rulesScreen = it }
+        val screen = rulesScreen ?: RulesScreen(context, session, rules, { session.link.status.state }, onClose = { closeRules() }, onNewRule = { showAddRule(AddRuleModel.blank(socket = false), from = null) }).also { rulesScreen = it }
         rulesHost.removeAllViews()
         rulesHost.addView(screen.view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         rulesHost.visibility = View.VISIBLE
