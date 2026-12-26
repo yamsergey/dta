@@ -29,6 +29,9 @@ class MainActivity : Activity() {
     private lateinit var ui: Ui
     private lateinit var bar: io.yamsergey.dta.sidecar.ui.kit.TopAppBar
     private lateinit var nav: io.yamsergey.dta.sidecar.ui.kit.NavBar
+    /** A new run of the app, and its other processes ([Notices]): under the top bar, hidden with it. */
+    private lateinit var notices: android.widget.TextView
+    private var pushed = false
     private var title = ""
     private var subtitleText = ""
     private var network: NetworkScreen? = null
@@ -54,6 +57,7 @@ class MainActivity : Activity() {
 
     override fun onStart() {
         super.onStart()
+        session.runs.onStart()
         keepAlive.onStart()
         if (backCallback == null) registerBack()
     }
@@ -61,6 +65,7 @@ class MainActivity : Activity() {
     override fun onStop() {
         super.onStop()
         keepAlive.onStop()
+        session.runs.onStop()
     }
 
     override fun onResume() {
@@ -149,12 +154,14 @@ class MainActivity : Activity() {
         bar = io.yamsergey.dta.sidecar.ui.kit.TopAppBar(ui)
         bar.actions(io.yamsergey.dta.sidecar.ui.kit.TopAppBar.Action(R.drawable.dta_sidecar_ic_settings, "Settings") { openSettings() })
         root.addView(bar.view, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        notices = ui.note("").apply { visibility = View.GONE }
+        root.addView(notices, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(dp(16), dp(4), dp(16), dp(8)) })
         content = FrameLayout(this)
         root.addView(content, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         nav = io.yamsergey.dta.sidecar.ui.kit.NavBar(ui, Section.entries.map { io.yamsergey.dta.sidecar.ui.kit.NavBar.Item(it.icon, getString(it.title)) }) { show(Section.entries[it]) }
         root.addView(nav.view, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         // A screen pushed over a section (an entry, the rules, a table) brings its own top bar: this one steps aside.
-        session.onPushed = { on -> session.runOnMain { bar.view.visibility = if (on) View.GONE else View.VISIBLE } }
+        session.onPushed = { on -> session.runOnMain { bar.view.visibility = if (on) View.GONE else View.VISIBLE; pushed = on; renderNotices() } }
         return root
     }
 
@@ -171,6 +178,7 @@ class MainActivity : Activity() {
         bar.onBack { closeSettings() }
         bar.actions()
         nav.select(-1)
+        renderNotices()
     }
 
     private fun closeSettings(): Boolean {
@@ -225,6 +233,18 @@ class MainActivity : Activity() {
             screen.load(intent?.getStringExtra(EXTRA_CAPTURE)?.also { intent.removeExtra(EXTRA_CAPTURE) })
         }
         renderTop(session.link.status, network?.model?.state)
+        renderNotices()
+    }
+
+    private fun renderNotices() {
+        val lines = ArrayList<String>()
+        if (session.runs.changed) lines += getString(R.string.dta_sidecar_note_run_changed, session.appLabel)
+        if (Notices.fromMainProcess(section)) {
+            val others = Notices.otherProcesses(packageName, session.processes.running())
+            if (others.isNotEmpty()) lines += getString(R.string.dta_sidecar_note_other_processes, session.appLabel, others.joinToString(", "))
+        }
+        notices.text = lines.joinToString("\n")
+        notices.visibility = if (lines.isEmpty() || settingsOpen || pushed) View.GONE else View.VISIBLE
     }
 
     private var dataCount = ""
@@ -233,6 +253,8 @@ class MainActivity : Activity() {
 
     private fun statusChanged(status: LinkStatus) {
         keepAlive.refresh()
+        if (status.state == LinkState.RUNNING) session.processes.pidOf(packageName)?.let(session.runs::onRunning)
+        renderNotices()
         renderTop(status, network?.model?.state)
         network?.onStatus(status)
         data?.onStatus(status)

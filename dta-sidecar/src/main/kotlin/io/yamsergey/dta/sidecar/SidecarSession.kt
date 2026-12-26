@@ -112,6 +112,11 @@ class SidecarSession private constructor(val context: Context) {
 
     val settings = io.yamsergey.dta.sidecar.settings.SidecarSettings.of(context)
 
+    val processes = io.yamsergey.dta.sidecar.link.AppProcesses(context)
+
+    /** Lives as long as the sidecar's process, across activities: which run of the app was last shown. */
+    val runs = io.yamsergey.dta.sidecar.link.RunWatch({ settings.openRunPid }, { settings.openRunPid = it })
+
     val appLabel: String = context.applicationInfo.loadLabel(context.packageManager).toString()
 
     fun onStatus(listener: (LinkStatus) -> Unit): AutoCloseable {

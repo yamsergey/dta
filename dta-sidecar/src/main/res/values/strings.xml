@@ -27,6 +27,9 @@
     <string name="dta_sidecar_note_paused">%1$s is paused by Android in the background. It resumes when you open the app.</string>
     <string name="dta_sidecar_note_incompatible">%1$s runs a DTA sidekick of another version (%2$s). Update the app\'s DTA dependency to match this sidecar.</string>
 
+    <string name="dta_sidecar_note_run_changed">%1$s was restarted or reinstalled: the run changed, this is its new one.</string>
+    <string name="dta_sidecar_note_other_processes">%1$s also runs %2$s. DTA records nothing there: what you see is its main process.</string>
+
     <string name="dta_sidecar_search_hint">Search: text, status:5xx, host:…</string>
     <string name="dta_sidecar_chip_all">All</string>
     <string name="dta_sidecar_saved_title">From your computer</string>

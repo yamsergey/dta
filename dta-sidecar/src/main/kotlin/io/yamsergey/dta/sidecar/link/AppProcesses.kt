@@ -17,4 +17,10 @@ class AppProcesses(private val context: Context) : ProcessList {
         val manager = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager ?: return emptySet()
         return manager.runningAppProcesses.orEmpty().map { it.processName }.toSet()
     }
+
+    /** The id of the app's process of this name; null when it is not running. */
+    fun pidOf(processName: String): Int? {
+        val manager = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager ?: return null
+        return manager.runningAppProcesses.orEmpty().firstOrNull { it.processName == processName }?.pid
+    }
 }
