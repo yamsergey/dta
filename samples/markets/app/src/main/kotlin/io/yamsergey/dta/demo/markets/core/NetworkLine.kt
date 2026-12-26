@@ -31,11 +31,14 @@ object NetworkLine {
 
   private fun secs(ms: Long) = "${f1(ms / 1000.0)} s"
 
+  /** What is usual, often some milliseconds: in seconds it read "0.0 s". */
+  private fun usually(ms: Long) = " (usually ${if (ms < 100) duration(ms) else secs(ms)})"
+
   fun done(status: Int, ms: Long, bytes: Long) = NetLine("HTTP $status · ${duration(ms)} · ${size(bytes)}")
 
   /** A request that has not answered yet (a delay rule shows here), with what is usual for it. */
   fun waiting(elapsedMs: Long, usualMs: Long?): NetLine {
-    val usual = usualMs?.let { " (usually ${secs(it)})" }.orEmpty()
+    val usual = usualMs?.let(::usually).orEmpty()
     return NetLine("HTTP … waiting ${secs(elapsedMs)}$usual", tone = NetLine.Tone.WARN)
   }
 
@@ -58,7 +61,7 @@ object NetworkLine {
       perSecond > 0 -> f1(perSecond)
       else -> "0"
     }
-    val usual = usualGapMs?.let { " (usually ${secs(it)})" }.orEmpty()
+    val usual = usualGapMs?.let(::usually).orEmpty()
     return NetLine("WebSocket · $rate msg/s · last ${secs(lastAgeMs)} ago$usual", tone = if (usualGapMs != null) NetLine.Tone.WARN else NetLine.Tone.NORMAL)
   }
 
