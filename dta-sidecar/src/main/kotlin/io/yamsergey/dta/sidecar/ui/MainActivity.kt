@@ -232,6 +232,10 @@ class MainActivity : Activity() {
         if (s == Section.NETWORK) {
             val screen = NetworkScreen(this, session, widthDp, carried as? NetworkScreen.Kept)
             screen.subtitleListener = { state -> renderTop(session.link.status, state) }
+            // The rules bar shows only while a rule is on; this is the way to Rules without one.
+            bar.actions(
+                io.yamsergey.dta.sidecar.ui.kit.TopAppBar.Action(R.drawable.dta_sidecar_ic_schedule, "Rules") { screen.openRules() },
+                io.yamsergey.dta.sidecar.ui.kit.TopAppBar.Action(R.drawable.dta_sidecar_ic_settings, "Settings") { openSettings() })
             network = screen
             content.addView(screen.view)
             screen.renderNote(session.link.status)
