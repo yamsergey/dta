@@ -77,6 +77,14 @@ class ShareModel(
         return curl(view, "".takeIf { e.requestBody != null }).text.lineSequence().first().removeSuffix(" \\")
     }
 
+    /** What [curlPreview]'s one line leaves out of the command: its other lines and the body, or null when it is all there. */
+    fun curlLeftOut(view: EntryView): String? {
+        val e = view.entry as? HttpEntry ?: return null
+        val lines = curl(view, null).text.split(" \\\n").size - 1
+        val body = e.requestBody?.let { "body ${Units.bytes(it.storedBytes)}" }
+        return listOfNotNull(lines.takeIf { it > 0 }?.let { "+" + Units.count(it, "more line") }, body).joinToString(" · ").ifEmpty { null }
+    }
+
     fun text(view: EntryView, requestBody: String?, responseBody: String?): Shared = Redactor.withoutFingerprints { textOf(view, requestBody, responseBody) }
 
     private fun textOf(view: EntryView, requestBody: String?, responseBody: String?): Shared {

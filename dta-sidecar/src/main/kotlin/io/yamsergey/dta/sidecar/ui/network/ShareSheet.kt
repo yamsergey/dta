@@ -42,7 +42,7 @@ class ShareSheet(
             addView(ui.label("Share", 24f, ui.text).apply { setPadding(0, 0, 0, ui.dp(8)) })
             if (view.isMessage) addView(option("Message as text", "details and payload") { inBackground { shareMessage() } })
             if (!view.isSocket && !view.isMessage) {
-                addView(option("cURL", share.curlPreview(view)) { inBackground { shareCurl() } }.also { curlRow = it })
+                addView(option("cURL", share.curlPreview(view), share.curlLeftOut(view)) { inBackground { shareCurl() } }.also { curlRow = it })
                 addView(option("Request and response as text", "headers and bodies") { inBackground { shareText() } })
             }
             addView(option("HAR of this run", ShareModel.harLine(runCount, null)) { inBackground { shareHar() } }.also(::sizeHar))
@@ -58,13 +58,15 @@ class ShareSheet(
         dialog.show()
     }
 
-    private fun option(title: String, sub: String, onClick: () -> Unit) = LinearLayout(context).apply {
+    /** [leftOut]: what [sub], one line, does not show; on its own line, so it is never cut off. */
+    private fun option(title: String, sub: String, leftOut: String? = null, onClick: () -> Unit) = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
         setPadding(0, ui.dp(12), 0, ui.dp(12))
         minimumHeight = ui.dp(56)
         background = ui.pressable(0, 0)
         addView(ui.label(title, 16f, ui.text))
         addView(ui.label(sub, 14f, ui.muted, lines = 1))
+        leftOut?.let { addView(ui.label(it, 12f, ui.muted)) }
         setOnClickListener { onClick() }
     }
 

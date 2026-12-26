@@ -25,6 +25,7 @@ import java.util.TimeZone
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /** Share (feature 081, FR-013): cURL, request and response as text, and the HAR of the run; secrets as they are unless the person turned masking on. */
@@ -206,4 +207,14 @@ class ShareTest {
         assertEquals("2 requests · bodies ${io.yamsergey.dta.present.Units.bytes(2 * one)} · opens in browser DevTools", ShareModel.harLine("2 requests", 2 * one))
         assertEquals("2 requests · opens in browser DevTools", ShareModel.harLine("2 requests", null))
     }
+    @Test
+    fun `the cURL row says what its one line leaves out`() {
+        val a = api(post())
+        assertEquals("+2 more lines · body 40 B", share(a).curlLeftOut(view(a)))
+        val get = api(post().copy(method = "GET", requestHeaders = listOf(Header("accept", "*/*")), requestBody = null))
+        assertEquals("+1 more line", share(get).curlLeftOut(view(get)))
+        val bare = api(post().copy(method = "GET", requestHeaders = emptyList(), requestBody = null))
+        assertNull(share(bare).curlLeftOut(view(bare)))
+    }
+
 }
