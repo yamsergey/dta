@@ -13,10 +13,10 @@ import java.util.TimeZone
 private fun failure(what: String, e: Exception) = "Couldn't $what: ${e.message ?: e.javaClass.simpleName}"
 
 /** The tables of a database with their row counts. */
-class TablesModel(private val api: DataApi, private val store: String) {
+class TablesModel(private val api: DataApi, private val store: String, private val appLabel: String) {
     class Table(val name: String, val subtitle: String)
 
-    data class State(val tables: List<Table> = emptyList(), val error: String? = null, val loaded: Boolean = false)
+    data class State(val tables: List<Table> = emptyList(), val error: String? = null, val loaded: Boolean = false, val note: String? = null)
 
     @Volatile var state = State()
         private set
@@ -26,7 +26,7 @@ class TablesModel(private val api: DataApi, private val store: String) {
         state = try {
             val tables = api.schema(store).objects.filter { it.type == "table" }.sortedBy { it.name }
                 .map { Table(it.name, it.rowCount?.let { n -> Units.count(n, "row") } ?: "") }
-            State(tables, loaded = true)
+            State(tables, loaded = true, note = if (api.recorded) recordedWhy(appLabel, api.paused) else null)
         } catch (e: Exception) {
             state.copy(error = failure("read $store", e), loaded = true)
         }
