@@ -31,7 +31,8 @@ class InjectionConfigurable : BoundConfigurable("DTA") {
         }
         group("Features") {
             row {
-                checkBox("Timeline: record what happens in the app (taps, screens, network, ViewModel changes)")
+                // Two lines: in one it is wider than the Settings dialog as it opens, which cut it.
+                checkBox("<html>Timeline: record what happens in the app<br>(taps, screens, network, ViewModel changes)</html>")
                     .bindSelected(InjectionSettings.get()::timeline)
                     .comment(io.yamsergey.dta.studio.timeline.TimelineOffText.SETTINGS_COMMENT)
             }

@@ -35,7 +35,7 @@ class DtaSettingsTest : BasePlatformTestCase() {
             val root = page.createComponent()!!
             fun boxes(c: java.awt.Component): List<javax.swing.JCheckBox> =
                 (if (c is javax.swing.JCheckBox) listOf(c) else emptyList()) + ((c as? java.awt.Container)?.components?.flatMap(::boxes) ?: emptyList())
-            val box = boxes(root).single { it.text.startsWith("Timeline") }
+            val box = boxes(root).single { it.text.contains("Timeline: record") }
             assertFalse(box.isSelected)
             box.isSelected = true
             assertTrue(page.isModified)
