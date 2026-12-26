@@ -15,9 +15,20 @@ object ScriptRedaction {
     fun carriesMask(source: String): Boolean = MASKED_VALUE.containsMatchIn(source)
 
     fun script(s: ScriptInfo, masked: MutableList<MaskedLocation>): ScriptInfo = s.copy(
-        name = text(s.name, "script ${s.id} name", masked),
+        name = name(s.name, s.origin == ScriptOrigin.RULE, "script ${s.id} name", masked),
         source = s.source?.let { text(literals(it, "script ${s.id} source", masked), "script ${s.id} source", masked) },
     )
+
+    /**
+     * A script's name. A rule's ends in its target's path and query, which is read as a URL is, so the fingerprint of an
+     * encoded value is the one the entries have.
+     */
+    internal fun name(value: String, rule: Boolean, place: String, masked: MutableList<MaskedLocation>): String {
+        if (!rule) return text(value, place, masked)
+        val (shown, found) = Redactor.url(value, place)
+        masked += found
+        return text(shown, place, masked)
+    }
 
     fun line(l: ScriptLogLine, masked: MutableList<MaskedLocation>): ScriptLogLine = l.copy(message = text(l.message, "script log ${l.seq}", masked))
 

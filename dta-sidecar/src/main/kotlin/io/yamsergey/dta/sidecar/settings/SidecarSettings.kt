@@ -22,7 +22,7 @@ enum class JsonMode(val wire: String) {
  */
 class SidecarSettings(private val file: File) {
     @Serializable
-    private data class Stored(val notificationOn: Boolean = true, val maskSecretsInShare: Boolean = true, val jsonMode: String = JsonMode.FORMATTED.wire, val savedFiltersOff: List<String> = emptyList(), val openRunPid: Int? = null)
+    private data class Stored(val notificationOn: Boolean = true, val maskSecretsInShare: Boolean = false, val jsonMode: String = JsonMode.FORMATTED.wire, val savedFiltersOff: List<String> = emptyList(), val openRunPid: Int? = null)
 
     private var stored: Stored = read()
 

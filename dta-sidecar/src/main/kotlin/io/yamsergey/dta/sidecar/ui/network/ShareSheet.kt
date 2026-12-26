@@ -18,7 +18,7 @@ import io.yamsergey.dta.sidecar.ui.Ui
 
 /**
  * Share (feature 081, FR-013): cURL, the request and response as text, or the HAR of this run, through the system
- * share menu. Secrets are masked unless the person turns that off here; the HAR's size is stated. The work runs on the
+ * share menu. Secrets are shared as they are unless the person turns masking on here; the HAR's size is stated. The work runs on the
  * session's worker; a failure is stated in the sheet.
  */
 class ShareSheet(

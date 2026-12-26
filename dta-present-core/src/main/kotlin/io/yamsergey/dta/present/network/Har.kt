@@ -105,14 +105,14 @@ object Har {
     }
 
     /** Feature 072: whether the file is redacted, and what was masked (place, fingerprint, length); [more] were masked beyond the list. */
-    data class Redaction(val applied: Boolean, val masked: List<io.yamsergey.dta.protocol.network.MaskedLocation> = emptyList(), val more: Int = 0)
+    data class Redaction(val applied: Boolean, val masked: List<io.yamsergey.dta.protocol.network.MaskedLocation> = emptyList(), val more: Int = 0, val fingerprints: Boolean = true)
 
     fun document(entries: List<JsonObject>, version: String, redaction: Redaction = Redaction(false)): JsonObject = buildJsonObject {
         put("log", buildJsonObject {
             put("version", "1.2")
             put("creator", buildJsonObject {
                 put("name", "DTA"); put("version", version)
-                put("comment", if (redaction.applied) "redacted: secrets are masked as [redacted len=N #fingerprint]; _dta.redaction lists where" else "unredacted: this file holds secrets as they were sent")
+                put("comment", if (redaction.applied) "redacted: secrets are masked as [redacted len=N${if (redaction.fingerprints) " #fingerprint" else ""}]; _dta.redaction lists where" else "unredacted: this file holds secrets as they were sent")
             })
             put("_dta", buildJsonObject {
                 put("redaction", buildJsonObject {

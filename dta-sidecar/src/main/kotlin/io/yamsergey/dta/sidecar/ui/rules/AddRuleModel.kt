@@ -7,7 +7,6 @@ import io.yamsergey.dta.present.core.rules.RuleDuration
 import io.yamsergey.dta.present.core.rules.RuleScripts
 import io.yamsergey.dta.present.core.rules.RuleTarget
 import io.yamsergey.dta.present.core.rules.TargetKind
-import io.yamsergey.dta.protocol.network.Redactor
 
 /**
  * The Add rule sheet (feature 081, FR-030, FR-030a): what a request or a socket offers to apply to, what to do, the
@@ -21,7 +20,7 @@ class AddRuleModel private constructor(val socket: Boolean, private val method: 
 
     class ActionChoice(val kind: Kind, val label: String)
 
-    /** One choice of "Applies to": [summary] is the line under it ("GET 127.0.0.1:8090/weather/places?*"), secrets masked. */
+    /** One choice of "Applies to": [summary] is the line under it ("GET 127.0.0.1:8090/weather/places?*"), as it is. */
     class TargetChoice(val kind: TargetKind, val label: String, val value: String, val summary: String)
 
     class Preset(val label: String)
@@ -127,9 +126,8 @@ class AddRuleModel private constructor(val socket: Boolean, private val method: 
         val path = rest.substring(host.length).substringBefore('?').ifEmpty { "/" }
         val withoutQuery = "$scheme://$host$path"
         val prefix = if (!socket && method != null) "$method " else ""
-        val masked = Redactor.url(u.substringBefore('#'), "rule").first.substringAfter("://")
         return listOf(
-            TargetChoice(TargetKind.EXACT_URL, "This URL", u.substringBefore('#'), prefix + masked),
+            TargetChoice(TargetKind.EXACT_URL, "This URL", u.substringBefore('#'), prefix + u.substringBefore('#').substringAfter("://")),
             TargetChoice(TargetKind.PATH_ANY_QUERY, path, withoutQuery, "$prefix$host$path?*"),
             TargetChoice(TargetKind.HOST, host, "$scheme://$host/", host),
         )

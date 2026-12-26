@@ -27,7 +27,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-/** Share (feature 081, FR-013): cURL, request and response as text, and the HAR of the run; secrets masked unless the person turned that off. */
+/** Share (feature 081, FR-013): cURL, request and response as text, and the HAR of the run; secrets as they are unless the person turned masking on. */
 class ShareTest {
     @TempDir
     lateinit var dir: File
@@ -59,14 +59,15 @@ class ShareTest {
     private fun view(api: FakeNetworkApi, id: String = "r1:1") = EntryModel.load(api, id, utc)
 
     @Test
-    fun `curl has method url headers and body and masks secrets by default`() {
+    fun `curl has method url headers and body, and masks secrets without fingerprints when asked`() {
         val a = api(post())
         val out = share(a).curl(view(a), requestBody)
         assertTrue(out.text.startsWith("curl -X POST 'http://127.0.0.1:8090/login?q=osl'"), out.text)
         assertTrue(out.text.contains("-H 'content-type: application/json'"), out.text)
         assertFalse(out.text.contains(token), "the token is masked")
         assertFalse(out.text.contains("hunter2hunter2"), "the password in the body is masked")
-        assertTrue(out.text.contains("[redacted"), out.text)
+        assertTrue(out.text.contains("Bearer [redacted len=${token.length}]"), out.text)
+        assertFalse(" #" in out.text, "no fingerprint: the phone has no key the computer's would match")
         assertTrue(out.masked > 0)
     }
 
@@ -76,7 +77,7 @@ class ShareTest {
         val masked = share(a).curlPreview(view(a))
         assertEquals(share(a).curl(view(a), requestBody).text.lineSequence().first().removeSuffix(" \\"), masked)
         assertFalse("SEED-QUERY-123" in masked, masked)
-        assertTrue("[redacted len=14 #" in masked, masked)
+        assertTrue("[redacted len=14]" in masked, masked)
         assertTrue("SEED-QUERY-123" in share(a, mask = false).curlPreview(view(a)))
         val sheet = File("src/main/kotlin/io/yamsergey/dta/sidecar/ui/network/ShareSheet.kt").readText()
         assertTrue("curlPreview(" in sheet && "url.take(" !in sheet)
@@ -139,12 +140,13 @@ class ShareTest {
         assertFalse(text.contains("hunter2hunter2"))
         assertTrue(har.redacted)
         assertTrue(har.masked > 0)
+        assertTrue("[redacted len=N];" in text && "fingerprint" !in text, "the file says how it is masked")
         val log = Json.parseToJsonElement(text).jsonObject["log"]!!.jsonObject
         assertEquals("true", log["_dta"]!!.jsonObject["redaction"]!!.jsonObject["applied"]!!.jsonPrimitive.content)
     }
 
     @Test
-    fun `the HAR is unmasked when the setting is off and says so`() {
+    fun `the HAR is unmasked when masking is off and says so`() {
         val a = api(post())
         val har = share(a, mask = false).har()
         assertTrue(har.file.readText().contains(token))

@@ -1,6 +1,5 @@
 package io.yamsergey.dta.present.core.rules
 
-import io.yamsergey.dta.protocol.network.Redactor
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -49,13 +48,10 @@ object RuleScripts {
     }
 
     /**
-     * The script's name: "Delay 1.5 s · /weather/places"; secrets of the URL are masked (never in the source). The mask
-     * says no fingerprint: the name is stored as it is and read on the phone and on the computer, whose fingerprint keys
-     * differ (the computer's never leaves it, 072 FR-007), so a stored one would contradict the computer's.
+     * The script's name: "Delay 1.5 s · /weather/places", the address as the person typed it. Secrets in it are masked
+     * where an agent reads it ([io.yamsergey.dta.protocol.network.ScriptRedaction]), not here.
      */
-    fun name(rule: Rule): String = actionText(rule.action).replaceFirstChar { it.uppercase() } + " · " + where(rule.target).replace(FINGERPRINT, "")
-
-    private val FINGERPRINT = Regex(" #[0-9a-f]{${io.yamsergey.dta.protocol.network.FingerprintKey.FINGERPRINT_CHARS}}")
+    fun name(rule: Rule): String = actionText(rule.action).replaceFirstChar { it.uppercase() } + " · " + where(rule.target)
 
     /** "GET /weather/places → delay 1.5 s · until turned off": what a rule row says. */
     fun line(rule: Rule): String =
@@ -75,20 +71,18 @@ object RuleScripts {
         RuleAction.DropConnection -> "connection dropped"
     }
 
-    /** "GET /weather/places", "host api.test": the target with secrets of the URL masked. */
+    /** "GET /weather/places", "host api.test": the target. */
     fun targetText(t: RuleTarget): String = when (t.kind) {
         TargetKind.HOST -> "host " + hostOf(t.value)
         TargetKind.PATH_ANY_QUERY -> listOfNotNull(t.method, pathOf(t.value).substringBefore('?')).joinToString(" ")
-        TargetKind.EXACT_URL -> listOfNotNull(t.method, pathOf(maskedUrl(t.value))).joinToString(" ")
+        TargetKind.EXACT_URL -> listOfNotNull(t.method, pathOf(t.value)).joinToString(" ")
     }
 
     private fun where(t: RuleTarget): String = when (t.kind) {
         TargetKind.HOST -> hostOf(t.value)
         TargetKind.PATH_ANY_QUERY -> pathOf(t.value).substringBefore('?')
-        TargetKind.EXACT_URL -> pathOf(maskedUrl(t.value))
+        TargetKind.EXACT_URL -> pathOf(t.value)
     }
-
-    private fun maskedUrl(url: String): String = Redactor.url(url, "rule").first
 
     private fun hostOf(url: String): String = url.substringAfter("://", url).substringBefore('/').substringBefore('?')
 

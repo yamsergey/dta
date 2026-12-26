@@ -34,12 +34,26 @@ object Redactor {
 
     private fun key() = key ?: processKey
 
+    private val noFingerprints = ThreadLocal<Boolean>()
+
+    /**
+     * What [block] masks on this thread says its length only, `[redacted len=N]`, and no key is used: for a place that
+     * has no key in common with the computer (the sidecar's Share), where a fingerprint would match nothing.
+     */
+    fun <T> withoutFingerprints(block: () -> T): T {
+        val before = noFingerprints.get()
+        noFingerprints.set(true)
+        return try { block() } finally { noFingerprints.set(before) }
+    }
+
+    private fun fingerprint(value: String): String? = if (noFingerprints.get() == true) null else key().of(value)
+
     /** `[redacted len=N #fp12]` of a [credential] (feature 072, the mask-format contract). */
     fun mask(credential: String): String = describe(credential).first
 
     /** The mask of [credential], and its JWT parts when it is a readable JWT. */
     private fun describe(credential: String): Pair<String, JwtParts?> {
-        val fingerprint = key().of(credential)
+        val fingerprint = fingerprint(credential) ?: return "$MASK_PREFIX len=${credential.length}]" to null
         JwtParts.parse(credential) { key().of(it) }?.let { return it.mask(fingerprint) to it }
         val note = if (JwtParts.looksLike(credential)) " not a readable JWT" else ""
         return "$MASK_PREFIX len=${credential.length} #$fingerprint$note]" to null
@@ -67,7 +81,7 @@ object Redactor {
             return CUT_MASK
         }
         val (mask, jwt) = describe(credential)
-        masked += MaskedLocation(place, key().of(credential), credential.length, jwt)
+        masked += MaskedLocation(place, fingerprint(credential), credential.length, jwt)
         return mask
     }
 
@@ -249,7 +263,7 @@ object Redactor {
         }
         fun hdrs(list: List<Header>?, name: String) = list?.let { headers(it, "$at $name").also { (_, m) -> masked += m }.first }
         fun said(value: String?, name: String) = value?.let { text(it, "$at $name").also { (_, m) -> masked += m }.first }
-        fun script(records: List<InterventionRecord>) = records.map { record -> record.copy(scriptName = said(record.scriptName, "script name"), error = said(record.error, "script error"), description = said(record.description, "script description")) }
+        fun script(records: List<InterventionRecord>) = records.map { record -> record.copy(scriptName = record.scriptName?.let { ScriptRedaction.name(it, record.rule, "$at script name", masked) }, error = said(record.error, "script error"), description = said(record.description, "script description")) }
 
         val redacted = when (entry) {
             is HttpEntry -> {

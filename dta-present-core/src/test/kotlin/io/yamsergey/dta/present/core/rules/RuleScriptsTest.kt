@@ -5,6 +5,9 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import io.yamsergey.dta.protocol.network.FingerprintKey
 import io.yamsergey.dta.protocol.network.Redactor
+import io.yamsergey.dta.protocol.network.ScriptInfo
+import io.yamsergey.dta.protocol.network.ScriptOrigin
+import io.yamsergey.dta.protocol.network.ScriptRedaction
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -102,32 +105,28 @@ class RuleScriptsTest {
     }
 
     @Test
-    fun `secrets in a target are masked in the name and kept in the source`() {
+    fun `a rule's name and line say the address as the person typed it`() {
         val rule = Rule(RuleTarget(TargetKind.EXACT_URL, "https://api.test/v1/me?token=s3cr3t&page=2", "GET"), RuleAction.Delay(1000), RuleDuration.UNTIL_OFF)
-        val name = RuleScripts.name(rule)
-        assertTrue(!name.contains("s3cr3t"), name)
-        assertTrue(name.contains("token=") && name.contains("page=2"), name)
-        assertTrue(RuleScripts.generate(rule).contains("s3cr3t"), "the source must match the real URL")
-        assertNotNull(RuleScripts.parse(RuleScripts.generate(rule)))
-        assertTrue(!RuleScripts.line(rule).contains("s3cr3t"))
+        assertEquals("Delay 1 s · /v1/me?token=s3cr3t&page=2", RuleScripts.name(rule))
+        assertEquals("GET /v1/me?token=s3cr3t&page=2 → delay 1 s · until turned off", RuleScripts.line(rule))
     }
 
     @Test
-    fun `a rule's name says the same on the device and on the computer, whose fingerprint keys differ`() {
-        val url = "https://api.test/echo?access_token=SEED-QUERY-123&page=2"
+    fun `an agent reads a rule's name and target masked, with the fingerprint its entries have`() {
+        val url = "https://api.test/echo?access_token=SEED%2BQUERY-123&page=2"
         val rule = Rule(RuleTarget(TargetKind.EXACT_URL, url, "POST"), RuleAction.Delay(1500), RuleDuration.UNTIL_OFF)
-        fun <T> under(key: Byte, block: () -> T): T {
-            Redactor.use(FingerprintKey(ByteArray(32) { key }))
-            return try { block() } finally { Redactor.use(null) }
+        Redactor.use(FingerprintKey(ByteArray(32) { 2 }))
+        try {
+            val stored = ScriptInfo(id = "a1", name = RuleScripts.name(rule), origin = ScriptOrigin.RULE, enabled = true, persisted = true, source = RuleScripts.generate(rule))
+            val read = ScriptRedaction.script(stored, mutableListOf())
+            val mask = Redactor.url(url, "entry").first.substringAfter("access_token=").substringBefore('&')
+            assertEquals("Delay 1.5 s · /echo?access_token=$mask&page=2", read.name)
+            assertTrue("QUERY-123" !in read.source!!, read.source)
+            val line = RuleScripts.line(assertNotNull(RuleScripts.parse(read.source!!)))
+            assertEquals("POST /echo?access_token=$mask&page=2 → delay 1.5 s · until turned off", line)
+        } finally {
+            Redactor.use(null)
         }
-        val device = under(1) { RuleScripts.name(rule) }
-        val computer = under(2) { RuleScripts.name(rule) }
-        assertEquals("Delay 1.5 s · /echo?access_token=[redacted len=14]&page=2", device)
-        assertEquals(device, computer)
-        // Where the computer does say a fingerprint of the value, it is the one its entries have.
-        val line = under(2) { RuleScripts.line(rule) }
-        val entryUrl = under(2) { Redactor.url(url, "entry").first }
-        assertTrue(entryUrl.substringAfter("access_token=").substringBefore('&') in line, "$line / $entryUrl")
     }
 
     @Test

@@ -45,9 +45,10 @@ class HarShare(
 }
 
 /**
- * Share (feature 081, FR-013): cURL, the request and response as text, and the HAR of the run. Secrets are masked by
- * the same rules as answers to agents ([Redactor]) unless the person turned masking off in the sidecar's settings;
- * every result says how many places were masked. Files go under [dir], which the share sheet reads through the
+ * Share (feature 081, FR-013): cURL, the request and response as text, and the HAR of the run. What is shared
+ * is as it was sent; when the person turns masking on, secrets are found by the same rules as in answers to agents
+ * ([Redactor]) and their masks say the length only (the phone has no fingerprint key in common with the computer).
+ * Every result says how many places were masked. Files go under [dir], which the share sheet reads through the
  * sidecar's own provider.
  */
 class ShareModel(
@@ -59,7 +60,9 @@ class ShareModel(
 ) {
     private val mask: Boolean get() = settings.maskSecretsInShare
 
-    fun curl(view: EntryView, requestBody: String?): Shared {
+    fun curl(view: EntryView, requestBody: String?): Shared = Redactor.withoutFingerprints { curlOf(view, requestBody) }
+
+    private fun curlOf(view: EntryView, requestBody: String?): Shared {
         val e = view.entry as? HttpEntry ?: return Shared("Only an HTTP request has a cURL command.", 0)
         val places = ArrayList<MaskedLocation>()
         val shown = secured(e, places)
@@ -74,7 +77,9 @@ class ShareModel(
         return curl(view, "".takeIf { e.requestBody != null }).text.lineSequence().first().removeSuffix(" \\")
     }
 
-    fun text(view: EntryView, requestBody: String?, responseBody: String?): Shared {
+    fun text(view: EntryView, requestBody: String?, responseBody: String?): Shared = Redactor.withoutFingerprints { textOf(view, requestBody, responseBody) }
+
+    private fun textOf(view: EntryView, requestBody: String?, responseBody: String?): Shared {
         val e = view.entry as? HttpEntry ?: return Shared(view.overview.joinToString("\n") { "${it.name}: ${it.value}" }, 0)
         val places = ArrayList<MaskedLocation>()
         val shown = secured(e, places)
@@ -107,8 +112,10 @@ class ShareModel(
     }
 
     /** Every request and socket of the run, oldest first, with bodies, as a HAR file under [dir]. */
+    fun har(): HarShare = Redactor.withoutFingerprints { harOfRun() }
+
     @OptIn(ExperimentalEncodingApi::class)
-    fun har(): HarShare {
+    private fun harOfRun(): HarShare {
         val listed = ArrayList<NetworkEntry>()
         var cursor: String? = null
         do {
@@ -121,7 +128,7 @@ class ShareModel(
         var bodies = 0
         var omitted = 0
         var messages = 0
-        fun note(places: List<MaskedLocation>) = places.forEach { masked.putIfAbsent(it.place to (it.fingerprint ?: ""), it) }
+        fun note(places: List<MaskedLocation>) = places.forEach { masked.putIfAbsent(it.place to (it.length?.toString() ?: ""), it) }
 
         fun content(id: String, part: BodyPart, info: BodyInfo?, place: String): Har.Content? {
             info ?: return null
@@ -169,7 +176,7 @@ class ShareModel(
             }
         }
         val listedMasks = masked.values.take(MAX_MASKED)
-        val document = Har.document(out.sortedBy { it.first }.map { it.second }, version, Har.Redaction(mask, listedMasks, (masked.size - MAX_MASKED).coerceAtLeast(0)))
+        val document = Har.document(out.sortedBy { it.first }.map { it.second }, version, Har.Redaction(mask, listedMasks, (masked.size - MAX_MASKED).coerceAtLeast(0), fingerprints = false))
         dir.mkdirs()
         dir.listFiles()?.filter { it.name.endsWith(".har") && System.currentTimeMillis() - it.lastModified() > DAY }?.forEach { it.delete() }
         val file = File(dir, "dta-${System.currentTimeMillis()}.har")

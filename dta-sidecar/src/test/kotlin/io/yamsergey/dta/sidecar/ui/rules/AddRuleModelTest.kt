@@ -150,9 +150,9 @@ class AddRuleModelTest {
     }
 
     @Test
-    fun `secrets in the address are masked in the summary but kept in the rule`() {
+    fun `the summary says the address as it is`() {
         val m = AddRuleModel.forHttp("GET", "https://api.example.test/v1/list?token=abcdefghijklmnop")
-        assertTrue("abcdefghijklmnop" !in m.targets[0].summary, m.targets[0].summary)
+        assertEquals("GET api.example.test/v1/list?token=abcdefghijklmnop", m.targets[0].summary)
         m.targetIndex = 0
         m.select(AddRuleModel.Kind.DELAY)
         m.choose(0)
