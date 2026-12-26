@@ -161,7 +161,8 @@ internal class ScriptInterceptor(
             ids.forEachIndexed { i, id ->
                 val own = InterventionDiff.merge(
                     if (i == 0) asked else InterventionDiff.withoutDelay(asked),
-                    if (i == ids.lastIndex) answered else InterventionDiff.withoutDelay(answered),
+                    // Only the last attempt got the answer the response script worked on.
+                    if (i == ids.lastIndex) answered else emptyList(),
                 )
                 if (own.isNotEmpty()) recordOn(id, own)
             }

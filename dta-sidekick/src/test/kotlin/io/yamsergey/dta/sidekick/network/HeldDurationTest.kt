@@ -180,4 +180,17 @@ class HeldDurationTest {
         val error = runCatching { call.execute() }.exceptionOrNull()
         assertTrue(error is java.io.InterruptedIOException && error.message == "timeout", "$error")
     }
+
+    @Test
+    fun `what was done to the answer is on the attempt that got it, not on the one that failed before it`() {
+        server.enqueue(MockResponse().setBody("warm"))
+        server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST))
+        server.enqueue(MockResponse().setBody("x"))
+        okHttp().getOrThrow()
+        scripts.install("""function onResponse(res, req) { res.status = 201; res.headers["X-Dta"] = "1"; return res; }""")
+        okHttp().getOrThrow()
+        val (_, stale, retried) = store.currentRunSnapshot().filterIsInstance<HttpEntry>().sortedBy { it.id.substringAfter(':').toInt() }
+        assertEquals(emptyList(), stale.interventions, "the failed attempt had no answer to change")
+        assertTrue(retried.interventions.single().changed.isNotEmpty(), "${retried.interventions}")
+    }
 }
