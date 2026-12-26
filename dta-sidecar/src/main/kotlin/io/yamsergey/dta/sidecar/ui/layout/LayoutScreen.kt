@@ -32,6 +32,9 @@ internal fun appTask(baseClasses: List<String?>): Int? =
 internal fun captureToShow(asked: String, kept: List<CaptureMeta>): String? =
     if (kept.none { it.id == asked && it.error != null }) asked else kept.firstOrNull { it.error == null }?.id
 
+/** Under a failed capture: whose picture, notes and tree these are; null when nothing failed. */
+internal fun keptHeading(failure: String?, takenAt: String): String? = failure?.let { "Previous capture, $takenAt:" }
+
 /**
  * The Layout section (feature 081, US6). The app's screen cannot be captured while the sidecar is in front, so Capture asks the
  * bridge to capture the app when it is on screen, opens the app, and the bridge brings the sidecar back with the capture. Then:
@@ -174,13 +177,15 @@ class LayoutScreen(private val context: Context, private val session: SidecarSes
         subtitleListener?.invoke(
             when {
                 capturing -> "capturing…"
-                l != null -> "captured ${SimpleDateFormat("HH:mm:ss", Locale.US).format(Date(l.takenAtMs))} · ${if (l.model.capture.windows.any { hasCompose(it.root) }) "Compose" else "Views"}"
+                l != null -> "captured ${clock(l.takenAtMs)} · ${if (l.model.capture.windows.any { hasCompose(it.root) }) "Compose" else "Views"}"
                 else -> "no capture yet"
             },
         )
         if (l == null) { frame.addView(empty()); return }
         frame.addView(captureView(l))
     }
+
+    private fun clock(ms: Long) = SimpleDateFormat("HH:mm:ss", Locale.US).format(Date(ms))
 
     private fun hasCompose(n: io.yamsergey.dta.protocol.layout.Node): Boolean = n is io.yamsergey.dta.protocol.layout.ComposeNode || n.children.any(::hasCompose)
 
@@ -228,6 +233,7 @@ class LayoutScreen(private val context: Context, private val session: SidecarSes
         val left = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             failure?.let { addView(ui.label(it, 13f, ui.error).apply { setPadding(ui.dp(12), ui.dp(6), ui.dp(12), 0) }) }
+            keptHeading(failure, clock(l.takenAtMs))?.let { addView(ui.label(it, 12f, ui.muted, bold = true).apply { setPadding(ui.dp(12), ui.dp(8), ui.dp(12), 0) }) }
             (listOfNotNull(l.note) + model.notes).forEach { n -> addView(ui.note(n), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(ui.dp(12), ui.dp(6), ui.dp(12), ui.dp(0)) }) }
             if (model.imageNote != null) addView(ui.note(model.imageNote!!), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(ui.dp(12), ui.dp(6), ui.dp(12), ui.dp(4)) })
             if (l.bitmap != null) addView(screenshot, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))

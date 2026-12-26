@@ -30,4 +30,11 @@ class CaptureFailureTest {
     fun `the computer line is not said under a failure`() {
         assertTrue("if (failure == null) addView(ui.label(context.getString(io.yamsergey.dta.sidecar.R.string.dta_sidecar_computer_line)" in source)
     }
+
+    @Test
+    fun `under a failure the kept capture's notes are said to be the earlier one's`() {
+        assertEquals("Previous capture, 21:27:05:", keptHeading("Another app was in front.", "21:27:05"))
+        assertNull(keptHeading(null, "21:27:05"))
+        assertTrue(source.indexOf("keptHeading(failure") in 0 until source.indexOf("(listOfNotNull(l.note) + model.notes)"))
+    }
 }
