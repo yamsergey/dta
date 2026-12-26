@@ -2,6 +2,7 @@ package io.yamsergey.dta.sidecar.ui.vm
 
 import io.yamsergey.dta.present.Clock
 import io.yamsergey.dta.present.Units
+import io.yamsergey.dta.present.data.PagedValue
 import io.yamsergey.dta.present.network.DataNode
 import io.yamsergey.dta.present.network.DataTrees
 import io.yamsergey.dta.present.network.NodeKind
@@ -130,8 +131,10 @@ class StateModel(
                 val text = if (p.kind == "reference") "→ " + p.type else if (lineOnly(p)) p.short ?: p.type else null
                 text?.let { DataTrees.member("$", p.name ?: p.path) to it }
             }.toMap()
+            // A list the sidekick cut to its first page: its real size is in the answer (as the plugin's Runtime reads it).
+            val totals = part.children.flatMap { p -> PagedValue.of(p)?.totals().orEmpty().map { (segments, total) -> (listOf(p.name ?: p.path) + segments) to total } }
             props = part.children.map { Prop(it.name ?: it.path, it.editable, it.note) }
-            state = State(part.name, "read " + Clock.time(now(), zone).take(8), JsonViewModel(tree.toString(), settings, measure, labels, summaries = true).also { it.expandAll() }, loaded = true)
+            state = State(part.name, "read " + Clock.time(now(), zone).take(8), JsonViewModel(tree.toString(), settings, measure, labels, summaries = true, totals = totals).also { it.expandAll() }, loaded = true)
         } catch (e: Exception) {
             state = state.copy(error = failure("read the state", e), loaded = true)
         }

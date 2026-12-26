@@ -131,6 +131,27 @@ class ViewModelModelTest {
     }
 
     @Test
+    fun `a list the app answered in part reads with its real size, as in the plugin's Runtime`() {
+        fun cut(part: String, shown: Int, left: Int) = io.yamsergey.dta.protocol.answers.OmittedItem(
+            io.yamsergey.dta.protocol.answers.OmittedItem.ITEMS, count = left, next = shown.toString(), part = part)
+        val two = kotlinx.serialization.json.JsonArray(listOf(JsonPrimitive(1), JsonPrimitive(2)))
+        val a = api()
+        a.parts["vm1"] = FakeRuntimeApi.placesPart().let { p -> p.copy(children = listOf(
+            PropertyInfo("ids", "stateflow", "ArrayList", two, false, name = "ids", omitted = listOf(cut("vm1/ids", 2, 498))),
+            PropertyInfo("state", "stateflow", "S", kotlinx.serialization.json.buildJsonObject { put("results", two) }, false, name = "state",
+                omitted = listOf(cut("vm1/state/results", 2, 298))),
+        )) }
+        val m = state(a); m.load()
+        val json = m.state.json!!
+        json.expandAll()
+        val rows = json.treeRows().associate { it.node.path to json.summary(it.node) }
+        assertEquals("[500] 1, 2", rows["$.ids"])
+        assertEquals("[300] 1, 2", rows["$.state.results"])
+        // The object around it says what it holds, as the plugin's cell does.
+        assertEquals("{1} results [2]", rows["$.state"])
+    }
+
+    @Test
     fun `refresh reads again and nothing is watched`() {
         val a = api(); var now = 1_766_580_245_000L
         val m = StateModel(a, "vm1", utc, { now }); m.load()

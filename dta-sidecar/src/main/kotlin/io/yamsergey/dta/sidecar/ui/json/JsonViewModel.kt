@@ -27,6 +27,8 @@ class JsonViewModel(
     private val labels: Map<String, String> = emptyMap(),
     /** The Tree's object and list rows below the root read as one line of what is in them (a ViewModel's state, FR-051). */
     private val summaries: Boolean = false,
+    /** The real sizes of lists the text holds only the first page of, by their place below the root (names and indexes). */
+    totals: List<Pair<List<String>, Int>> = emptyList(),
 ) {
     /** The value as a tree; null when [text] is not an object or an array. */
     val root: DataNode? = (DataTrees.json(text) ?: DataTrees.jsonLines(text))?.let(::labelled)
@@ -38,10 +40,16 @@ class JsonViewModel(
         else DataNode(node.key, node.kind, node.value, node.children.map(::labelled), node.path, node.copyValue)
     }
 
+    private val totalOf: Map<String, Int> = totals.mapNotNull { (segments, total) ->
+        segments.fold(root) { at, segment ->
+            if (at?.kind == NodeKind.ARRAY) segment.toIntOrNull()?.let { at.children.getOrNull(it) } else at?.children?.firstOrNull { it.key == segment }
+        }?.let { it.path to total }
+    }.toMap()
+
     /** The Tree row's text. */
     fun summary(node: DataNode): String =
         if (!summaries || node.path == "$" || (node.kind != NodeKind.OBJECT && node.kind != NodeKind.ARRAY)) node.summary
-        else ValueSummary.of(Json.parseToJsonElement(node.copyValue))
+        else ValueSummary.of(Json.parseToJsonElement(node.copyValue), realSize = totalOf[node.path])
 
     val modes: List<JsonMode> = if (root == null) listOf(JsonMode.FORMATTED) else JsonMode.entries
 
