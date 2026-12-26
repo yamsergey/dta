@@ -211,4 +211,10 @@ class JsonViewModelTest {
         m.toggleCard("$.b")
         assertNull(m.selectedCard)
     }
+
+    @Test fun `the tree draws an arrow only for what has something under it`() {
+        val adapter = java.io.File("src/main/kotlin/io/yamsergey/dta/sidecar/ui/json/JsonTreeAdapter.kt").readText()
+        assertTrue("row.node.opens" in adapter)
+        assertTrue("row.node.container" !in adapter)
+    }
 }

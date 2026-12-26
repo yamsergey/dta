@@ -79,7 +79,7 @@ object GraphLayout {
             val all = node.path + MORE in expanded
             val members = if (all) node.children else node.children.take(style.maxRows)
             val rows = members.map { child ->
-                GraphRow(child.key, child.summary, child.kind, child.path, child.container, child.container && child.path in expanded)
+                GraphRow(child.key, child.summary, child.kind, child.path, child.opens, child.opens && child.path in expanded)
             }.toMutableList()
             val hidden = node.children.size - members.size
             if (hidden > 0) rows += GraphRow("", "+$hidden more", node.kind, node.path, container = false, expanded = false, more = hidden)
@@ -87,7 +87,7 @@ object GraphLayout {
             val width = (text + style.padding * 2).coerceIn(style.minWidth, style.maxWidth)
             val height = style.titleHeight + rows.size * style.rowHeight + style.padding
             columnWidth.merge(depth, width, ::maxOf)
-            val kids = members.filter { it.container && it.path in expanded }.map { build(it, depth + 1) }
+            val kids = members.filter { it.opens && it.path in expanded }.map { build(it, depth + 1) }
             return Pending(node, depth, rows, width, height, kids)
         }
         val tree = build(root, 0)
@@ -138,7 +138,7 @@ object GraphLayout {
             if (d >= depth) continue
             val members = if (!all && node.kind == NodeKind.ARRAY) node.children.take(minOf(maxRows, ARRAY_ITEMS)) else node.children.take(maxRows)
             for (child in members) {
-                if (!child.container) continue
+                if (!child.opens) continue
                 if (cards >= maxCards) return Expansion(paths, truncated = true)
                 paths += child.path
                 cards++
