@@ -348,4 +348,18 @@ class EntryModelTest {
         val a = FakeNetworkApi(listOf<io.yamsergey.dta.protocol.network.NetworkEntry>(ws, odd(BodyInfo(BodyPart.MESSAGE, 9, completeness = Completeness.COMPLETE, preview = "not json!!"))))
         assertTrue(EntryModel.load(a, "r1:15", utc).isMessage)
     }
+    @Test
+    fun `an open connection is read again with as many messages, a finished one is not`() {
+        val a = socketApi(listOf(message(1, "one")))
+        a.details["r1:9"] = NetworkEntryDetail(ws.copy(state = WsState.OPEN, messageCount = 1), messages = listOf(message(1, "one")))
+        val shown = EntryModel.load(a, "r1:9", utc)
+        assertTrue(EntryModel.stillGoing(shown))
+        a.details["r1:9"] = NetworkEntryDetail(ws.copy(state = WsState.CLOSED, messageCount = 2), messages = listOf(message(1, "one"), message(2, "two")))
+        val now = EntryModel.again(a, shown, utc)
+        assertEquals("closed · 2 messages", now.subtitle)
+        assertEquals(2, now.messages.size)
+        assertEquals(Triple("r1:9", "end", EntryModel.MESSAGE_WINDOW), a.entryCalls.last())
+        assertFalse(EntryModel.stillGoing(now))
+    }
+
 }

@@ -87,10 +87,44 @@ class EntryScreen(
         session.worker.execute {
             val result = runCatching { EntryModel.load(session.network, item.id) }
             session.runOnMain {
-                result.onSuccess { loaded = it; if (it.isMessage) { heading = it.title; twoPaneTitle.text = it.title }; setSubtitle(it.subtitle); showTab(first.coerceAtMost(tabNames(it).lastIndex)) }
+                result.onSuccess { loaded = it; if (it.isMessage) { heading = it.title; twoPaneTitle.text = it.title }; setSubtitle(it.subtitle); showTab(first.coerceAtMost(tabNames(it).lastIndex)); watch() }
                     .onFailure { fail(it.message ?: it.javaClass.simpleName) }
             }
         }
+    }
+
+    private val again = Runnable { readAgain() }
+
+    /** While the socket is open (or the request unanswered) and this screen is shown, it is read again. */
+    private fun watch() {
+        view.removeCallbacks(again)
+        val v = loaded ?: return
+        if (EntryModel.stillGoing(v) && !session.network.recorded) view.postDelayed(again, WATCH_MS)
+    }
+
+    private fun readAgain() {
+        val v = loaded ?: return
+        if (!view.isAttachedToWindow) return
+        session.worker.execute {
+            // A read that failed leaves what is shown; the next one is tried.
+            val fresh = runCatching { EntryModel.again(session.network, v) }.getOrNull()
+            session.runOnMain {
+                if (loaded !== v || !view.isAttachedToWindow) return@runOnMain
+                if (fresh != null && fresh.detail != v.detail) redraw(v, fresh)
+                watch()
+            }
+        }
+    }
+
+    /** The same page with what is new: the scroll position, the open rows and the number of messages drawn stay. */
+    private fun redraw(old: EntryView, fresh: EntryView) {
+        pending = keep()
+        val drawn = window?.range?.count() ?: 0
+        loaded = fresh
+        windowOf = fresh
+        window = MessageWindow(fresh.messages.size, null, maxOf(MessageWindow.PAGE, drawn))
+        setSubtitle(fresh.subtitle)
+        showTab(tab)
     }
 
     fun keep(): Kept = pending ?: Kept(scroller?.scrollY ?: 0, bodies.mapNotNull { (key, b) -> b.keep()?.let { key to it } }.toMap())
@@ -221,6 +255,11 @@ class EntryScreen(
 
     private var copyBody: () -> String? = { null }
 
+    /** The messages opened under their rows: a page drawn again opens them again. */
+    private val openRows = HashSet<String>()
+
+    private companion object { const val WATCH_MS = 2_000L }
+
     /** The messages drawn: a page around the focused one or the latest, grown by "Earlier" and "Later" (all 1000 as views took seconds). */
     private var window: MessageWindow? = null
     private var windowOf: EntryView? = null
@@ -258,6 +297,14 @@ class EntryScreen(
         if (w.hiddenBefore > 0) column.addView(ui.textButton("Earlier messages (${w.hiddenBefore})") { w.showEarlier(); showTab(tab) }, margins())
         v.messages.slice(w.range).forEach { m ->
             val expanded = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
+            fun openPayload() {
+                if (expanded.childCount == 0) {
+                    val b = bodyView(m.id, BodyPart.MESSAGE, m.body)
+                    expanded.addView(b.view, margins())
+                    b.load()
+                }
+                expanded.visibility = View.VISIBLE
+            }
             val row = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
                 setPadding(ui.dp(16), ui.dp(6), ui.dp(16), ui.dp(6))
@@ -270,19 +317,13 @@ class EntryScreen(
                     addView(ui.label(m.size, 11f, ui.muted).apply { gravity = Gravity.END })
                 }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { leftMargin = ui.dp(8) })
                 setOnClickListener {
-                    if (expanded.visibility == View.VISIBLE) expanded.visibility = View.GONE
-                    else {
-                        if (expanded.childCount == 0) {
-                            val b = bodyView(m.id, BodyPart.MESSAGE, m.body)
-                            expanded.addView(b.view, margins())
-                            b.load()
-                        }
-                        expanded.visibility = View.VISIBLE
-                    }
+                    if (expanded.visibility == View.VISIBLE) { expanded.visibility = View.GONE; openRows -= m.id }
+                    else { openRows += m.id; openPayload() }
                 }
             }
             column.addView(row)
             column.addView(expanded)
+            if (m.id in openRows) openPayload()
         }
         if (w.hiddenAfter > 0) column.addView(ui.textButton("Later messages (${w.hiddenAfter})") { w.showLater(); showTab(tab) }, margins())
     }

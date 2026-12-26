@@ -1,5 +1,7 @@
 package io.yamsergey.dta.sidecar.ui.network
 
+import io.yamsergey.dta.protocol.network.WsState
+import io.yamsergey.dta.protocol.network.HttpState
 import io.yamsergey.dta.present.Clock
 import io.yamsergey.dta.present.Units
 import io.yamsergey.dta.present.network.EntryRows
@@ -73,6 +75,20 @@ object EntryModel {
             is WsMessageEntry -> message(e, detail, interventions, runCatching { (api.entry(e.connectionId, null, 1).entry as? WsConnectionEntry) }.getOrNull(), zone)
             else -> throw EntryUnreadable("This kind of entry cannot be shown.")
         }
+    }
+
+    /** A socket not closed yet, or a request with no answer yet: what is on screen goes out of date. */
+    fun stillGoing(view: EntryView): Boolean = when (val e = view.entry) {
+        is WsConnectionEntry -> e.state == WsState.CONNECTING || e.state == WsState.OPEN
+        is HttpEntry -> e.state == HttpState.PENDING
+        else -> false
+    }
+
+    /** [view] read again: a connection with its latest messages, as many as are loaded. */
+    fun again(api: NetworkApi, view: EntryView, zone: TimeZone = TimeZone.getDefault()): EntryView {
+        if (!view.isSocket) return load(api, view.entry.id, zone)
+        val detail = api.entry(view.entry.id, "end", view.messages.size.coerceIn(MESSAGE_WINDOW, NetworkEntryDetail.MAX_MESSAGES))
+        return socket(detail.entry as WsConnectionEntry, detail, view.interventions, zone)
     }
 
     /** The same connection with a wider window: around its first loaded message, twice as many as it has now plus a page (the app answers up to 1000). */
