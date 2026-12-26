@@ -31,6 +31,8 @@ data class FetchError(
 data class Fetch<T>(
   val data: T? = null,
   val dataAt: Long = 0,
+  /** The request [data] answered. */
+  val dataPath: String? = null,
   val running: Boolean = false,
   val startedAt: Long = 0,
   val status: Int? = null,
@@ -156,7 +158,7 @@ class Loader<T>(
           usual.add(result.ms)
           state.update {
             it.copy(
-              data = data, dataAt = now, running = false, error = null, retryAt = null, partial = null,
+              data = data, dataAt = now, dataPath = path, running = false, error = null, retryAt = null, partial = null,
               lastStatus = result.status, lastMs = result.ms, lastBytes = result.bytes, lastAt = now,
             )
           }

@@ -34,6 +34,11 @@ enum class Range(val label: String, val intervalMinutes: Int, private val spanMs
   Y1("1Y", 1440, 365 * 86_400_000L);
 
   fun sinceMs(nowMs: Long): Long = nowMs - spanMs
+
+  companion object {
+    /** The range a candle request was made for. */
+    fun ofPath(path: String?): Range? = path?.substringAfter("interval=", "")?.substringBefore('&')?.toIntOrNull()?.let { m -> entries.firstOrNull { it.intervalMinutes == m } }
+  }
 }
 
 /** The exchange's public market data: REST under `/0/public` and WebSocket v2, as JSON. No account, no key. */

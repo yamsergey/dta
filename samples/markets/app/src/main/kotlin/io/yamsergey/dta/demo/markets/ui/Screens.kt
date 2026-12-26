@@ -152,7 +152,7 @@ private fun ReconnectBanner(model: MarketsModel, now: Long) {
 
 /** The error of a call as a card: what happened, the request, and the way out. */
 @Composable
-private fun FetchErrorCard(fetch: Fetch<*>, now: Long, what: String?, liveStillUpdates: Boolean, onTryAgain: () -> Unit, timeoutMs: Long) {
+private fun FetchErrorCard(fetch: Fetch<*>, now: Long, what: String?, liveStillUpdates: Boolean, onTryAgain: () -> Unit, timeoutMs: Long, said: String? = null) {
   val e: FetchError = fetch.error ?: return
   val since = if (fetch.dataAt > 0) clock(fetch.dataAt) else null
   val retryAt = fetch.retryAt
@@ -164,7 +164,7 @@ private fun FetchErrorCard(fetch: Fetch<*>, now: Long, what: String?, liveStillU
   }
   val icon = when (e.kind) { Failure.Kind.HTTP -> "⚠"; Failure.Kind.TIMEOUT -> "⌛"; Failure.Kind.DROPPED -> "⛓"; Failure.Kind.UNREACHABLE -> "⦸" }
   val title = e.exchange ?: Failure.title(e.kind, e.status, e.timeoutMs)
-  val detail = Failure.detail(e.kind, e.status, what, if (what != null) since else null, liveStillUpdates)
+  val detail = said ?: Failure.detail(e.kind, e.status, what, if (what != null) since else null, liveStillUpdates)
   ErrorCard(icon, title, detail, e.requestLine) { SmallButton("Try again", primary = true, onClick = onTryAgain) }
 }
 
@@ -379,8 +379,7 @@ private fun PairScreen(model: MarketsModel, symbol: String, now: Long, offline: 
   val tick = live.ticks[symbol]
   val last = tick?.last ?: rest?.last
   val changePct = tick?.changePct ?: rest?.changePct ?: 0.0
-  val openPrice = rest?.open
-  val change = if (tick != null && rest != null) tick.last - rest.open else rest?.change
+  val change = if (last != null) PriceFormat.changeAmount(last, changePct) else null
   val stale = offline || live.status == LiveStatus.RECONNECTING || live.status == LiveStatus.OFFLINE
   val up = changePct >= 0
   var alertDialog by remember { mutableStateOf(false) }
@@ -409,10 +408,14 @@ private fun PairScreen(model: MarketsModel, symbol: String, now: Long, offline: 
           else if (model.live.delayed(now) && tick != null) Text(Staleness.ageText(now - tick.at), color = p.warn, fontSize = 12.sp)
         }
       }
-      item { if (chartF.error != null) FetchErrorCard(chartF, now, if (chartF.data != null) "the chart" else null, true, { if (chartF.retryAt != null) model.loadChart(symbol, range) else model.chart.retry() }, timeout) }
+      // The chart on screen may be an earlier range's: it keeps its own name while another loads or after one failed.
+      val kept = if (chartF.data != null) Range.ofPath(chartF.dataPath) else null
+      item { if (chartF.error != null) FetchErrorCard(chartF, now, null, true, { if (chartF.retryAt != null) model.loadChart(symbol, range) else model.chart.retry() }, timeout,
+        Failure.chartDetail(chartF.error!!.kind, chartF.error!!.status, chartF.dataAt.takeIf { it > 0 }?.let(::clock), range, kept)) }
       item {
         Card(Modifier.padding(top = 6.dp)) {
-          CardTitle("Chart · ${range.label}") { if (waiting) Pill("⏱ ${NetworkLine.duration(now - chartF.startedAt)}", NetLine.Tone.WARN) }
+          val drawsPartial = chartF.running && (chartF.partial?.size ?: 0) >= 2
+          CardTitle("Chart · ${(if (drawsPartial) range else kept ?: range).label}") { if (waiting) Pill("⏱ ${NetworkLine.duration(now - chartF.startedAt)}", NetLine.Tone.WARN) }
           Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), horizontalArrangement = Arrangement.SpaceBetween) {
             Range.entries.forEach { r ->
               val on = r == range

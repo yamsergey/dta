@@ -42,6 +42,12 @@ object Failure {
       Kind.HTTP -> "${meaning(status)}.${if (liveStillUpdates) " Live price still updates." else shown}"
     }
   }
+
+  /** The second line of a chart that did not load: when the chart still on screen is another range's, both are named. */
+  fun chartDetail(kind: Kind, status: Int?, since: String?, chosen: Range, kept: Range?): String {
+    if (kept == null || kept == chosen) return detail(kind, status, if (kept != null) "the chart" else null, since, liveStillUpdates = true)
+    return "${chosen.label} did not load. " + detail(kind, status, "the ${kept.label} chart", since, liveStillUpdates = true)
+  }
 }
 
 /** Offline: several calls in a row failed at the connection, none was answered. An answer or a timeout ends the count. */
