@@ -53,6 +53,12 @@ class HarTest {
     }
 
     @Test
+    fun `a masked value in the URL does not empty the query list`() {
+        val e = Har.http(post.copy(url = "http://127.0.0.1:8099/echo?access_token=[redacted len=14]&page=2#top"), null, null)
+        assertEquals(listOf("access_token" to "[redacted len=14]", "page" to "2"), e.o("request")["queryString"]!!.jsonArray.map { it.jsonObject.s("name")!! to it.jsonObject.s("value")!! })
+    }
+
+    @Test
     fun `a failed request has status 0 and its error, a body not stored says why`() {
         val failed = post.copy(state = HttpState.FAILED, status = null, failure = "UnknownHostException: api.example.com", responseBody = null, protocol = null)
         val e = Har.http(failed, Har.Content("application/json", 9, null, comment = "body not stored: dropped"), null)

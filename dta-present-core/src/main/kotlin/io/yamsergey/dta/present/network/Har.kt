@@ -12,7 +12,6 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import java.net.URI
 import io.yamsergey.dta.present.Clock
 
 /**
@@ -150,7 +149,8 @@ object Har {
     }
 
     private fun query(url: String) = buildJsonArray {
-        val raw = runCatching { URI(url).rawQuery }.getOrNull() ?: return@buildJsonArray
+        // Cut by hand: a masked value ("[redacted len=14]") or a URL as an app wrote it is not one `URI` reads.
+        val raw = url.substringBefore('#').substringAfter('?', "")
         raw.split('&').filter { it.isNotEmpty() }.forEach { pair ->
             val (k, v) = pair.split('=', limit = 2).let { it[0] to it.getOrElse(1) { "" } }
             add(buildJsonObject { put("name", decode(k)); put("value", decode(v)) })
