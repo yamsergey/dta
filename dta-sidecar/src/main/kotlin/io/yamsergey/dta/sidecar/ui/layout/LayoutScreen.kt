@@ -1,5 +1,6 @@
 package io.yamsergey.dta.sidecar.ui.layout
 
+import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.BitmapFactory
@@ -21,6 +22,10 @@ import io.yamsergey.dta.sidecar.ui.Ui
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+
+/** Which of the app's tasks, by the class of their first activity, is the app's own (not the sidecar's); null when none is. */
+internal fun appTask(baseClasses: List<String?>): Int? =
+    baseClasses.indexOfFirst { it != null && !it.startsWith("io.yamsergey.dta.sidecar.") }.takeIf { it >= 0 }
 
 /**
  * The Layout section (feature 081, US6). The app's screen cannot be captured while the sidecar is in front, so Capture asks the
@@ -105,10 +110,17 @@ class LayoutScreen(private val context: Context, private val session: SidecarSes
                 when {
                     error != null -> { capturing = false; failure = error; render() }
                     launch == null -> { capturing = false; failure = "${session.appLabel} has no screen to open."; render() }
-                    else -> try { context.startActivity(launch) } catch (e: Exception) { capturing = false; failure = "${session.appLabel} could not be opened: ${e.message ?: e.javaClass.simpleName}"; render() }
+                    else -> try { bringForward(launch) } catch (e: Exception) { capturing = false; failure = "${session.appLabel} could not be opened: ${e.message ?: e.javaClass.simpleName}"; render() }
                 }
             }
         }
+    }
+
+    /** The app's task as it was left; the launcher activity only when it has none. */
+    private fun bringForward(launch: Intent) {
+        val tasks = context.getSystemService(ActivityManager::class.java)?.appTasks.orEmpty()
+        val at = appTask(tasks.map { runCatching { it.taskInfo.baseActivity?.className }.getOrNull() })
+        if (at != null) tasks[at].moveToFront() else context.startActivity(launch)
     }
 
     /** The app's own launcher activity (the sidecar's launcher entry is another one). */
