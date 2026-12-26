@@ -37,8 +37,16 @@ class KeyValueScreen(private val context: Context, private val session: SidecarS
                     addView(ui.label("${r.type} · ${r.display}", 14f, ui.muted, mono = true, lines = 3))
                 }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
                 if (r.editable) addView(android.widget.ImageView(context).apply { setImageDrawable(ui.icon(io.yamsergey.dta.sidecar.R.drawable.dta_sidecar_ic_edit, ui.muted)); contentDescription = "Edit ${r.key}" }, LinearLayout.LayoutParams(ui.dp(24), ui.dp(24)))
-                if (r.editable) setOnClickListener { EditValueSheet(context, ui, r.key, r.type, r.editText) { text, done -> save(r.key, text, done) }.show() }
+                if (r.editable) setOnClickListener { edit(r.key) }
             })
+        }
+    }
+
+    /** The sheet opens with the value read now, so saving it unchanged cannot write back one the store no longer holds. */
+    private fun edit(key: String) {
+        session.worker.execute {
+            val now = model.fresh(key) ?: return@execute
+            session.runOnMain { EditValueSheet(context, ui, now.key, now.type, now.editText) { text, done -> save(now.key, text, done) }.show() }
         }
     }
 

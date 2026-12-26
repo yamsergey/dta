@@ -76,6 +76,16 @@ class TableModel(
     @Synchronized
     fun load() = read(maxOf(pageSize, state.rows.size))
 
+    /** [row] as the table holds it now, found by its primary key (rows without one are as read); null: gone or unreadable. */
+    @Synchronized
+    fun fresh(row: Row): Row? {
+        load()
+        if (state.error != null) return null
+        if (obj?.columns?.any { it.primaryKey > 0 } != true) return row
+        val key = where(row)
+        return state.rows.firstOrNull { where(it) == key }
+    }
+
     @Synchronized
     fun loadMore() {
         if (!state.hasMore) return

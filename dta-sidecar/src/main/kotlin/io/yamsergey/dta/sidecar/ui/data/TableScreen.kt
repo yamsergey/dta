@@ -46,7 +46,7 @@ class TableScreen(private val context: Context, private val session: SidecarSess
                         addView(ui.label(cellText(c), 12.5f, if (c.isNull) ui.muted else ui.text, mono = true, lines = 3), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
                     })
                 }
-                setOnClickListener { RowSheet(context, session, ui, model, row, session.worker).show() }
+                setOnClickListener { openRow(row) }
             }, margins())
         }
     }
@@ -61,7 +61,7 @@ class TableScreen(private val context: Context, private val session: SidecarSess
             if (onClick != null) { isClickable = true; setOnClickListener { onClick() } }
         }
         grid.addView(line(s.columns, true, null))
-        s.rows.forEach { row -> grid.addView(line(row.cells.map(::cellText), false) { RowSheet(context, session, ui, model, row, session.worker).show() }) }
+        s.rows.forEach { row -> grid.addView(line(row.cells.map(::cellText), false) { openRow(row) }) }
         column.addView(HorizontalScrollView(context).apply { addView(grid) })
     }
 
@@ -70,4 +70,12 @@ class TableScreen(private val context: Context, private val session: SidecarSess
     private fun margins() = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(ui.dp(12), ui.dp(4), ui.dp(12), ui.dp(4)) }
 
     private companion object { const val COLUMN_DP = 150 }
+
+    /** The sheet (and the edit sheets it opens) shows the row as it is now. */
+    private fun openRow(row: TableModel.Row) {
+        session.worker.execute {
+            val now = model.fresh(row) ?: return@execute
+            session.runOnMain { RowSheet(context, session, ui, model, now, session.worker).show() }
+        }
+    }
 }

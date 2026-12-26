@@ -97,6 +97,13 @@ class KeyValueModel(private val api: DataApi, private val store: String) {
         onChange()
     }
 
+    /** [key] as the store holds it now (the computer or the app may have written since the list was read); null: gone or unreadable. */
+    @Synchronized
+    fun fresh(key: String): Row? {
+        load()
+        return state.rows.firstOrNull { it.key == key }.takeIf { state.error == null }
+    }
+
     /** Saves [text] under [key] with the key's own type; the app gets it at once. Returns what changed, in words. */
     @Synchronized
     fun save(key: String, text: String): String {
