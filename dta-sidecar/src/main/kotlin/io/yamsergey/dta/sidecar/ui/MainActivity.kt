@@ -202,7 +202,13 @@ class MainActivity : Activity() {
             bar.onBack(null)
             bar.actions(io.yamsergey.dta.sidecar.ui.kit.TopAppBar.Action(R.drawable.dta_sidecar_ic_settings, "Settings") { openSettings() })
         }
-        if (s != section) { network?.onHidden(); network = null; data = null; viewModels = null; layout = null }
+        // The same section built again (back from Settings, its bar item tapped again) goes on where it was.
+        val carried = kept ?: network?.takeIf { s == section }?.keep()
+        network?.onHidden()
+        network = null
+        data = null
+        viewModels = null
+        layout = null
         section = s
         bar.actions(io.yamsergey.dta.sidecar.ui.kit.TopAppBar.Action(R.drawable.dta_sidecar_ic_settings, "Settings") { openSettings() })
         nav.select(Section.entries.indexOf(s))
@@ -210,7 +216,7 @@ class MainActivity : Activity() {
         content.removeAllViews()
         val widthDp = (resources.displayMetrics.widthPixels / resources.displayMetrics.density).toInt()
         if (s == Section.NETWORK) {
-            val screen = NetworkScreen(this, session, widthDp, kept)
+            val screen = NetworkScreen(this, session, widthDp, carried)
             screen.subtitleListener = { state -> renderTop(session.link.status, state) }
             network = screen
             content.addView(screen.view)
