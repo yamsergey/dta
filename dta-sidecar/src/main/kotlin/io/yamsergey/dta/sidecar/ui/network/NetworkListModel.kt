@@ -149,12 +149,15 @@ class NetworkListModel(
     private var live = false
     /** The last [line] that could be read: what the app is asked while the typed one cannot be (as the plugin does). */
     private var applied: String? = null
+    /** The search of that line: chips tapped later are asked with it. */
+    private var appliedSearch = ""
 
     /** The query line the app is asked: chips first, then the search as typed; null when there is none. */
-    fun line(): String? {
-        val s = state
-        val words = s.chips.sortedBy { it.ordinal }.map { it.word }
-        return (words + listOfNotNull(s.search.takeIf { it.isNotBlank() })).joinToString(" ").ifEmpty { null }
+    fun line(): String? = line(state.search)
+
+    private fun line(search: String): String? {
+        val words = state.chips.sortedBy { it.ordinal }.map { it.word }
+        return (words + listOfNotNull(search.takeIf { it.isNotBlank() })).joinToString(" ").ifEmpty { null }
     }
 
     /** What the app is asked: the computer's saved filters that are on, then the line last read; a key typed in the line wins over a saved one. */
@@ -174,9 +177,9 @@ class NetworkListModel(
     }
 
     /** The list as read, with where its next page starts and the line it was read with. */
-    class Listing(val state: State, val cursor: String?, val applied: String?)
+    class Listing(val state: State, val cursor: String?, val applied: String?, val appliedSearch: String)
 
-    fun listing() = Listing(state, cursor, applied)
+    fun listing() = Listing(state, cursor, applied, appliedSearch)
 
     /**
      * The query and chips of the screen this one replaces, and the list it showed: the next read applies them and replaces the
@@ -187,12 +190,16 @@ class NetworkListModel(
         state = (listing?.state ?: state).copy(search = search, chips = chips)
         cursor = listing?.cursor
         applied = listing?.applied
+        appliedSearch = listing?.appliedSearch.orEmpty()
     }
 
     @Synchronized
     fun setSearch(text: String) {
         state = state.copy(search = text)
-        lineChanged()
+        // A search that cannot be read asks nothing: the problem is stated and the list goes on under the last line.
+        val problem = problemOf(line()) ?: return refresh()
+        state = state.copy(problem = problem, error = null)
+        onChange()
     }
 
     @Synchronized
@@ -200,14 +207,7 @@ class NetworkListModel(
         // HTTP and WebSocket are one choice of kind (the line takes one kind: word): turning one on turns the other off.
         val other = when (chip) { Chip.HTTP -> Chip.WEBSOCKET; Chip.WEBSOCKET -> Chip.HTTP; else -> null }
         state = state.copy(chips = if (chip in state.chips) state.chips - chip else state.chips + chip - setOfNotNull(other))
-        lineChanged()
-    }
-
-    /** A line that cannot be read asks nothing: the problem is stated and the list goes on under the last one. */
-    private fun lineChanged() {
-        val problem = problemOf(line()) ?: return refresh()
-        state = state.copy(problem = problem, error = null)
-        onChange()
+        refresh()
     }
 
     /** The first page again, newest first. What is shown stays when the call fails, with the failure stated. */
@@ -216,7 +216,8 @@ class NetworkListModel(
         lastRefreshAt = clock()
         saved?.let { it.loadIfNeeded(); state = state.copy(saved = it.view, savedError = it.error) }
         val problem = problemOf(line())
-        if (problem == null) applied = line()
+        if (problem == null) { applied = line(); appliedSearch = state.search }
+        else line(appliedSearch).let { if (problemOf(it) == null) applied = it }
         try {
             val asked = queryLine()
             // The top bar counts the run whatever the list is filtered to: its first page is read for that alone.

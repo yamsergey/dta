@@ -251,6 +251,19 @@ class NetworkListModelTest {
     }
 
     @Test
+    fun `a chip still works beside a search that cannot be read`() {
+        val api = FakeNetworkApi(newestFirst(2))
+        val m = model(api)
+        m.setSearch("echo")
+        m.setSearch("status:banana")
+        m.toggle(NetworkListModel.Chip.HTTP)
+        assertEquals("kind:http echo", api.queries.last().q)
+        m.toggle(NetworkListModel.Chip.HTTP)
+        assertEquals("echo", api.queries.last().q)
+        assertTrue(m.state.problem!!.contains("status"), m.state.problem)
+    }
+
+    @Test
     fun `the last readable line goes with a screen made again, and more pages are read with it`() {
         val api = FakeNetworkApi(newestFirst(3))
         val before = model(api, pageSize = 2)
