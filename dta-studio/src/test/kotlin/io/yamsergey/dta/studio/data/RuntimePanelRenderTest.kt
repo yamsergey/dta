@@ -83,6 +83,27 @@ class RuntimePanelRenderTest : BasePlatformTestCase() {
         p.tree.selectionPath = TreePath(node.path)
     }
 
+    // Side by side only where the width holds both the table and the viewer; a narrow low window stacks them, as a tall one does.
+    fun `test a narrow low window stacks the table above the viewer`() {
+        val p = panel()
+        p.load()
+        select(p, "CartViewModel")
+        p.propsTable.setRowSelectionInterval(0, 0)
+        val splitter = generateSequence(p.propsTable.parent) { it.parent }.filterIsInstance<com.intellij.ui.JBSplitter>().first()
+        for ((w, h) in listOf(420 to 330, 420 to 230, 420 to 160)) {
+            render(p, "runtime-$w-$h", w, h)
+            com.intellij.util.ui.UIUtil.dispatchAllInvocationEvents()
+            layout(p)
+            assertTrue("$w x $h: stacked", splitter.orientation)
+            assertEquals("$w x $h: the table has the width", splitter.width, splitter.firstComponent.width)
+            assertEquals("$w x $h: the viewer has the width", splitter.width, p.valueView.width)
+        }
+        render(p, "runtime-900-330", 900, 330)
+        com.intellij.util.ui.UIUtil.dispatchAllInvocationEvents()
+        layout(p)
+        assertFalse("a wide low window keeps them side by side", splitter.orientation)
+    }
+
     fun `test a ViewModel's properties are edited in place as JSON, saved state too`() {
         val p = panel()
         p.load()

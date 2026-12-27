@@ -131,11 +131,12 @@ class RuntimeValueCellTest : BasePlatformTestCase() {
         val p = panel("broker-koin")
         p.load()
         select(p, "InstrumentViewModel")
-        p.setSize(600, 600)
+        // Tall: the table has the panel's width at both.
+        p.setSize(600, 900)
         repeat(3) { layout(p) }
         val row = (0 until p.propsTable.rowCount).first { p.propsTable.getValueAt(it, 0).toString().endsWith("state") }
         val narrow = cell(p, row).text
-        p.setSize(1600, 600)
+        p.setSize(1600, 900)
         repeat(3) { layout(p) }
         val wide = cell(p, row).text
         assertTrue("$narrow / $wide", narrow.endsWith("…") && wide.length > narrow.length)
