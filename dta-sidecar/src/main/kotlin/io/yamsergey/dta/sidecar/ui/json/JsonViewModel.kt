@@ -10,6 +10,10 @@ import io.yamsergey.dta.present.network.PrettyJson
 import io.yamsergey.dta.sidecar.settings.JsonMode
 import io.yamsergey.dta.sidecar.settings.SidecarSettings
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 /** Where the whole graph sits in a view: [scale] and the offset of its top left corner, so it fits and is centred. */
 data class Fit(val scale: Float, val dx: Float, val dy: Float)
@@ -29,7 +33,15 @@ class JsonViewModel(
     private val summaries: Boolean = false,
     /** The real sizes of lists the text holds only the first page of, by their place below the root (names and indexes). */
     totals: List<Pair<List<String>, Int>> = emptyList(),
+    /** The lists and maps the text holds only the start of: each says so at its end and offers the rest. */
+    mores: List<More> = emptyList(),
 ) {
+    /**
+     * A cut list or map at [at] (names and indexes below the root): [text] says how much is shown and left, [action] reads on
+     * (none while reading), [id] names it to whoever reads, [copyNote] is what a copy of it holds.
+     */
+    class More(val at: List<String>, val text: String, val action: String?, val id: Any, val copyNote: String)
+
     /** The value as a tree; null when [text] is not an object or an array. */
     val root: DataNode? = (DataTrees.json(text) ?: DataTrees.jsonLines(text))?.let(::labelled)
 
@@ -40,11 +52,20 @@ class JsonViewModel(
         else DataNode(node.key, node.kind, node.value, node.children.map(::labelled), node.path, node.copyValue)
     }
 
-    private val totalOf: Map<String, Int> = totals.mapNotNull { (segments, total) ->
-        segments.fold(root) { at, segment ->
-            if (at?.kind == NodeKind.ARRAY) segment.toIntOrNull()?.let { at.children.getOrNull(it) } else at?.children?.firstOrNull { it.key == segment }
-        }?.let { it.path to total }
-    }.toMap()
+    private fun at(segments: List<String>): DataNode? = segments.fold(root) { at, segment ->
+        if (at?.kind == NodeKind.ARRAY) segment.toIntOrNull()?.let { at.children.getOrNull(it) } else at?.children?.firstOrNull { it.key == segment }
+    }
+
+    private val totalOf: Map<String, Int> = totals.mapNotNull { (segments, total) -> at(segments)?.let { it.path to total } }.toMap()
+
+    private val moreAt: Map<String, More> = mores.mapNotNull { m -> at(m.at)?.let { it.path to m } }.toMap()
+
+    /** The cut lists to offer outside the tree (Formatted), the first one first. */
+    val mores: List<More> get() = moreAt.values.toList()
+
+    /** What a copy of [node] leaves out, a line per cut list in it. */
+    fun cutNotes(node: DataNode): List<String> =
+        moreAt.filterKeys { it == node.path || it.startsWith(node.path + ".") || it.startsWith(node.path + "[") }.values.map { it.copyNote }
 
     /** The Tree row's text. */
     fun summary(node: DataNode): String =
@@ -57,7 +78,24 @@ class JsonViewModel(
         private set
 
     /** The text indented; as it came when it does not parse. */
-    val formatted: String by lazy { PrettyJson.format(text) ?: text }
+    val formatted: String by lazy { if (moreAt.isEmpty()) PrettyJson.format(text) ?: text else marked(mores) }
+
+    /** The text with a line at the end of each cut list, so that none closes as if it were whole. */
+    private fun marked(mores: List<More>): String {
+        fun mark(value: JsonElement, at: List<String>, mark: String): JsonElement {
+            val head = at.firstOrNull()
+            return when (value) {
+                is JsonArray -> if (head == null) JsonArray(value + JsonPrimitive(mark)) else JsonArray(value.mapIndexed { i, e -> if (i.toString() == head) mark(e, at.drop(1), mark) else e })
+                is JsonObject -> if (head == null) JsonObject(value + (mark to JsonPrimitive(""))) else JsonObject(value.mapValues { (k, e) -> if (k == head) mark(e, at.drop(1), mark) else e })
+                else -> value
+            }
+        }
+        var tree = Json.parseToJsonElement(text)
+        // Deepest first: a mark added to a list does not move the items the other paths name.
+        mores.forEachIndexed { i, m -> tree = mark(tree, m.at, "$MARK$i") }
+        val pretty = PrettyJson.format(tree.toString()) ?: tree.toString()
+        return Regex("""(?m)^( *)"$MARK(\d+)"(?:: "")?""").replace(pretty) { "${it.groupValues[1]}… ${mores[it.groupValues[2].toInt()].text}" }
+    }
 
     /** A mode the value has is chosen and remembered; one it has not is ignored. */
     fun select(next: JsonMode) {
@@ -79,8 +117,8 @@ class JsonViewModel(
 
     // ---- Tree
 
-    /** One visible row of the tree. */
-    data class TreeRow(val node: DataNode, val depth: Int, val expanded: Boolean)
+    /** One visible row of the tree; with [more] it is the end of [node]'s cut list, not a value. */
+    data class TreeRow(val node: DataNode, val depth: Int, val expanded: Boolean, val more: More? = null)
 
     private val open = LinkedHashSet<String>().also { s -> root?.let { s += it.path } }
 
@@ -90,7 +128,9 @@ class JsonViewModel(
         fun walk(node: DataNode, depth: Int) {
             val expanded = node.path in open
             rows += TreeRow(node, depth, expanded)
-            if (expanded) node.children.forEach { walk(it, depth + 1) }
+            if (!expanded) return
+            node.children.forEach { walk(it, depth + 1) }
+            moreAt[node.path]?.let { rows += TreeRow(node, depth + 1, false, it) }
         }
         walk(top, 0)
         return rows
@@ -108,6 +148,25 @@ class JsonViewModel(
 
     fun collapseAll() {
         open.clear()
+    }
+
+    /** Takes over what is open in [old], the same value with less of it read; new items open as the last one before them was. */
+    fun adopt(old: JsonViewModel) {
+        open.clear()
+        open += old.open
+        cards = old.cards
+        fun walk(node: DataNode) { if (node.container) { open += node.path; node.children.forEach(::walk) } }
+        old.moreAt.keys.forEach { path ->
+            val before = old.find(path) ?: return@forEach
+            val last = before.children.lastOrNull() ?: return@forEach
+            if (last.path !in old.open) return@forEach
+            find(path)?.children?.drop(before.children.size)?.forEach(::walk)
+        }
+    }
+
+    private fun find(path: String): DataNode? {
+        fun walk(n: DataNode): DataNode? = if (n.path == path) n else n.children.firstNotNullOfOrNull(::walk)
+        return root?.let(::walk)
     }
 
     /** The whole value of [node], never the cut preview. */
@@ -164,5 +223,6 @@ class JsonViewModel(
 
     companion object {
         const val MIN_SCALE = 0.02f
+        private const val MARK = "__dta_more_"
     }
 }

@@ -18,13 +18,17 @@ import io.yamsergey.dta.sidecar.ui.Ui
  */
 class JsonView(
     private val context: Context,
-    private val model: JsonViewModel,
+    model: JsonViewModel,
     /** A screen of its own (a ViewModel's state): Tree and Graph fill the height instead of a viewport inside a page. */
     private val fill: Boolean = false,
     /** Tree rows with a pencil (a ViewModel's simple values), as [JsonTreeAdapter] takes them. */
     private val editable: (io.yamsergey.dta.present.network.DataNode) -> Boolean = { false },
     private val onEdit: (io.yamsergey.dta.present.network.DataNode) -> Unit = {},
+    /** Reads on in a cut list ([JsonViewModel.More.id]). */
+    private val onReadMore: (Any) -> Unit = {},
 ) : LinearLayout(context) {
+    private var model = model
+    private var scroll: android.widget.ScrollView? = null
     private val ui = Ui(context)
     private val stage = FrameLayout(context)
     private val actions = LinearLayout(context)
@@ -44,7 +48,19 @@ class JsonView(
         show()
     }
 
+    /** More of the same value was read: what is open and where the person is stay. */
+    fun update(next: JsonViewModel) {
+        next.adopt(model)
+        model = next
+        val list = tree
+        if (model.mode == JsonMode.TREE && list != null) return list.update(next)
+        val y = scroll?.scrollY ?: 0
+        show()
+        scroll?.let { s -> s.post { s.scrollTo(0, y) } }
+    }
+
     private fun show() {
+        scroll = null
         renderModeBar()
         stage.removeAllViews()
         actions.removeAllViews()
@@ -54,12 +70,17 @@ class JsonView(
         when (model.mode) {
             JsonMode.FORMATTED -> {
                 val text = ui.label(highlight(model.formatted), 12.5f, ui.text, mono = true).apply { setPadding(ui.dp(16), ui.dp(8), ui.dp(16), ui.dp(8)) }.apply { setTextIsSelectable(true) }
-                if (fill) stage.addView(android.widget.ScrollView(context).apply { addView(text) }) else stage.addView(text)
+                // The cut is said above the text too: its line is at the list's end, far down.
+                model.mores.firstOrNull()?.let { m ->
+                    actions.addView(ui.label(m.text, 12.5f, ui.muted), LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = ui.dp(16); gravity = android.view.Gravity.CENTER_VERTICAL })
+                    m.action?.let { a -> actions.addView(ui.textButton(a) { onReadMore(m.id) }, small()) }
+                }
+                if (fill) stage.addView(android.widget.ScrollView(context).apply { addView(text); scroll = this }) else stage.addView(text)
             }
             JsonMode.TREE -> {
                 actions.addView(ui.textButton("Expand all") { model.expandAll(); tree?.refresh() }, small())
                 actions.addView(ui.textButton("Collapse all") { model.collapseAll(); tree?.refresh() }, small())
-                val adapter = JsonTreeAdapter(context, ui, model, onMore = { node -> NodeSheet(context, ui, model, node).show() }, editable = editable, onEdit = onEdit)
+                val adapter = JsonTreeAdapter(context, ui, model, onMore = { m, node -> NodeSheet(context, ui, m, node).show() }, editable = editable, onEdit = onEdit, onReadMore = onReadMore)
                 tree = adapter
                 val list = TreeListView(context).apply { this.adapter = adapter; divider = null }
                 stage.addView(list, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, viewport()))

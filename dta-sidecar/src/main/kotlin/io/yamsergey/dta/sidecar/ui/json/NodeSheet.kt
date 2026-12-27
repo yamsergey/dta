@@ -25,6 +25,9 @@ class NodeSheet(private val context: Context, private val ui: Ui, private val mo
             addView(ui.label(node.key, 18f, ui.text, bold = true))
             addView(ui.label(model.copyPath(node), 12.5f, ui.muted, mono = true).apply { setPadding(0, ui.dp(2), 0, ui.dp(8)) })
             addView(ui.label(node.summary, 13f, ui.text, mono = true, lines = 4).apply { setPadding(0, 0, 0, ui.dp(12)) })
+            model.cutNotes(node).takeIf { it.isNotEmpty() }?.let { notes ->
+                addView(ui.label("Copy value holds only what is read. ${notes.joinToString("; ")}.", 12f, ui.muted).apply { setPadding(0, 0, 0, ui.dp(12)) })
+            }
             addView(LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
                 addView(ui.button("Copy value", fill = true) { copy("value", model.copyValue(node)); dialog.dismiss() }, LinearLayout.LayoutParams(0, ui.dp(40), 1f).apply { rightMargin = ui.dp(8) })

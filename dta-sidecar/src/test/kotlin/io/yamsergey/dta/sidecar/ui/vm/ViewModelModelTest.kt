@@ -1,6 +1,10 @@
 package io.yamsergey.dta.sidecar.ui.vm
 
 import io.yamsergey.dta.present.network.NodeKind
+import io.yamsergey.dta.protocol.answers.OmittedItem
+import io.yamsergey.dta.protocol.data.ViewModelPart
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
 import io.yamsergey.dta.protocol.data.PropertyInfo
 import io.yamsergey.dta.protocol.data.ViewModelList
 import io.yamsergey.dta.protocol.rpc.DegradationMarker
@@ -184,7 +188,7 @@ class ViewModelModelTest {
     @Test
     fun `a property that is not editable says its own reason`() {
         val a = api()
-        a.parts["vm1"] = FakeRuntimeApi.placesPart(editable = false).let { p -> p.copy(children = p.children.map { it.copy(note = "a plain field of a final class") }) }
+        a.parts["vm1"] = FakeRuntimeApi.placesPart(editable = false).let { p -> p.copy(children = p.children.map { it.copy(note = "a plain field of a final class", settable = null) }) }
         val m = state(a); m.load()
         assertEquals("a plain field of a final class", m.whyNotEditable("$.state.query"))
     }
@@ -203,7 +207,7 @@ class ViewModelModelTest {
         val a = api()
         a.parts["vm1"] = FakeRuntimeApi.placesPart().let { p -> p.copy(children = listOf(PropertyInfo("state", "stateflow", "S", kotlinx.serialization.json.buildJsonObject {
             put("count", JsonPrimitive(3)); put("on", JsonPrimitive(false)); put("note", JsonPrimitive(null as String?))
-        }, true, null, name = "state", short = "S"))) }
+        }, true, null, name = "state", short = "S", settable = listOf("state.count", "state.on", "state.note")))) }
         val m = state(a); m.load()
         m.set("$.state.count", "42"); m.set("$.state.on", "true"); m.set("$.state.note", "\"hi\"")
         assertEquals(listOf<kotlinx.serialization.json.JsonElement>(JsonPrimitive(42), JsonPrimitive(true), JsonPrimitive("hi")), a.sets.map { it.third })
@@ -224,7 +228,7 @@ class ViewModelModelTest {
         val a = api()
         a.parts["vm1"] = FakeRuntimeApi.placesPart().let { p -> p.copy(children = listOf(PropertyInfo("state", "stateflow", "S", kotlinx.serialization.json.buildJsonObject {
             put("cachedAt", JsonPrimitive(5)); put("on", JsonPrimitive(true))
-        }, true, null, name = "state", short = "S"))) }
+        }, true, null, name = "state", short = "S", settable = listOf("state.cachedAt", "state.on")))) }
         val m = state(a); m.load()
         m.set("$.state.cachedAt", "null"); m.set("$.state.on", "null")
         assertEquals(listOf<kotlinx.serialization.json.JsonElement>(kotlinx.serialization.json.JsonNull, kotlinx.serialization.json.JsonNull), a.sets.map { it.third })
@@ -298,4 +302,72 @@ class ViewModelModelTest {
         assertNull(state(a).keep(), "nothing read, nothing to take over")
     }
 
+
+    private fun cutApi() = api().also { a ->
+        val first = JsonArray((0 until 200).map { JsonObject(mapOf("id" to JsonPrimitive(it))) })
+        a.parts["vm1"] = FakeRuntimeApi.placesPart().copy(children = listOf(
+            PropertyInfo("products", "stateflow", "ArrayList", first, false, name = "products", omitted = listOf(OmittedItem(OmittedItem.ITEMS, count = 250, next = "200", part = "vm1/products", list = "products"))),
+        ))
+        fun page(from: Int, to: Int) = ViewModelPart("vm1/products", "products", "ArrayList", "stateflow", "List (450)", value = JsonArray((from until to).map { JsonObject(mapOf("id" to JsonPrimitive(it))) }), offset = from, total = 450)
+        a.pages["vm1/products" to 200] = page(200, 400)
+        a.pages["vm1/products" to 400] = page(400, 450)
+    }
+
+    @Test
+    fun `a cut list says how many are shown and offers the rest, in the tree and in Formatted`() {
+        val m = state(cutApi()); m.load()
+        val json = m.state.json!!
+        val rows = json.treeRows()
+        val more = rows.single { it.more != null }
+        assertEquals("200 shown · 250 more", more.more!!.text)
+        assertEquals("Show next 200", more.more!!.action)
+        assertEquals("$.products", more.node.path)
+        assertTrue(rows.indexOf(more) == rows.lastIndex, "after the last item read")
+        val lines = json.formatted.lines().map { it.trim() }
+        val at = lines.indexOf("… 200 shown · 250 more")
+        assertTrue(at > 0, json.formatted.takeLast(200))
+        assertEquals("]", lines[at + 1])
+        assertFalse("__dta" in json.formatted)
+        assertEquals(listOf("products: 200 of 450 read"), json.cutNotes(json.root!!))
+    }
+
+    @Test
+    fun `reading on appends the next page until the list is whole`() {
+        val m = state(cutApi()); m.load()
+        val before = m.state.json!!
+        m.readMore(before.treeRows().single { it.more != null }.more!!.id)
+        val second = m.state.json!!
+        assertTrue(m.state.continues)
+        second.adopt(before)
+        assertEquals("400 shown · 50 more", second.treeRows().single { it.more != null }.more!!.text)
+        assertTrue(second.treeRows().any { it.node.path == "$.products[399].id" }, "the new items open as the ones before them")
+        m.readMore(second.treeRows().single { it.more != null }.more!!.id)
+        val whole = m.state.json!!
+        assertTrue(whole.treeRows().none { it.more != null })
+        assertEquals(450, whole.root!!.children.single().children.size)
+        assertFalse("more" in whole.formatted)
+    }
+
+    @Test
+    fun `a page that cannot be read says why and can be tried again`() {
+        val a = cutApi(); val m = state(a); m.load()
+        val id = m.state.json!!.treeRows().single { it.more != null }.more!!.id
+        a.failure = IllegalStateException("the app is gone")
+        m.readMore(id)
+        val more = m.state.json!!.treeRows().single { it.more != null }.more!!
+        assertEquals("200 shown · 250 more. Not read: the app is gone", more.text)
+        assertEquals("Try again", more.action)
+    }
+
+    @Test
+    fun `a field of a property that cannot be set whole is set when the app takes it`() {
+        val a = api()
+        a.parts["vm1"] = FakeRuntimeApi.placesPart(editable = false)
+        val m = state(a); m.load()
+        assertNull(m.whyNotEditable("$.state.query"))
+        a.parts["vm1"] = FakeRuntimeApi.placesPart().let { p -> p.copy(children = p.children.map { it.copy(settable = listOf("state.query")) }) }
+        m.load()
+        assertNull(m.whyNotEditable("$.state.query"))
+        assertTrue(m.whyNotEditable("$.state.searching")!!.startsWith("This field cannot be set"))
+    }
 }
