@@ -125,6 +125,11 @@ class RuntimePanel(
         listOf(30, 12, 58).forEachIndexed { i, w -> columnModel.getColumn(i).preferredWidth = w * 10 }
         // Feature 079 (D2): the value cell is a summary of the value as wide as its column; the tooltip is the pretty value.
         columnModel.getColumn(2).cellRenderer = ValueCell()
+        // D-405: a name cut to its column is read whole on hover, not the table's hint.
+        columnModel.getColumn(0).cellRenderer = object : javax.swing.table.DefaultTableCellRenderer() {
+            override fun getTableCellRendererComponent(table: javax.swing.JTable, value: Any?, isSelected: Boolean, hasFocus: Boolean, row: Int, column: Int): java.awt.Component =
+                super.getTableCellRendererComponent(table, value, isSelected, hasFocus, row, column).also { toolTipText = value?.toString() }
+        }
     }
     /** Feature 079 (D2): the Value column's cell: the row's summary cut to the column, the pretty value (40 lines) on hover. */
     private inner class ValueCell : javax.swing.table.DefaultTableCellRenderer() {

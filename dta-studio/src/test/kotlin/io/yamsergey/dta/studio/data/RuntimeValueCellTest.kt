@@ -227,6 +227,20 @@ class RuntimeValueCellTest : BasePlatformTestCase() {
         assertTrue("$widths: some of Value", widths[2] >= TableWidths.min())
     }
 
+    /** D-405: a cut name is read on hover, as a cut value is. */
+    fun `test a Property cell's tooltip is its whole name`() {
+        val p = panel("weather-hilt")
+        javax.swing.SwingUtilities.updateComponentTreeUI(p)
+        p.load()
+        select(p, "PlacesViewModel")
+        val t = p.propsTable
+        assertTrue(t.rowCount > 0)
+        for (r in 0 until t.rowCount) {
+            val cell = t.prepareRenderer(t.getCellRenderer(r, 0), r, 0) as javax.swing.JComponent
+            assertEquals(t.getValueAt(r, 0).toString(), cell.toolTipText)
+        }
+    }
+
     /** Graph asks for height and the table gets less of it: the chosen row is still on the screen. */
     fun `test the chosen row stays in view when the table gets less height`() {
         val (fx, vm) = fixtures.flatMap { fx -> structuredViewModels(fx).map { fx to it } }.maxBy { it.second["properties"]!!.jsonArray.size }
