@@ -166,6 +166,22 @@ class SidekickLinkTest {
         assertTrue((System.nanoTime() - started) / 1_000_000 < 3_000, "it does not wait for ever")
     }
 
+    /** D-404: the process is there and nothing froze it; the failed read says it did not answer, not that it is not running. */
+    @Test
+    fun `a call to an app that does not answer says so`() {
+        val a = app().also { it.answers = false }
+        processes += pkg
+        val l = link(a.opener(), helloTimeoutMs = 300)
+        l.connect()
+        val said = assertFailsWith<NotRunningException> { l.call("echo") }.message!!
+        assertTrue(said.startsWith("the app did not answer (No WebSocket upgrade within 300 ms)"), said)
+        // Frozen by Android is another thing, and keeps its words.
+        frozen = true
+        l.connect()
+        val paused = assertFailsWith<NotRunningException> { l.call("echo") }.message!!
+        assertTrue("paused" in paused && "frozen by Android" in paused, paused)
+    }
+
     @Test
     fun `a refused connection of a present process is paused too`() {
         processes += pkg

@@ -25,6 +25,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import java.io.IOException
 import java.net.InetSocketAddress
 import java.net.Socket
+import java.net.SocketTimeoutException
 import java.net.URI
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -75,14 +76,23 @@ class SidekickConnection private constructor(
 
     companion object {
         /**
-         * The WebSocket handshake failed. The pre-rewrite 0.9.x sidekick listens on the same socket but
-         * answers plain HTTP; probe the same forward with GET /health so the message names what is there
-         * (spec 001 FR-003) instead of telling the user to restart an app that will never upgrade.
+         * The WebSocket handshake failed. No answer in time is a stalled app (D-404), and is said so. The pre-rewrite
+         * 0.9.x sidekick listens on the same socket but answers plain HTTP: only when the upgrade itself got such an
+         * answer is the same forward probed with GET /health, so the message names what is there (spec 001 FR-003)
+         * instead of telling the user to restart an app that will never upgrade. (A current sidekick answers that probe
+         * with 400 too, so the probe alone proves nothing.)
          */
         internal fun explainFailedHandshake(uri: URI, cause: Exception, selfVersion: String): ConnectException {
             // "0.10.0-SNAPSHOT (build 2026-…)" names the build; the remedy needs the version a dependency can say.
             val daemonVersion = selfVersion.substringBefore(" (build").trim()
-            val http = runCatching { probeHttp(uri) }.getOrNull()
+            if (cause is RpcTimeoutException || cause is SocketTimeoutException) {
+                return ConnectException(
+                    "the app did not answer at $uri (${cause.message}) — it may be stalled (a debugger breakpoint, " +
+                        "a blocked or suspended process); let it run and retry",
+                )
+            }
+            val answered = cause is HandshakeFailedException && cause.statusLine.isNotEmpty()
+            val http = if (answered) runCatching { probeHttp(uri) }.getOrNull() else null
             if (http != null) {
                 val (status, body) = http
                 val old = runCatching {

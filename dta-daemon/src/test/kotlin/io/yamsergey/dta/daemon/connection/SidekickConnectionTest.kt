@@ -147,6 +147,38 @@ class SidekickConnectionTest {
         }
     }
 
+    /**
+     * D-404: a stalled app does not answer the upgrade; by the time it is asked again it may run, and its sidekick answers
+     * anything but an upgrade with 400.
+     */
+    @Test
+    fun `an app that does not answer in time is said not to have answered, not to speak plain HTTP`() = runBlocking {
+        val server = java.net.ServerSocket(0, 50, java.net.InetAddress.getByName("127.0.0.1"))
+        val taken = java.util.concurrent.atomic.AtomicInteger()
+        val held = java.util.concurrent.CopyOnWriteArrayList<java.net.Socket>()
+        Thread {
+            while (!server.isClosed) {
+                val socket = runCatching { server.accept() }.getOrNull() ?: break
+                held += socket
+                if (taken.getAndIncrement() == 0) continue // the upgrade: never answered
+                socket.getInputStream().read(ByteArray(1024))
+                socket.getOutputStream().apply { write("HTTP/1.1 400 Bad Request\r\nConnection: close\r\nContent-Length: 0\r\n\r\n".toByteArray()); flush() }
+                socket.close()
+            }
+        }.apply { isDaemon = true; start() }
+        try {
+            val e = assertFailsWith<ConnectException> {
+                SidekickConnection.connect(URI("ws://127.0.0.1:${server.localPort}/"), requestTimeout = 500.milliseconds)
+            }
+            val m = e.message!!
+            assertTrue("the app did not answer" in m, m)
+            assertTrue("plain HTTP" !in m && "rebuild" !in m, m)
+        } finally {
+            server.close()
+            held.forEach { it.close() }
+        }
+    }
+
     @Test
     fun `an unknown plain HTTP answer says the socket is not a DTA sidekick, not restart`() = runBlocking {
         val server = httpServer(404, "nope")

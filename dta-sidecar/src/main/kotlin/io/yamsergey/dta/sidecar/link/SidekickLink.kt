@@ -25,13 +25,20 @@ import java.util.concurrent.TimeUnit
 enum class LinkState { CONNECTING, RUNNING, PAUSED, NOT_RUNNING, INCOMPATIBLE }
 
 /** The state with what to say about it: [reason] when it is not running, [hello] when it is. */
-data class LinkStatus(val state: LinkState, val reason: String? = null, val hello: HelloResult? = null)
+data class LinkStatus(
+    val state: LinkState, val reason: String? = null, val hello: HelloResult? = null,
+    /** The process is there and nothing froze it, but it answered no hello in time (D-404). */
+    val silent: Boolean = false,
+)
 
 /** The app is running (it answers hello) but did not answer a call in time: it may be reading its history after a start. */
 class AppBusyException(message: String) : Exception(message)
 
 /** A call needs a running app and there is none; says where the link stands. */
-class NotRunningException(val status: LinkStatus) : Exception("the app is not running: ${status.state.name.lowercase()}${status.reason?.let { " ($it)" } ?: ""}")
+class NotRunningException(val status: LinkStatus) : Exception(
+    if (status.silent) "the app did not answer${status.reason?.let { " ($it)" } ?: ""}; it may be stalled or suspended"
+    else "the app is not running: ${status.state.name.lowercase()}${status.reason?.let { " ($it)" } ?: ""}",
+)
 
 /** An open connection to the sidekick's socket. */
 class LinkSocket(val input: InputStream, val output: OutputStream, val close: () -> Unit)
@@ -166,14 +173,14 @@ class SidekickLink(
             else publish(unanswered(e.message ?: "hello refused"))
         } catch (e: Throwable) {
             opened?.close?.invoke()
-            publish(unanswered(e.message ?: e.javaClass.simpleName))
+            publish(unanswered(e.message ?: e.javaClass.simpleName, silent = e is RpcTimeoutException))
         }
         afterAttempt()
     }
 
     /** Nothing answered: paused, unless the process is gone by now. */
-    private fun unanswered(reason: String): LinkStatus =
-        if (packageName in processes.running()) LinkStatus(LinkState.PAUSED, reason)
+    private fun unanswered(reason: String, silent: Boolean = false): LinkStatus =
+        if (packageName in processes.running()) LinkStatus(LinkState.PAUSED, reason, silent = silent)
         else LinkStatus(LinkState.NOT_RUNNING, "$packageName is not running")
 
     /**
