@@ -282,10 +282,10 @@ class BodyGraph(private val root: DataNode, private val onSelect: (String) -> Un
                     g.drawString(row.text, x, top + baseline)
                     return@forEachIndexed
                 }
-                val key = if (row.key.startsWith("[")) row.key else "${row.key}:"
+                val key = if (row.key.isEmpty() || row.key.startsWith("[")) row.key else "${row.key}:"
                 g.color = color(if (row.kind == NodeKind.ATTRIBUTE || row.kind == NodeKind.ELEMENT && !row.container) DefaultLanguageHighlighterColors.MARKUP_ATTRIBUTE else DefaultLanguageHighlighterColors.INSTANCE_FIELD)
                 g.drawString(clip(key, room, fm), x, top + baseline)
-                x += fm.stringWidth("$key ")
+                if (key.isNotEmpty()) x += fm.stringWidth("$key ")
                 val value = if (row.container) "${if (row.expanded) "▾" else "▸"} ${row.text}" else row.text
                 g.color = if (row.container) JBColor.GRAY else color(BodyTree.valueKey(row.kind))
                 g.drawString(clip(value, room - (x - text), fm), x, top + baseline)

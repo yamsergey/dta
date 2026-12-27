@@ -72,7 +72,7 @@ object EntryModel {
         } catch (e: Exception) {
             throw EntryUnreadable("Couldn't read this request: ${e.message ?: e.javaClass.simpleName}")
         }
-        val interventions = detail.entry.interventions.map { r -> (r.scriptName ?: r.scriptId) + ": " + (r.description ?: r.changed.joinToString(", ") { it.name.lowercase() }.ifEmpty { "ran" }) }
+        val interventions = interventions(detail)
         return when (val e = detail.entry) {
             is HttpEntry -> http(e, detail, interventions, zone)
             is WsConnectionEntry -> socket(e, detail, interventions, zone)
@@ -80,6 +80,11 @@ object EntryModel {
             is WsMessageEntry -> message(e, detail, interventions, runCatching { (api.entry(e.connectionId, null, 1).entry as? WsConnectionEntry) }.getOrNull(), zone)
             else -> throw EntryUnreadable("This kind of entry cannot be shown.")
         }
+    }
+
+    /** What rules and scripts did to the entry, as this read of it has them. */
+    private fun interventions(detail: NetworkEntryDetail) = detail.entry.interventions.map { r ->
+        (r.scriptName ?: r.scriptId) + ": " + (r.description ?: r.changed.joinToString(", ") { it.name.lowercase() }.ifEmpty { "ran" })
     }
 
     /** A socket not closed yet, or a request with no answer yet: what is on screen goes out of date. */
@@ -93,7 +98,7 @@ object EntryModel {
     fun again(api: NetworkApi, view: EntryView, zone: TimeZone = TimeZone.getDefault()): EntryView {
         if (!view.isSocket) return load(api, view.entry.id, zone)
         val detail = api.entry(view.entry.id, "end", view.messages.size.coerceIn(MESSAGE_WINDOW, NetworkEntryDetail.MAX_MESSAGES))
-        return socket(detail.entry as WsConnectionEntry, detail, view.interventions, zone)
+        return socket(detail.entry as WsConnectionEntry, detail, interventions(detail), zone)
     }
 
     /** The same connection with a wider window: around its first loaded message, twice as many as it has now plus a page (the app answers up to 1000). */
@@ -105,7 +110,7 @@ object EntryModel {
         } catch (e: Exception) {
             throw EntryUnreadable("Couldn't read more messages: ${e.message ?: e.javaClass.simpleName}")
         }
-        return socket(wider.entry as WsConnectionEntry, wider, view.interventions, zone)
+        return socket(wider.entry as WsConnectionEntry, wider, interventions(wider), zone)
     }
 
     /** A socket message: direction, time, size and format (the app's rules for its URL), and where it came from. */

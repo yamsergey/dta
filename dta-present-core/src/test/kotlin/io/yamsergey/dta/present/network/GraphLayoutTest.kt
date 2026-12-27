@@ -101,4 +101,15 @@ class GraphLayoutTest {
         assertEquals(emptySet(), open)
         assertEquals(setOf("$.items"), GraphLayout.toggle(emptySet(), "$.items"))
     }
+
+    @Test
+    fun `the card of an empty object or list says it is empty, as the tree does`() {
+        for ((text, said) in listOf("{}" to "{0}", "[]" to "[0]")) {
+            val empty = DataTrees.json(text)!!
+            val card = GraphLayout.layout(empty, GraphLayout.defaultExpanded(empty), measure, style).cards.single()
+            val row = card.rows.single()
+            assertEquals(Triple("", said, false), Triple(row.key, row.text, row.container))
+            assertEquals(style.titleHeight + style.rowHeight + style.padding, card.height)
+        }
+    }
 }

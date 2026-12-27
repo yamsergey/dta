@@ -90,6 +90,8 @@ object GraphLayout {
             }.toMutableList()
             val hidden = node.children.size - members.size
             if (hidden > 0) rows += GraphRow("", "+$hidden more", node.kind, node.path, container = false, expanded = false, more = hidden)
+            // Only the root has a card with no members: it says so as the tree does ({0}, [0]).
+            if (node.children.isEmpty() && (node.kind == NodeKind.OBJECT || node.kind == NodeKind.ARRAY)) rows += GraphRow("", node.summary, node.kind, node.path, container = false, expanded = false)
             val text = maxOf(rows.maxOfOrNull { measure(if (it.key.isEmpty()) it.text else "${it.key}: ${it.text}") } ?: 0, measureTitle(node.title, node.kind))
             val width = (text + style.padding * 2).coerceIn(style.minWidth, style.maxWidth)
             val height = style.titleHeight + rows.size * style.rowHeight + style.padding

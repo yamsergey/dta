@@ -393,4 +393,18 @@ class EntryModelTest {
         assertEquals("Showing 200 of 10300 messages: 9800 earlier, 300 later.", v.noteFor(200 until 400))
         assertEquals("Showing 100 of 10300 messages: 9700 earlier, 500 later.", v.noteFor(100 until 200))
     }
+
+    @Test
+    fun `a connection read again, or wider, lists what rules have done since it was opened`() {
+        val first = InterventionRecord(scriptId = "a1", scriptName = "Delay", rule = true, description = "delayed")
+        val second = InterventionRecord(scriptId = "a2", scriptName = "Pause", rule = true, description = "held")
+        val a = socketApi(listOf(message(1, "one")))
+        a.details["r1:9"] = NetworkEntryDetail(ws.copy(interventions = listOf(first)), messages = listOf(message(1, "one")))
+        val shown = EntryModel.load(a, "r1:9", utc)
+        assertEquals(listOf("Delay: delayed"), shown.interventions)
+        a.details["r1:9"] = NetworkEntryDetail(ws.copy(interventions = listOf(first, second)), messages = listOf(message(1, "one")))
+        val both = listOf("Delay: delayed", "Pause: held")
+        assertEquals(both, EntryModel.again(a, shown, utc).interventions)
+        assertEquals(both, EntryModel.more(a, shown, utc).interventions)
+    }
 }

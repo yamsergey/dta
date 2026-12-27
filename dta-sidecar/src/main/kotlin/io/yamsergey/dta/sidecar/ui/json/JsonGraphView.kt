@@ -191,7 +191,7 @@ class JsonGraphView(
                 return@forEachIndexed
             }
             val arrow = if (!r.container) "" else if (r.expanded) CardText.OPEN else CardText.CLOSED
-            val shown = CardText.row(r.key + ": ", r.text, arrow, room, widthOf)
+            val shown = CardText.row(if (r.key.isEmpty()) "" else r.key + ": ", r.text, arrow, room, widthOf)
             text.color = ui.key
             val keyText = shown.key
             canvas.drawText(keyText, box.left + style.padding, base, text)
