@@ -14,6 +14,13 @@ class KeyValueScreen(private val context: Context, private val session: SidecarS
     private val column = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
     val view = ScrollView(context).apply { addView(column) }
 
+    private var editing: Pair<String, EditValueSheet>? = null
+
+    /** The key being edited with what was typed, for the screen built after this one; [close] takes the sheet off this one. */
+    fun keep(): Pair<String, String>? = editing?.let { (key, sheet) -> sheet.open()?.let { key to it } }
+    fun close() { editing?.second?.close() }
+    fun reopen(kept: Pair<String, String>) = edit(kept.first, kept.second)
+
     init { model.onChange = { session.runOnMain { render() } } }
 
     fun load() { session.worker.execute { model.load() } }
@@ -43,10 +50,14 @@ class KeyValueScreen(private val context: Context, private val session: SidecarS
     }
 
     /** The sheet opens with the value read now, so saving it unchanged cannot write back one the store no longer holds. */
-    private fun edit(key: String) {
+    private fun edit(key: String, typed: String? = null) {
         session.worker.execute {
             val now = model.fresh(key) ?: return@execute
-            session.runOnMain { EditValueSheet(context, ui, now.key, now.type, now.editText, model.state.savedHow) { text, done -> save(now.key, text, done) }.show() }
+            session.runOnMain {
+                val sheet = EditValueSheet(context, ui, now.key, now.type, now.editText, model.state.savedHow, typed) { text, done -> save(now.key, text, done) }
+                editing = now.key to sheet
+                sheet.show()
+            }
         }
     }
 

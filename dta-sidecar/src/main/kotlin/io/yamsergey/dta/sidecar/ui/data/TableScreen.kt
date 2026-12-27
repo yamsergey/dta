@@ -18,6 +18,13 @@ class TableScreen(private val context: Context, private val session: SidecarSess
     private val column = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
     val view = ScrollView(context).apply { addView(column) }
 
+    private var sheet: RowSheet? = null
+
+    /** The row sheet that is open, for the screen built after this one; [close] takes it off this one. */
+    fun keep(): RowSheet.Kept? = sheet?.keep()
+    fun close() { sheet?.close() }
+    fun reopen(kept: RowSheet.Kept) = openRow(kept.row, kept)
+
     init { model.onChange = { session.runOnMain { render() } } }
 
     fun load() { session.worker.execute { model.load() } }
@@ -72,10 +79,10 @@ class TableScreen(private val context: Context, private val session: SidecarSess
     private companion object { const val COLUMN_DP = 150 }
 
     /** The sheet (and the edit sheets it opens) shows the row as it is now. */
-    private fun openRow(row: TableModel.Row) {
+    private fun openRow(row: TableModel.Row, kept: RowSheet.Kept? = null) {
         session.worker.execute {
             val now = model.fresh(row) ?: return@execute
-            session.runOnMain { RowSheet(context, session, ui, model, now, session.worker).show() }
+            session.runOnMain { RowSheet(context, session, ui, model, now, session.worker).also { sheet = it }.show(kept) }
         }
     }
 }

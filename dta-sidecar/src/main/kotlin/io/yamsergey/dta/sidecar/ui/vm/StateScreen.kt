@@ -22,6 +22,8 @@ class StateScreen(private val context: Context, private val session: SidecarSess
     private val body = FrameLayout(context)
     private var shown: io.yamsergey.dta.sidecar.ui.json.JsonView? = null
     private val problem = ui.label("", 12.5f, ui.error)
+    private var editing: Pair<Edit, EditValueSheet>? = null
+    private var position: Pair<Int, Int>? = null
 
     val view = LinearLayout(context).apply {
         orientation = LinearLayout.VERTICAL
@@ -38,10 +40,23 @@ class StateScreen(private val context: Context, private val session: SidecarSess
 
     fun load() { session.worker.execute { model.load() } }
 
-    fun keep(): StateModel.Kept? = model.keep()
+    /** The edit sheet's value and what was typed in it. */
+    class Edit(val path: String, val key: String, val type: String, val current: String, val typed: String? = null)
 
-    /** The read a screen before this one made, shown as it was; on the main thread. */
-    fun restore(kept: StateModel.Kept) = model.restore(kept)
+    class Kept(val read: StateModel.Kept, val position: Pair<Int, Int>?, val edit: Edit?)
+
+    fun keep(): Kept? = model.keep()?.let { read ->
+        Kept(read, shown?.position(), editing?.let { (e, sheet) -> sheet.open()?.let { Edit(e.path, e.key, e.type, e.current, it) } })
+    }
+
+    fun closeSheets() { editing?.second?.close() }
+
+    /** The read a screen before this one made, shown as and where it was; on the main thread. */
+    fun restore(kept: Kept) {
+        position = kept.position
+        model.restore(kept.read)
+        kept.edit?.let { edit(it.path, it.key, it.type, it.current, it.typed) }
+    }
 
     private fun render() {
         val s = model.state
@@ -60,16 +75,19 @@ class StateScreen(private val context: Context, private val session: SidecarSess
         )
         shown = view
         body.addView(view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        position?.let { view.scrollTo(it); position = null }
     }
 
-    private fun edit(path: String, key: String, type: String, current: String) {
+    private fun edit(path: String, key: String, type: String, current: String, typed: String? = null) {
         // A string that is the word null is offered in quotes, so saving it unchanged keeps it.
         val offered = when { type == "null" -> "null"; type == "string" && current == "null" -> "\"null\""; else -> current }
-        EditValueSheet(context, ui, key, type, offered) { text, done ->
+        val sheet = EditValueSheet(context, ui, key, type, offered, typed = typed) { text, done ->
             session.worker.execute {
                 val error = try { model.set(path, text); null } catch (e: Exception) { e.message ?: e.javaClass.simpleName }
                 session.runOnMain { done(error) }
             }
-        }.show()
+        }
+        editing = Edit(path, key, type, current) to sheet
+        sheet.show()
     }
 }

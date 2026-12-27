@@ -164,6 +164,8 @@ class MainActivity : Activity() {
         val kept = keep()
         network?.onHidden()
         network?.closeSheet()
+        data?.closeSheets()
+        viewModels?.closeSheets()
         network = null
         data = null
         viewModels = null

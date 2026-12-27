@@ -48,6 +48,17 @@ class JsonView(
         show()
     }
 
+    /** Where the value is scrolled to in Tree or Formatted: the first row and its offset, or the pixels. */
+    fun position(): Pair<Int, Int> {
+        val list = stage.getChildAt(0) as? android.widget.ListView ?: return 0 to (scroll?.scrollY ?: 0)
+        return list.firstVisiblePosition to (list.getChildAt(0)?.top ?: 0)
+    }
+
+    fun scrollTo(position: Pair<Int, Int>) {
+        (stage.getChildAt(0) as? android.widget.ListView)?.setSelectionFromTop(position.first, position.second)
+            ?: scroll?.let { s -> s.post { s.scrollTo(0, position.second) } }
+    }
+
     /** More of the same value was read: what is open and where the person is stay. */
     fun update(next: JsonViewModel) {
         next.adopt(model)

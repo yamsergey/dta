@@ -24,12 +24,23 @@ class EditValueSheet(
     private val type: String,
     private val current: String,
     private val how: String = "saved through the app: it sees the new value at once",
+    /** What was typed before the screen was built again; [current] otherwise. */
+    private val typed: String? = null,
     private val save: (String, (String?) -> Unit) -> Unit,
 ) {
+    private var dialog: Dialog? = null
+    private var input: EditText? = null
+
+    /** What is typed, while the sheet is open; null once it is closed. */
+    fun open(): String? = input?.takeIf { dialog?.isShowing == true }?.text?.toString()
+
+    fun close() { dialog?.dismiss() }
+
     fun show() {
         val dialog = io.yamsergey.dta.sidecar.ui.kit.SheetDialog(context)
+        this.dialog = dialog
         val input = EditText(context).apply {
-            setText(current)
+            setText(typed ?: current)
             setTextColor(ui.text)
             textSize = 14f
             maxLines = 6
@@ -38,6 +49,7 @@ class EditValueSheet(
             setPadding(ui.dp(12), ui.dp(10), ui.dp(12), ui.dp(10))
             setSelection(text.length)
         }
+        this.input = input
         val problem = ui.label("", 12f, ui.error)
         val column = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL

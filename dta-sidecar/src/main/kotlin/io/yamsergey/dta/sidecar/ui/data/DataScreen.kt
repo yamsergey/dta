@@ -25,7 +25,7 @@ import io.yamsergey.dta.sidecar.ui.kit.TwoPane
  */
 class DataScreen(private val context: Context, private val session: SidecarSession, private val widthDp: Int, restore: Kept? = null) {
     /** What a screen built again takes over: the open store and, in a database, the open table. */
-    class Kept(val store: DataListModel.StoreRow?, val table: String?)
+    class Kept(val store: DataListModel.StoreRow?, val table: String?, val sheet: Any? = null)
 
     private var openedStore: DataListModel.StoreRow? = null
     private var openedTable: String? = null
@@ -38,7 +38,7 @@ class DataScreen(private val context: Context, private val session: SidecarSessi
     private val rootScroll = ScrollView(context).apply { addView(root) }
 
     /** One level under the list: its view and how to read it again. */
-    private class Level(val view: View, val reload: () -> Unit)
+    private class Level(val view: View, val reload: () -> Unit, val keep: () -> Any? = { null }, val close: () -> Unit = {}, val reopen: (Any) -> Unit = {})
 
     val view: View = if (open.twoPane) TwoPane.of(context, ui, rootScroll, frame) else frame
 
@@ -53,10 +53,14 @@ class DataScreen(private val context: Context, private val session: SidecarSessi
             val table = restore.table
             open(it)
             if (table != null) openTable(it.id, table)
+            restore.sheet?.let { sheet -> open.current?.reopen?.invoke(sheet) }
         }
     }
 
-    fun keep() = Kept(openedStore, openedTable)
+    fun keep() = Kept(openedStore, openedTable, open.current?.keep?.invoke())
+
+    /** A screen built in this one's place opens the sheets again ([keep]). */
+    fun closeSheets() { open.current?.close?.invoke() }
 
     fun onShown(status: LinkStatus) {
         if (status.state == LinkState.CONNECTING) return
@@ -121,12 +125,13 @@ class DataScreen(private val context: Context, private val session: SidecarSessi
             DataListModel.Opens.KEYS -> {
                 val keys = KeyValueScreen(context, session, store.id)
                 keys.load()
-                level(store.id, store.name, keys.view) { keys.load() }
+                @Suppress("UNCHECKED_CAST")
+                level(store.id, store.name, Level(keys.view, { keys.load() }, keys::keep, keys::close, { keys.reopen(it as Pair<String, String>) }))
             }
             DataListModel.Opens.TABLES -> {
                 val tables = TablesScreen(context, session, store.id) { table -> openTable(store.id, table) }
                 tables.load()
-                level(store.id, store.name, tables.view) { tables.load() }
+                level(store.id, store.name, Level(tables.view, { tables.load() }))
             }
             DataListModel.Opens.NOTHING -> {}
         }
@@ -136,11 +141,12 @@ class DataScreen(private val context: Context, private val session: SidecarSessi
         openedTable = table
         val rows = TableScreen(context, session, store, table, widthDp)
         rows.load()
-        level(null, table, rows.view) { rows.load() }
+        level(null, table, Level(rows.view, { rows.load() }, rows::keep, rows::close, { rows.reopen(it as RowSheet.Kept) }))
     }
 
     /** Opens [content] from the list's row [store], or one level under what is open (null). */
-    private fun level(store: String?, title: String, content: View, reload: () -> Unit) {
+    private fun level(store: String?, title: String, of: Level) {
+        val content = of.view
         val head = when {
             !open.twoPane -> TopAppBar(ui).also { it.title(title); it.onBack { onBack() } }.view
             store != null -> PaneHeader(ui, title).view
@@ -151,7 +157,7 @@ class DataScreen(private val context: Context, private val session: SidecarSessi
             addView(head, ui.matchWidth())
             addView(content, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         }
-        val level = Level(screen, reload)
+        val level = Level(screen, of.reload, of.keep, of.close, of.reopen)
         if (store != null) open.open(store, level) else open.push(level)
         show()
         if (open.twoPane) renderRoot()
