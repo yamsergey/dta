@@ -31,6 +31,19 @@ class SheetDialog(context: Context) : Dialog(context) {
     private val sheet = SheetLayout(context)
     private val host = FrameLayout(context)
 
+    /**
+     * Opens this sheet anew over a screen built again, for one that holds all it shows; null for one its screen keeps.
+     * It must hold no view and no context of the sheet it was set on.
+     */
+    var again: ((Context) -> Unit)? = null
+
+    /** The keyboard open for [field] again, as it was on the screen before; after [show]. */
+    fun keyboardFor(field: android.widget.EditText) {
+        window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
+        field.requestFocus()
+        field.post { context.getSystemService(android.view.inputmethod.InputMethodManager::class.java).showSoftInput(field, 0) }
+    }
+
     init {
         requestWindowFeature(Window.FEATURE_NO_TITLE)
         sheet.orientation = LinearLayout.VERTICAL

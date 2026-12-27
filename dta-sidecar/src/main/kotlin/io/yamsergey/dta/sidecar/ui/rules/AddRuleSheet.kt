@@ -30,7 +30,10 @@ class AddRuleSheet(
     restore: Kept? = null,
 ) {
     /** What a sheet built again (day and night, another window size) takes over. */
-    class Kept(val model: AddRuleModel, val from: String?, val customOpen: Boolean, val problem: String)
+    class Kept(val model: AddRuleModel, val from: String?, val customOpen: Boolean, val problem: String, val typingIn: Field? = null)
+
+    /** The text field that had the focus. */
+    enum class Field { ADDRESS, CUSTOM, BODY }
 
     private val ui = Ui(context)
     private val dialog = io.yamsergey.dta.sidecar.ui.kit.SheetDialog(context)
@@ -40,6 +43,8 @@ class AddRuleSheet(
     private val away = ui.label("", 12.5f, ui.error)
     private var turnOnButton: TextView? = null
     private var customOpen = restore?.customOpen ?: false
+    private val typingIn = restore?.typingIn
+    private var valueField: EditText? = null
 
     fun show() {
         column.orientation = LinearLayout.VERTICAL
@@ -59,13 +64,20 @@ class AddRuleSheet(
         render()
         showAway()
         dialog.show()
+        when (typingIn) {
+            Field.ADDRESS -> addressField
+            Field.CUSTOM -> valueField
+            Field.BODY -> bodyField
+            null -> null
+        }?.let { dialog.keyboardFor(it) }
     }
 
     /** Null once the sheet is closed. An address typed and not yet taken is taken now. */
     fun keep(): Kept? {
         if (!dialog.isShowing) return null
+        val typing = when { addressField?.hasFocus() == true -> Field.ADDRESS; valueField?.hasFocus() == true -> Field.CUSTOM; bodyField?.hasFocus() == true -> Field.BODY; else -> null }
         takeAddress()
-        return Kept(model, from, customOpen, problem.text.toString())
+        return Kept(model, from, customOpen, problem.text.toString(), typing)
     }
 
     /** What is typed in the address field and not yet the model's. */
@@ -150,6 +162,7 @@ class AddRuleSheet(
         if (column.hasFocus()) this.column.requestFocus()
         column.removeAllViews()
         bodyField = null
+        valueField = null
         column.addView(label("Do"))
         column.addView(flow(model.actions.map { a -> ui.choice(a.label, a.kind == model.kind) { model.select(a.kind); customOpen = false; render() } }))
         val presets = model.presets()
@@ -218,6 +231,7 @@ class AddRuleSheet(
     }
 
     private fun customField() = EditText(context).apply {
+        valueField = this
         hint = when (model.kind) { AddRuleModel.Kind.SLOW -> "KB per second"; AddRuleModel.Kind.ERROR -> "Status, 100 to 599"; else -> "Seconds" }
         setHintTextColor(ui.muted)
         setTextColor(ui.text)

@@ -126,7 +126,7 @@ class DataScreen(private val context: Context, private val session: SidecarSessi
                 val keys = KeyValueScreen(context, session, store.id)
                 keys.load()
                 @Suppress("UNCHECKED_CAST")
-                level(store.id, store.name, Level(keys.view, { keys.load() }, keys::keep, keys::close, { keys.reopen(it as Pair<String, String>) }))
+                level(store.id, store.name, Level(keys.view, { keys.load() }, keys::keep, keys::close, { keys.reopen(it as Pair<String, EditValueSheet.Typed>) }))
             }
             DataListModel.Opens.TABLES -> {
                 val tables = TablesScreen(context, session, store.id) { table -> openTable(store.id, table) }

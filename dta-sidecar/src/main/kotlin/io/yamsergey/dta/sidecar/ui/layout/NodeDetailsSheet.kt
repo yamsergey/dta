@@ -15,6 +15,8 @@ import io.yamsergey.dta.sidecar.ui.Ui
 class NodeDetailsSheet(private val context: Context, private val ui: Ui, private val model: LayoutModel) {
     fun show() {
         val dialog = io.yamsergey.dta.sidecar.ui.kit.SheetDialog(context)
+        val kept = model
+        dialog.again = { c -> NodeDetailsSheet(c, Ui(c), kept).show() }
         val column = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(ui.dp(16), ui.dp(12), ui.dp(16), ui.dp(16))

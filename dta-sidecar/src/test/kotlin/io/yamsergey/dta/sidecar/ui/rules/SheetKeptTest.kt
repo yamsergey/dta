@@ -24,7 +24,7 @@ class SheetKeptTest {
 
     @Test
     fun `the sheet hands over its choices and takes them back`() {
-        assertTrue("class Kept(val model: AddRuleModel, val from: String?, val customOpen: Boolean, val problem: String)" in sheet)
+        assertTrue("class Kept(val model: AddRuleModel, val from: String?, val customOpen: Boolean, val problem: String, val typingIn: Field? = null)" in sheet)
         assertTrue("setText(model.customValue.orEmpty())" in sheet)
     }
 

@@ -41,7 +41,7 @@ class StateScreen(private val context: Context, private val session: SidecarSess
     fun load() { session.worker.execute { model.load() } }
 
     /** The edit sheet's value and what was typed in it. */
-    class Edit(val path: String, val key: String, val type: String, val current: String, val typed: String? = null)
+    class Edit(val path: String, val key: String, val type: String, val current: String, val typed: EditValueSheet.Typed? = null)
 
     class Kept(val read: StateModel.Kept, val position: Pair<Int, Int>?, val edit: Edit?)
 
@@ -78,10 +78,10 @@ class StateScreen(private val context: Context, private val session: SidecarSess
         position?.let { view.scrollTo(it); position = null }
     }
 
-    private fun edit(path: String, key: String, type: String, current: String, typed: String? = null) {
+    private fun edit(path: String, key: String, type: String, current: String, typed: EditValueSheet.Typed? = null) {
         // A string that is the word null is offered in quotes, so saving it unchanged keeps it.
         val offered = when { type == "null" -> "null"; type == "string" && current == "null" -> "\"null\""; else -> current }
-        val sheet = EditValueSheet(context, ui, key, type, offered, typed = typed) { text, done ->
+        val sheet = EditValueSheet(context, ui, key, type, offered, restore = typed) { text, done ->
             session.worker.execute {
                 val error = try { model.set(path, text); null } catch (e: Exception) { e.message ?: e.javaClass.simpleName }
                 session.runOnMain { done(error) }

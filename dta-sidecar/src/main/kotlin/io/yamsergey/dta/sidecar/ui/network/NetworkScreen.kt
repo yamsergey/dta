@@ -44,7 +44,9 @@ import io.yamsergey.dta.sidecar.ui.rules.RulesScreen
  */
 class NetworkScreen(private val context: Context, private val session: SidecarSession, widthDp: Int, restore: Kept? = null) {
     /** What a screen built again takes over: the query, the chips, the open detail with its tab, and whether the Rules screen was open. */
-    class Kept(val search: String, val chips: Set<NetworkListModel.Chip>, val pages: List<NetworkListModel.Item>, val tab: Int, val rules: Boolean, val sheet: AddRuleSheet.Kept?, val entry: EntryScreen.Kept?, val list: NetworkListModel.Listing) {
+    class Kept(val search: String, val chips: Set<NetworkListModel.Chip>, val pages: List<NetworkListModel.Item>, val tab: Int, val rules: Boolean, val sheet: AddRuleSheet.Kept?, val entry: EntryScreen.Kept?, val list: NetworkListModel.Listing,
+        /** The rule the open "Remove?" question is about. */
+        val removing: RulesModel.Row? = null) {
         /** The list as it was, without the Rules screen, an entry or a sheet over it. */
         fun listOnly() = Kept(search, chips, pages, 0, false, null, null, list)
     }
@@ -201,10 +203,11 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
             show(page, it.tab, it.entry)
         }
         if (restore?.rules == true) openRules()
+        restore?.removing?.let { rulesScreen?.ask(it) }
         restore?.sheet?.let { showAddRule(it.model, it.from, it) }
     }
 
-    fun keep() = Kept(search.text.toString(), model.state.chips, history.all, detail?.tab ?: 0, rulesScreen != null, sheet?.keep(), detail?.keep(), model.listing())
+    fun keep() = Kept(search.text.toString(), model.state.chips, history.all, detail?.tab ?: 0, rulesScreen != null, sheet?.keep(), detail?.keep(), model.listing(), rulesScreen?.asking())
 
     private fun margins() = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(ui.dp(16), ui.dp(4), ui.dp(16), ui.dp(8)) }
 
@@ -415,8 +418,9 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
         sheet = AddRuleSheet(context, session, rules, model, from, onDone = { rulesScreen?.render() }, restore = kept).also { it.show() }
     }
 
-    /** The screen goes away: after [keep], its sheet goes with it. */
+    /** The screen goes away: after [keep], its sheet and question go with it. */
     fun closeSheet() {
+        rulesScreen?.closeQuestion()
         sheet?.dismiss()
         sheet = null
     }

@@ -130,8 +130,22 @@ class RulesScreen(
 
     private fun confirmRemove(row: RulesModel.Row) {
         if (rules.state.readOnly) { Toast.makeText(context, rules.state.note, Toast.LENGTH_LONG).show(); return }
-        AlertDialog.Builder(context).setTitle("Remove ${row.title}?").setMessage(row.detail)
-            .setPositiveButton("Remove") { _, _ -> change { rules.remove(row.id) } }
-            .setNegativeButton("Keep", null).show().also(io.yamsergey.dta.sidecar.ui.kit.OpenDialogs::add)
+        ask(row)
     }
+
+    private var question: Pair<RulesModel.Row, AlertDialog>? = null
+
+    /** The "Remove?" question, also the one a screen before this one had open. */
+    fun ask(row: RulesModel.Row) {
+        val dialog = AlertDialog.Builder(context).setTitle("Remove ${row.title}?").setMessage(row.detail)
+            .setPositiveButton("Remove") { _, _ -> change { rules.remove(row.id) } }
+            .setNegativeButton("Keep", null).show()
+        io.yamsergey.dta.sidecar.ui.kit.OpenDialogs.add(dialog)
+        question = row to dialog
+    }
+
+    /** The rule asked about while the question is open. */
+    fun asking(): RulesModel.Row? = question?.takeIf { it.second.isShowing }?.first
+
+    fun closeQuestion() { question?.second?.dismiss() }
 }

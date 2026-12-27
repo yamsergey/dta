@@ -25,14 +25,17 @@ class EditValueSheet(
     private val current: String,
     private val how: String = "saved through the app: it sees the new value at once",
     /** What was typed before the screen was built again; [current] otherwise. */
-    private val typed: String? = null,
+    private val restore: Typed? = null,
     private val save: (String, (String?) -> Unit) -> Unit,
 ) {
+    /** The field of an open sheet: its text, and whether it was being typed in. */
+    class Typed(val text: String, val focused: Boolean)
+
     private var dialog: Dialog? = null
     private var input: EditText? = null
 
     /** What is typed, while the sheet is open; null once it is closed. */
-    fun open(): String? = input?.takeIf { dialog?.isShowing == true }?.text?.toString()
+    fun open(): Typed? = input?.takeIf { dialog?.isShowing == true }?.let { Typed(it.text.toString(), it.hasFocus()) }
 
     fun close() { dialog?.dismiss() }
 
@@ -40,7 +43,7 @@ class EditValueSheet(
         val dialog = io.yamsergey.dta.sidecar.ui.kit.SheetDialog(context)
         this.dialog = dialog
         val input = EditText(context).apply {
-            setText(typed ?: current)
+            setText(restore?.text ?: current)
             setTextColor(ui.text)
             textSize = 14f
             maxLines = 6
@@ -77,5 +80,6 @@ class EditValueSheet(
             setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE)
         }
         dialog.show()
+        if (restore?.focused == true) dialog.keyboardFor(input)
     }
 }

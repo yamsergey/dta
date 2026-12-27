@@ -18,6 +18,8 @@ import io.yamsergey.dta.sidecar.ui.Ui
 class NodeSheet(private val context: Context, private val ui: Ui, private val model: JsonViewModel, private val node: DataNode) {
     fun show() {
         val dialog = io.yamsergey.dta.sidecar.ui.kit.SheetDialog(context)
+        val (kept, at) = model to node
+        dialog.again = { c -> NodeSheet(c, Ui(c), kept, at).show() }
         val column = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(ui.dp(16), ui.dp(12), ui.dp(16), ui.dp(16))

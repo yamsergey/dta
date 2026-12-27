@@ -54,6 +54,7 @@ class MainActivity : Activity() {
         // After a recreate (day and night) the section's screen goes on where it was.
         @Suppress("DEPRECATION")
         show(section, lastNonConfigurationInstance)
+        openAgain(lastNonConfigurationInstance)
         // The intent's ask is for the first screen only; after a recreate the kept state says whether Rules is open.
         if (savedInstanceState == null && intent?.getStringExtra(EXTRA_SCREEN) == "rules") network?.openRules()
         val fromRecents = ((intent?.flags ?: 0) and android.content.Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0
@@ -61,7 +62,7 @@ class MainActivity : Activity() {
     }
 
     @Deprecated("The platform's way to keep an object across recreate(); no AndroidX ViewModel here.")
-    override fun onRetainNonConfigurationInstance(): Any? = keep()
+    override fun onRetainNonConfigurationInstance(): Any? = keep().also { io.yamsergey.dta.sidecar.ui.kit.OpenDialogs.stash() }
 
     /** What is open in the section's screen, for the screen built after it. */
     private fun keep(): Any? = network?.keep() ?: data?.keep() ?: viewModels?.keep() ?: layout?.keep()
@@ -159,6 +160,7 @@ class MainActivity : Activity() {
         if (newConfig.uiMode and Configuration.UI_MODE_NIGHT_MASK != night) { recreate(); return }
         ui = Ui(this)
         val kept = keep()
+        io.yamsergey.dta.sidecar.ui.kit.OpenDialogs.stash()
         network?.onHidden()
         network?.closeSheet()
         data?.closeSheets()
@@ -169,6 +171,14 @@ class MainActivity : Activity() {
         layout = null
         show(section, kept)
         network?.onShown(session.link.status)
+        openAgain(kept)
+    }
+
+    /** The sheets closed for this rebuild, over the new screen; over a row's sheet that is still being read, that sheet opens them. */
+    private fun openAgain(kept: Any?) {
+        if ((kept as? io.yamsergey.dta.sidecar.ui.data.DataScreen.Kept)?.sheet !is io.yamsergey.dta.sidecar.ui.data.RowSheet.Kept) {
+            io.yamsergey.dta.sidecar.ui.kit.OpenDialogs.openAgain(this)
+        }
     }
 
     private fun build(): View {

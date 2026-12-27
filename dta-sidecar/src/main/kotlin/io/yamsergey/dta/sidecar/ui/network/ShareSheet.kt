@@ -51,6 +51,8 @@ class ShareSheet(
             addView(maskLine())
         }
         dialog.setContentView(column)
+        val (of, what, count) = Triple(session, view, runCount)
+        dialog.again = { c -> ShareSheet(c, of, what, count).show() }
         dialog.window?.apply {
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
             setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
