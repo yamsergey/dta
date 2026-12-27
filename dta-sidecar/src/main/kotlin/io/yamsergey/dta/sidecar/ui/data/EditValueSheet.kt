@@ -1,6 +1,5 @@
 package io.yamsergey.dta.sidecar.ui.data
 
-import android.app.Dialog
 import android.content.Context
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
@@ -28,14 +27,14 @@ class EditValueSheet(
     private val restore: Typed? = null,
     private val save: (String, (String?) -> Unit) -> Unit,
 ) {
-    /** The field of an open sheet: its text, and whether it was being typed in. */
-    class Typed(val text: String, val focused: Boolean)
+    /** The field of an open sheet: its text, whether it was being typed in, and whether the keyboard was on the screen. */
+    class Typed(val text: String, val focused: Boolean, val keyboard: Boolean)
 
-    private var dialog: Dialog? = null
+    private var dialog: io.yamsergey.dta.sidecar.ui.kit.SheetDialog? = null
     private var input: EditText? = null
 
     /** What is typed, while the sheet is open; null once it is closed. */
-    fun open(): Typed? = input?.takeIf { dialog?.isShowing == true }?.let { Typed(it.text.toString(), it.hasFocus()) }
+    fun open(): Typed? = input?.takeIf { dialog?.isShowing == true }?.let { Typed(it.text.toString(), it.hasFocus(), dialog?.keyboardShown == true) }
 
     fun close() { dialog?.dismiss() }
 
@@ -80,6 +79,6 @@ class EditValueSheet(
             setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE)
         }
         dialog.show()
-        if (restore?.focused == true) dialog.keyboardFor(input)
+        if (restore?.focused == true) dialog.keyboardFor(input, restore.keyboard)
     }
 }

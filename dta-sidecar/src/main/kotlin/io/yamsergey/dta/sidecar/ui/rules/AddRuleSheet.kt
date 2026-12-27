@@ -30,7 +30,7 @@ class AddRuleSheet(
     restore: Kept? = null,
 ) {
     /** What a sheet built again (day and night, another window size) takes over. */
-    class Kept(val model: AddRuleModel, val from: String?, val customOpen: Boolean, val problem: String, val typingIn: Field? = null)
+    class Kept(val model: AddRuleModel, val from: String?, val customOpen: Boolean, val problem: String, val typingIn: Field? = null, val keyboard: Boolean = false)
 
     /** The text field that had the focus. */
     enum class Field { ADDRESS, CUSTOM, BODY }
@@ -44,6 +44,7 @@ class AddRuleSheet(
     private var turnOnButton: TextView? = null
     private var customOpen = restore?.customOpen ?: false
     private val typingIn = restore?.typingIn
+    private val keyboard = restore?.keyboard == true
     private var valueField: EditText? = null
 
     fun show() {
@@ -69,7 +70,7 @@ class AddRuleSheet(
             Field.CUSTOM -> valueField
             Field.BODY -> bodyField
             null -> null
-        }?.let { dialog.keyboardFor(it) }
+        }?.let { dialog.keyboardFor(it, keyboard) }
     }
 
     /** Null once the sheet is closed. An address typed and not yet taken is taken now. */
@@ -77,7 +78,7 @@ class AddRuleSheet(
         if (!dialog.isShowing) return null
         val typing = when { addressField?.hasFocus() == true -> Field.ADDRESS; valueField?.hasFocus() == true -> Field.CUSTOM; bodyField?.hasFocus() == true -> Field.BODY; else -> null }
         takeAddress()
-        return Kept(model, from, customOpen, problem.text.toString(), typing)
+        return Kept(model, from, customOpen, problem.text.toString(), typing, dialog.keyboardShown)
     }
 
     /** What is typed in the address field and not yet the model's. */

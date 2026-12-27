@@ -21,6 +21,10 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import io.yamsergey.dta.sidecar.ui.Ui
 
+/** How a sheet built again asks for the keyboard: as it was, so that one the person put away stays away. */
+fun restoredSoftInput(shown: Boolean): Int = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or
+    if (shown) WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE else WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
+
 /**
  * The Material 3 modal bottom sheet on a platform Dialog: surface colour, 28 dp top corners only, a 32x4 dp drag handle, a
  * 32 % scrim, at most 640 dp wide, slides up, and is dragged down to dismiss (also by a drag that starts in its content when
@@ -37,11 +41,15 @@ class SheetDialog(context: Context) : Dialog(context) {
      */
     var again: ((Context) -> Unit)? = null
 
-    /** The keyboard open for [field] again, as it was on the screen before; after [show]. */
-    fun keyboardFor(field: android.widget.EditText) {
-        window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
+    /** Whether the keyboard is on the screen with this sheet. Before API 30 the platform does not say: taken as shown. */
+    val keyboardShown: Boolean
+        get() = Build.VERSION.SDK_INT < 30 || window?.decorView?.rootWindowInsets?.isVisible(WindowInsets.Type.ime()) == true
+
+    /** The focus on [field] again and the keyboard as it was on the screen before, open or put away ([shown]); after [show]. */
+    fun keyboardFor(field: android.widget.EditText, shown: Boolean) {
+        window?.setSoftInputMode(restoredSoftInput(shown))
         field.requestFocus()
-        field.post { context.getSystemService(android.view.inputmethod.InputMethodManager::class.java).showSoftInput(field, 0) }
+        if (shown) field.post { context.getSystemService(android.view.inputmethod.InputMethodManager::class.java).showSoftInput(field, 0) }
     }
 
     init {

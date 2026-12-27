@@ -1,6 +1,8 @@
 package io.yamsergey.dta.sidecar.ui
 
+import android.view.WindowManager.LayoutParams
 import io.yamsergey.dta.sidecar.ui.kit.Opened
+import io.yamsergey.dta.sidecar.ui.kit.restoredSoftInput
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -62,7 +64,17 @@ class SheetsSurviveTest {
     }
 
     @Test
-    fun `a restored edit sheet that was typed in has its keyboard again`() {
-        for (file in listOf("ui/data/EditValueSheet.kt", "ui/rules/AddRuleSheet.kt")) assertTrue("dialog.keyboardFor(" in sources.getValue(file), file)
+    fun `a restored sheet's keyboard is as it was, shown or put away`() {
+        val resize = LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+        assertEquals(resize or LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE, restoredSoftInput(shown = true))
+        assertEquals(resize or LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN, restoredSoftInput(shown = false))
+        // Both sheets with a field keep whether the keyboard was on the screen, and give it to the one place that restores.
+        val edit = sources.getValue("ui/data/EditValueSheet.kt")
+        assertTrue("Typed(it.text.toString(), it.hasFocus(), dialog?.keyboardShown == true)" in edit)
+        assertTrue("dialog.keyboardFor(input, restore.keyboard)" in edit)
+        val rule = sources.getValue("ui/rules/AddRuleSheet.kt")
+        assertTrue("Kept(model, from, customOpen, problem.text.toString(), typing, dialog.keyboardShown)" in rule)
+        assertTrue("dialog.keyboardFor(it, keyboard)" in rule)
+        assertTrue("if (shown) field.post" in sources.getValue("ui/kit/SheetDialog.kt"))
     }
 }
