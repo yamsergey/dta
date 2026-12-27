@@ -1105,6 +1105,8 @@ private fun completionShortcut(): String =
 /** What an export wrote, as `network.export` answered it. */
 internal fun exportStatement(o: JsonObject, unredacted: Boolean, path: String): String {
     fun n(k: String) = (o[k] as? JsonPrimitive)?.content ?: "0"
-    val omitted = n("bodiesOmitted").takeIf { it != "0" }?.let { " $it ${if (it == "1") "body" else "bodies"} left out (the file says why)." } ?: ""
-    return "Exported${if (unredacted) " with secrets" else " (secrets masked)"} ${n("entries")} entries, ${n("webSocketMessages")} WebSocket messages, ${n("bodies")} bodies to $path.$omitted"
+    val omitted = n("bodiesOmitted").takeIf { it != "0" }?.let { " $it ${if (it == "1") "body" else "bodies"} left out (the file says why)." }
+    return "Exported${if (unredacted) " with secrets" else " (secrets masked)"} ${n("entries")} entries, ${n("webSocketMessages")} WebSocket messages, ${n("bodies")} bodies" +
+        // What was left out comes before the path: a collapsed balloon cuts a long path, not the statement.
+        (omitted?.let { ".$it Saved to $path." } ?: " to $path.")
 }

@@ -10,9 +10,9 @@ class ExportStatementTest {
 
     @Test
     fun `the statement says what was masked and counts what was left out, one body as one`() {
-        assertEquals("Exported (secrets masked) 3 entries, 0 WebSocket messages, 2 bodies to /tmp/a.har. 1 body left out (the file says why).",
+        assertEquals("Exported (secrets masked) 3 entries, 0 WebSocket messages, 2 bodies. 1 body left out (the file says why). Saved to /tmp/a.har.",
             exportStatement(answer(1), false, "/tmp/a.har"))
-        assertEquals("Exported with secrets 3 entries, 0 WebSocket messages, 2 bodies to /tmp/a.har. 2 bodies left out (the file says why).",
+        assertEquals("Exported with secrets 3 entries, 0 WebSocket messages, 2 bodies. 2 bodies left out (the file says why). Saved to /tmp/a.har.",
             exportStatement(answer(2), true, "/tmp/a.har"))
         assertEquals("Exported with secrets 3 entries, 0 WebSocket messages, 2 bodies to /tmp/a.har.", exportStatement(answer(0), true, "/tmp/a.har"))
     }
