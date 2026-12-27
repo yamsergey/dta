@@ -94,6 +94,12 @@ object EntryModel {
         else -> false
     }
 
+    /**
+     * Whether an open screen reads again after a read that showed [now] over [before]: while the entry is still going, and once
+     * more for a connection that read saw close (what a rule did may arrive with the close or after it).
+     */
+    fun readsOn(before: EntryView?, now: EntryView): Boolean = stillGoing(now) || (now.isSocket && before != null && stillGoing(before))
+
     /** [view] read again: a connection with its latest messages, as many as are loaded. */
     fun again(api: NetworkApi, view: EntryView, zone: TimeZone = TimeZone.getDefault()): EntryView {
         if (!view.isSocket) return load(api, view.entry.id, zone)

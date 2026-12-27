@@ -94,11 +94,11 @@ class EntryScreen(
 
     private val again = Runnable { readAgain() }
 
-    /** While the socket is open (or the request unanswered) and this screen is shown, it is read again. */
-    private fun watch() {
+    /** While the socket is open (or the request unanswered) and this screen is shown, it is read again; [before]: what the last read replaced. */
+    private fun watch(before: EntryView? = null) {
         view.removeCallbacks(again)
         val v = loaded ?: return
-        if (EntryModel.stillGoing(v) && !session.network.recorded) view.postDelayed(again, WATCH_MS)
+        if (EntryModel.readsOn(before, v) && !session.network.recorded) view.postDelayed(again, WATCH_MS)
     }
 
     private fun readAgain() {
@@ -110,7 +110,7 @@ class EntryScreen(
             session.runOnMain {
                 if (loaded !== v || !view.isAttachedToWindow) return@runOnMain
                 if (fresh != null && fresh.detail != v.detail) redraw(v, fresh)
-                watch()
+                watch(v)
             }
         }
     }

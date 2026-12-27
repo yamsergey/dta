@@ -407,4 +407,21 @@ class EntryModelTest {
         assertEquals(both, EntryModel.again(a, shown, utc).interventions)
         assertEquals(both, EntryModel.more(a, shown, utc).interventions)
     }
+
+    @Test
+    fun `a socket seen to close is read once more, and no longer`() {
+        val a = socketApi(listOf(message(1, "one")))
+        val open = EntryModel.load(a, "r1:9", utc)
+        a.details["r1:9"] = NetworkEntryDetail(ws.copy(state = WsState.CLOSED), messages = listOf(message(1, "one")))
+        val closed = EntryModel.load(a, "r1:9", utc)
+        assertTrue(EntryModel.readsOn(null, open))
+        assertTrue(EntryModel.readsOn(open, open))
+        assertTrue(EntryModel.readsOn(open, closed), "the read that saw it close is followed by one more")
+        assertFalse(EntryModel.readsOn(closed, closed))
+        assertFalse(EntryModel.readsOn(null, closed), "opened closed: nothing to follow")
+        // The screen asks with what it showed before the read.
+        val screen = java.io.File("src/main/kotlin/io/yamsergey/dta/sidecar/ui/network/EntryScreen.kt").readText()
+        assertTrue("EntryModel.readsOn(before, v)" in screen)
+        assertTrue("watch(v)" in screen)
+    }
 }
