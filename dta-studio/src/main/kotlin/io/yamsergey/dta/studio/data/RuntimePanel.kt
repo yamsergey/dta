@@ -420,7 +420,9 @@ class RuntimePanel(
             // D-296: the ViewModel and property chosen stay chosen when the ViewModel is still there. Taken from what is chosen now, at every
             // read (a settling reload shows several times: each keeps what the one before selected again).
             val chosen = ((tree.lastSelectedPathComponent as? DefaultMutableTreeNode)?.userObject as? Item)?.vm
-            val kept = chosen?.takeIf { currentVm != null && rows != null }?.let { Kept(it, rows, propsTable.selectedRow.takeIf { r -> r >= 0 }?.let { r -> rows?.rows?.getOrNull(r)?.label }) }
+            val kept = chosen?.takeIf { currentVm != null && rows != null }?.let { Kept(it, propsTable.selectedRow.takeIf { r -> r >= 0 }?.let { r -> rows?.rows?.getOrNull(r)?.label }) }
+            // The app's current values win: nothing read on before this read is shown over it.
+            if (vms.isSuccess) pagedByVm.clear()
             // A section opened between two reads of a settling app stays chosen, with what it shows.
             val opened = section.takeIf { item == null }
             root.removeAllChildren()
@@ -462,7 +464,7 @@ class RuntimePanel(
             } else if (kept != null && again != null) {
                 val node = root.depthFirstEnumeration().toList().map { it as DefaultMutableTreeNode }.first { (it.userObject as? Item)?.vm?.id == again.id }
                 tree.selectionPath = javax.swing.tree.TreePath(node.path)
-                kept.rows?.let { old -> showViewModel(again, kept.row, adopt = old) }
+                showViewModel(again, kept.row)
             } else if (reopenDi) {
                 selectSection(Section.DI)
             } else if (keep != null) {
@@ -547,11 +549,26 @@ class RuntimePanel(
             val result = attempt { decode(ViewModelList.serializer(), call("runtime.viewmodels", EMPTY_PARAMS)) }
             ui.invoke(Runnable {
                 result.fold({ l ->
+                    newer(l)
                     updateCounts(counts.copy(viewModels = l.viewModels.size))
                     if (l.viewModels.isEmpty()) nothing(RuntimeCaptions.noViewModels, Section.VIEWMODELS)
                     else { text(RuntimeText.viewModels(l, forPlugin = true) { vmId, i -> pagedByVm[vmId]?.paged(i) }, emptyList()); status.text = RuntimeCaptions.viewModels(l.viewModels.size, l.viewModels.mapNotNull { it.owner }.distinct().size, now()) }
                 }, { nothing(it.message ?: it.javaClass.simpleName, Section.VIEWMODELS) })
             })
+        }
+    }
+
+    /**
+     * [l] is newer than the list's rows: each ViewModel chosen from the list from now on shows what [l] holds. Pages stay
+     * while a ViewModel's values are the ones they were read on; once the app's differ, they go.
+     */
+    private fun newer(l: ViewModelList) {
+        val now = l.viewModels.associateBy { it.id }
+        pagedByVm.entries.removeAll { (id, read) -> now[id]?.let { it != read.vm } == true }
+        root.depthFirstEnumeration().toList().map { it as DefaultMutableTreeNode }.forEach { node ->
+            val item = node.userObject as? Item ?: return@forEach
+            val fresh = item.vm?.let { now[it.id] } ?: return@forEach
+            node.userObject = item.copy(vm = fresh)
         }
     }
 
@@ -565,15 +582,15 @@ class RuntimePanel(
     private fun back() = write("runtime.back", JsonObject(currentHost?.let { mapOf("host" to JsonPrimitive(it.id)) } ?: emptyMap())) { load(keep = Section.NAVIGATION) }
 
     /** The ViewModel (and its rows, with the pages read) chosen when a read of the app began. */
-    private class Kept(val vm: ViewModelInfo, val rows: PropertyRows?, val row: String?)
+    private class Kept(val vm: ViewModelInfo, val row: String?)
 
     /** What was read of each ViewModel's cut lists, for the section's summary (D-303). */
     private val pagedByVm = HashMap<String, PropertyRows>()
 
-    private fun showViewModel(vm: ViewModelInfo, select: String? = null, adopt: PropertyRows? = null) {
+    private fun showViewModel(vm: ViewModelInfo, select: String? = null) {
         currentVm = vm
         // Pages read of this ViewModel stay, also when the person looked at something else and chose it again.
-        rows = PropertyRows(vm).also { fresh -> (adopt ?: pagedByVm[vm.id])?.let(fresh::adopt); pagedByVm[vm.id] = fresh }
+        rows = PropertyRows(vm).also { fresh -> pagedByVm[vm.id]?.let(fresh::adopt); pagedByVm[vm.id] = fresh }
         propsModel.fireTableDataChanged()
         propsWidths.apply("vm|${vm.id}")
         val row = rows!!.rows.indexOfFirst { it.label == select }
@@ -645,8 +662,13 @@ class RuntimePanel(
     private fun reloadViewModels(selectId: String?, selectRow: String? = null) {
         scope.launch {
             val list = attempt { decode(ViewModelList.serializer(), call("runtime.viewmodels", EMPTY_PARAMS)) }.getOrNull()
-            // After a write: the app's values, not the pages read before it.
-            ui.invoke(Runnable { list?.viewModels?.firstOrNull { it.id == selectId }?.let { v -> pagedByVm.remove(v.id); val s = status.text; showViewModel(v, selectRow); status.text = s } })
+            // After a write: the app's values, not the pages read before it (a write may change more than the ViewModel written).
+            ui.invoke(Runnable {
+                if (list == null) return@Runnable
+                pagedByVm.clear()
+                newer(list)
+                list.viewModels.firstOrNull { it.id == selectId }?.let { v -> val s = status.text; showViewModel(v, selectRow); status.text = s }
+            })
         }
     }
 

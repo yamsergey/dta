@@ -1,5 +1,6 @@
 package io.yamsergey.dta.sidecar.ui.vm
 
+import kotlinx.serialization.json.jsonObject
 import io.yamsergey.dta.present.network.NodeKind
 import io.yamsergey.dta.protocol.answers.OmittedItem
 import io.yamsergey.dta.protocol.data.ViewModelPart
@@ -349,6 +350,18 @@ class ViewModelModelTest {
         assertTrue(whole.treeRows().none { it.more != null })
         assertEquals(450, whole.root!!.children.single().children.size)
         assertFalse("more" in whole.formatted)
+    }
+
+    // The app's current values always win: a refresh after pages were read starts from what the app answers now.
+    @Test
+    fun `refresh after a page was read shows the app's current values`() {
+        val a = cutApi(); val m = state(a); m.load()
+        m.readMore(m.state.json!!.treeRows().single { it.more != null }.more!!.id)
+        val part = a.parts.getValue("vm1")
+        a.parts["vm1"] = part.copy(children = part.children.map { p -> p.copy(value = JsonArray((p.value as JsonArray).map { JsonObject(it.jsonObject + ("v" to JsonPrimitive("changed"))) })) })
+        m.load()
+        assertTrue("changed" in m.state.json!!.formatted)
+        assertEquals("200 shown · 250 more", m.state.json!!.treeRows().single { it.more != null }.more!!.text)
     }
 
     @Test

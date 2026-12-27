@@ -11,7 +11,7 @@ import kotlinx.serialization.json.JsonObject
  * Feature 028 US5: a ViewModel's properties and saved state as editable rows of the Runtime tab.
  * Feature 031: each row has a short preview for the table and a pretty text for the value viewer.
  */
-class PropertyRows(private val vm: ViewModelInfo) {
+class PropertyRows(val vm: ViewModelInfo) {
     data class Row(
         val label: String, val kind: String, val value: String, val editable: Boolean, val saved: Boolean, val path: String, val note: String?,
         val type: String = "", val json: JsonElement = Json.parseToJsonElement(value),

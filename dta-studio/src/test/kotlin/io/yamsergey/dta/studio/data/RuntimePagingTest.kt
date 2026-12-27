@@ -17,7 +17,10 @@ class RuntimePagingTest : BasePlatformTestCase() {
     private var failNext: String? = null
     private var vmId = "67c4cd9"
 
-    private fun items(from: Int, to: Int) = (from until to).joinToString(",") { """{"id":$it}""" }
+    /** Set when the app's values change: every item read from then on carries it. */
+    private var changed = ""
+
+    private fun items(from: Int, to: Int) = (from until to).joinToString(",") { """{"id":$it$changed}""" }
 
     private fun answer(op: String, params: JsonObject): JsonObject {
         calls += op to params
@@ -168,8 +171,9 @@ class RuntimePagingTest : BasePlatformTestCase() {
         p.valueView.remeasureTree()
     }
 
-    // D-296: the app answers again, the panel reads its ViewModels again; the same ViewModel and property stay chosen, with what was read.
-    fun `test a reload keeps the chosen property and its error row, and Try again reads the same item`() {
+    // D-296: the panel reads its ViewModels again; the same ViewModel and property stay chosen. The pages and the failed read of
+    // the read before go: the app's current values always win.
+    fun `test a reload keeps the chosen property and reads fresh`() {
         val p = panel()
         p.valueView.select(JsonValueView.Mode.TREE)
         failNext = longReason
@@ -180,10 +184,7 @@ class RuntimePagingTest : BasePlatformTestCase() {
         assertEquals(0, p.propsTable.selectedRow)
         assertTrue(p.valueView.header, p.valueView.header.startsWith("products · 500 items, 200 read"))
         p.valueView.select(JsonValueView.Mode.TREE)
-        assertTrue(p.valueView.moreRows.toString(), Regex("""\[Not read: the app did not answer in \d+ s · Try again]""").matches(p.valueView.moreRows.toString()))
-        p.valueView.pressMore(0)
-        assertEquals(listOf("100 more · Show next 100"), p.valueView.moreRows)
-        assertTrue(p.valueView.header, p.valueView.header.startsWith("products · 500 items, 400 read"))
+        assertEquals(listOf("300 more · Show next 200"), p.valueView.moreRows)
     }
 
     fun `test a ViewModel that is gone after a reload is said so`() {
@@ -384,7 +385,6 @@ class RuntimePagingTest : BasePlatformTestCase() {
         val p = panel()
         p.valueView.select(JsonValueView.Mode.TREE)
         p.valueView.pressMore(0)
-        p.load()
         p.propsTable.clearSelection()
         p.valueView.select(JsonValueView.Mode.TREE)
         assertEquals(listOf("100 more · Show next 100"), p.valueView.moreRows)
@@ -436,5 +436,44 @@ class RuntimePagingTest : BasePlatformTestCase() {
             assertTrue(p.valueView.moreRows.toString(), p.valueView.moreRows.single().startsWith("Not read"))
             assertEquals("error, all=$all", 0, p.valueView.moreRowClippedPx())
         }
+    }
+
+    private fun assertCurrent(p: RuntimePanel, stale: String) {
+        assertTrue("$stale cell", "changed" in p.propsTable.getValueAt(0, 2).toString() || "changed" in p.valueView.shownText)
+        assertTrue("$stale viewer: ${p.valueView.shownText.take(80)}", p.valueView.shownText.contains("changed"))
+        assertTrue(p.valueView.header, p.valueView.header.startsWith("products · 500 items, 200 read"))
+    }
+
+    // A value changed in the app, then Refresh: the current value everywhere, with no page read before kept over it.
+    fun `test Refresh shows the app's current values of a cut list`() {
+        for (read in listOf(false, true)) {
+            changed = ""
+            val p = panel()
+            if (read) { p.valueView.select(JsonValueView.Mode.TREE); p.valueView.pressMore(0) }
+            p.valueView.select(JsonValueView.Mode.FORMATTED)
+            changed = ""","v":"changed""""
+            p.load()
+            assertCurrent(p, "read=$read")
+            selectSection(p, "ViewModels")
+            // The summary shortens a long value to its counts; what is read of it is the read after the change.
+            assertTrue(p.textShown(), "products: 500 items, 200 read" in p.textShown())
+            clickViewModel(p)
+            p.propsTable.setRowSelectionInterval(0, 0)
+            assertCurrent(p, "chosen again, read=$read")
+        }
+    }
+
+    // Without Refresh: the summary is a read of its own; what it shows, the ViewModel chosen from the list shows too.
+    fun `test the summary's newer values are the ViewModel's too`() {
+        val p = panel()
+        p.valueView.select(JsonValueView.Mode.TREE)
+        p.valueView.pressMore(0)
+        changed = ""","v":"changed""""
+        selectSection(p, "ViewModels")
+        assertTrue(p.textShown(), "products: 500 items, 200 read" in p.textShown())
+        clickViewModel(p)
+        p.propsTable.setRowSelectionInterval(0, 0)
+        p.valueView.select(JsonValueView.Mode.FORMATTED)
+        assertCurrent(p, "after the summary")
     }
 }
