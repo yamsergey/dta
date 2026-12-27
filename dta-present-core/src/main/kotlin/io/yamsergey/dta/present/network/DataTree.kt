@@ -23,6 +23,9 @@ class DataNode(
     val path: String,
     val copyValue: String,
 ) {
+    /** The app's size of a list or map read only in part; set by whoever read it, null when all of it is here. */
+    var realSize: Int? = null
+
     val container: Boolean get() = children.isNotEmpty() || kind == NodeKind.OBJECT || kind == NodeKind.ARRAY
 
     /** Has something under it to open: an empty object or array has not (no arrow, no card). */
@@ -31,8 +34,8 @@ class DataNode(
     /** Item counts: `{3}` for an object, `[120]` for an array, `<2>` for an element with children. */
     val summary: String
         get() = when (kind) {
-            NodeKind.OBJECT -> "{${children.size}}"
-            NodeKind.ARRAY -> "[${children.size}]"
+            NodeKind.OBJECT -> "{${realSize ?: children.size}}"
+            NodeKind.ARRAY -> "[${realSize ?: children.size}]"
             NodeKind.ELEMENT -> if (children.isEmpty()) value ?: "" else "<${children.size}>"
             else -> value ?: ""
         }

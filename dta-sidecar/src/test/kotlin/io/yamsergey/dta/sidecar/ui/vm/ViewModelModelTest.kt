@@ -157,6 +157,9 @@ class ViewModelModelTest {
         json.expandAll()
         val rows = json.treeRows().associate { it.node.path to json.summary(it.node) }
         assertEquals("[500] 1, 2", rows["$.ids"])
+        // The sheet of a node and the graph's cards say the same size.
+        fun node(path: String) = json.treeRows().first { it.node.path == path }.node
+        assertEquals(listOf("[500]", "[300]"), listOf(node("$.ids").summary, node("$.state.results").summary))
         assertEquals("[300] 1, 2", rows["$.state.results"])
         // The object around it counts the list as the app has it, as the plugin's cell does.
         assertEquals("{1} results [300]", rows["$.state"])

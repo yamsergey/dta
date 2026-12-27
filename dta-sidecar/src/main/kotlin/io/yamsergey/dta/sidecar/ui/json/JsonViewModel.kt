@@ -56,7 +56,7 @@ class JsonViewModel(
         if (at?.kind == NodeKind.ARRAY) segment.toIntOrNull()?.let { at.children.getOrNull(it) } else at?.children?.firstOrNull { it.key == segment }
     }
 
-    private val totalOf: Map<String, Int> = totals.mapNotNull { (segments, total) -> at(segments)?.let { it.path to total } }.toMap()
+    private val totalOf: Map<String, Int> = totals.mapNotNull { (segments, total) -> at(segments)?.also { it.realSize = total }?.let { it.path to total } }.toMap()
 
     private val moreAt: Map<String, More> = mores.mapNotNull { m -> at(m.at)?.let { it.path to m } }.toMap()
 
