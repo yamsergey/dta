@@ -38,7 +38,7 @@ object ValueSummary {
     }
 
     private fun scalar(p: JsonPrimitive): String {
-        if (!p.isString) return p.content
+        if (!p.isString || p.content == io.yamsergey.dta.present.network.DataTrees.FUNCTION) return p.content
         val long = p.content.length > MAX_STRING
         val quoted = JsonPrimitive(if (long) p.content.take(MAX_STRING) else p.content).toString()
         return if (long) quoted.dropLast(1) + "…\"" else quoted

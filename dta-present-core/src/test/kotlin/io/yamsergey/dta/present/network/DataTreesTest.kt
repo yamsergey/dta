@@ -49,4 +49,14 @@ class DataTreesTest {
         assertNull(DataTrees.json("{oops"))
         assertNull(DataTrees.json("42"))
     }
+
+    @Test
+    fun `a function reads as an arrow, never as a quoted string`() {
+        val root = DataTrees.json("""{"onPick":"→ function","title":"→ functions"}""")!!
+        val (pick, title) = root.children
+        assertEquals("→ function", pick.value)
+        assertEquals(NodeKind.ELEMENT, pick.kind)
+        assertEquals("\"→ functions\"", title.value)
+        assertEquals("{2} onPick → function · title \"→ functions\"", io.yamsergey.dta.present.data.ValueSummary.of(kotlinx.serialization.json.Json.parseToJsonElement(root.copyValue)))
+    }
 }

@@ -67,7 +67,7 @@ internal object ValueParts {
 
     private fun isScalar(v: Any?) = v == null || v is CharSequence || v is Number || v is Boolean || v is Char || v is Enum<*>
 
-    private fun typeName(v: Any?): String = if (v == null) "null" else v.javaClass.simpleName.ifEmpty { v.javaClass.name }
+    private fun typeName(v: Any?): String = if (v == null) "null" else if (Values.isFunction(v)) "function" else v.javaClass.simpleName.ifEmpty { v.javaClass.name }
 
     private fun oneLine(s: String, max: Int): String {
         val flat = s.replace('\n', ' ').replace('\r', ' ')
@@ -85,6 +85,7 @@ internal object ValueParts {
             v is Map<*, *> -> Short("Map (${v.size})", false)
             v.javaClass.isArray -> Short("${v.javaClass.componentType.simpleName}[] (${java.lang.reflect.Array.getLength(v)})", false)
             v is android.os.Bundle -> Short("Bundle (${v.size()})", false)
+            Values.isFunction(v) -> Short(Values.FUNCTION, false)
             Values.isReference(v) -> Short(typeName(v), false)
             else -> objectShort(v)
         }
@@ -109,7 +110,7 @@ internal object ValueParts {
             val shown = when {
                 inner == null -> "null"
                 isScalar(inner) -> { values = true; oneLine(inner.toString(), 30) }
-                inner is Collection<*> || inner is Map<*, *> || inner.javaClass.isArray -> short(inner).text
+                Values.isFunction(inner) || inner is Collection<*> || inner is Map<*, *> || inner.javaClass.isArray -> short(inner).text
                 else -> typeName(inner) + "{…}"
             }
             val piece = (if (i > 0) ", " else "") + f.name + "=" + shown

@@ -372,11 +372,12 @@ internal class Runtime(private val context: Context) {
                 else PropertyInfo(p.name, kind, inner?.javaClass?.simpleName ?: "null", json, whole && !cut, note, name = p.name, omitted = omitted.takeIf { it.isNotEmpty() }, how = how,
                     settable = settable(inner, p.name, mutable))
             } else if (Values.isReference(v)) {
+                val function = Values.isFunction(v)
                 PropertyInfo(
-                    p.name, "reference", v!!.javaClass.simpleName.ifEmpty { v.javaClass.name },
-                    kotlinx.serialization.json.JsonPrimitive(v.javaClass.name).takeIf { conciseFor == null }, false,
-                    "a reference to an object the ViewModel uses (a repository, client, context): shown by its class, not serialized", name = p.name,
-                    short = v.javaClass.name.takeIf { conciseFor != null },
+                    p.name, "reference", if (function) "function" else v!!.javaClass.simpleName.ifEmpty { v.javaClass.name },
+                    kotlinx.serialization.json.JsonPrimitive(if (function) Values.FUNCTION else v!!.javaClass.name).takeIf { conciseFor == null }, false,
+                    if (function) "a function: there is no value to show" else "a reference to an object the ViewModel uses (a repository, client, context): shown by its class, not serialized", name = p.name,
+                    short = (if (function) Values.FUNCTION else v!!.javaClass.name).takeIf { conciseFor != null },
                 )
             } else {
                 val simple = v == null || v is Number || v is String || v is Boolean || v is Enum<*> || (Values.copyMethod(v.javaClass) != null)

@@ -20,6 +20,9 @@ import java.util.IdentityHashMap
 internal object Values {
     const val ITEMS = 200
 
+    /** What a function value reads as: a non-value, in the family of a reference's "→ Class". */
+    const val FUNCTION = "→ function"
+
     fun render(value: Any?, maxDepth: Int = 4): JsonElement = render(value, 0, maxDepth, IdentityHashMap(), Cuts(), emptyList())
 
     /** One list or map the render cut: where it is in the value, how many items it has, how many were shown (the page). */
@@ -53,6 +56,7 @@ internal object Values {
         v is Char -> JsonPrimitive(v.toString())
         v is Enum<*> -> JsonPrimitive(v.name)
         v is CharSequence -> JsonPrimitive(v.toString())
+        isFunction(v) -> JsonPrimitive(FUNCTION)
         depth >= max -> { c.depth = true; JsonPrimitive("${v.javaClass.simpleName}…") }
         seen.containsKey(v) -> JsonPrimitive("(cycle: ${v.javaClass.simpleName})")
         else -> {
@@ -136,12 +140,29 @@ internal object Values {
      * not a plain Java/Kotlin value type. Shown by its class, not serialized.
      */
     fun isReference(v: Any?): Boolean {
+        if (isFunction(v)) return true
         if (v == null || v is CharSequence || v is Number || v is Boolean || v is Char || v is Enum<*>) return false
         if (v is Collection<*> || v is Map<*, *> || v.javaClass.isArray) return false
         if (holder(v) != null || copyMethod(v.javaClass) != null) return false
         val name = v.javaClass.name
         return !(name.startsWith("java.") || name.startsWith("kotlin."))
     }
+
+    /**
+     * A lambda or a function reference: a function type made by the compiler, Kotlin or Compose. A class of the app that
+     * implements a function type and holds fields is a value with those fields; captures have `$` in their names.
+     */
+    fun isFunction(v: Any?): Boolean {
+        if (v !is Function<*>) return false
+        val type = v.javaClass
+        return type.name.startsWith("kotlin.") || type.name.startsWith("androidx.compose.runtime.internal.ComposableLambda") ||
+            generateSequence<Class<*>>(type.superclass) { it.superclass }.any { it.name in FUNCTION_BASES } || instanceFields(type).isEmpty()
+    }
+
+    private val FUNCTION_BASES = setOf(
+        "kotlin.jvm.internal.Lambda", "kotlin.jvm.internal.CallableReference", "kotlin.jvm.internal.AdaptedFunctionReference",
+        "kotlin.coroutines.jvm.internal.SuspendLambda", "kotlin.coroutines.jvm.internal.RestrictedSuspendLambda",
+    )
 
     fun isA(type: Class<*>, name: String): Boolean {
         var c: Class<*>? = type

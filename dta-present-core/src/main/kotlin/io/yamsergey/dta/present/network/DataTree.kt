@@ -41,7 +41,7 @@ class DataNode(
         }
 
     /** The card title in the graph and the label of the root in the tree. */
-    val title: String get() = if (kind == NodeKind.ELEMENT) "<$key>" else key
+    val title: String get() = if (kind == NodeKind.ELEMENT && value != DataTrees.FUNCTION) "<$key>" else key
 
     // What tree speed search matches: the key and the value.
     override fun toString() = "$key ${value ?: summary}"
@@ -50,6 +50,9 @@ class DataNode(
 /** Builds [DataNode] trees from JSON and JSON Lines bodies; null when the text is not one. XML and forms: `MarkupTrees` (dta-present). */
 object DataTrees {
     const val PREVIEW = 120
+
+    /** How the app side reads a function value (the sidekick's `Values.FUNCTION`): shown as it is, never quoted. */
+    const val FUNCTION = "→ function"
     private val SIMPLE_KEY = Regex("[A-Za-z_$][A-Za-z0-9_$]*")
 
     fun json(text: String): DataNode? {
@@ -83,6 +86,7 @@ object DataTrees {
         is JsonArray -> DataNode(key, NodeKind.ARRAY, null, e.mapIndexed { i, v -> json("[$i]", v, "$path[$i]") }, path, e.toString())
         JsonNull -> DataNode(key, NodeKind.NULL, "null", emptyList(), path, "null")
         is JsonPrimitive -> when {
+            e.isString && e.content == FUNCTION -> DataNode(key, NodeKind.ELEMENT, FUNCTION, emptyList(), path, FUNCTION)
             e.isString -> DataNode(key, NodeKind.STRING, quote(e.content), emptyList(), path, e.content)
             e.booleanOrNull != null -> DataNode(key, NodeKind.BOOLEAN, e.content, emptyList(), path, e.content)
             else -> DataNode(key, NodeKind.NUMBER, e.content, emptyList(), path, e.content)

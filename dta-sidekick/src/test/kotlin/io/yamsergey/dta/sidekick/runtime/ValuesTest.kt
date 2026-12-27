@@ -343,4 +343,26 @@ class ValuesTest {
         assertEquals(first, agent)
         assertEquals(listOf("name", "entries"), ValueParts.open(groups[0], "vm/groups/0", "0", 2, 0, 50).children.map { it.name })
     }
+
+    data class Shapes(val title: String, val onPick: () -> Unit)
+    class Format(val pattern: String) : (Int) -> String { override fun invoke(i: Int) = pattern }
+    private fun named() = Unit
+
+    @Test
+    fun `a function is not a quoted string of its class name`() {
+        val captured = "x"
+        for (f in listOf<Any>({}, { captured.length }, ::named, captured::isEmpty)) {
+            assertEquals(JsonPrimitive("→ function"), Values.render(f), f.javaClass.name)
+            assertEquals("→ function", ValueParts.short(f).text, f.javaClass.name)
+            assertFalse(ValueParts.short(f).hasValues)
+            assertFalse(ValueParts.openable(f))
+        }
+        val shapes = Shapes("t", { captured.length })
+        assertEquals(JsonPrimitive("→ function"), Values.render(shapes).jsonObject["onPick"])
+        assertEquals("Shapes{title=t, onPick=→ function}", ValueParts.short(shapes).text)
+        val part = ValueParts.open(shapes, "vm/state", "state", 2, 0, 50)
+        assertEquals("function", part.children.single { it.name == "onPick" }.type)
+        // A class of the app that holds state and happens to be callable keeps its fields.
+        assertEquals("p", Values.render(Format("p")).jsonObject["pattern"]!!.jsonPrimitive.content)
+    }
 }

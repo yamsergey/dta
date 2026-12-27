@@ -1,6 +1,8 @@
 package io.yamsergey.dta.present.data
 
 import io.yamsergey.dta.present.Units
+import io.yamsergey.dta.present.network.DataTrees
+import kotlinx.serialization.json.JsonElement
 import io.yamsergey.dta.protocol.data.FunctionList
 import io.yamsergey.dta.protocol.data.DiReport
 import io.yamsergey.dta.protocol.data.MemoryState
@@ -82,7 +84,7 @@ object RuntimeText {
      */
     private fun shortened(p: PropertyInfo, paged: PagedValue?, vm: String): String {
         val value = paged?.value ?: p.value ?: return shown(p)
-        val json = value.toString()
+        val json = plain(value)
         if (json.length <= SUMMARY_VALUE) return json
         val fields = paged?.totals().orEmpty().mapNotNull { (segments, total) -> segments.singleOrNull()?.let { it to total } }.toMap()
         return ValueSummary.of(value, SUMMARY_VALUE, { it.length }, paged?.rootSize, fields) +
@@ -91,9 +93,12 @@ object RuntimeText {
 
     private const val SUMMARY_VALUE = 2000
 
+    /** The JSON as printed: a function value is no string, so it stands without quotes. */
+    private fun plain(value: JsonElement): String = value.toString().replace("\"${DataTrees.FUNCTION}\"", DataTrees.FUNCTION)
+
     /** A property's value: the whole JSON (detailed), or its one line and the part that opens it (concise, 077). */
     private fun shown(p: PropertyInfo): String = when {
-        p.value != null -> p.value.toString()
+        p.value != null -> plain(p.value!!)
         else -> (p.short ?: "") + (p.part?.let { "  [part $it]" } ?: "")
     }
 
@@ -109,9 +114,9 @@ object RuntimeText {
         p.className?.let { append("\n  class $it") }
         p.key?.let { append("\n  key $it") }
         p.owner?.let { append("\n  owner $it") }
-        if (p.children.isEmpty() && p.value != null) append("\n").append(p.value.toString())
+        if (p.children.isEmpty() && p.value != null) append("\n").append(plain(p.value!!))
         p.children.forEach { c ->
-            append("\n  ${if (c.editable) "✎ " else ""}${c.name ?: c.path}  ${c.short ?: c.value?.toString() ?: ""}")
+            append("\n  ${if (c.editable) "✎ " else ""}${c.name ?: c.path}  ${c.short ?: c.value?.let(::plain) ?: ""}")
             c.part?.let { append("  [part $it]") }
         }
         p.note?.let { append("\n").append(it) }

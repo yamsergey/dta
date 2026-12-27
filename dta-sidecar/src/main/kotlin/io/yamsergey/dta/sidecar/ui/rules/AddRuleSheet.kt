@@ -147,7 +147,8 @@ class AddRuleSheet(
                     }
                 })
                 setOnFocusChangeListener { _, focused -> if (!focused) commitAddress(text.toString()) }
-                setOnEditorActionListener { _, _, _ -> commitAddress(text.toString()); true }
+                // The keyboard's Enter does what "Turn on" does; a hardware key calls this again on release.
+                setOnEditorActionListener { _, _, key -> if (key == null || key.action == android.view.KeyEvent.ACTION_DOWN) { commitAddress(text.toString()); turnOn() }; true }
             }, ui.matchWidth())
         }
         column.addView(scopes, ui.matchWidth())
