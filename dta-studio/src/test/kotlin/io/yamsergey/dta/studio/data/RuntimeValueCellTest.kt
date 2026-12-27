@@ -197,6 +197,36 @@ class RuntimeValueCellTest : BasePlatformTestCase() {
         assertTrue("narrow tables checked: $narrow", narrow >= 3)
     }
 
+    /** The side-by-side split at a low tool window: about 240 px of table. */
+    fun `test in a 240 px table Kind and some of Value stay visible and Property gives way`() {
+        val names = listOf("savedStateOfRetainedChildNonConfigurations", "mStateSaved")
+        val p = RuntimePanel(project, CoroutineScope(Dispatchers.Unconfined), ui = { it.run() }, now = { "10:58:12" }) { op, _ ->
+            if (op != "runtime.viewmodels") answer("plain-app", op) else Json.parseToJsonElement(
+                """{"viewModels":[{"id":"1","className":"androidx.fragment.app.FragmentManagerViewModel","properties":[${names.joinToString(",") { n ->
+                    """{"path":"$n","name":"$n","kind":"field","type":"HashMap","value":{"some":[1,2,3]},"editable":false}"""
+                }}]}]}""",
+            ).jsonObject
+        }
+        javax.swing.SwingUtilities.updateComponentTreeUI(p)
+        p.load()
+        select(p, "FragmentManagerViewModel")
+        p.setSize(900, 320)
+        repeat(3) { layout(p) }
+        val t = p.propsTable
+        val viewport = t.parent as javax.swing.JViewport
+        val scroll = viewport.parent as javax.swing.JScrollPane
+        scroll.setSize(240 + scroll.width - viewport.width, scroll.height)
+        repeat(3) { layout(scroll) }
+        assertEquals(240, viewport.width)
+        val widths = (0 until 3).map { t.columnModel.getColumn(it).width }
+        val kind = maxOf(TableWidths.headerWidth(t, 1), t.prepareRenderer(t.getCellRenderer(0, 1), 0, 1).preferredSize.width)
+        val property = t.prepareRenderer(t.getCellRenderer(0, 0), 0, 0).preferredSize.width
+        assertTrue("the name is long enough to be cut: $property", property > 240 - kind)
+        assertTrue("$widths, Kind needs $kind", widths[1] >= kind)
+        assertEquals("$widths", 240, widths.sum())
+        assertTrue("$widths: some of Value", widths[2] >= TableWidths.min())
+    }
+
     /** Graph asks for height and the table gets less of it: the chosen row is still on the screen. */
     fun `test the chosen row stays in view when the table gets less height`() {
         val (fx, vm) = fixtures.flatMap { fx -> structuredViewModels(fx).map { fx to it } }.maxBy { it.second["properties"]!!.jsonArray.size }

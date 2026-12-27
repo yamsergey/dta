@@ -22,6 +22,8 @@ class TableWidths(
     private val table: MonoTable,
     /** The column that takes what is left of the window and no more (ColumnWidths.fit's rest). */
     private val rest: Int? = null,
+    /** The column that gives way in a narrow window (ColumnWidths.fit's yields). */
+    private val yields: Int? = null,
     private val rows: () -> List<List<String>>,
 ) {
     /** Widths the person set. Computed widths are not kept: they follow the content. */
@@ -66,7 +68,7 @@ class TableWidths(
     private fun headers() = (0 until table.columnCount).map { table.getColumnName(it) }
     private fun viewport(): Int = (table.parent as? JViewport)?.width ?: 0
 
-    private fun fit() { set(ColumnWidths.fit(headers(), rows(), { cellWidth(table, 0, it) }, min(), cap(), viewport(), header = { headerWidth(table, it) }, rest = rest)) }
+    private fun fit() { set(ColumnWidths.fit(headers(), rows(), { cellWidth(table, 0, it) }, min(), cap(), viewport(), header = { headerWidth(table, it) }, rest = rest, yields = yields)) }
 
     private fun set(widths: List<Int>) {
         if (widths.size != table.columnCount) return

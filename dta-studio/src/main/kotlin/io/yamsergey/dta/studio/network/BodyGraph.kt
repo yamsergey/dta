@@ -41,7 +41,15 @@ import kotlin.math.min
  * collapse it, "+N more" to show all rows; drag to pan, Ctrl/Cmd+wheel to zoom, Fit. The layout
  * is [GraphLayout]'s; this class only draws it. [onSelect] hears the selected row's path.
  */
-class BodyGraph(private val root: DataNode, private val onSelect: (String) -> Unit) : JPanel(BorderLayout()) {
+class BodyGraph(
+    private val root: DataNode,
+    /** D-270: the lists the app cut; each one's card ends with a row that reads the next page ([onRead] hears its index in [PagedValue.cuts]). */
+    private val paged: io.yamsergey.dta.present.data.PagedValue? = null,
+    private val onRead: (Int) -> Unit = {},
+    /** D-300: the app's true size of lists and maps the app cut: the row that opens one says it. */
+    totals: List<Pair<List<String>, Int>> = emptyList(),
+    private val onSelect: (String) -> Unit,
+) : JPanel(BorderLayout()) {
     private val style = GraphStyle(
         titleHeight = JBUI.scale(24), rowHeight = JBUI.scale(20), padding = JBUI.scale(8), gapX = JBUI.scale(56), gapY = JBUI.scale(16),
         minWidth = JBUI.scale(96), maxWidth = JBUI.scale(360),
@@ -56,7 +64,34 @@ class BodyGraph(private val root: DataNode, private val onSelect: (String) -> Un
     internal val noteText: String get() = note.text
     private val canvas = Canvas()
 
+    /** What is open, chosen and in view, for the graph built again when more of the value was read. */
+    internal class State(val expanded: Set<String>, val selected: String?, val scale: Double, val dx: Double, val dy: Double, val placed: Boolean)
+
+    internal fun state() = canvas.state()
+
+    internal fun restore(state: State) {
+        expanded = state.expanded
+        selected = state.selected
+        canvas.restore(state)
+        relayout(null)
+    }
+
+    /** A read began or failed: the value is the same, the cut rows say other words. */
+    internal fun refreshCuts() = relayout(null)
+
+    /** The cut list whose card is at [path], as it stands now (its index in [PagedValue.cuts]). */
+    private fun cutAt(path: String): Int? = paged?.cuts?.indexOfFirst { root.at(it.segments)?.path == path }?.takeIf { it >= 0 }
+
+    private fun cutText(node: DataNode): String? = cutAt(node.path)?.let { paged!!.cuts[it] }?.let {
+        when {
+            it.loading -> it.loadingText
+            it.error != null -> "${it.errorText} · ${it.errorAction}"
+            else -> "${it.read} of ${it.total} read · ${it.actionText}"
+        }
+    }
+
     init {
+        totals.forEach { (segments, total) -> root.at(segments)?.realSize = total }
         fun index(n: DataNode) { n.children.forEach { parents[it.path] = n.path; index(it) } }
         index(root)
         val bar = JPanel(FlowLayout(FlowLayout.LEFT, JBUI.scale(8), JBUI.scale(2))).apply {
@@ -98,8 +133,28 @@ class BodyGraph(private val root: DataNode, private val onSelect: (String) -> Un
         val metrics = canvas.getFontMetrics(font)
         val titles = canvas.getFontMetrics(bold)
         // As it is drawn: a row that opens has ▸ before its summary, a title is bold and has its kind after it.
-        graph = GraphLayout.layout(root, expanded, { metrics.stringWidth("$it▸ ") }, style, measureTitle = { title, kind -> titles.stringWidth(titleText(title, kind)) })
+        graph = GraphLayout.layout(root, expanded, { metrics.stringWidth("$it▸ ") }, style, measureTitle = { title, kind -> titles.stringWidth(titleText(title, kind)) }, cut = ::cutText)
         note.text = message ?: "${io.yamsergey.dta.present.Units.count(graph.cards.size, "card")} · click a row with { } [ ] < > to open or close it"
+        canvas.repaint()
+    }
+
+    internal fun rowTexts(): List<String> = graph.cards.firstOrNull()?.rows.orEmpty().map { if (it.key.isEmpty()) it.text else "${it.key}: ${it.text}" }
+
+    internal fun press(text: String) {
+        val i = rowTexts().indexOf(text)
+        if (i >= 0) press(graph.cards.first().rows[i])
+    }
+
+    private fun press(row: GraphRow) {
+        if (row.cut) {
+            cutAt(row.path)?.takeIf { !paged!!.cuts[it].loading }?.let(onRead)
+            return
+        }
+        when {
+            row.more > 0 -> { expanded = GraphLayout.toggle(expanded, GraphLayout.moreKey(row.path)); relayout(null) }
+            row.container -> { expanded = GraphLayout.toggle(expanded, row.path); relayout(null) }
+        }
+        if (row.more == 0) { selected = row.path; onSelect(row.path) }
         canvas.repaint()
     }
 
@@ -134,8 +189,8 @@ class BodyGraph(private val root: DataNode, private val onSelect: (String) -> Un
                 override fun mouseClicked(e: MouseEvent) { click(e) }
                 override fun mouseMoved(e: MouseEvent) {
                     val hit = hit(e)
-                    cursor = if (hit != null && (hit.second.container || hit.second.more > 0)) Cursor.getPredefinedCursor(Cursor.HAND_CURSOR) else Cursor.getDefaultCursor()
-                    toolTipText = hit?.second?.let { if (it.more > 0) "Show all rows" else it.path }
+                    cursor = if (hit != null && (hit.second.container || hit.second.more > 0 || hit.second.cut)) Cursor.getPredefinedCursor(Cursor.HAND_CURSOR) else Cursor.getDefaultCursor()
+                    toolTipText = hit?.second?.let { if (it.more > 0) "Show all rows" else if (it.cut) it.text else it.path }
                 }
                 override fun mouseWheelMoved(e: MouseWheelEvent) {
                     if (e.isControlDown || e.isMetaDown) zoomBy(if (e.preciseWheelRotation < 0) 1.1 else 1 / 1.1, Point2D.Double(e.x.toDouble(), e.y.toDouble()))
@@ -149,6 +204,15 @@ class BodyGraph(private val root: DataNode, private val onSelect: (String) -> Un
             addMouseListener(mouse)
             addMouseMotionListener(mouse)
             addMouseWheelListener(mouse)
+        }
+
+        fun state() = State(expanded, selected, scale, dx, dy, fitted)
+
+        fun restore(state: State) {
+            scale = state.scale
+            dx = state.dx
+            dy = state.dy
+            fitted = state.placed
         }
 
         fun zoomBy(factor: Double, at: Point2D.Double?) {
@@ -206,12 +270,7 @@ class BodyGraph(private val root: DataNode, private val onSelect: (String) -> Un
 
         private fun click(e: MouseEvent) {
             val (_, row) = hit(e) ?: return
-            when {
-                row.more > 0 -> { expanded = GraphLayout.toggle(expanded, GraphLayout.moreKey(row.path)); relayout(null) }
-                row.container -> { expanded = GraphLayout.toggle(expanded, row.path); relayout(null) }
-            }
-            if (row.more == 0) { selected = row.path; onSelect(row.path) }
-            repaint()
+            press(row)
         }
 
         override fun paintComponent(g: Graphics) {
@@ -262,7 +321,7 @@ class BodyGraph(private val root: DataNode, private val onSelect: (String) -> Un
             g.color = blend(accent, scheme.defaultBackground, 0.18)
             g.fillRect(c.x, c.y, c.width, style.titleHeight)
             if (c.rows.any { it.path == selected } || c.path == selected) {
-                c.rows.indexOfFirst { it.path == selected }.takeIf { it >= 0 }?.let { i ->
+                c.rows.indexOfFirst { it.path == selected && !it.cut }.takeIf { it >= 0 }?.let { i ->
                     g.color = UIUtil.getListSelectionBackground(false)
                     g.fillRect(c.x, c.y + style.titleHeight + i * style.rowHeight, c.width, style.rowHeight)
                 }
@@ -278,9 +337,9 @@ class BodyGraph(private val root: DataNode, private val onSelect: (String) -> Un
                 val top = c.y + style.titleHeight + i * style.rowHeight
                 var x = text
                 val room = c.width - 2 * style.padding
-                if (row.more > 0) {
-                    g.color = JBColor.namedColor("Link.activeForeground", JBColor.BLUE)
-                    g.drawString(row.text, x, top + baseline)
+                if (row.more > 0 || row.cut) {
+                    g.color = if (row.cut && cutAt(row.path)?.let { paged!!.cuts[it].error } != null) JBColor.RED else JBColor.namedColor("Link.activeForeground", JBColor.BLUE)
+                    g.drawString(clip(row.text, room, fm), x, top + baseline)
                     return@forEachIndexed
                 }
                 val key = if (row.key.isEmpty() || row.key.startsWith("[")) row.key else "${row.key}:"

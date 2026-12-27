@@ -140,8 +140,8 @@ class RuntimePanel(
         }
     }
 
-    /** Feature 079: Property and Kind fit their words, the value column takes the rest of the window (the mockup's widths). */
-    private val propsWidths = io.yamsergey.dta.studio.ui.TableWidths(propsTable, rest = 2) {
+    /** Feature 079: Property and Kind fit their words, the value column takes the rest of the window (the mockup's widths); narrow, Property gives way. */
+    private val propsWidths = io.yamsergey.dta.studio.ui.TableWidths(propsTable, rest = 2, yields = 0) {
         (0 until minOf(propsTable.rowCount, io.yamsergey.dta.present.data.ColumnWidths.MAX_ROWS)).map { r -> (0 until propsTable.columnCount).map { c -> propsTable.getValueAt(r, c).toString().replace('\n', ' ') } }
     }
 

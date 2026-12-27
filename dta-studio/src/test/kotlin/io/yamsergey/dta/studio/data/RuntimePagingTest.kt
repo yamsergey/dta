@@ -91,6 +91,42 @@ class RuntimePagingTest : BasePlatformTestCase() {
         assertEquals(listOf("100 more · Show next 100"), p.valueView.moreRows)
     }
 
+    /** Constitution X: a card never ends as if the list were whole. */
+    fun `test the graph gives the real size and says what is read, with a way to read on`() {
+        val p = panel()
+        p.valueView.select(JsonValueView.Mode.GRAPH)
+        assertEquals(listOf("+180 more", "200 of 500 read · Show next 200"), p.valueView.graphRows.takeLast(2))
+        p.valueView.pressGraphRow("+180 more")
+        assertEquals(201, p.valueView.graphRows.size)
+        p.valueView.pressGraphRow("200 of 500 read · Show next 200")
+        assertEquals("200", calls.last { it.first == "runtime.viewmodel" }.second["offset"]!!.jsonPrimitive.content)
+        // The card stays with all its rows open.
+        assertEquals(401, p.valueView.graphRows.size)
+        assertEquals("400 of 500 read · Show next 100", p.valueView.graphRows.last())
+        p.valueView.pressGraphRow("400 of 500 read · Show next 100")
+        assertEquals(500, p.valueView.graphRows.size)
+        assertFalse(p.valueView.graphRows.last(), p.valueView.graphRows.last().contains("read"))
+    }
+
+    fun `test the graph's cut row says a running read and why one failed`() {
+        val p = panel()
+        p.valueView.select(JsonValueView.Mode.GRAPH)
+        failNext = "the app did not answer in 10 s"
+        p.valueView.pressGraphRow("200 of 500 read · Show next 200")
+        assertEquals("Not read: the app did not answer in 10 s · Try again", p.valueView.graphRows.last())
+        gate = kotlinx.coroutines.CompletableDeferred()
+        p.valueView.pressGraphRow("Not read: the app did not answer in 10 s · Try again")
+        assertEquals("Reading items 200–399…", p.valueView.graphRows.last())
+        gate!!.complete(Unit)
+    }
+
+    fun `test the graph of all properties counts a cut list by its real size`() {
+        val p = panel()
+        p.propsTable.clearSelection()
+        p.valueView.select(JsonValueView.Mode.GRAPH)
+        assertEquals("products: [500]", p.valueView.graphRows.first())
+    }
+
     fun `test formatted mode names what is shown of the whole at the right of the actions`() {
         val p = panel()
         p.valueView.select(JsonValueView.Mode.FORMATTED)

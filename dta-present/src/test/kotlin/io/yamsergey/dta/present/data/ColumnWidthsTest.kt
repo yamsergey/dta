@@ -114,4 +114,13 @@ class ColumnWidthsTest {
         assertEquals(listOf(cap, 1000 - cap), two)
         assertEquals(listOf(1000 - cap, cap), ColumnWidths.fit(listOf("a", "b"), listOf(listOf("x".repeat(60), "y".repeat(60))), measure, min, cap, 1000))
     }
+
+    @Test
+    fun `in a narrow window the yielding column gives way so the next and some of the rest show`() {
+        fun fit(viewport: Int) = ColumnWidths.fit(listOf("Property", "Kind", "Value"), listOf(listOf("p".repeat(199), "k".repeat(70), "v".repeat(300))), { it.length }, 60, 360, viewport, rest = 2, yields = 0)
+        assertEquals(listOf(110, 70, 60), fit(240))
+        assertEquals(listOf(199, 70, 131), fit(400))
+        // Never under the minimum: below that the table scrolls.
+        assertEquals(listOf(60, 70, 60), fit(150))
+    }
 }

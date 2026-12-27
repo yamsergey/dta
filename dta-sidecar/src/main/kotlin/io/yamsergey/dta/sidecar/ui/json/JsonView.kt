@@ -66,6 +66,7 @@ class JsonView(
         model = next
         val list = tree
         if (model.mode == JsonMode.TREE && list != null) return list.update(next)
+        graph?.takeIf { model.mode == JsonMode.GRAPH }?.let { return it.update(next) }
         val y = scroll?.scrollY ?: 0
         show()
         scroll?.let { s -> s.post { s.scrollTo(0, y) } }
@@ -98,7 +99,7 @@ class JsonView(
                 stage.addView(list, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, viewport()))
             }
             JsonMode.GRAPH -> {
-                val g = JsonGraphView(context, ui, model) { why -> note.text = why; note.visibility = if (why.isEmpty()) View.GONE else View.VISIBLE }
+                val g = JsonGraphView(context, ui, model, onReadMore) { why -> note.text = why; note.visibility = if (why.isEmpty()) View.GONE else View.VISIBLE }
                 graph = g
                 actions.addView(ui.textButton("Expand all") { g.expandAll() }, small())
                 actions.addView(ui.textButton("Collapse all") { g.collapseAll() }, small())

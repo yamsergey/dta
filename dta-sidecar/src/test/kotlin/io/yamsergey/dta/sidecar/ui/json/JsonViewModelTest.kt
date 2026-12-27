@@ -141,6 +141,40 @@ class JsonViewModelTest {
     }
 
     @Test
+    fun `a card of a cut list ends with what is read and how to read on`() {
+        val text = (1..30).joinToString(",", "{\"groups\":[", "]}") { "$it" }
+        val more = JsonViewModel.More(listOf("groups"), "30 shown · 20 more", "Show next 20", "id", "groups: 30 of 50 read")
+        val m = JsonViewModel(text, settings(), measure, totals = listOf(listOf("groups") to 50), mores = listOf(more))
+        m.expandAllCards()
+        val card = m.graph().card("$.groups")!!
+        assertEquals("[50]", m.graph().card("$")!!.rows.single().text)
+        assertEquals("30 shown · 20 more · Show next 20", card.rows.last().text)
+        assertEquals("id", m.readsOn(card.rows.last()))
+        assertNull(m.readsOn(card.rows.first()))
+    }
+
+    @Test
+    fun `a read on keeps the picked card`() {
+        val old = model("{\"a\":{\"b\":1}}")
+        old.expandAllCards()
+        old.selectCard("$.a")
+        val next = model("{\"a\":{\"b\":1,\"c\":2}}")
+        next.adopt(old)
+        assertEquals("$.a", next.selectedCard)
+    }
+
+    /** The Android view has no JVM harness: its wiring is read from the source. */
+    @Test
+    fun `the graph view reads on from a cut row and stays where it is`() {
+        val dir = "src/main/kotlin/io/yamsergey/dta/sidecar/ui/json"
+        val graph = File("$dir/JsonGraphView.kt").readText()
+        assertTrue("row.cut -> { model.readsOn(row)?.let(onReadMore); return }" in graph)
+        val view = File("$dir/JsonView.kt").readText()
+        assertTrue("JsonGraphView(context, ui, model, onReadMore)" in view)
+        assertTrue("it.update(next)" in view)
+    }
+
+    @Test
     fun `expanding every card stops at the limit and says so`() {
         val json = (1..250).joinToString(",", "[", "]") { """{"n":$it}""" }
         val m = model(json)

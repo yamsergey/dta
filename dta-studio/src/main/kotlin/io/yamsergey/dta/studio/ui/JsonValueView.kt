@@ -58,6 +58,8 @@ class JsonValueView(project: Project) : JPanel(BorderLayout()) {
     private var editing = false
     private var tree: BodyTree? = null
     private var graph: io.yamsergey.dta.studio.network.BodyGraph? = null
+    /** The graph's open cards and view, kept while it is built again for a page read on. */
+    private var graphKept: io.yamsergey.dta.studio.network.BodyGraph.State? = null
     /** The node chosen in Tree or Graph: the other one shows it too (as in Network). */
     private var selectedPath: String? = null
 
@@ -103,6 +105,7 @@ class JsonValueView(project: Project) : JPanel(BorderLayout()) {
         editing = false
         tree = null
         graph = null
+        graphKept = null
         selectedPath = null
         if (!structured) mode = Mode.FORMATTED
         rebuild()
@@ -125,6 +128,7 @@ class JsonValueView(project: Project) : JPanel(BorderLayout()) {
         this.totals = totals
         if (pretty == text && same) {
             tree?.refreshMore()
+            graph?.refreshCuts()
             renderAside()
             return
         }
@@ -132,6 +136,7 @@ class JsonValueView(project: Project) : JPanel(BorderLayout()) {
         val open = tree?.expandedPaths()
         val scrolled = tree?.scrollY()
         tree = null
+        graph?.let { graphKept = it.state() }
         graph = null
         render()
         open?.let { tree?.expandPaths(it) }
@@ -142,6 +147,10 @@ class JsonValueView(project: Project) : JPanel(BorderLayout()) {
     /** What the Formatted aside says ("200 of 500 · Show next 200"); empty when nothing is cut. */
     internal val asideLine: String get() = asideTexts().let { (a, b) -> if (a == null) "" else listOfNotNull(a, b).joinToString(" · ") }
 
+    /** The rows of the Graph's first card, as they read. */
+    internal val graphRows: List<String> get() = if (mode == Mode.GRAPH) graph?.rowTexts().orEmpty() else emptyList()
+    /** Presses the first card's row that reads [text], as a click does. */
+    internal fun pressGraphRow(text: String) { graph?.press(text) }
     internal fun expandTree() { tree?.expandAll(true) }
     internal fun showMoreRowAtBottom() { tree?.showMoreRowAtBottom() }
     /** How many px of the tree's last "more" row are out of view. */
@@ -297,7 +306,8 @@ class JsonValueView(project: Project) : JPanel(BorderLayout()) {
                 setContent(t)
             }
             Mode.GRAPH -> {
-                val g = graph ?: DataTrees.json(text, functions)?.let { root -> io.yamsergey.dta.studio.network.BodyGraph(root) { selectedPath = it } }?.also { graph = it }
+                val g = graph ?: DataTrees.json(text, functions)?.let { root -> io.yamsergey.dta.studio.network.BodyGraph(root, paged, onRead, totals ?: paged?.totals().orEmpty()) { selectedPath = it } }
+                    ?.also { g -> graph = g; graphKept?.let(g::restore); graphKept = null }
                 if (g == null) { mode = Mode.FORMATTED; return render() }
                 selectedPath?.let(g::select)
                 setContent(g)

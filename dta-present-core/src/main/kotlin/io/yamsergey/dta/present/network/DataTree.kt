@@ -26,6 +26,11 @@ class DataNode(
     /** The app's size of a list or map read only in part; set by whoever read it, null when all of it is here. */
     var realSize: Int? = null
 
+    /** The node at [segments] below this one (an array's by index, an object's by key); null when there is none. */
+    fun at(segments: List<String>): DataNode? = segments.fold(this as DataNode?) { at, segment ->
+        if (at?.kind == NodeKind.ARRAY) segment.toIntOrNull()?.let { at.children.getOrNull(it) } else at?.children?.firstOrNull { it.key == segment }
+    }
+
     val container: Boolean get() = children.isNotEmpty() || kind == NodeKind.OBJECT || kind == NodeKind.ARRAY
 
     /** Has something under it to open: an empty object or array has not (no arrow, no card). */

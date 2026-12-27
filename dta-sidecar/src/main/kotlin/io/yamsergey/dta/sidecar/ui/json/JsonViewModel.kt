@@ -55,13 +55,9 @@ class JsonViewModel(
         else DataNode(node.key, node.kind, node.value, node.children.map(::labelled), node.path, node.copyValue)
     }
 
-    private fun at(segments: List<String>): DataNode? = segments.fold(root) { at, segment ->
-        if (at?.kind == NodeKind.ARRAY) segment.toIntOrNull()?.let { at.children.getOrNull(it) } else at?.children?.firstOrNull { it.key == segment }
-    }
+    private val totalOf: Map<String, Int> = totals.mapNotNull { (segments, total) -> root?.at(segments)?.also { it.realSize = total }?.let { it.path to total } }.toMap()
 
-    private val totalOf: Map<String, Int> = totals.mapNotNull { (segments, total) -> at(segments)?.also { it.realSize = total }?.let { it.path to total } }.toMap()
-
-    private val moreAt: Map<String, More> = mores.mapNotNull { m -> at(m.at)?.let { it.path to m } }.toMap()
+    private val moreAt: Map<String, More> = mores.mapNotNull { m -> root?.at(m.at)?.let { it.path to m } }.toMap()
 
     /** The cut lists to offer outside the tree (Formatted), the first one first. */
     val mores: List<More> get() = moreAt.values.toList()
@@ -163,6 +159,7 @@ class JsonViewModel(
         open.clear()
         open += old.open
         cards = old.cards
+        picked = old.picked
         fun walk(node: DataNode) { if (node.container) { open += node.path; node.children.forEach(::walk) } }
         old.moreAt.keys.forEach { path ->
             val before = old.find(path) ?: return@forEach
@@ -182,6 +179,7 @@ class JsonViewModel(
         open += old.open
         open += added
         cards = old.cards
+        picked = old.picked
     }
 
     private fun find(path: String): DataNode? {
@@ -196,11 +194,15 @@ class JsonViewModel(
 
     // ---- Graph
 
+    /** The cut list a card's row reads on; null for any other row. */
+    fun readsOn(row: io.yamsergey.dta.present.network.GraphRow): Any? = if (row.cut) moreAt[row.path]?.takeIf { it.action != null }?.id else null
+
     private var cards: Set<String>? = null
 
     private fun shown(): Set<String> = cards ?: (root?.let { GraphLayout.defaultExpanded(it) } ?: emptySet()).also { cards = it }
 
-    fun graph(): DataGraph = GraphLayout.layout(requireNotNull(root) { "not a JSON object or array" }, shown(), measure)
+    fun graph(): DataGraph = GraphLayout.layout(requireNotNull(root) { "not a JSON object or array" }, shown(), measure,
+        cut = { node -> moreAt[node.path]?.let { listOfNotNull(it.text, it.action).joinToString(" · ") } })
 
     private var picked: String? = null
 
