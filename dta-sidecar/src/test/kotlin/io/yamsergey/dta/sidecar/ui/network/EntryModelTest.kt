@@ -362,4 +362,25 @@ class EntryModelTest {
         assertFalse(EntryModel.stillGoing(now))
     }
 
+    @Test
+    fun `the note counts the messages on screen and grows as Earlier shows more`() {
+        val big = ws.copy(messageCount = 10300)
+        val a = socketApi(listOf(message(1, "one")))
+        a.details["r1:9"] = NetworkEntryDetail(big, messages = (1..400).map { message(it % 10, "m$it") }, messagesBefore = 9900)
+        val v = EntryModel.load(a, "r1:9", utc)
+        val window = MessageWindow(v.messages.size, null)
+        assertEquals("Showing the last 50 of 10300 messages.", v.noteFor(window.range))
+        repeat(3) { window.showEarlier() }
+        assertEquals("Showing the last 200 of 10300 messages.", v.noteFor(window.range))
+        // The app kept fewer than were counted, all loaded: a page drawn is "the last", the whole is "all it kept".
+        a.details["r1:9"] = NetworkEntryDetail(big, messages = (1..80).map { message(it % 10, "m$it") })
+        val kept = EntryModel.load(a, "r1:9", utc)
+        val page = MessageWindow(kept.messages.size, null)
+        assertEquals("Showing the last 50 of 10300 messages.", kept.noteFor(page.range))
+        page.showEarlier()
+        assertEquals("Showing all 80 the app kept, of 10300 messages.", kept.noteFor(page.range))
+        // The screen's note is the drawn window's.
+        val screen = java.io.File("src/main/kotlin/io/yamsergey/dta/sidecar/ui/network/EntryScreen.kt").readText()
+        assertTrue("v.noteFor(w.range)" in screen)
+    }
 }

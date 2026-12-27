@@ -289,9 +289,9 @@ class EntryScreen(
     }
 
     private fun messages(column: LinearLayout, v: EntryView) {
-        v.messagesNote?.let { column.addView(ui.note(it), margins()) }
         if (v.messages.isEmpty()) column.addView(ui.label("No messages yet.", 13f, ui.muted).apply { setPadding(ui.dp(16), ui.dp(8), ui.dp(16), ui.dp(8)) })
         val w = windowFor(v)
+        v.noteFor(w.range)?.let { column.addView(ui.note(it), margins()) }
         if (w.hiddenBefore == 0 && v.messagesBefore > 0) column.addView(ui.textButton("Earlier messages › (${v.messagesBefore} not loaded)") { loadMore(v) }, margins())
         if (w.hiddenBefore > 0) column.addView(ui.textButton("Earlier messages (${w.hiddenBefore})") { w.showEarlier(); showTab(tab) }, margins())
         v.messages.slice(w.range).forEach { m ->

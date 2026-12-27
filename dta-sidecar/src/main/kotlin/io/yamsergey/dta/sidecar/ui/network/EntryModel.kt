@@ -54,7 +54,12 @@ data class EntryView(
     /** Messages of the connection the app has that are not loaded, before and after the ones listed. */
     val messagesBefore: Int = 0,
     val messagesAfter: Int = 0,
-)
+    /** The connection's messages, loaded or not. */
+    val messagesTotal: Int = 0,
+) {
+    /** The note over the list when the rows drawn are [shown] of [messages]: it counts what is on screen. */
+    fun noteFor(shown: IntRange): String? = EntryModel.messagesNote(messagesTotal, messages.size, messagesBefore, messagesAfter, shown)
+}
 
 /** Reads an entry through `network_entry` into what the screen shows (feature 081, US1). */
 object EntryModel {
@@ -171,19 +176,26 @@ object EntryModel {
         val after = detail.messagesTruncated ?: 0
         // One count, the connection's own; what the app stored may be fewer.
         val total = maxOf(e.messageCount, messages.size + before + after)
-        val note = when {
-            before > 0 && after > 0 -> "Showing ${messages.size} of $total messages around the one you opened."
-            before > 0 -> "Showing the last ${messages.size} of $total messages."
-            after > 0 -> "Showing the first ${messages.size} of $total messages."
-            messages.size < total -> "Showing all ${messages.size} the app kept, of $total messages."
-            else -> null
-        }
         return EntryView(
             entry = e, detail = detail, title = "WS " + e.url.substringAfter("://"), subtitle = "${e.state.name.lowercase()} · $total messages", isSocket = true,
-            messagesBefore = before, messagesAfter = after,
+            messagesBefore = before, messagesAfter = after, messagesTotal = total,
             overview = rows, interventions = interventions,
-            request = Side(e.handshakeHeaders.orEmpty().map { Row(it.name, it.value) }, null, null), response = null, messages = messages, messagesNote = note,
+            request = Side(e.handshakeHeaders.orEmpty().map { Row(it.name, it.value) }, null, null), response = null, messages = messages, messagesNote = messagesNote(total, messages.size, before, after, messages.indices),
         )
+    }
+
+    /** How much of a connection's [total] messages is on screen: [shown] of the [loaded] ones, with [before] and [after] not loaded. */
+    fun messagesNote(total: Int, loaded: Int, before: Int, after: Int, shown: IntRange): String? {
+        val count = shown.count()
+        val earlier = before + if (count == 0) 0 else shown.first
+        val later = after + if (count == 0) 0 else loaded - 1 - shown.last
+        return when {
+            earlier > 0 && later > 0 -> "Showing $count of $total messages around the one you opened."
+            earlier > 0 -> "Showing the last $count of $total messages."
+            later > 0 -> "Showing the first $count of $total messages."
+            count < total -> "Showing all $count the app kept, of $total messages."
+            else -> null
+        }
     }
 
     private fun describe(info: BodyInfo): String = listOfNotNull(info.contentType, Units.bytes(info.storedBytes), info.encoding?.takeIf { it != "identity" }).joinToString(" · ")
