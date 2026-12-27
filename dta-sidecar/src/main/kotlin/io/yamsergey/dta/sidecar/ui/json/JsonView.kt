@@ -8,7 +8,6 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.LinearLayout
-import android.widget.ListView
 import io.yamsergey.dta.sidecar.settings.JsonMode
 import io.yamsergey.dta.sidecar.ui.Ui
 
@@ -62,9 +61,8 @@ class JsonView(
                 actions.addView(ui.textButton("Collapse all") { model.collapseAll(); tree?.refresh() }, small())
                 val adapter = JsonTreeAdapter(context, ui, model, onMore = { node -> NodeSheet(context, ui, model, node).show() }, editable = editable, onEdit = onEdit)
                 tree = adapter
-                val list = ListView(context).apply { this.adapter = adapter; divider = null }
+                val list = TreeListView(context).apply { this.adapter = adapter; divider = null }
                 stage.addView(list, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, viewport()))
-                list.setOnTouchListener { v, _ -> v.parent.requestDisallowInterceptTouchEvent(true); false }
             }
             JsonMode.GRAPH -> {
                 val g = JsonGraphView(context, ui, model) { why -> note.text = why; note.visibility = if (why.isEmpty()) View.GONE else View.VISIBLE }
