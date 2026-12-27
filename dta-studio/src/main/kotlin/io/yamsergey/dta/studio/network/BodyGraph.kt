@@ -61,24 +61,37 @@ class BodyGraph(
     private var expanded: Set<String> = GraphLayout.defaultExpanded(root)
     private var graph: DataGraph = DataGraph(emptyList(), emptyList(), 0, 0)
     private var selected: String? = null
+    /** The card whose cut row was pressed last: while its read runs, or once it failed, the row stays on the canvas. */
+    private var held: String? = null
     private val note = JBLabel().apply { foreground = JBColor.GRAY }
     internal val noteText: String get() = note.text
     private val canvas = Canvas()
 
     /** What is open, chosen and in view, for the graph built again when more of the value was read. */
-    internal class State(val expanded: Set<String>, val selected: String?, val scale: Double, val dx: Double, val dy: Double, val placed: Boolean)
+    internal class State(val expanded: Set<String>, val selected: String?, val held: String?, val scale: Double, val dx: Double, val dy: Double, val placed: Boolean)
 
     internal fun state() = canvas.state()
 
     internal fun restore(state: State) {
         expanded = state.expanded
         selected = state.selected
+        held = state.held
         canvas.restore(state)
         relayout(null)
     }
 
     /** A read began or failed: the value is the same, the cut rows say other words. */
-    internal fun refreshCuts() = relayout(null)
+    internal fun refreshCuts() {
+        relayout(null)
+        keepCut()
+    }
+
+    /** D-403: brings the held cut row back onto the canvas, by no more than it takes, while it says a read or a failure. */
+    private fun keepCut() {
+        val path = held ?: return
+        val cut = cutAt(path)?.let { paged!!.cuts[it] } ?: return
+        if (cut.loading || cut.error != null) canvas.keep(path)
+    }
 
     /** The cut list whose card is at [path], as it stands now (its index in [PagedValue.cuts]). */
     private fun cutAt(path: String): Int? = paged?.cuts?.indexOfFirst { root.at(it.segments)?.path == path }?.takeIf { it >= 0 }
@@ -149,6 +162,12 @@ class BodyGraph(
 
     internal fun cardWidth(): Int? = graph.cards.firstOrNull()?.width
 
+    /** Whether the first card's cut row is wholly on the canvas. */
+    internal fun cutRowInView(): Boolean = canvas.cutRect(graph.cards.first().path)?.let { java.awt.Rectangle(0, 0, canvas.width, canvas.height).contains(0, it.y, 1, it.height) } == true
+
+    /** Where the graph stands on the canvas. */
+    internal fun viewOffset(): Pair<Double, Double> = canvas.state().let { it.dx to it.dy }
+
     internal fun press(text: String) {
         val i = rowTexts().indexOf(text)
         if (i >= 0) press(graph.cards.first().rows[i])
@@ -156,6 +175,7 @@ class BodyGraph(
 
     private fun press(row: GraphRow) {
         if (row.cut) {
+            held = row.path
             cutAt(row.path)?.takeIf { !paged!!.cuts[it].loading }?.let(onRead)
             return
         }
@@ -215,13 +235,36 @@ class BodyGraph(
             addMouseWheelListener(mouse)
         }
 
-        fun state() = State(expanded, selected, scale, dx, dy, fitted)
+        fun state() = State(expanded, selected, held, scale, dx, dy, fitted)
 
         fun restore(state: State) {
             scale = state.scale
             dx = state.dx
             dy = state.dy
             fitted = state.placed
+        }
+
+        fun keep(path: String) {
+            if (width == 0 || height == 0) return
+            val row = cutRect(path) ?: return
+            if (row.y + row.height > height) dy -= row.y + row.height - height
+            else if (row.y < 0) dy -= row.y
+            if (row.x >= width || row.x + row.width <= 0) dx -= row.x
+            repaint()
+        }
+
+        override fun setBounds(x: Int, y: Int, width: Int, height: Int) {
+            val before = this.height
+            super.setBounds(x, y, width, height)
+            if (height != before) keepCut()
+        }
+
+        /** The cut row of the card at [path], in canvas pixels. */
+        fun cutRect(path: String): java.awt.Rectangle? {
+            val card = graph.card(path) ?: return null
+            val i = card.rows.indexOfFirst { it.cut }.takeIf { it >= 0 } ?: return null
+            val top = dy + (card.y + style.titleHeight + i * style.rowHeight) * scale
+            return java.awt.Rectangle((dx + card.x * scale).toInt(), kotlin.math.floor(top).toInt(), (card.width * scale).toInt(), kotlin.math.ceil(style.rowHeight * scale).toInt())
         }
 
         fun zoomBy(factor: Double, at: Point2D.Double?) {

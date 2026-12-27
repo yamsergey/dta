@@ -147,6 +147,32 @@ class RuntimePagingTest : BasePlatformTestCase() {
         assertEquals("all read", width, p.valueView.graphCardWidth)
     }
 
+    private fun sized(view: java.awt.Component, width: Int, height: Int) {
+        fun layout(c: java.awt.Component) { c.doLayout(); (c as? java.awt.Container)?.components?.forEach(::layout) }
+        view.setSize(width, height)
+        repeat(4) { layout(view) }
+    }
+
+    /** D-403: the failed or running read stays on the screen, also when the view gets less height (the "connection lost" banner). */
+    fun `test the graph keeps a running or failed cut row in view as the view shrinks`() {
+        val p = panel()
+        p.valueView.select(JsonValueView.Mode.GRAPH)
+        sized(p.valueView, 420, 700)
+        failNext = "the app did not answer in 10 s"
+        p.valueView.pressGraphRow("200 of 500 read · Show next 200")
+        assertTrue("failed", p.valueView.graphCutRowInView)
+        sized(p.valueView, 420, 300)
+        assertTrue("shrunk", p.valueView.graphCutRowInView)
+        gate = kotlinx.coroutines.CompletableDeferred()
+        p.valueView.pressGraphRow("Not read: the app did not answer in 10 s · Try again")
+        sized(p.valueView, 420, 220)
+        assertTrue("reading", p.valueView.graphCutRowInView)
+        // A page read leaves the view where it is: the person reads on from where they were.
+        val at = p.valueView.graphViewOffset
+        gate!!.complete(Unit)
+        assertEquals(at, p.valueView.graphViewOffset)
+    }
+
     fun `test the graph of all properties counts a cut list by its real size`() {
         val p = panel()
         p.propsTable.clearSelection()
