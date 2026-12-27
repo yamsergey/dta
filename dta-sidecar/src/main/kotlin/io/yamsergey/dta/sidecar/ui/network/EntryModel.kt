@@ -171,24 +171,24 @@ object EntryModel {
     }
 
     private fun socket(e: WsConnectionEntry, detail: NetworkEntryDetail, interventions: List<String>, zone: TimeZone): EntryView {
-        val rows = buildList {
-            add(Row("URL", e.url))
-            add(Row("State", e.state.name.lowercase().replace('_', ' ')))
-            e.openedAtMs?.let { add(Row("Opened", Clock.dateTime(it, zone))) }
-            e.closedAtMs?.let { add(Row("Closed", Clock.dateTime(it, zone))) }
-            e.closeCode?.let { add(Row("Close code", listOfNotNull(it.toString(), e.closeReason?.takeIf { r -> r.isNotBlank() }).joinToString(" "))) }
-            add(Row("Messages", e.messageCount.toString()))
-            add(Row("Library", NetworkListModel.libraryName(e.library)))
-            e.failure?.let { add(Row("Failure", io.yamsergey.dta.present.FailureText.readable(it))) }
-        }
         val messages = detail.messages.orEmpty().map { m ->
             MessageRow(m.id, Clock.time(m.timeMs, zone), if (m.direction == Direction.OUT) "↑" else "↓",
                 m.payload.preview?.lineSequence()?.joinToString(" ") { it.trim() }?.take(200) ?: "binary", Units.bytes(m.payload.storedBytes), m.payload, m)
         }
         val before = detail.messagesBefore ?: 0
         val after = detail.messagesTruncated ?: 0
-        // One count, the connection's own; what the app stored may be fewer.
+        // One count for the header, the Overview and the note: the connection's counter, which a live socket's answer can be past.
         val total = maxOf(e.messageCount, messages.size + before + after)
+        val rows = buildList {
+            add(Row("URL", e.url))
+            add(Row("State", e.state.name.lowercase().replace('_', ' ')))
+            e.openedAtMs?.let { add(Row("Opened", Clock.dateTime(it, zone))) }
+            e.closedAtMs?.let { add(Row("Closed", Clock.dateTime(it, zone))) }
+            e.closeCode?.let { add(Row("Close code", listOfNotNull(it.toString(), e.closeReason?.takeIf { r -> r.isNotBlank() }).joinToString(" "))) }
+            add(Row("Messages", total.toString()))
+            add(Row("Library", NetworkListModel.libraryName(e.library)))
+            e.failure?.let { add(Row("Failure", io.yamsergey.dta.present.FailureText.readable(it))) }
+        }
         return EntryView(
             entry = e, detail = detail, title = "WS " + e.url.substringAfter("://"), subtitle = "${e.state.name.lowercase()} · $total messages", isSocket = true,
             messagesBefore = before, messagesAfter = after, messagesTotal = total,

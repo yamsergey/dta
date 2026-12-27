@@ -260,6 +260,17 @@ class EntryModelTest {
         assertEquals("Showing 1 of 2537 messages: 2476 earlier, 60 later.", EntryModel.load(a, "r1:9", utc).messagesNote)
     }
 
+    /** A live socket: the app's answer can hold more messages than its counter had when it was taken. */
+    @Test
+    fun `the Overview's Messages row gives the header's count`() {
+        val behind = ws.copy(messageCount = 2381)
+        val a = socketApi(listOf(message(1, "one")))
+        a.details["r1:9"] = NetworkEntryDetail(behind, messages = (1..100).map { message(it % 10, "m$it") }, messagesBefore = 2291)
+        val v = EntryModel.load(a, "r1:9", utc)
+        assertEquals("open · 2391 messages", v.subtitle)
+        assertEquals("2391", v.overview.first { it.name == "Messages" }.value)
+    }
+
     @Test
     fun `more messages widens the window upwards and keeps the focus`() {
         val big = ws.copy(messageCount = 500)
