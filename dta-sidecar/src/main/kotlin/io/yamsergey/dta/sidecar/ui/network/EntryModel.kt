@@ -190,7 +190,7 @@ object EntryModel {
         val earlier = before + if (count == 0) 0 else shown.first
         val later = after + if (count == 0) 0 else loaded - 1 - shown.last
         return when {
-            earlier > 0 && later > 0 -> "Showing $count of $total messages around the one you opened."
+            earlier > 0 && later > 0 -> "Showing $count of $total messages: $earlier earlier, $later later."
             earlier > 0 -> "Showing the last $count of $total messages."
             later > 0 -> "Showing the first $count of $total messages."
             count < total -> "Showing all $count the app kept, of $total messages."

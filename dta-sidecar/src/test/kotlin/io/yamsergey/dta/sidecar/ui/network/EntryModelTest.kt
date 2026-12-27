@@ -255,9 +255,9 @@ class EntryModelTest {
         val kept = EntryModel.load(a, "r1:9", utc)
         assertEquals("open · 2537 messages", kept.subtitle)
         assertEquals("Showing all 39 the app kept, of 2537 messages.", kept.messagesNote)
-        // A window around the message that was opened.
-        a.details["r1:9"] = NetworkEntryDetail(big, messages = listOf(message(1, "one")), messagesBefore = 40, messagesTruncated = 60)
-        assertEquals("Showing 1 of 2537 messages around the one you opened.", EntryModel.load(a, "r1:9", utc).messagesNote)
+        // Messages left out on both sides, none of them opened by anyone: both counts are named.
+        a.details["r1:9"] = NetworkEntryDetail(big, messages = listOf(message(1, "one")), messagesBefore = 2476, messagesTruncated = 60)
+        assertEquals("Showing 1 of 2537 messages: 2476 earlier, 60 later.", EntryModel.load(a, "r1:9", utc).messagesNote)
     }
 
     @Test
@@ -382,5 +382,15 @@ class EntryModelTest {
         // The screen's note is the drawn window's.
         val screen = java.io.File("src/main/kotlin/io/yamsergey/dta/sidecar/ui/network/EntryScreen.kt").readText()
         assertTrue("v.noteFor(w.range)" in screen)
+    }
+
+    @Test
+    fun `rows hidden on both sides of the drawn ones are counted, not said to surround an opened message`() {
+        val big = ws.copy(messageCount = 10300)
+        val a = socketApi(listOf(message(1, "one")))
+        a.details["r1:9"] = NetworkEntryDetail(big, messages = (1..400).map { message(it % 10, "m$it") }, messagesBefore = 9600, messagesTruncated = 300)
+        val v = EntryModel.load(a, "r1:9", utc)
+        assertEquals("Showing 200 of 10300 messages: 9800 earlier, 300 later.", v.noteFor(200 until 400))
+        assertEquals("Showing 100 of 10300 messages: 9700 earlier, 500 later.", v.noteFor(100 until 200))
     }
 }
