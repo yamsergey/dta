@@ -183,7 +183,7 @@ internal object HeapFieldReader {
                     // D-270: a copy has no object id to open, so the rest of a cut list cannot be read on; the answer says how many it has and why.
                     val left = r.lists.map { l -> io.yamsergey.dta.protocol.answers.OmittedItem(io.yamsergey.dta.protocol.answers.OmittedItem.ITEMS, count = l.total - l.shown, next = l.shown.toString(), list = (listOf(d.name) + l.path).joinToString(".")) }
                     HeapField(
-                        d.name, d.declaredIn, d.type, d.static, r.json, d.length, omitted = left.takeIf { it.isNotEmpty() },
+                        d.name, d.declaredIn, d.type, d.static, r.json, d.length, omitted = left.takeIf { it.isNotEmpty() }, nonValues = r.nonValues.takeIf { it.isNotEmpty() },
                         how = left.takeIf { it.isNotEmpty() }?.let { "the first ${Values.ITEMS} items of each list are shown; this value is a copy (the DTA agent gave it no object id), so the rest cannot be read on: read the owner of the list through its own id when ids are available" },
                     )
                 }

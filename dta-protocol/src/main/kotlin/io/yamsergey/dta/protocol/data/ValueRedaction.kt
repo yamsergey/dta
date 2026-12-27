@@ -38,12 +38,16 @@ object ValueRedaction {
             return mask
         }
 
-        /** Every primitive of [v] masked; object keys, nulls and the nesting stay. */
-        fun json(place: String, v: JsonElement): JsonElement = when (v) {
-            is JsonNull -> v
-            is JsonObject -> JsonObject(v.mapValues { (k, x) -> json("$place.$k", x) })
-            is JsonArray -> JsonArray(v.mapIndexed { i, x -> json("$place[$i]", x) })
-            is JsonPrimitive -> JsonPrimitive(text(place, v.content))
+        /** Every primitive of [v] masked; object keys, nulls and the nesting stay, and what is at a place of [keep] (no value of the app). */
+        fun json(place: String, v: JsonElement, keep: List<List<String>>? = null): JsonElement {
+            val kept = keep?.toHashSet().orEmpty()
+            fun mask(place: String, v: JsonElement, at: List<String>): JsonElement = when (v) {
+                is JsonNull -> v
+                is JsonObject -> JsonObject(v.mapValues { (k, x) -> mask("$place.$k", x, if (kept.isEmpty()) at else at + k) })
+                is JsonArray -> JsonArray(v.mapIndexed { i, x -> mask("$place[$i]", x, if (kept.isEmpty()) at else at + "$i") })
+                is JsonPrimitive -> if (at in kept) v else JsonPrimitive(text(place, v.content))
+            }
+            return mask(place, v, emptyList())
         }
 
         val unlisted: Int get() = total - masked.size
@@ -58,8 +62,8 @@ object ValueRedaction {
         val pass = Pass(if (f.elements != null) MAX_LISTED_ANSWER else MAX_LISTED)
         val fields = f.fields.map { fld ->
             val here = "instance ${f.instance} field ${fld.name}"
-            val value = fld.value?.let { pass.json(here, it) }
-            fld.copy(value = value, key = fld.key?.let { k -> k.copy(value = k.value?.let { pass.json("$here key", it) }) })
+            val value = fld.value?.let { pass.json(here, it, fld.nonValues) }
+            fld.copy(value = value, nonValues = null, key = fld.key?.let { k -> k.copy(value = k.value?.let { pass.json("$here key", it, k.nonValues) }, nonValues = null) })
         }
         val notes = if (pass.unlisted > 0) f.notes + "${pass.unlisted} more masked values are not listed individually" else f.notes
         return f.copy(fields = fields, notes = notes) to pass.info()
@@ -68,10 +72,22 @@ object ValueRedaction {
     private fun property(pass: Pass, place: String, p: PropertyInfo): PropertyInfo {
         val here = "$place ${p.path}"
         return p.copy(
-            value = p.value?.let { pass.json("$here value", it) },
+            // A reference's value is its class (or "→ function"), by its kind: nothing of the app to hide.
+            value = if (p.kind == "reference") p.value else p.value?.let { pass.json("$here value", it, p.nonValues) },
+            nonValues = null,
             short = p.short?.let { if (p.hasValues) pass.text("$here short", it) else it },
         )
     }
+
+    /** The answers as they go out unmasked: [PropertyInfo.nonValues] is for the mask only. */
+    fun unmarked(l: ViewModelList): ViewModelList {
+        fun bare(p: PropertyInfo) = p.copy(nonValues = null)
+        return l.copy(viewModels = l.viewModels.map { vm -> vm.copy(properties = vm.properties.map(::bare), savedState = vm.savedState?.map(::bare)) })
+    }
+
+    fun unmarked(p: ViewModelPart): ViewModelPart = p.copy(nonValues = null, children = p.children.map { it.copy(nonValues = null) })
+
+    fun unmarked(f: HeapFields): HeapFields = f.copy(fields = f.fields.map { it.copy(nonValues = null, key = it.key?.copy(nonValues = null)) })
 
     fun viewModels(l: ViewModelList): Pair<ViewModelList, RedactionInfo> {
         val pass = Pass()
@@ -87,7 +103,8 @@ object ValueRedaction {
         val place = "part ${p.part}"
         val masked = p.copy(
             short = if (p.hasValues) pass.text("$place short", p.short) else p.short,
-            value = p.value?.let { pass.json("$place value", it) },
+            value = p.value?.let { pass.json("$place value", it, p.nonValues) },
+            nonValues = null,
             children = p.children.map { property(pass, place, it) },
         )
         return masked to pass.info()

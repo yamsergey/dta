@@ -29,10 +29,10 @@ internal object Values {
     class CutList(val path: List<String>, val total: Int, val shown: Int)
 
     /** What a render left out: longer collections (each named), deeper levels. */
-    class Cuts { var items = false; var depth = false; val lists = mutableListOf<CutList>() }
+    class Cuts { var items = false; var depth = false; val lists = mutableListOf<CutList>(); val nonValues = mutableListOf<List<String>>() }
 
     /** A render with what it cut: the JSON, the note in plain words (null when whole) and every cut list or map. */
-    class Rendered(val json: JsonElement, val note: String?, val lists: List<CutList>, val cut: Boolean = note != null, val depthNote: String? = null)
+    class Rendered(val json: JsonElement, val note: String?, val lists: List<CutList>, val cut: Boolean = note != null, val depthNote: String? = null, val nonValues: List<List<String>> = emptyList())
 
     /** [value] as JSON and, when the JSON is not the whole value, what was cut (plain words); null when whole. */
     fun renderChecked(value: Any?, maxDepth: Int = 6): Pair<JsonElement, String?> = renderCut(value, maxDepth).let { it.json to it.note }
@@ -43,7 +43,7 @@ internal object Values {
         val json = render(value, 0, maxDepth, IdentityHashMap(), cuts, emptyList())
         val depthNote = "objects nested deeper than $maxDepth levels show their class".takeIf { cuts.depth }
         val what = listOfNotNull("lists and maps over $ITEMS items show their first $ITEMS".takeIf { cuts.items }, depthNote)
-        return Rendered(json, what.takeIf { it.isNotEmpty() }?.joinToString("; "), cuts.lists.toList(), cut = cuts.items || cuts.depth, depthNote = depthNote)
+        return Rendered(json, what.takeIf { it.isNotEmpty() }?.joinToString("; "), cuts.lists.toList(), cut = cuts.items || cuts.depth, depthNote = depthNote, nonValues = cuts.nonValues.toList())
     }
 
     private fun <T> List<T>.cut(c: Cuts, size: Int, path: List<String>): List<T> { if (size > ITEMS) { c.items = true; c.lists += CutList(path, size, ITEMS) }; return this }
@@ -56,7 +56,7 @@ internal object Values {
         v is Char -> JsonPrimitive(v.toString())
         v is Enum<*> -> JsonPrimitive(v.name)
         v is CharSequence -> JsonPrimitive(v.toString())
-        isFunction(v) -> JsonPrimitive(FUNCTION)
+        isFunction(v) -> { c.nonValues += path; JsonPrimitive(FUNCTION) }
         depth >= max -> { c.depth = true; JsonPrimitive("${v.javaClass.simpleName}…") }
         seen.containsKey(v) -> JsonPrimitive("(cycle: ${v.javaClass.simpleName})")
         else -> {

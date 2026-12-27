@@ -101,6 +101,8 @@ data class PropertyInfo(
     val how: String? = null,
     /** Detailed form: the paths inside [value] that runtime.vm.set takes one by one (`state.query`): simple fields reached through data classes. */
     val settable: List<String>? = null,
+    /** D-378: the places inside [value] (names and indexes; empty: the whole of it) that hold no value of the app (a function, a reference by its class): never masked. */
+    val nonValues: List<List<String>>? = null,
 )
 
 @Serializable
@@ -147,6 +149,8 @@ data class ViewModelPart(
     val note: String? = null,
     val omitted: List<io.yamsergey.dta.protocol.answers.OmittedItem> = emptyList(),
     val how: String? = null,
+    /** D-378: the places inside [value] (names and indexes; empty: the whole of it) that hold no value of the app (a function, a reference by its class): never masked. */
+    val nonValues: List<List<String>>? = null,
 )
 
 @Serializable

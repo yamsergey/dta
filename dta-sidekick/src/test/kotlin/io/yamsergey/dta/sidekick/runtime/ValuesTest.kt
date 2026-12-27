@@ -365,4 +365,21 @@ class ValuesTest {
         // A class of the app that holds state and happens to be callable keeps its fields.
         assertEquals("p", Values.render(Format("p")).jsonObject["pattern"]!!.jsonPrimitive.content)
     }
+
+    class Repo
+    data class Wired(val title: String, val onPick: () -> Unit, val repo: Repo)
+
+    @Test
+    fun `the places of functions and references are told beside the value, for the mask`() {
+        val wired = Wired("→ function", {}, Repo())
+        assertEquals(listOf(listOf("onPick")), Values.renderCut(wired).nonValues)
+        assertEquals(listOf(listOf("0", "onPick")), Values.renderCut(listOf(wired)).nonValues)
+        assertEquals(listOf(emptyList<String>()), Values.renderCut({}).nonValues)
+        // An opened part: its children are a line each (a function and a reference are no values).
+        assertEquals(listOf(listOf("onPick"), listOf("repo")), ValueParts.open(wired, "vm/state", "state", 1, 0, 50).nonValues)
+        // A page read on by offset: places are of the JSON, not of the app's list.
+        assertEquals(listOf(listOf("0")), ValueParts.open(listOf("a", {}), "vm/list", "list", 1, 1, 50).nonValues)
+        assertEquals(listOf(listOf("0", "onPick"), listOf("0", "repo")), ValueParts.open(listOf(wired), "vm/all", "all", 3, 0, 50).nonValues)
+        assertEquals(null, ValueParts.open(listOf("→ function"), "vm/texts", "texts", 1, 0, 50).nonValues)
+    }
 }

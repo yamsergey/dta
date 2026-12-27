@@ -237,10 +237,15 @@ internal object ValueParts {
         val inner = if (levels <= 1) null else levels - 1
         // The lists and maps inside the page's values that show only their first items: each named, with where to read on.
         val inside = mutableListOf<OmittedItem>()
-        fun value(n: String, c: Any?) = if (inner == null) JsonPrimitive(short(c).text) else render(c, inner, bound, "$part/${segment(n)}", inside)
+        // Where the value holds a function or a reference's class instead of a value of the app ([ViewModelPart.nonValues]).
+        val marks = mutableListOf<List<String>>()
+        fun value(at: String, n: String, c: Any?) = if (inner == null) {
+            if (Values.isReference(unwrap(c))) marks += listOf(at)
+            JsonPrimitive(short(c).text)
+        } else render(c, inner, bound, "$part/${segment(n)}", inside, listOf(at), marks)
         val json: JsonElement = when {
-            v is Map<*, *> || (page.kind == "field") || v is android.os.Bundle -> JsonObject(shown.associate { (n, c) -> n to value(n, c) })
-            else -> JsonArray(shown.map { (n, c) -> value(n, c) })
+            v is Map<*, *> || (page.kind == "field") || v is android.os.Bundle -> JsonObject(shown.associate { (n, c) -> n to value(n, n, c) })
+            else -> JsonArray(shown.mapIndexed { i, (n, c) -> value("$i", n, c) })
         }
         val left = page.total - (offset + shown.size)
         val omitted = if (left > 0) listOf(OmittedItem.items(left, (offset + shown.size).toString())) else emptyList()
@@ -251,7 +256,7 @@ internal object ValueParts {
         val nested = levels > 1 && shown.any { (_, c) -> nestedCut(c, bound) }
         return ViewModelPart(
             part, name, type, kind, s.text, s.hasValues, json, children,
-            offset = offset.takeIf { page.kind == "item" || it > 0 }, total = page.total, omitted = omitted + inside, how = how, editable = editable,
+            offset = offset.takeIf { page.kind == "item" || it > 0 }, total = page.total, omitted = omitted + inside, how = how, editable = editable, nonValues = marks.takeIf { it.isNotEmpty() },
             note = note ?: ("lists and maps nested in the value show their first ${bound.items} items" +
                 (if (bound.text < Int.MAX_VALUE) " and long texts their first ${bound.text} characters" else "") + "; open a child's part for the rest").takeIf { nested },
         )
@@ -283,8 +288,12 @@ internal object ValueParts {
     }
 
     /** [v] as JSON, [levels] more levels of containers; a deeper container is its short line. [cuts] hears of each list or map cut ([part] is [v]'s). */
-    private fun render(v: Any?, levels: Int, bound: Bound = Bound(NESTED_ITEMS, NESTED_TEXT), part: String = "", cuts: MutableList<OmittedItem>? = null): JsonElement {
+    private fun render(v: Any?, levels: Int, bound: Bound = Bound(NESTED_ITEMS, NESTED_TEXT), part: String = "", cuts: MutableList<OmittedItem>? = null, at: List<String> = emptyList(), marks: MutableList<List<String>>? = null): JsonElement {
         val x = unwrap(v)
+        fun line(x: Any): JsonElement {
+            if (Values.isReference(x)) marks?.add(at)
+            return JsonPrimitive(short(x).text)
+        }
         return when {
             x == null -> JsonNull
             x is CharSequence -> JsonPrimitive(if (x.length > bound.text) x.substring(0, bound.text) + "…" else x.toString())
@@ -292,16 +301,16 @@ internal object ValueParts {
             x is Number -> JsonPrimitive(x)
             x is Enum<*> -> JsonPrimitive(x.name)
             x is Char -> JsonPrimitive(x.toString())
-            levels <= 0 -> JsonPrimitive(short(x).text)
+            levels <= 0 -> line(x)
             else -> {
-                val page = kids(x, 0, bound.items) ?: return JsonPrimitive(short(x).text)
+                val page = kids(x, 0, bound.items) ?: return line(x)
                 val inner = page.items
                 if (page.kind == "item" && page.total > inner.size) cuts?.add(
                     OmittedItem(OmittedItem.ITEMS, count = page.total - inner.size, next = inner.size.toString(), part = part, list = split(part).drop(1).joinToString(".")),
                 )
-                fun child(n: String, c: Any?) = render(c, levels - 1, bound, "$part/${segment(n)}", cuts)
-                if (x is Map<*, *> || page.kind == "field" || x is android.os.Bundle) JsonObject(inner.associate { (n, c) -> n to child(n, c) })
-                else JsonArray(inner.map { (n, c) -> child(n, c) })
+                fun child(i: String, n: String, c: Any?) = render(c, levels - 1, bound, "$part/${segment(n)}", cuts, at + i, marks)
+                if (x is Map<*, *> || page.kind == "field" || x is android.os.Bundle) JsonObject(inner.associate { (n, c) -> n to child(n, n, c) })
+                else JsonArray(inner.mapIndexed { i, (n, c) -> child("$i", n, c) })
             }
         }
     }

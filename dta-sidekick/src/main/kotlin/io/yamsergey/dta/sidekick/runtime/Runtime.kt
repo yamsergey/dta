@@ -370,7 +370,7 @@ internal class Runtime(private val context: Context) {
                 }
                 if (conciseFor != null) ValueParts.concise(conciseFor, p.name, kind, inner, editable = whole && !cut, note = note).copy(type = inner?.javaClass?.simpleName ?: "null")
                 else PropertyInfo(p.name, kind, inner?.javaClass?.simpleName ?: "null", json, whole && !cut, note, name = p.name, omitted = omitted.takeIf { it.isNotEmpty() }, how = how,
-                    settable = settable(inner, p.name, mutable))
+                    settable = settable(inner, p.name, mutable), nonValues = rendered.nonValues.takeIf { it.isNotEmpty() })
             } else if (Values.isReference(v)) {
                 val function = Values.isFunction(v)
                 PropertyInfo(
@@ -387,7 +387,7 @@ internal class Runtime(private val context: Context) {
                 val editable = !Modifier.isFinal(p.field.modifiers) && simple && !rendered.cut
                 if (conciseFor != null) ValueParts.concise(conciseFor, p.name, "field", v, editable = editable, note = ValueParts.cutNote(p.name, rendered)).copy(type = p.field.type.simpleName)
                 else PropertyInfo(p.name, "field", p.field.type.simpleName, json, editable, ValueParts.cutNote(p.name, rendered), name = p.name, omitted = omitted.takeIf { it.isNotEmpty() }, how = how,
-                    settable = settable(v, p.name, !Modifier.isFinal(p.field.modifiers)))
+                    settable = settable(v, p.name, !Modifier.isFinal(p.field.modifiers)), nonValues = rendered.nonValues.takeIf { it.isNotEmpty() })
             }
         }
         if (saved == null) handleOf(vm)?.let { saved = savedState(it, conciseFor) }
