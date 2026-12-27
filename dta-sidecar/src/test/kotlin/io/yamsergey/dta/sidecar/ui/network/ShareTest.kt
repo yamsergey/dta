@@ -199,14 +199,23 @@ class ShareTest {
     }
 
     @Test
-    fun `the HAR row can say how much the bodies of the run weigh before anything is made`() {
+    fun `the HAR row's count and size are one reading of what the export writes`() {
         val a = api(post(1), post(2))
         val one = post(1).let { (it.requestBody?.storedBytes ?: 0) + (it.responseBody?.storedBytes ?: 0) }
-        assertEquals(2 * one, share(a).bodiesBytes())
+        val size = share(a).harSize()
+        assertEquals(1, a.queries.size, "one listing gives both figures")
+        assertEquals(2, size.requests)
+        assertEquals(2 * one, size.bodies)
         assertEquals(io.yamsergey.dta.protocol.network.EntryKind.entries.filter { it.name.startsWith("WS") || it.name == "HTTP" }.toSet(), a.queries.last().filter!!.kinds!!.toSet())
-        assertEquals("2 requests · bodies ${io.yamsergey.dta.present.Units.bytes(2 * one)} · opens in browser DevTools", ShareModel.harLine("2 requests", 2 * one))
-        assertEquals("2 requests · opens in browser DevTools", ShareModel.harLine("2 requests", null))
+        assertEquals(share(a).har().entries, size.requests)
+        assertEquals("2 requests · bodies ${io.yamsergey.dta.present.Units.bytes(2 * one)} · opens in browser DevTools", ShareModel.harLine(size))
+        assertEquals("opens in browser DevTools", ShareModel.harLine(null))
+        // The run grows: the next reading moves both.
+        val grown = share(api(post(1), post(2), post(3))).harSize()
+        assertEquals(3, grown.requests)
+        assertEquals(3 * one, grown.bodies)
     }
+
     @Test
     fun `the cURL row says what its one line leaves out`() {
         val a = api(post())

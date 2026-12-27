@@ -25,7 +25,6 @@ class EntryScreen(
     private val item: NetworkListModel.Item,
     private val twoPane: Boolean,
     /** What the run holds, for Share's HAR line ("14 requests"). */
-    private val runCount: () -> String,
     /** Add rule: the rules sheet for this entry. */
     private val onAddRule: (EntryView) -> Unit,
     private val onClose: () -> Unit,
@@ -334,7 +333,7 @@ class EntryScreen(
         actions.removeAllViews()
         actions.addView(ui.button("Add rule", tonal = true, icon = io.yamsergey.dta.sidecar.R.drawable.dta_sidecar_ic_schedule) { onAddRule(v) })
         actions.addView(View(context), LinearLayout.LayoutParams(0, 1, 1f))
-        actions.addView(ui.textButton("Share") { ShareSheet(context, session, v, runCount()).show() }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = ui.dp(4) })
+        actions.addView(ui.textButton("Share") { ShareSheet(context, session, v).show() }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = ui.dp(4) })
         actions.addView(ui.textButton("Copy") { copy(v) })
     }
 

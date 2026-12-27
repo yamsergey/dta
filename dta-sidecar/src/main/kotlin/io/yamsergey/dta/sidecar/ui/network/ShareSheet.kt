@@ -26,8 +26,6 @@ class ShareSheet(
     private val context: Context,
     private val session: SidecarSession,
     private val view: EntryView,
-    /** "14 requests": what the run holds, for the HAR line. */
-    private val runCount: String,
 ) {
     private val ui = Ui(context)
     private val share = ShareModel(session.network, session.settings, io.yamsergey.dta.sidekick.BuildConfig.BUILD, SidecarShareProvider.directory(context))
@@ -46,13 +44,13 @@ class ShareSheet(
                 addView(option("cURL", share.curlPreview(view), share.curlLeftOut(view)) { inBackground { shareCurl() } }.also { curlRow = it })
                 addView(option("Request and response as text", "headers and bodies") { inBackground { shareText() } })
             }
-            addView(option("HAR of this run", ShareModel.harLine(runCount, null)) { inBackground { shareHar() } }.also(::sizeHar))
+            addView(option("HAR of this run", ShareModel.harLine(null)) { inBackground { shareHar() } }.also(::sizeHar))
             addView(status.apply { setPadding(0, ui.dp(8), 0, ui.dp(4)) })
             addView(maskLine())
         }
         dialog.setContentView(column)
-        val (of, what, count) = Triple(session, view, runCount)
-        dialog.again = { c -> ShareSheet(c, of, what, count).show() }
+        val (of, what) = session to view
+        dialog.again = { c -> ShareSheet(c, of, what).show() }
         dialog.window?.apply {
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
             setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
@@ -73,11 +71,18 @@ class ShareSheet(
         setOnClickListener { onClick() }
     }
 
-    /** The HAR row's size, read off the main thread when the sheet opens. */
+    /**
+     * The HAR row's count and size, read off the main thread when the sheet opens and again while it is open: the export
+     * writes the run as it is when tapped, so both figures follow it.
+     */
     private fun sizeHar(row: LinearLayout) {
         session.worker.execute {
-            val bytes = runCatching { share.bodiesBytes() }.getOrNull() ?: return@execute
-            session.runOnMain { (row.getChildAt(1) as TextView).text = ShareModel.harLine(runCount, bytes) }
+            val size = runCatching { share.harSize() }.getOrNull()
+            session.runOnMain {
+                if (!dialog.isShowing) return@runOnMain
+                size?.let { (row.getChildAt(1) as TextView).text = ShareModel.harLine(it) }
+                row.postDelayed({ if (dialog.isShowing) sizeHar(row) }, SIZE_EVERY_MS)
+            }
         }
     }
 
@@ -181,5 +186,6 @@ class ShareSheet(
 
     companion object {
         private const val MAX_READS = 32
+        private const val SIZE_EVERY_MS = 2_000L
     }
 }

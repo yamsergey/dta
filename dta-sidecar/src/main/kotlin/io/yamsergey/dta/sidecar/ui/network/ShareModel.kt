@@ -30,6 +30,9 @@ import kotlin.io.encoding.ExperimentalEncodingApi
 /** What Share made: the [text] (or file) and how many places [masked] hid a secret in it. */
 class Shared(val text: String, val masked: Int)
 
+/** What a HAR made now would hold: its [requests] (HTTP and sockets) and what their bodies and messages weigh. */
+class HarSize(val requests: Int, val bodies: Long)
+
 /** The HAR of the run, written to [file]; [summary] says how much it holds and how big it is. */
 class HarShare(
     val file: File,
@@ -101,13 +104,15 @@ class ShareModel(
         return Shared(blocks.joinToString("\n\n"), places.size)
     }
 
-    /** What the run's bodies and socket messages weigh on the device, from the list alone: the HAR's size before it is made. */
-    fun bodiesBytes(): Long {
+    /** The HAR's count and size before it is made, both from one reading of the list: what an export tapped now writes. */
+    fun harSize(): HarSize {
+        var requests = 0
         var bytes = 0L
         var cursor: String? = null
         do {
             val page = api.list(NetworkQuery(filter = NetworkFilter(kinds = listOf(EntryKind.HTTP, EntryKind.WS_CONNECTION, EntryKind.WS_MESSAGE), runs = io.yamsergey.dta.protocol.network.RunScope.CURRENT), limit = NetworkQuery.MAX_LIMIT, before = cursor))
             page.entries.forEach { e ->
+                if (e !is WsMessageEntry) requests++
                 bytes += when (e) {
                     is HttpEntry -> (e.requestBody?.storedBytes ?: 0) + (e.responseBody?.storedBytes ?: 0)
                     is WsMessageEntry -> e.payload.storedBytes
@@ -116,7 +121,7 @@ class ShareModel(
             }
             cursor = page.next
         } while (cursor != null)
-        return bytes
+        return HarSize(requests, bytes)
     }
 
     /** Every request and socket of the run, oldest first, with bodies, as a HAR file under [dir]. */
@@ -223,9 +228,9 @@ class ShareModel(
     private fun json(e: HttpEntry): JsonObject = DtaJson.encodeToJsonElement(NetworkEntry.serializer(), e).jsonObject
 
     companion object {
-        /** The share sheet's HAR row: what the run holds and, once read, what its bodies weigh. */
-        fun harLine(runCount: String, bodies: Long?): String =
-            listOfNotNull(runCount.ifEmpty { null }, bodies?.let { "bodies ${Units.bytes(it)}" }, "opens in browser DevTools").joinToString(" · ")
+        /** The share sheet's HAR row: once read, how many requests the run holds and what their bodies weigh. */
+        fun harLine(size: HarSize?): String =
+            listOfNotNull(size?.let { Units.count(it.requests, "request") }, size?.let { "bodies ${Units.bytes(it.bodies)}" }, "opens in browser DevTools").joinToString(" · ")
 
         const val MAX_MASKED = 10_000
         private const val PAGE = 256L * 1024

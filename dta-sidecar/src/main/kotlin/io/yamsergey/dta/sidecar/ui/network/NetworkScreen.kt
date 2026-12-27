@@ -358,7 +358,7 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
     }
 
     private fun show(item: NetworkListModel.Item, tab: Int = 0, kept: EntryScreen.Kept? = null) {
-        val screen = EntryScreen(context, session, item, twoPane, { model.state.headline.orEmpty() }, onAddRule = ::addRuleFor, onClose = { stepBack() }, onOpenConnection = ::openConnection)
+        val screen = EntryScreen(context, session, item, twoPane, onAddRule = ::addRuleFor, onClose = { stepBack() }, onOpenConnection = ::openConnection)
         detail = screen
         detailHost.removeAllViews()
         detailHost.addView(screen.view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
