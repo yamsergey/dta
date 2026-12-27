@@ -40,15 +40,16 @@ internal class DtaInterceptor(
     @Throws(IOException::class)
     override fun intercept(chain: Interceptor.Chain): Response {
         val request = chain.request()
+        val held = contexts.takeHeld(chain.call())
         val id = try {
-            startExchange(request, initiators.forCall(chain.call(), InitiatorSite.CALL), contexts.takeHeld(chain.call())).also { contexts.entryCreated(chain.call(), it) }
+            startExchange(request, initiators.forCall(chain.call(), InitiatorSite.CALL), held).also { contexts.entryCreated(chain.call(), it) }
         } catch (_: Throwable) {
             null
         }
         val response = try {
             chain.proceed(request)
         } catch (e: IOException) {
-            id?.let { recorder.httpFailed(it, e) }
+            id?.let { recorder.httpFailed(it, e); contexts.unanswered(chain.call(), it, held) }
             throw e
         } catch (e: RuntimeException) {
             id?.let { recorder.httpFailed(it, e) }

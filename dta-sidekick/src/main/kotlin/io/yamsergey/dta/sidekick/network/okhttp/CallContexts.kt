@@ -21,6 +21,21 @@ internal class CallContexts {
 
     fun takeHeld(call: Call): Long = holds.remove(call) ?: 0
 
+    private val unanswered: MutableMap<Call, MutableSet<String>> = Collections.synchronizedMap(WeakHashMap())
+
+    /** The attempt [entryId] got no response: what it [waited] for a script is part of the wait for the next attempt's answer too. */
+    fun unanswered(call: Call, entryId: String, waited: Long) {
+        synchronized(unanswered) { unanswered.getOrPut(call) { mutableSetOf() } += entryId }
+        if (waited > 0) held(call, waited)
+    }
+
+    /** The first of [call]'s attempts that got a response, as an index into [entries]; the last one when none did. */
+    fun answering(call: Call): Int {
+        val ids = entries(call)
+        val failed = synchronized(unanswered) { unanswered[call]?.toSet().orEmpty() }
+        return ids.indexOfFirst { it !in failed }.takeIf { it >= 0 } ?: ids.lastIndex
+    }
+
     fun entryCreated(call: Call, entryId: String) {
         synchronized(entries) { entries.getOrPut(call) { mutableListOf() } += entryId }
     }
