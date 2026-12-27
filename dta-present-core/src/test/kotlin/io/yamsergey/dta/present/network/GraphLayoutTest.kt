@@ -112,4 +112,17 @@ class GraphLayoutTest {
             assertEquals(style.titleHeight + style.rowHeight + style.padding, card.height)
         }
     }
+
+    @Test
+    fun `a long row is cut before its action, never in it`() {
+        val tail = " · Try again"
+        val row = "Not read: Cannot reach DTA inside io.example.fixture" + tail
+        assertEquals(row, GraphLayout.fitRow(row, tail, measure(row), measure))
+        val cut = GraphLayout.fitRow(row, tail, 30 * 7, measure)
+        assertTrue(cut.endsWith("… · Try again"), cut)
+        assertTrue(measure(cut) <= 30 * 7, cut)
+        assertTrue(cut.startsWith("Not read: Cannot"), cut)
+        // No tail: cut at the end, as any row.
+        assertEquals("abc…", GraphLayout.fitRow("abcdefgh", "", 4 * 7, measure))
+    }
 }

@@ -198,7 +198,7 @@ class JsonGraphView(
             val base = box.top + style.titleHeight + i * style.rowHeight + style.rowHeight - 6f
             if (r.more > 0 || r.cut) {
                 text.color = ui.accent
-                canvas.drawText(ValueSummary.cut(r.text, room, widthOf), box.left + style.padding, base, text)
+                canvas.drawText(io.yamsergey.dta.present.network.GraphLayout.fitRow(r.text, r.tail, room, widthOf), box.left + style.padding, base, text)
                 return@forEachIndexed
             }
             val arrow = if (!r.container) "" else if (r.expanded) CardText.OPEN else CardText.CLOSED

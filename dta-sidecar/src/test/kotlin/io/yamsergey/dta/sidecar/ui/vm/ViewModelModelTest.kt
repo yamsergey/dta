@@ -373,6 +373,10 @@ class ViewModelModelTest {
         m.readMore(id)
         val more = m.state.json!!.treeRows().single { it.more != null }.more!!
         assertEquals("200 shown · 250 more. Not read: the app is gone", more.text)
+        // D-401: the Graph's row is the reason and the way to try again (the contract's wording).
+        val card = m.state.json!!.let { json -> json.expandAllCards(); json.graph().card("$.products")!! }
+        assertEquals("Not read: the app is gone · Try again", card.rows.last().text)
+        assertEquals(" · Try again", card.rows.last().tail)
         assertEquals("Try again", more.action)
     }
 

@@ -26,7 +26,15 @@ data class GraphRow(
     val more: Int = 0,
     /** The row that says a cut list is read only in part (the card's path); pressing it reads on. */
     val cut: Boolean = false,
+    /** The end of [text] that is always drawn (" · Try again"); what stands before it is cut to the card. */
+    val tail: String = "",
 )
+
+/** The cut row of a list's card: what it says, and the [action] a press does (none while reading). */
+data class GraphCut(val says: String, val action: String?) {
+    val tail: String get() = action?.let { " · $it" }.orEmpty()
+    val text: String get() = says + tail
+}
 
 data class GraphCard(
     val path: String,
@@ -70,6 +78,18 @@ object GraphLayout {
 
     fun moreKey(path: String) = path + MORE
 
+    /** [text] within [room]: cut with "…" before [tail], which is always there. */
+    fun fitRow(text: String, tail: String, room: Int, measure: (String) -> Int): String =
+        if (tail.isEmpty() || !text.endsWith(tail) || measure(text) <= room) clip(text, room, measure)
+        else clip(text.dropLast(tail.length), room - measure(tail), measure) + tail
+
+    private fun clip(s: String, room: Int, measure: (String) -> Int): String {
+        if (measure(s) <= room) return s
+        var end = s.length
+        while (end > 0 && measure(s.substring(0, end) + "…") > room) end--
+        return s.substring(0, end) + "…"
+    }
+
     fun layout(
         root: DataNode,
         expanded: Set<String>,
@@ -77,7 +97,7 @@ object GraphLayout {
         style: GraphStyle = GraphStyle(),
         measureTitle: (String, NodeKind) -> Int = { title, _ -> measure(title) },
         /** What the card of a list or map read only in part says at its end; null for a whole one. */
-        cut: (DataNode) -> String? = { null },
+        cut: (DataNode) -> GraphCut? = { null },
     ): DataGraph {
         val cards = ArrayList<GraphCard>()
         val edges = ArrayList<GraphEdge>()
@@ -95,7 +115,7 @@ object GraphLayout {
             val hidden = node.children.size - members.size
             if (hidden > 0) rows += GraphRow("", "+$hidden more", node.kind, node.path, container = false, expanded = false, more = hidden)
             // Constitution X: a card of a list read only in part does not end as if it were whole.
-            cut(node)?.let { rows += GraphRow("", it, node.kind, node.path, container = false, expanded = false, cut = true) }
+            cut(node)?.let { rows += GraphRow("", it.text, node.kind, node.path, container = false, expanded = false, cut = true, tail = it.tail) }
             // Only the root has a card with no members: it says so as the tree does ({0}, [0]).
             if (node.children.isEmpty() && (node.kind == NodeKind.OBJECT || node.kind == NodeKind.ARRAY)) rows += GraphRow("", node.summary, node.kind, node.path, container = false, expanded = false)
             val text = maxOf(rows.maxOfOrNull { measure(if (it.key.isEmpty()) it.text else "${it.key}: ${it.text}") } ?: 0, measureTitle(node.title, node.kind))

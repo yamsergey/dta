@@ -120,6 +120,16 @@ class RuntimePagingTest : BasePlatformTestCase() {
         gate!!.complete(Unit)
     }
 
+    /** D-401: a long reason is cut, the way to try again is not. */
+    fun `test the graph draws Try again whatever the reason's length`() {
+        val p = panel()
+        p.valueView.select(JsonValueView.Mode.GRAPH)
+        failNext = "Cannot reach DTA inside io.yamsergey.dta.fixture.channel: the app did not answer at ws://127.0.0.1:53116/ in 10 s"
+        p.valueView.pressGraphRow("200 of 500 read · Show next 200")
+        val drawn = p.valueView.graphDrawnCutRow!!
+        assertTrue(drawn, drawn.startsWith("Not read: Cannot") && drawn.endsWith("… · Try again"))
+    }
+
     fun `test the graph of all properties counts a cut list by its real size`() {
         val p = panel()
         p.propsTable.clearSelection()

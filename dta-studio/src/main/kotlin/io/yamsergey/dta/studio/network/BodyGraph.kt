@@ -11,6 +11,7 @@ import com.intellij.util.ui.UIUtil
 import io.yamsergey.dta.present.network.DataGraph
 import io.yamsergey.dta.present.network.DataNode
 import io.yamsergey.dta.present.network.GraphCard
+import io.yamsergey.dta.present.network.GraphCut
 import io.yamsergey.dta.present.network.GraphLayout
 import io.yamsergey.dta.present.network.GraphRow
 import io.yamsergey.dta.present.network.GraphStyle
@@ -82,11 +83,11 @@ class BodyGraph(
     /** The cut list whose card is at [path], as it stands now (its index in [PagedValue.cuts]). */
     private fun cutAt(path: String): Int? = paged?.cuts?.indexOfFirst { root.at(it.segments)?.path == path }?.takeIf { it >= 0 }
 
-    private fun cutText(node: DataNode): String? = cutAt(node.path)?.let { paged!!.cuts[it] }?.let {
+    private fun cutText(node: DataNode): GraphCut? = cutAt(node.path)?.let { paged!!.cuts[it] }?.let {
         when {
-            it.loading -> it.loadingText
-            it.error != null -> "${it.errorText} · ${it.errorAction}"
-            else -> "${it.read} of ${it.total} read · ${it.actionText}"
+            it.loading -> GraphCut(it.loadingText, null)
+            it.error != null -> GraphCut(it.errorText, it.errorAction)
+            else -> GraphCut("${it.read} of ${it.total} read", it.actionText)
         }
     }
 
@@ -139,6 +140,11 @@ class BodyGraph(
     }
 
     internal fun rowTexts(): List<String> = graph.cards.firstOrNull()?.rows.orEmpty().map { if (it.key.isEmpty()) it.text else "${it.key}: ${it.text}" }
+
+    /** The first card's cut row as it is drawn (its card's width); null without one. */
+    internal fun drawnCutRow(): String? = graph.cards.firstOrNull()?.let { c -> c.rows.firstOrNull { it.cut }?.let { drawn(it, c.width - 2 * style.padding, canvas.getFontMetrics(font)) } }
+
+    private fun drawn(row: GraphRow, room: Int, fm: java.awt.FontMetrics): String = GraphLayout.fitRow(row.text, row.tail, room, fm::stringWidth)
 
     internal fun press(text: String) {
         val i = rowTexts().indexOf(text)
@@ -339,7 +345,7 @@ class BodyGraph(
                 val room = c.width - 2 * style.padding
                 if (row.more > 0 || row.cut) {
                     g.color = if (row.cut && cutAt(row.path)?.let { paged!!.cuts[it].error } != null) JBColor.RED else JBColor.namedColor("Link.activeForeground", JBColor.BLUE)
-                    g.drawString(clip(row.text, room, fm), x, top + baseline)
+                    g.drawString(drawn(row, room, fm), x, top + baseline)
                     return@forEachIndexed
                 }
                 val key = if (row.key.isEmpty() || row.key.startsWith("[")) row.key else "${row.key}:"

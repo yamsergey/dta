@@ -169,6 +169,7 @@ class JsonViewModelTest {
         val dir = "src/main/kotlin/io/yamsergey/dta/sidecar/ui/json"
         val graph = File("$dir/JsonGraphView.kt").readText()
         assertTrue("row.cut -> { model.readsOn(row)?.let(onReadMore); return }" in graph)
+        assertTrue("GraphLayout.fitRow(r.text, r.tail, room, widthOf)" in graph, "D-401")
         val view = File("$dir/JsonView.kt").readText()
         assertTrue("JsonGraphView(context, ui, model, onReadMore)" in view)
         assertTrue("it.update(next)" in view)

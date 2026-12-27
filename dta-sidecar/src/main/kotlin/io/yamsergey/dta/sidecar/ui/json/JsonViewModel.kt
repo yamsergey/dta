@@ -4,6 +4,7 @@ import io.yamsergey.dta.present.data.FunctionPlaces
 import io.yamsergey.dta.present.data.ValueSummary
 import io.yamsergey.dta.present.network.DataGraph
 import io.yamsergey.dta.present.network.DataNode
+import io.yamsergey.dta.present.network.GraphCut
 import io.yamsergey.dta.present.network.DataTrees
 import io.yamsergey.dta.present.network.GraphLayout
 import io.yamsergey.dta.present.network.NodeKind
@@ -43,7 +44,11 @@ class JsonViewModel(
      * A cut list or map at [at] (names and indexes below the root): [text] says how much is shown and left, [action] reads on
      * (none while reading), [id] names it to whoever reads, [copyNote] is what a copy of it holds.
      */
-    class More(val at: List<String>, val text: String, val action: String?, val id: Any, val copyNote: String)
+    class More(
+        val at: List<String>, val text: String, val action: String?, val id: Any, val copyNote: String,
+        /** What the Graph's cut row says before the action: the running read or the failure alone, as the contract words it. */
+        val row: String = text,
+    )
 
     /** The value as a tree; null when [text] is not an object or an array. */
     val root: DataNode? = (DataTrees.json(text, functions) ?: DataTrees.jsonLines(text))?.let(::labelled)
@@ -202,7 +207,7 @@ class JsonViewModel(
     private fun shown(): Set<String> = cards ?: (root?.let { GraphLayout.defaultExpanded(it) } ?: emptySet()).also { cards = it }
 
     fun graph(): DataGraph = GraphLayout.layout(requireNotNull(root) { "not a JSON object or array" }, shown(), measure,
-        cut = { node -> moreAt[node.path]?.let { listOfNotNull(it.text, it.action).joinToString(" · ") } })
+        cut = { node -> moreAt[node.path]?.let { GraphCut(it.row, it.action) } })
 
     private var picked: String? = null
 
