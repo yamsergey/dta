@@ -65,7 +65,7 @@ class StateScreen(private val context: Context, private val session: SidecarSess
         problem.text = s.error ?: s.needsApp.orEmpty()
         val json = s.json ?: return
         // More of the same read goes into the view that is there.
-        shown?.takeIf { s.continues }?.let { return it.update(json) }
+        shown?.takeIf { s.continues }?.let { return it.update(json, s.reread) }
         body.removeAllViews()
         val view = io.yamsergey.dta.sidecar.ui.json.JsonView(
             context, json, fill = true,

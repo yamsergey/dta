@@ -37,4 +37,25 @@ class CaptureFailureTest {
         assertNull(keptHeading(null, "21:27:05"))
         assertTrue(source.indexOf("keptHeading(failure") in 0 until source.indexOf("(listOfNotNull(l.note) + model.notes)"))
     }
+
+    // A capture is dated when it is not from today, and one from before the app's current start is said to be the previous one.
+    @Test
+    fun `an older capture is told apart`() {
+        val utc = java.util.TimeZone.getTimeZone("UTC")
+        val taken = 1_766_738_442_000L // 2025-12-26 08:40:42 UTC
+        assertEquals("08:40:42", captureClock(taken, taken + 3_600_000, utc))
+        assertEquals("26 Dec 08:40:42", captureClock(taken, taken + 86_400_000, utc))
+        assertTrue(fromBeforeStart(taken, startedAtMs = taken + 1))
+        assertFalse(fromBeforeStart(taken, startedAtMs = taken - 1))
+        assertFalse(fromBeforeStart(taken, startedAtMs = null), "the app is not running: nothing to compare with")
+        assertEquals("Previous capture, 08:40:42:", keptHeading(null, "08:40:42", beforeStart = true))
+        assertNull(keptHeading(null, "08:40:42", beforeStart = false))
+    }
+
+    @Test
+    fun `the start of a process is read from its stat line`() {
+        val stat = "4242 (a (b) c) S 1 4242 0 0 -1 4194560 1 0 0 0 5 3 0 0 10 -10 30 0 987654 123 45 18446744073709551615"
+        assertEquals(987654L, io.yamsergey.dta.sidecar.link.startTicks(stat))
+        assertNull(io.yamsergey.dta.sidecar.link.startTicks("nonsense"))
+    }
 }

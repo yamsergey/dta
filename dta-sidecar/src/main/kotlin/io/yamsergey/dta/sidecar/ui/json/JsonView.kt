@@ -59,9 +59,10 @@ class JsonView(
             ?: scroll?.let { s -> s.post { s.scrollTo(0, position.second) } }
     }
 
-    /** More of the same value was read: what is open and where the person is stay. */
-    fun update(next: JsonViewModel) {
-        next.adopt(model)
+    /** More of the same value was read, or it was read again ([reread]): what is open and where the person is stay. */
+    fun update(next: JsonViewModel, reread: Boolean = false) {
+        if (next === model) return
+        if (reread) next.adoptReread(model) else next.adopt(model)
         model = next
         val list = tree
         if (model.mode == JsonMode.TREE && list != null) return list.update(next)

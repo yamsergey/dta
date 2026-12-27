@@ -66,7 +66,9 @@ class ViewModelListModel(private val api: RuntimeApi, private val appLabel: Stri
         try {
             val list = api.viewModels()
             val (framework, mine) = list.viewModels.partition { isFramework(it.className) }
-            fun byOwner(vms: List<ViewModelInfo>) = vms.groupBy { it.owner ?: "No owner known" }.map { (owner, of) -> Group(owner, of.map(::item)) }
+            // The app answers in the order it finds them in memory, which changes: owners by name (unknown last), then classes.
+            fun byOwner(vms: List<ViewModelInfo>) = vms.sortedWith(compareBy({ it.owner == null }, { it.owner }, { it.className.substringAfterLast('.') }, { it.className }, { it.id }))
+                .groupBy { it.owner ?: "No owner known" }.map { (owner, of) -> Group(owner, of.map(::item)) }
             state = State(byOwner(mine), framework.map(::item), byOwner(framework), state.showFramework, empty = if (list.viewModels.isEmpty()) list.note ?: "No ViewModels alive." else null,
                 notes = list.completeness.map { it.reason }, loaded = true)
         } catch (e: Exception) {
@@ -111,8 +113,10 @@ class StateModel(
         val needsApp: String? = null,
         val error: String? = null,
         val loaded: Boolean = false,
-        /** The same read with more of it: the view keeps its place and what is open. */
+        /** The same value with more of it, or read again: the view keeps its place and what is open. */
         val continues: Boolean = false,
+        /** Read again: what was not there before opens as on a first read. */
+        val reread: Boolean = false,
     )
 
     private class Prop(val name: String, val editable: Boolean, val note: String?, val settable: List<String>)
@@ -158,7 +162,8 @@ class StateModel(
             val paged = part.children.mapNotNull { p -> PagedValue.of(p)?.let { (p.name ?: p.path) to it } }.toMap()
             val now = Read(part, paged, "read " + Clock.time(now(), zone).take(8))
             read = now
-            state = shown(now)
+            val again = state.json != null
+            state = shown(now, continues = again).copy(reread = again)
         } catch (e: Exception) {
             state = state.copy(error = failure("read the state", e), loaded = true)
         }

@@ -165,6 +165,18 @@ class JsonViewModel(
         }
     }
 
+    /** Takes over what is open and closed in [old], the value read before; an object or list that was not in it keeps this model's default. */
+    fun adoptReread(old: JsonViewModel) {
+        val before = HashSet<String>()
+        fun walk(node: DataNode) { if (node.container) { before += node.path; node.children.forEach(::walk) } }
+        old.root?.let(::walk)
+        val added = open.filter { it !in before }
+        open.clear()
+        open += old.open
+        open += added
+        cards = old.cards
+    }
+
     private fun find(path: String): DataNode? {
         fun walk(n: DataNode): DataNode? = if (n.path == path) n else n.children.firstNotNullOfOrNull(::walk)
         return root?.let(::walk)

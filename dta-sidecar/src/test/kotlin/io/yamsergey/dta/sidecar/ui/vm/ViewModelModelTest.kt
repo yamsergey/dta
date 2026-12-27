@@ -1,5 +1,6 @@
 package io.yamsergey.dta.sidecar.ui.vm
 
+import kotlinx.serialization.json.put
 import kotlinx.serialization.json.jsonObject
 import io.yamsergey.dta.present.network.NodeKind
 import io.yamsergey.dta.protocol.answers.OmittedItem
@@ -51,10 +52,10 @@ class ViewModelModelTest {
     @Test
     fun `the live ViewModels are listed by the screen that owns them`() {
         val m = ViewModelListModel(api(), "Weather"); m.load()
-        assertEquals(listOf("back stack entry places", "back stack entry forecast"), m.state.groups.map { it.title })
-        assertEquals(listOf("PlacesViewModel", "SettingsViewModel"), m.state.groups[0].items.map { it.name })
-        assertEquals("state PlacesState · saved List (1)", m.state.groups[0].items[0].subtitle)
-        assertEquals("vm1", m.state.groups[0].items[0].id)
+        assertEquals(listOf("back stack entry forecast", "back stack entry places"), m.state.groups.map { it.title })
+        assertEquals(listOf("PlacesViewModel", "SettingsViewModel"), m.state.groups[1].items.map { it.name })
+        assertEquals("state PlacesState · saved List (1)", m.state.groups[1].items[0].subtitle)
+        assertEquals("vm1", m.state.groups[1].items[0].id)
     }
 
     @Test
@@ -70,8 +71,8 @@ class ViewModelModelTest {
     @Test
     fun `the framework's are grouped by owner screen as the app's are`() {
         val m = ViewModelListModel(api(), "Weather"); m.load()
-        assertEquals(listOf("back stack entry places", "activity MainActivity", "No owner known"), m.state.frameworkGroups.map { it.title })
-        assertEquals(listOf(listOf("SavedStateHandlesVM"), listOf("NavControllerViewModel"), listOf("HiltViewModelFactory\$ActivityCreatorEntryPoint")), m.state.frameworkGroups.map { g -> g.items.map { it.name } })
+        assertEquals(listOf("activity MainActivity", "back stack entry places", "No owner known"), m.state.frameworkGroups.map { it.title })
+        assertEquals(listOf(listOf("NavControllerViewModel"), listOf("SavedStateHandlesVM"), listOf("HiltViewModelFactory\$ActivityCreatorEntryPoint")), m.state.frameworkGroups.map { g -> g.items.map { it.name } })
     }
 
     @Test
@@ -385,5 +386,38 @@ class ViewModelModelTest {
         m.load()
         assertNull(m.whyNotEditable("$.state.query"))
         assertTrue(m.whyNotEditable("$.state.searching")!!.startsWith("This field cannot be set"))
+    }
+
+    // The app lists its ViewModels in the order it finds them in memory, which changes: the screen's order does not.
+    @Test
+    fun `the list keeps its order whatever order the app answers in`() {
+        val a = api()
+        a.list = ViewModelList(a.list.viewModels + vm("vm9", "io.example.PlacesViewModel", "back stack entry places") + vm("vm0", "io.example.AlphaViewModel", "back stack entry places"))
+        fun shown() = ViewModelListModel(a, "Weather").also { it.load() }.state.let { st -> (st.groups + st.frameworkGroups).map { g -> g.title to g.items.map { it.id } } }
+        val first = shown()
+        a.list = ViewModelList(a.list.viewModels.reversed())
+        assertEquals(first, shown())
+        assertEquals(listOf("vm0", "vm1", "vm9", "vm6"), first.first { it.first == "back stack entry places" }.second)
+    }
+
+    // A read again (Refresh, after Save) keeps what the person opened and closed; what is new opens as on a first read.
+    @Test
+    fun `a read again keeps the open and closed nodes`() {
+        val a = api(); val m = state(a); m.load()
+        val first = m.state.json!!
+        first.toggle("$.state.results")
+        m.set("$.state.query", "bergen")
+        val second = m.state.json!!
+        assertTrue(m.state.continues && m.state.reread, "the view takes the new read over")
+        second.adoptReread(first)
+        val rows = second.treeRows()
+        assertFalse(rows.single { it.node.path == "$.state.results" }.expanded)
+        assertTrue(rows.single { it.node.path == "$.state" }.expanded)
+        a.parts["vm1"] = a.parts.getValue("vm1").let { p -> p.copy(children = p.children + PropertyInfo("extra", "field", "M", kotlinx.serialization.json.buildJsonObject { put("x", JsonPrimitive(1)) }, false, name = "extra")) }
+        m.load()
+        val third = m.state.json!!
+        third.adoptReread(second)
+        assertTrue(third.treeRows().single { it.node.path == "$.extra" }.expanded)
+        assertFalse(third.treeRows().single { it.node.path == "$.state.results" }.expanded)
     }
 }
