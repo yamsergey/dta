@@ -17,23 +17,23 @@ object ValueSummary {
 
     /**
      * [value] in at most [room] (as [measure] counts it). [realSize] is the app's true size of a list or map that was read
-     * in part: it replaces the size of what is held.
+     * in part: it replaces the size of what is held. [fieldSizes] are the same for its fields and elements, by name or index.
      */
-    fun of(value: JsonElement, room: Int = Int.MAX_VALUE, measure: (String) -> Int = { it.length }, realSize: Int? = null): String =
-        cut(whole(value, realSize), room, measure)
+    fun of(value: JsonElement, room: Int = Int.MAX_VALUE, measure: (String) -> Int = { it.length }, realSize: Int? = null, fieldSizes: Map<String, Int> = emptyMap()): String =
+        cut(whole(value, realSize, fieldSizes), room, measure)
 
-    private fun whole(value: JsonElement, real: Int?): String = when (value) {
-        is JsonObject -> "{${real ?: value.size}}" + if (value.isEmpty()) "" else " " + value.entries.take(MAX_FIELDS).joinToString(" · ") { (k, v) -> "$k ${leaf(v)}" } +
+    private fun whole(value: JsonElement, real: Int?, sizes: Map<String, Int>): String = when (value) {
+        is JsonObject -> "{${real ?: value.size}}" + if (value.isEmpty()) "" else " " + value.entries.take(MAX_FIELDS).joinToString(" · ") { (k, v) -> "$k ${leaf(v, sizes[k])}" } +
             if (value.size > MAX_FIELDS) " · …" else ""
-        is JsonArray -> "[${real ?: value.size}]" + if (value.isEmpty()) "" else " " + value.take(MAX_ELEMENTS).joinToString(", ") { leaf(it) } +
+        is JsonArray -> "[${real ?: value.size}]" + if (value.isEmpty()) "" else " " + value.take(MAX_ELEMENTS).mapIndexed { i, e -> leaf(e, sizes["$i"]) }.joinToString(", ") +
             if (value.size > MAX_ELEMENTS) " …" else ""
         is JsonPrimitive -> scalar(value)
     }
 
     /** A field's or element's value: a scalar as it is, a collection by its size. */
-    private fun leaf(v: JsonElement): String = when (v) {
-        is JsonObject -> "{${v.size}}"
-        is JsonArray -> "[${v.size}]"
+    private fun leaf(v: JsonElement, real: Int?): String = when (v) {
+        is JsonObject -> "{${real ?: v.size}}"
+        is JsonArray -> "[${real ?: v.size}]"
         is JsonPrimitive -> scalar(v)
     }
 

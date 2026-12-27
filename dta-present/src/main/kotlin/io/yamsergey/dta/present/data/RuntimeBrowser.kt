@@ -54,7 +54,8 @@ class PropertyRows(private val vm: ViewModelInfo) {
     fun summary(i: Int, room: Int, measure: (String) -> Int): String {
         val r = rows[i]
         if (r.kind == "reference") return ValueSummary.cut("→ " + r.type, room, measure)
-        return ValueSummary.of(json(i), room, measure, paged(i)?.rootSize)
+        val fields = paged(i)?.totals().orEmpty().mapNotNull { (segments, total) -> segments.singleOrNull()?.let { it to total } }.toMap()
+        return ValueSummary.of(json(i), room, measure, paged(i)?.rootSize, fields)
     }
 
     /** The cell's tooltip: the value indented, its first [TOOLTIP_LINES] lines, then how many more are shown below. */

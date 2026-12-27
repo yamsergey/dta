@@ -70,7 +70,8 @@ class JsonViewModel(
     /** The Tree row's text. */
     fun summary(node: DataNode): String =
         if (!summaries || node.path == "$" || (node.kind != NodeKind.OBJECT && node.kind != NodeKind.ARRAY)) node.summary
-        else ValueSummary.of(Json.parseToJsonElement(node.copyValue), realSize = totalOf[node.path])
+        else ValueSummary.of(Json.parseToJsonElement(node.copyValue), realSize = totalOf[node.path],
+            fieldSizes = node.children.mapIndexedNotNull { i, c -> totalOf[c.path]?.let { (c.key.takeIf { _ -> node.kind == NodeKind.OBJECT } ?: "$i") to it } }.toMap())
 
     val modes: List<JsonMode> = if (root == null) listOf(JsonMode.FORMATTED) else JsonMode.entries
 

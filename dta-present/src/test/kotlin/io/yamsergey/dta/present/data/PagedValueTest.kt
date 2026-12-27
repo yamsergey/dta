@@ -243,4 +243,15 @@ class PagedValueTest {
         assertEquals(listOf(emptyList<String>() to 500), rows.paged(0)!!.totals())
         assertEquals(500, Json.parseToJsonElement(rows.whole()).jsonObject["products"]!!.jsonArray.size)
     }
+
+    @Test
+    fun `the one line of a state says the real size of a list cut inside it`() {
+        val info = PropertyInfo(
+            "state", "stateflow", "Shapes",
+            buildJsonObject { put("title", "t"); put("groups", JsonArray(List(200) { JsonPrimitive(it) })) }, false, name = "state",
+            omitted = listOf(OmittedItem(OmittedItem.ITEMS, count = 50, next = "200", part = "vm/state/groups", list = "state.groups")),
+        )
+        val rows = PropertyRows(ViewModelInfo("vm", "app.VM", properties = listOf(info)))
+        assertEquals("{2} title \"t\" · groups [250]", rows.summary(0, 1000) { it.length })
+    }
 }

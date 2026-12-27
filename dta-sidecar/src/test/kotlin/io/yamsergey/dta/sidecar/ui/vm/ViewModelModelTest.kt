@@ -158,8 +158,8 @@ class ViewModelModelTest {
         val rows = json.treeRows().associate { it.node.path to json.summary(it.node) }
         assertEquals("[500] 1, 2", rows["$.ids"])
         assertEquals("[300] 1, 2", rows["$.state.results"])
-        // The object around it says what it holds, as the plugin's cell does.
-        assertEquals("{1} results [2]", rows["$.state"])
+        // The object around it counts the list as the app has it, as the plugin's cell does.
+        assertEquals("{1} results [300]", rows["$.state"])
     }
 
     @Test
