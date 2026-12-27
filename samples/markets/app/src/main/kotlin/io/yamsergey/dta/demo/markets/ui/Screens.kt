@@ -169,7 +169,7 @@ private fun FetchErrorCard(fetch: Fetch<*>, now: Long, what: String?, liveStillU
 }
 
 @Composable
-private fun PriceRow(pair: MarketPair, quote: Quote?, spark: List<Double>?, now: Long, stale: Boolean, showAge: Boolean, onClick: () -> Unit) {
+private fun PriceRow(pair: MarketPair, quote: Quote?, spark: List<Double>?, now: Long, stale: Boolean, showAge: Boolean, behind: Long = 0, onClick: () -> Unit) {
   val p = pal
   var flash by remember { mutableStateOf(false) }
   LaunchedEffect(quote?.last) { if (quote != null) { flash = true; kotlinx.coroutines.delay(450); flash = false } }
@@ -182,7 +182,7 @@ private fun PriceRow(pair: MarketPair, quote: Quote?, spark: List<Double>?, now:
     Column(Modifier.weight(1f)) {
       Row(verticalAlignment = Alignment.CenterVertically) {
         Text(pair.base, color = p.txt, fontSize = 15.sp, fontWeight = FontWeight.Medium)
-        if (showAge && quote != null) Text(Staleness.ageText(now - quote.at), color = p.warn, fontSize = 11.sp, modifier = Modifier.padding(start = 6.dp))
+        if (showAge && quote != null) Text(Staleness.ageText(now - quote.at + behind), color = p.warn, fontSize = 11.sp, modifier = Modifier.padding(start = 6.dp))
       }
       Text(if (stale && quote != null) Staleness.asOf(quote.at, offsetAt(quote.at)) else pair.symbol, color = p.mut, fontSize = 12.5.sp)
     }
@@ -308,7 +308,7 @@ private fun MarketsScreen(model: MarketsModel, now: Long, offline: Boolean, watc
       if (pairsF.data != null && shown.isEmpty()) item { Text(if (filter == "Watchlist") "Nothing watched yet. Open a pair and tap ☆." else "No pairs match.", color = p.mut, modifier = Modifier.padding(24.dp)) }
       items(shown, key = { it.symbol }) { pair ->
         val quote = q[pair.symbol]
-        PriceRow(pair, quote, sparks[pair.symbol], now, stale, showAge = delayed && !stale) { model.open(pair.symbol) }
+        PriceRow(pair, quote, sparks[pair.symbol], now, stale, showAge = delayed && !stale, behind = model.live.behindMs) { model.open(pair.symbol) }
       }
       item { NetFoot(tickersF.line(now) ?: pairsF.line(now), showNet, Modifier.padding(horizontal = 18.dp, vertical = 4.dp)) }
       item { Attribution() }
@@ -405,7 +405,7 @@ private fun PairScreen(model: MarketsModel, symbol: String, now: Long, offline: 
           if (last != null) Text((if (up) "▲ " else "▼ ") + (change?.let { PriceFormat.signed(it) + " (" } ?: "(") + PriceFormat.pct(changePct) + ") today", color = if (up) p.up else p.dn, fontSize = 14.sp, fontWeight = FontWeight.Medium)
           val at = tick?.at ?: tickersF.dataAt
           if (stale && at > 0) Text(Staleness.asOf(at, offsetAt(at)), color = p.mut, fontSize = 12.sp)
-          else if (model.live.delayed(now) && tick != null) Text(Staleness.ageText(now - tick.at), color = p.warn, fontSize = 12.sp)
+          else if (model.live.delayed(now) && tick != null) Text(Staleness.ageText(now - tick.at + model.live.behindMs), color = p.warn, fontSize = 12.sp)
         }
       }
       // The chart on screen may be an earlier range's: it keeps its own name while another loads or after one failed.

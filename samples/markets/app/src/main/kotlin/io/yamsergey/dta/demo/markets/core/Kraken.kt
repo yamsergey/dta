@@ -55,6 +55,8 @@ object Kraken {
     ) : Socket
     data class Book(val symbol: String, val snapshot: Boolean, val bids: List<Level>, val asks: List<Level>, val checksum: Long? = null) : Socket
     data class Trades(val symbol: String, val trades: List<io.yamsergey.dta.demo.markets.core.Trade>) : Socket
+    /** The answer to [ping]. */
+    data class Pong(val id: Int) : Socket
     data object Other : Socket
   }
 
@@ -108,7 +110,8 @@ object Kraken {
   fun parseSocket(text: String): Socket = try {
     val root = json.parseToJsonElement(text).jsonObject
     val first = root["data"]?.jsonArray?.firstOrNull()?.jsonObject
-    if (first == null) Socket.Other else when (root["channel"]?.jsonPrimitive?.contentOrNull) {
+    if (root["method"]?.jsonPrimitive?.contentOrNull == "pong") root["req_id"]?.jsonPrimitive?.contentOrNull?.toIntOrNull()?.let { Socket.Pong(it) } ?: Socket.Other
+    else if (first == null) Socket.Other else when (root["channel"]?.jsonPrimitive?.contentOrNull) {
       "ticker" -> Socket.Ticker(
         first["symbol"]!!.jsonPrimitive.content, first["last"].num(), first["bid"].num(), first["ask"].num(), first["change_pct"].num(),
         first["high"].num(), first["low"].num(), first["volume"].num(), first["vwap"].num(),
@@ -138,6 +141,8 @@ object Kraken {
   } catch (_: Exception) {
     Socket.Other
   }
+
+  fun ping(id: Int): String = """{"method":"ping","req_id":$id}"""
 
   fun subscribe(channel: String, symbols: List<String>, depth: Int? = null): String {
     val syms = symbols.joinToString(",") { "\"$it\"" }

@@ -10,6 +10,7 @@ import io.yamsergey.dta.demo.markets.core.NetworkLine
 import io.yamsergey.dta.demo.markets.core.Rate
 import io.yamsergey.dta.demo.markets.core.RetryPolicy
 import io.yamsergey.dta.demo.markets.core.Staleness
+import io.yamsergey.dta.demo.markets.core.StreamEcho
 import io.yamsergey.dta.demo.markets.core.Trade
 import io.yamsergey.dta.demo.markets.core.UsualGap
 import kotlinx.coroutines.CoroutineScope
@@ -46,6 +47,8 @@ data class LiveState(
   val trades: Map<String, List<Trade>> = emptyMap(),
 )
 
+private const val PING_MS = 2_000L
+
 /**
  * The one WebSocket of the app: tickers of every pair, the book and trades of the pair that is open. When it ends it
  * connects again after a growing pause (2, 4, 8, 16, 30 s) and says why and when.
@@ -56,6 +59,9 @@ class Live(private val net: Net, private val scope: CoroutineScope) {
   private val rate = Rate(windowMs = 5_000)
   private val recentGaps = UsualGap(window = 10)
   private val baseline = Baseline()
+  private val echo = StreamEcho()
+  private var pings: Job? = null
+  private var pingId = 0
   private var socket: WebSocket? = null
   private var generation = 0
   private var symbols: List<String> = emptyList()
@@ -95,6 +101,8 @@ class Live(private val net: Net, private val scope: CoroutineScope) {
   private fun connect() {
     val mine = ++generation
     state.update { it.copy(status = if (it.attempt == 0) LiveStatus.CONNECTING else LiveStatus.RECONNECTING, nextAt = null) }
+    pings?.cancel()
+    echo.reset()
     socket = net.client.newWebSocket(
       Request.Builder().url(Kraken.SOCKET).header("User-Agent", "dta-demo-markets").build(),
       object : WebSocketListener() {
@@ -104,6 +112,7 @@ class Live(private val net: Net, private val scope: CoroutineScope) {
           webSocket.send(Kraken.subscribe("ticker", symbols))
           openPair?.let { subscribeDetail(webSocket, it) }
           state.update { it.copy(status = LiveStatus.LIVE, closeCode = null, nextAt = null) }
+          ping(webSocket)
         }
 
         override fun onMessage(webSocket: WebSocket, text: String) {
@@ -129,6 +138,7 @@ class Live(private val net: Net, private val scope: CoroutineScope) {
 
   private fun ended(code: Int, kind: Failure.Kind) {
     generation++ // whatever else this connection reports (a close after a failure) is already told
+    pings?.cancel()
     val offline = net.failed(kind)
     val attempt = state.value.attempt + 1
     val wait = RetryPolicy.reconnectDelayMs(attempt)
@@ -143,6 +153,21 @@ class Live(private val net: Net, private val scope: CoroutineScope) {
     }
   }
 
+  private fun ping(ws: WebSocket) {
+    pings?.cancel()
+    pings = scope.launch {
+      while (true) {
+        val id = ++pingId
+        echo.sent(id, System.currentTimeMillis())
+        ws.send(Kraken.ping(id))
+        delay(PING_MS)
+      }
+    }
+  }
+
+  /** How far behind the exchange the prices on screen are, when the stream runs late; else 0. */
+  val behindMs: Long get() = echo.behindMs
+
   private fun message(text: String) {
     val now = System.currentTimeMillis()
     // Every message counts for the stream's pulse, the exchange's heartbeat (about one a second) included.
@@ -155,6 +180,7 @@ class Live(private val net: Net, private val scope: CoroutineScope) {
     rate.add(now)
     when (val m = Kraken.parseSocket(text)) {
       is Kraken.Socket.Other -> Unit
+      is Kraken.Socket.Pong -> echo.answered(m.id, now)
       is Kraken.Socket.Ticker -> state.update {
         it.copy(ticks = it.ticks + (m.symbol to LiveTick(m.last, m.changePct, m.high, m.low, m.volume, m.vwap, m.bid, m.ask, now)))
       }
@@ -180,18 +206,19 @@ class Live(private val net: Net, private val scope: CoroutineScope) {
     state.update { it.copy(lastMessageAt = now, attempt = 0) }
   }
 
-  /** The stream is much slower than it usually is: a delay or a pause (FR-075), not a closed connection. */
+  /** The stream is much slower than it usually is, or runs late: a delay or a pause (FR-075), not a closed connection. */
   fun delayed(now: Long): Boolean {
     val s = state.value
     if (s.status != LiveStatus.LIVE || s.lastMessageAt == 0L) return false
-    return Staleness.isDelayed(maxOf(now - s.lastMessageAt, lastGap, 0L), baseline.usualMs, floorMs = 1_500, factor = 4)
+    return echo.late(now) || Staleness.isDelayed(maxOf(now - s.lastMessageAt, lastGap, 0L), baseline.usualMs, floorMs = 1_500, factor = 4)
   }
 
   fun line(now: Long): NetLine {
     val s = state.value
     val age = if (s.lastMessageAt == 0L) 0 else maxOf(0L, now - s.lastMessageAt)
     val late = delayed(now)
-    return NetworkLine.socket(rate.perSecond(now), age, if (late) baseline.usualMs else null)
+    val behind = echo.behindMs
+    return NetworkLine.socket(rate.perSecond(now), age, if (late && behind == 0L) baseline.usualMs else null, behind)
   }
 }
 
