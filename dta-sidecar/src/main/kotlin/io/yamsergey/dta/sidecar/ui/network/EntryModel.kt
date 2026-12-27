@@ -103,16 +103,18 @@ object EntryModel {
     /** [view] read again: a connection with its latest messages, as many as are loaded. */
     fun again(api: NetworkApi, view: EntryView, zone: TimeZone = TimeZone.getDefault()): EntryView {
         if (!view.isSocket) return load(api, view.entry.id, zone)
-        val detail = api.entry(view.entry.id, "end", view.messages.size.coerceIn(MESSAGE_WINDOW, NetworkEntryDetail.MAX_MESSAGES))
+        // Read back in history (later ones not loaded): the same window again, around its middle, not the latest.
+        val around = view.messages.takeIf { view.messagesAfter > 0 }?.let { it[it.size / 2].id } ?: "end"
+        val detail = api.entry(view.entry.id, around, view.messages.size.coerceIn(MESSAGE_WINDOW, NetworkEntryDetail.MAX_MESSAGES))
         return socket(detail.entry as WsConnectionEntry, detail, interventions(detail), zone)
     }
 
-    /** The same connection with a wider window: around its first loaded message, twice as many as it has now plus a page (the app answers up to 1000). */
-    fun more(api: NetworkApi, view: EntryView, zone: TimeZone = TimeZone.getDefault()): EntryView {
-        val first = view.messages.firstOrNull() ?: return view
+    /** The same connection with a wider window: around its first loaded message ([later]: its last), twice as many as it has now plus a page (the app answers up to 1000). */
+    fun more(api: NetworkApi, view: EntryView, zone: TimeZone = TimeZone.getDefault(), later: Boolean = false): EntryView {
+        val anchor = (if (later) view.messages.lastOrNull() else view.messages.firstOrNull()) ?: return view
         val limit = minOf(NetworkEntryDetail.MAX_MESSAGES, 2 * (view.messages.size + MESSAGE_WINDOW))
         val wider = try {
-            api.entry(view.entry.id, first.id, limit)
+            api.entry(view.entry.id, anchor.id, limit)
         } catch (e: Exception) {
             throw EntryUnreadable("Couldn't read more messages: ${e.message ?: e.javaClass.simpleName}")
         }

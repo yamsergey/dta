@@ -424,4 +424,25 @@ class EntryModelTest {
         assertTrue("EntryModel.readsOn(before, v)" in screen)
         assertTrue("watch(v)" in screen)
     }
+
+    @Test
+    fun `later messages are read around the last one, and a view read back in history is read again where it is`() {
+        val big = ws.copy(messageCount = 10800)
+        val a = socketApi(listOf(message(1, "one")))
+        val rows = (1..4).map { message(it, "m$it") }
+        a.details["r1:9"] = NetworkEntryDetail(big, messages = rows, messagesBefore = 300, messagesTruncated = 10496)
+        val v = EntryModel.load(a, "r1:9", utc)
+        EntryModel.more(a, v, utc, later = true)
+        assertEquals(rows.last().id, a.entryCalls.last().second)
+        EntryModel.again(a, v, utc)
+        assertEquals(rows[2].id, a.entryCalls.last().second, "around its middle: the same window")
+        assertEquals(EntryModel.MESSAGE_WINDOW, a.entryCalls.last().third)
+    }
+
+    @Test
+    fun `the Messages tab offers the messages not loaded on both sides`() {
+        val screen = java.io.File("src/main/kotlin/io/yamsergey/dta/sidecar/ui/network/EntryScreen.kt").readText()
+        assertTrue("Later messages › (${'$'}{v.messagesAfter} not loaded)" in screen)
+        assertTrue(".reloaded(" in screen)
+    }
 }

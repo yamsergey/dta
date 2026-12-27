@@ -1,5 +1,6 @@
 package io.yamsergey.dta.sidecar.ui.network
 
+import kotlin.test.assertTrue
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -56,9 +57,50 @@ class MessageWindowTest {
     @Test
     fun `when older messages are loaded the window keeps what it showed and opens a page upwards`() {
         val w = MessageWindow(total = 100, focus = null, size = 50)   // 50 until 100
-        val grown = w.loadedBefore(added = 80, newTotal = 180, size = 50)
+        val grown = w.reloaded((80 until 180).map { "m$it" }, (0 until 180).map { "m$it" }, earlier = true)
         // The same messages are now at 130 until 180; a page more above them.
         assertEquals(80 until 180, grown.range)
         assertEquals(80, grown.hiddenBefore)
+    }
+
+    /** The app answers 1000 messages at most: reading on moves the window over them, and what is drawn stays inside it. */
+    @Test
+    fun `earlier and later reach both ends of a connection of 10800, 1000 at a time`() {
+        var loaded = 9800 until 10800
+        var window = MessageWindow(loaded.count(), null)
+        fun read(around: Int) { val start = (around - 500).coerceIn(0, 9800); val wider = start until start + 1000
+            window = window.reloaded(loaded.map { "m$it" }, wider.map { "m$it" }, earlier = around == loaded.first); loaded = wider }
+        fun drawn() = loaded.toList().slice(window.range)
+        var taps = 0
+        while (drawn().first() > 0) {
+            val top = drawn().first()
+            if (window.hiddenBefore > 0) window.showEarlier() else read(loaded.first)
+            assertEquals(top - MessageWindow.PAGE, drawn().first(), "one page more above, from $top")
+            assertTrue(++taps < 500)
+        }
+        assertEquals(0 until 1000, loaded)
+        assertTrue(window.hiddenAfter == 0 || window.range.last < 1000)
+        while (drawn().last() < 10799) {
+            val bottom = drawn().last()
+            if (window.hiddenAfter > 0) window.showLater() else read(loaded.last)
+            // The app's window has one message less after the anchor than before it: a page may end at the edge of what was read.
+            assertEquals(minOf(loaded.last, bottom + MessageWindow.PAGE), drawn().last(), "one page more below, from $bottom")
+            assertTrue(drawn().last() > bottom)
+            assertTrue(++taps < 1000)
+        }
+        assertEquals(9800 until 10800, loaded)
+    }
+
+    @Test
+    fun `a window over messages that are all gone starts at the latest`() {
+        val w = MessageWindow(1000, null).reloaded(listOf("a", "b"), (0 until 1000).map { "m$it" }, earlier = true)
+        assertEquals(950 until 1000, w.range)
+    }
+
+    @Test
+    fun `an open socket read again where the reader is keeps the drawn messages`() {
+        val w = MessageWindow(1000, null).also { it.showEarlier() } // 900 until 1000
+        val same = w.reloaded((0 until 1000).map { "m$it" }, (0 until 1000).map { "m$it" }, earlier = null)
+        assertEquals(900 until 1000, same.range)
     }
 }

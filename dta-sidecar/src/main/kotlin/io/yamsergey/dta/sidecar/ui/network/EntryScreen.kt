@@ -119,9 +119,11 @@ class EntryScreen(
     private fun redraw(old: EntryView, fresh: EntryView) {
         pending = keep()
         val drawn = window?.range?.count() ?: 0
+        // Read back in history: the same messages stay drawn; at the latest, the new ones join them.
+        val back = window?.takeIf { old.messagesAfter > 0 || it.hiddenAfter > 0 }?.reloaded(old.messages.map { it.id }, fresh.messages.map { it.id }, earlier = null)
         loaded = fresh
         windowOf = fresh
-        window = MessageWindow(fresh.messages.size, null, maxOf(MessageWindow.PAGE, drawn))
+        window = back ?: MessageWindow(fresh.messages.size, null, maxOf(MessageWindow.PAGE, drawn))
         setSubtitle(fresh.subtitle)
         showTab(tab)
     }
@@ -271,17 +273,18 @@ class EntryScreen(
         return window!!
     }
 
-    /** Reads a wider window of the connection off the main thread, keeping what the tab showed. */
-    private fun loadMore(v: EntryView) {
+    /** Reads a wider window of the connection off the main thread ([later]: towards its end), keeping what the tab showed. */
+    private fun loadMore(v: EntryView, later: Boolean = false) {
         session.worker.execute {
-            val result = runCatching { EntryModel.more(session.network, v) }
+            val result = runCatching { EntryModel.more(session.network, v, later = later) }
             session.runOnMain {
                 result.onSuccess { wider ->
-                    val added = wider.messages.indexOfFirst { it.id == v.messages.first().id }.coerceAtLeast(0)
-                    val old = window
+                    // What is shown now: another tap or the open socket's read may have replaced [v] meanwhile.
+                    val now = loaded ?: v
+                    val moved = windowFor(now).reloaded(now.messages.map { it.id }, wider.messages.map { it.id }, earlier = !later)
                     loaded = wider
                     windowOf = wider
-                    window = old?.loadedBefore(added, wider.messages.size) ?: windowFor(wider)
+                    window = moved
                     showTab(tab)
                 }.onFailure { fail(it.message ?: it.javaClass.simpleName) }
             }
@@ -325,6 +328,7 @@ class EntryScreen(
             if (m.id in openRows) openPayload()
         }
         if (w.hiddenAfter > 0) column.addView(ui.textButton("Later messages (${w.hiddenAfter})") { w.showLater(); showTab(tab) }, margins())
+        if (w.hiddenAfter == 0 && v.messagesAfter > 0) column.addView(ui.textButton("Later messages › (${v.messagesAfter} not loaded)") { loadMore(v, later = true) }, margins())
     }
 
     private fun margins() = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(ui.dp(12), ui.dp(4), ui.dp(12), ui.dp(4)) }

@@ -22,9 +22,22 @@ class MessageWindow(private val total: Int, focus: Int?, private val size: Int =
         range = start until start + take
     }
 
-    /** The window over a list that gained [added] messages at its start: the same messages stay shown and a page more opens above them. */
-    fun loadedBefore(added: Int, newTotal: Int, size: Int = PAGE): MessageWindow =
-        MessageWindow(newTotal, focus = null, size = size).also { it.range = (range.first + added)..(range.last + added); it.showEarlier() }
+    /**
+     * The window over another read of the connection (the app answers 1000 messages at most, so reading on drops messages at
+     * the other end): the messages that are still there stay shown, and a page more opens above them ([earlier]) or below
+     * (false); null: the same window read again, no page more.
+     */
+    fun reloaded(old: List<String>, new: List<String>, earlier: Boolean?): MessageWindow {
+        // A message both reads have: the edge the read was made around.
+        val anchor = when (earlier) { true -> 0; false -> old.lastIndex; null -> old.size / 2 }
+        val at = new.indexOf(old.getOrNull(anchor))
+        if (at < 0 || range.isEmpty()) return MessageWindow(new.size, null)
+        val shift = at - anchor
+        return MessageWindow(new.size, null).also {
+            it.range = (range.first + shift).coerceIn(0, new.lastIndex)..(range.last + shift).coerceIn(0, new.lastIndex)
+            when (earlier) { true -> it.showEarlier(); false -> it.showLater(); null -> {} }
+        }
+    }
 
     fun showEarlier() { range = maxOf(0, range.first - size) until range.last + 1 }
 

@@ -111,6 +111,8 @@ class AddRuleSheet(
     private fun label(text: String) = ui.label(text, 12f, ui.muted).apply { setPadding(0, ui.dp(12), 0, ui.dp(6)) }
 
     private fun render() {
+        // A chip's tap draws the sheet anew: the address being typed gets the focus back, or Enter would do nothing.
+        val typing = addressField?.takeIf { it.hasFocus() }?.let { it.selectionStart to it.selectionEnd }
         // The focus must not be in what is removed: the platform then searches a half removed tree and throws.
         addressField?.let { f -> f.onFocusChangeListener = null; takeAddress() }
         if (column.hasFocus()) column.requestFocus()
@@ -156,6 +158,10 @@ class AddRuleSheet(
         renderScopes(scopes)
         column.addView(choices, ui.matchWidth())
         renderChoices(choices, scopes)
+        if (typing != null) addressField?.let { f ->
+            f.requestFocus()
+            f.setSelection(minOf(typing.first, f.length()), minOf(typing.second, f.length()))
+        }
     }
 
     /** What the rule does and for how long, and "Turn on"; drawn by itself when the address turns into a socket's. */
@@ -172,7 +178,7 @@ class AddRuleSheet(
         if (presets.isNotEmpty()) {
             column.addView(label(valueLabel()))
             val chips = presets.mapIndexed { i, p -> ui.choice(p.label, !customOpen && model.chosen == i) { customOpen = false; model.choose(i); render() } } +
-                ui.choice("Custom…", customOpen) { customOpen = true; render() }
+                ui.choice("Custom…", customOpen) { this.column.requestFocus(); customOpen = true; render() }
             column.addView(flow(chips))
             if (customOpen) column.addView(customField(), ui.matchWidth())
         }

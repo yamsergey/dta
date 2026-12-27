@@ -24,6 +24,7 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
 private class FakeConnection(packageName: String) : AppConnection {
@@ -345,5 +346,46 @@ class SidekickConnectionManagerTest {
         val b = h.manager.connect(otherKey)
         assertTrue(a !== b)
         assertEquals(2, h.forwards.active.size)
+    }
+
+    /** `daemon stop` while an app is being dialled: the dial's forward is removed all the same, and none is made after. */
+    @Test
+    fun `shutdown leaves no forward behind, of a dial in flight either`() = runBlocking {
+        val forwards = FakeForwards()
+        val dialing = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val answer = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val manager = SidekickConnectionManager(
+            forwardOps = ForwardOps(forwards::forward, forwards::remove),
+            connector = { k, _ -> dialing.complete(Unit); answer.await(); FakeConnection(k.packageName) },
+            probe = { true },
+            shutdownWait = 200.milliseconds,
+        )
+        val dial = launch { runCatching { manager.connect(key) } }
+        dialing.await()
+        manager.shutdown()
+        assertEquals(emptyMap(), forwards.active, "removed though the dial has not ended")
+        answer.complete(Unit)
+        dial.join()
+        assertTrue(manager.openKeys().isEmpty())
+        runCatching { manager.connect(ConnectionKey(key.serial, "com.example.other")) }
+        assertEquals(emptyMap(), forwards.active)
+        assertEquals(1, forwards.removed.distinct().size, "no forward was made after shutdown")
+    }
+
+    @Test
+    fun `shutdown waits for a forward being made and removes it`() = runBlocking {
+        val forwards = FakeForwards()
+        val making = java.util.concurrent.CountDownLatch(1)
+        val manager = SidekickConnectionManager(
+            forwardOps = ForwardOps({ k -> making.countDown(); Thread.sleep(150); forwards.forward(k) }, forwards::remove),
+            connector = { k, _ -> FakeConnection(k.packageName) },
+            probe = { true },
+        )
+        val dial = launch(kotlinx.coroutines.Dispatchers.IO) { runCatching { manager.connect(key) } }
+        making.await()
+        manager.shutdown()
+        assertEquals(emptyMap(), forwards.active)
+        assertEquals(1, forwards.removed.size)
+        dial.join()
     }
 }

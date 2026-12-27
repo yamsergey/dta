@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
@@ -33,6 +34,8 @@ class SidekickConnectionManager(
     private val log: (String) -> Unit = { System.err.println(it) },
     /** 079: whether Android froze the app's process; asked before a broken link is said `lost` (a freeze breaks it too). */
     private val frozen: suspend (ConnectionKey) -> Boolean = { false },
+    /** How long [shutdown] waits for dials in flight to end. */
+    private val shutdownWait: Duration = 3.seconds,
 ) {
     private class Entry(val connection: AppConnection, val port: Int)
     /** A failed dial: when, why, how many in a row ([streak]) and on which socket of the app. */
@@ -43,6 +46,9 @@ class SidekickConnectionManager(
     private val failures = ConcurrentHashMap<ConnectionKey, Failure>()
     private val states = ConcurrentHashMap<ConnectionKey, String>()
     private val lastErrors = ConcurrentHashMap<ConnectionKey, String>()
+    /** Forwards of dials not ended yet: [shutdown] removes these too. */
+    private val dialing = ConcurrentHashMap<Int, String>()
+    @Volatile private var shutDown = false
     private val changeFlow = MutableSharedFlow<AppConnectionEvent>(extraBufferCapacity = 256)
 
     /** `connected`, `lost`, `refused`, `paused`, `resumed`, `ended` — each published once per change of state. */
@@ -53,6 +59,7 @@ class SidekickConnectionManager(
      * as discovery saw it.
      */
     suspend fun connect(key: ConnectionKey, background: Boolean = false, socket: String? = null): AppConnection = lockFor(key).withLock {
+        checkRunning()
         entries[key]?.let { entry ->
             if (probe(entry.connection)) return entry.connection
             teardown(key, entry)
@@ -84,10 +91,15 @@ class SidekickConnectionManager(
             failed(key, e)
             throw e
         }
+        dialing[port] = key.serial
 
         try {
+            checkRunning()
             val connection = connector(key, port)
+            if (shutDown) runCatching { connection.close() }
+            checkRunning()
             entries[key] = Entry(connection, port)
+            dialing.remove(port)
             failures.remove(key)
             lastErrors.remove(key)
             // 079: the first dial after a pause is the same process coming back, not a new app.
@@ -100,7 +112,7 @@ class SidekickConnectionManager(
             connection
         } catch (e: Exception) {
             // No half-open state: a failed dial never leaves its forward behind.
-            runCatching { forwardOps.remove(key.serial, port) }
+            if (dialing.remove(port) != null) runCatching { forwardOps.remove(key.serial, port) }
             // D-050: a dial its caller cancelled (a subscription gone as the app restarted) says nothing of the
             // app; cached, the next query got "cannot reach sidekick (StandaloneCoroutine was cancelled)".
             if (e !is kotlinx.coroutines.CancellationException) failures[key] = failure(e)
@@ -190,8 +202,20 @@ class SidekickConnectionManager(
     /** Keys of the connections currently held open. */
     fun openKeys(): List<ConnectionKey> = entries.filterValues { it.connection.isOpen }.keys.toList()
 
+    /**
+     * Closes every link and removes every forward, and dials nothing from now on: a stop that met a dial in flight, or a
+     * client that dialled again as its link closed, left the forward on the device's list.
+     */
     suspend fun shutdown() {
-        entries.keys.toList().forEach { close(it) }
+        shutDown = true
+        // A dial holds its app's lock until it has ended; one that hangs is not waited out.
+        withTimeoutOrNull(shutdownWait) { locks.keys.toList().forEach { close(it) } }
+        entries.keys.toList().forEach { key -> entries.remove(key)?.let { runCatching { forwardOps.remove(key.serial, it.port) } } }
+        dialing.keys.toList().forEach { port -> dialing.remove(port)?.let { runCatching { forwardOps.remove(it, port) } } }
+    }
+
+    private fun checkRunning() {
+        if (shutDown) throw kotlinx.coroutines.CancellationException("the DTA daemon is stopping")
     }
 
     private suspend fun teardown(key: ConnectionKey, entry: Entry) {
