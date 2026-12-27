@@ -264,7 +264,8 @@ internal class Runtime(private val context: Context) {
         if (holder == null && Values.isReference(v)) throw InvalidParamsException("${prop.name} is a reference to an object the ViewModel uses (${v!!.javaClass.name}): DTA shows it by its class; runtime.heap.instances reads such an object")
         val kind = holder?.first ?: "field"
         val value = ValueParts.resolve(v, rest)
-        val writable = if (holder != null) Values.isA(v.javaClass, MUTABLE[kind]!!) else !Modifier.isFinal(prop.field.modifiers)
+        val writable = (if (holder != null) Values.isA(v.javaClass, MUTABLE[kind]!!) else !Modifier.isFinal(prop.field.modifiers)) &&
+            Values.takesNewValue(if (holder != null) holder.second else v)
         val settable = settable(if (holder != null) holder.second else v, prop.name, writable).orEmpty().toSet()
         val at = names.drop(1).joinToString(".")
         return ValueParts.open(value, part, rest.lastOrNull() ?: prop.name, depth, offset, window(value, limit), kind = if (rest.isEmpty()) kind else "field",
@@ -356,6 +357,7 @@ internal class Runtime(private val context: Context) {
             if (holder != null) {
                 val (kind, inner) = holder
                 val mutable = Values.isA(v.javaClass, MUTABLE[kind]!!)
+                val whole = mutable && Values.takesNewValue(inner)
                 // A value shown cut cannot be set whole (it would write the cut copy back): fields inside it by path still can.
                 val rendered = Values.renderCut(inner)
                 val json = rendered.json
@@ -366,8 +368,8 @@ internal class Runtime(private val context: Context) {
                     cut -> ValueParts.cutNote(p.name, rendered)
                     else -> null
                 }
-                if (conciseFor != null) ValueParts.concise(conciseFor, p.name, kind, inner, editable = mutable && !cut, note = note).copy(type = inner?.javaClass?.simpleName ?: "null")
-                else PropertyInfo(p.name, kind, inner?.javaClass?.simpleName ?: "null", json, mutable && !cut, note, name = p.name, omitted = omitted.takeIf { it.isNotEmpty() }, how = how,
+                if (conciseFor != null) ValueParts.concise(conciseFor, p.name, kind, inner, editable = whole && !cut, note = note).copy(type = inner?.javaClass?.simpleName ?: "null")
+                else PropertyInfo(p.name, kind, inner?.javaClass?.simpleName ?: "null", json, whole && !cut, note, name = p.name, omitted = omitted.takeIf { it.isNotEmpty() }, how = how,
                     settable = settable(inner, p.name, mutable))
             } else if (Values.isReference(v)) {
                 PropertyInfo(

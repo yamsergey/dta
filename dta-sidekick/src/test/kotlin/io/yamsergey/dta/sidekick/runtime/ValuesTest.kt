@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class ValuesTest {
@@ -57,6 +58,13 @@ class ValuesTest {
         assertEquals("vm/items/1/tags", inner.part)
         assertEquals("20", inner.next)
         assertEquals(10, inner.count)
+    }
+
+    @Test
+    fun `a value DTA cannot set is not offered to be set - a function, a map, a plain object`() {
+        val action: () -> Unit = {}
+        for (v in listOf<Any?>(action, mapOf("a" to 1), Any())) assertFalse(Values.takesNewValue(v), "$v")
+        for (v in listOf<Any?>(null, "a", 1, 2L, 1.5, 1.5f, true, Thread.State.NEW, listOf(1), setOf(1), Note("x"))) assertTrue(Values.takesNewValue(v), "$v")
     }
 
     data class Note(val text: String)

@@ -95,6 +95,13 @@ internal object Values {
 
     private fun isSimple(type: Class<*>) = type == String::class.java || type.isEnum || type.kotlin.javaPrimitiveType.let { it == Int::class.java || it == Long::class.java || it == Double::class.java || it == Float::class.java || it == Boolean::class.java }
 
+    /**
+     * Whether [convert] can make a new value in the place of [current]: a simple value, a list or set, a data class (and
+     * nothing at all, whose declared type it takes). A function, a map or any other object is not offered to be set.
+     */
+    fun takesNewValue(current: Any?): Boolean = current == null || isSimple(current.javaClass) || current is Enum<*> ||
+        current is List<*> || current is Set<*> || copyMethod(current.javaClass) != null
+
     /** A StateFlow / LiveData / Compose State: its value (kind, value). */
     fun holder(v: Any): Pair<String, Any?>? {
         fun implements(name: String) = isA(v.javaClass, name)
