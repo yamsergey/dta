@@ -265,7 +265,7 @@ class AddRuleSheet(
         if (showAway()) return
         if (addressField?.isAttachedToWindow == true) takeAddress()
         val rule = model.rule()
-        if (rule == null) { problem.text = if (model.address.isNullOrBlank() || model.targets.isEmpty()) "Give the address the rule is for." else "Choose a value."; problem.visibility = ViewGroup.VISIBLE; return }
+        if (rule == null) { problem.text = model.missing(); problem.visibility = ViewGroup.VISIBLE; return }
         problem.text = ""
         session.worker.execute {
             var degraded = emptyList<String>()

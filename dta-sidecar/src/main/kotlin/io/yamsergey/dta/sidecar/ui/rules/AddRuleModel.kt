@@ -109,6 +109,16 @@ class AddRuleModel private constructor(
         return Rule(target, action, duration)
     }
 
+    /** What to say when the choices make no [rule]: what is missing of the address, else the value. */
+    fun missing(): String {
+        val typed = address?.trim().orEmpty()
+        return when {
+            !targetApplies || targets.isNotEmpty() -> "Choose a value."
+            typed.isNotEmpty() && typed.substringBefore("://", "").lowercase() !in SCHEMES -> "Start the address with https:// or wss://."
+            else -> "Give the address the rule is for."
+        }
+    }
+
     private fun seconds(ms: Int?): Long? = customText?.let { t -> t.toDoubleOrNull()?.takeIf { it > 0 }?.let { (it * 1000).toLong() } } ?: ms?.toLong()
 
     private fun action(): RuleAction? {
