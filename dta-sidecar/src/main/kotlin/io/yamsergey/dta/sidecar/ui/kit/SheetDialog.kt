@@ -74,6 +74,7 @@ class SheetDialog(context: Context) : Dialog(context) {
 
     override fun onStart() {
         super.onStart()
+        OpenDialogs.add(this)
         window?.apply {
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
             setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)

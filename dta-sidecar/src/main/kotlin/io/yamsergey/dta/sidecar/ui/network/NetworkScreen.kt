@@ -44,7 +44,10 @@ import io.yamsergey.dta.sidecar.ui.rules.RulesScreen
  */
 class NetworkScreen(private val context: Context, private val session: SidecarSession, widthDp: Int, restore: Kept? = null) {
     /** What a screen built again takes over: the query, the chips, the open detail with its tab, and whether the Rules screen was open. */
-    class Kept(val search: String, val chips: Set<NetworkListModel.Chip>, val pages: List<NetworkListModel.Item>, val tab: Int, val rules: Boolean, val sheet: AddRuleSheet.Kept?, val entry: EntryScreen.Kept?, val list: NetworkListModel.Listing)
+    class Kept(val search: String, val chips: Set<NetworkListModel.Chip>, val pages: List<NetworkListModel.Item>, val tab: Int, val rules: Boolean, val sheet: AddRuleSheet.Kept?, val entry: EntryScreen.Kept?, val list: NetworkListModel.Listing) {
+        /** The list as it was, without the Rules screen, an entry or a sheet over it. */
+        fun listOnly() = Kept(search, chips, pages, 0, false, null, null, list)
+    }
 
     private val ui = Ui(context)
     private val main = Handler(Looper.getMainLooper())

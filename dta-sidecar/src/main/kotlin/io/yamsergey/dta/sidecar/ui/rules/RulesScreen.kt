@@ -132,6 +132,6 @@ class RulesScreen(
         if (rules.state.readOnly) { Toast.makeText(context, rules.state.note, Toast.LENGTH_LONG).show(); return }
         AlertDialog.Builder(context).setTitle("Remove ${row.title}?").setMessage(row.detail)
             .setPositiveButton("Remove") { _, _ -> change { rules.remove(row.id) } }
-            .setNegativeButton("Keep", null).show()
+            .setNegativeButton("Keep", null).show().also(io.yamsergey.dta.sidecar.ui.kit.OpenDialogs::add)
     }
 }

@@ -78,6 +78,6 @@ class RowSheet(
                     val error = try { model.delete(row); null } catch (e: Exception) { e.message ?: e.javaClass.simpleName }
                     session.runOnMain { if (error == null) dialog.dismiss() else problem.text = error }
                 }
-            }.show()
+            }.show().also(io.yamsergey.dta.sidecar.ui.kit.OpenDialogs::add)
     }
 }

@@ -100,13 +100,18 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         network?.closeSheet()
+        io.yamsergey.dta.sidecar.ui.kit.OpenDialogs.closeAll()
         super.onDestroy()
     }
 
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        Section.of(intent.getStringExtra(EXTRA_SCREEN))?.let(::show)
+        // A shortcut or a notification action opens its own screen: nothing stays over it (a bottom-bar tap keeps it).
+        Section.of(intent.getStringExtra(EXTRA_SCREEN))?.let {
+            io.yamsergey.dta.sidecar.ui.kit.OpenDialogs.closeAll()
+            show(it, asked = true)
+        }
         if (intent.getStringExtra(EXTRA_SCREEN) == "rules") network?.openRules()
         if (asksForCapture(intent.getStringExtra(EXTRA_SCREEN), restored = false, fromRecents = false)) layout?.capture()
     }
@@ -216,14 +221,14 @@ class MainActivity : Activity() {
         return true
     }
 
-    private fun show(s: Section, kept: Any? = null) {
+    private fun show(s: Section, kept: Any? = null, asked: Boolean = false) {
         if (settingsOpen) {
             settingsOpen = false
             bar.onBack(null)
             bar.actions(io.yamsergey.dta.sidecar.ui.kit.TopAppBar.Action(R.drawable.dta_sidecar_ic_settings, "Settings") { openSettings() })
         }
         // The same section built again (back from Settings, its bar item tapped again) goes on where it was.
-        val carried = kept ?: keep().takeIf { s == section }
+        val carried = kept ?: keep().takeIf { s == section }.let { if (asked) atTop(it) else it }
         network?.onHidden()
         network?.closeSheet()
         network = null
