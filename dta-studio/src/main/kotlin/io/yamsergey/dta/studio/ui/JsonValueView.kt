@@ -374,7 +374,9 @@ private class HeaderLayout(private val title: javax.swing.JComponent, private va
         else java.awt.Dimension(JBUI.scale(40), titleHeight(w) + m.height)
     }
 
-    override fun minimumLayoutSize(parent: java.awt.Container) = java.awt.Dimension(JBUI.scale(40), preferredLayoutSize(parent).height)
+    // The mode switch is never cut: the header asks for its width (a split too narrow for it stacks).
+    override fun minimumLayoutSize(parent: java.awt.Container) =
+        java.awt.Dimension(maxOf(JBUI.scale(40), modes.preferredSize.width + parent.insets.left + parent.insets.right), preferredLayoutSize(parent).height)
 
     override fun layoutContainer(parent: java.awt.Container) {
         val x = parent.insets.left

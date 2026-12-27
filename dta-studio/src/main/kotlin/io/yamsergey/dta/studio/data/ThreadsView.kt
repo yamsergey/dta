@@ -36,7 +36,8 @@ class ThreadsView : JPanel(BorderLayout()) {
     private val root = DefaultMutableTreeNode()
     private val model = DefaultTreeModel(root)
     val tree = Tree(model)
-    val stackHeader = JBLabel(" ").apply { setCopyable(true) }
+    /** One line, cut with "…" when short of room, so a long thread header does not ask the split for its width. */
+    val stackHeader = io.yamsergey.dta.studio.ui.FitLabel().apply { show(" ") }
     private val frames = DefaultListModel<ThreadRows.Frame>()
     val stack = JBList(frames)
     private var dump = ""
@@ -116,7 +117,7 @@ class ThreadsView : JPanel(BorderLayout()) {
 
     private fun showStack(row: ThreadRows.Row?) {
         frames.clear()
-        stackHeader.text = row?.header ?: " "
+        stackHeader.show(row?.header ?: " ")
         row?.frames?.forEach(frames::addElement)
         stack.emptyText.text = if (row == null) "Select a thread to see its stack." else "No Java frames: this thread is in native code."
     }
