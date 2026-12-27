@@ -49,12 +49,13 @@ class Notifier(
         send(Content(title(state), state.last?.let(::line), listOf(Action.OPEN, Action.CAPTURE_SCREEN, Action.RULES)))
     }
 
-    /** "Screen captured · Open": at once, the counts come back with the next update. */
+    /** "Screen captured · Open": at once; the counts and the actions come back after [HOLD_MS], with or without traffic. */
     @Synchronized
     fun captured(captureId: String) {
         if (!allowed()) return
         heldUntil = clock() + HOLD_MS
         send(Content("Screen captured · Open", null, listOf(Action.OPEN), captureId = captureId))
+        pending = true
     }
 
     /** The capture from the notification did not work: the reason, at once, held as "Screen captured" is. */
@@ -63,6 +64,7 @@ class Notifier(
         if (!allowed()) return
         heldUntil = clock() + HOLD_MS
         send(Content("Screen not captured", reason, listOf(Action.OPEN), captureId = captureId))
+        pending = true
     }
 
     /** The app's process ends or the notification was turned off. */
