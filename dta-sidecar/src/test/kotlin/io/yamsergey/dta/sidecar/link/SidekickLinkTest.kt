@@ -23,6 +23,7 @@ import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertSame
@@ -126,6 +127,28 @@ class SidekickLinkTest {
 
     @AfterTest
     fun tearDown() { links.forEach { runCatching { it.close() } }; apps.forEach { runCatching { it.close() } } }
+
+    @Test
+    fun `connecting ahead of the screen opens the link of a running app`() {
+        val a = app()
+        processes += pkg
+        val l = link(a.opener())
+        assertTrue(l.connectAhead())
+        assertEquals(LinkState.RUNNING, l.status.state)
+        assertTrue(clock.pending.isEmpty(), "no screen is shown yet: nothing is watched")
+    }
+
+    @Test
+    fun `connecting ahead leaves a frozen app to the screen, which may be about to thaw it`() {
+        processes += pkg
+        frozen = true
+        var opened = 0
+        val l = link(SocketOpener { opened++; throw IOException("no") })
+        assertFalse(l.connectAhead())
+        assertEquals(LinkState.CONNECTING, l.status.state)
+        assertEquals(0, opened)
+        assertEquals(emptyList<LinkState>(), seen.toList(), "nothing is said")
+    }
 
     @Test
     fun `no main process is notRunning and nothing is opened`() {
