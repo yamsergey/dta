@@ -74,7 +74,7 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
     private var sheet: AddRuleSheet? = null
 
     val view: View
-    private val list = ListView(context)
+    private val list = LiveListView(context)
 
     // Live rows arrive above a list the person has scrolled: the row on top stays where it is and the new ones are counted in a pill.
     private var shownIds: List<String> = emptyList()
@@ -305,6 +305,12 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
 
     private fun chipParams() = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ui.chipHeight).apply { rightMargin = ui.dp(8) }
 
+    /** The rows say something else now (new data, another one selected); [list.settle] lays them out before a finger can land. */
+    private fun redrawRows(settle: Boolean = true) {
+        adapter.notifyDataSetChanged()
+        if (settle) list.settle()
+    }
+
     private fun drawList(items: List<NetworkListModel.Item>) {
         if (!touch.admit()) return
         val ids = items.map { it.id }
@@ -312,7 +318,7 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
         val anchorId = if (first > 0) shownIds.getOrNull(first) else null
         val top = if (list.childCount > 0) list.getChildAt(0).top else 0
         snapshot.publish(items)
-        adapter.notifyDataSetChanged()
+        redrawRows(settle = false)
         if (anchorId != null) {
             val kept = LiveAnchor.keep(shownIds, ids, anchorId)
             if (kept != null) { list.setSelectionFromTop(kept.index, top); newRows += kept.added } else { list.setSelection(0); newRows = 0 }
@@ -320,6 +326,8 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
         shownIds = ids
         newPill.text = "$newRows new ↑"
         newPill.visibility = if (newRows > 0) View.VISIBLE else View.GONE
+        // Once the row on top is where it belongs (and its newcomers are counted).
+        list.settle()
     }
 
     private fun render() {
@@ -354,17 +362,17 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
     private fun open(item: NetworkListModel.Item?) {
         item ?: return
         selected = item.id
-        adapter.notifyDataSetChanged()
+        redrawRows()
         history.open(item)
         show(item)
     }
 
     /** A message's "Connection ›": the connection's own detail, found in the list or read from the app. */
     private fun openConnection(id: String) {
-        model.state.items.firstOrNull { it.id == id }?.let { selected = id; adapter.notifyDataSetChanged(); history.push(it); show(it); return }
+        model.state.items.firstOrNull { it.id == id }?.let { selected = id; redrawRows(); history.push(it); show(it); return }
         session.worker.execute {
             val entry = runCatching { session.network.entry(id, null, 1).entry }.getOrNull() ?: return@execute
-            main.post { val item = model.itemFor(entry); selected = id; adapter.notifyDataSetChanged(); history.push(item); show(item) }
+            main.post { val item = model.itemFor(entry); selected = id; redrawRows(); history.push(item); show(item) }
         }
     }
 
@@ -441,7 +449,7 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
         val previous = history.back()
         if (previous == null) { closeDetail(); return }
         selected = previous.id
-        adapter.notifyDataSetChanged()
+        redrawRows()
         show(previous)
     }
 
@@ -453,7 +461,7 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
         showPlaceholder()
         if (!twoPane) { detailHost.visibility = View.GONE; if (rulesHost.visibility != View.VISIBLE) session.onPushed?.invoke(false) }
         cover()
-        adapter.notifyDataSetChanged()
+        redrawRows()
     }
 
     /**
@@ -602,4 +610,12 @@ class RowView(context: Context, private val ui: Ui) : LinearLayout(context) {
         if (q >= 0) s.setSpan(ForegroundColorSpan(ui.string), q, full.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         return s
     }
+}
+
+/**
+ * A ListView that lays its rows out as soon as they are changed. Between `notifyDataSetChanged` and the next frame's
+ * layout it ignores a press (no click follows), which a busy socket hit several times a minute.
+ */
+private class LiveListView(context: Context) : ListView(context) {
+    fun settle() { if (isLaidOut) layoutChildren() }
 }

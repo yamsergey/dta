@@ -89,11 +89,10 @@ class EntryScreen(
         pending = restore
         restore?.socket?.let { s ->
             // Built again: what was read is shown, not the connection's latest read anew. An open one is read again from here.
-            loaded = s.view
+            took(s.view)
             windowOf = s.view
             window = MessageWindow(s.view.messages.size, null).at(s.range)
             openRows += s.open
-            setSubtitle(s.view.subtitle)
             showTab(first.coerceAtMost(tabNames(s.view).lastIndex))
             watch()
             return
@@ -103,10 +102,16 @@ class EntryScreen(
         session.worker.execute {
             val result = runCatching { EntryModel.load(session.network, item.id) }
             session.runOnMain {
-                result.onSuccess { loaded = it; if (it.isMessage) { heading = it.title; twoPaneTitle.text = it.title }; setSubtitle(it.subtitle); showTab(first.coerceAtMost(tabNames(it).lastIndex)); watch() }
+                result.onSuccess { if (it.isMessage) { heading = it.title; twoPaneTitle.text = it.title }; took(it); showTab(first.coerceAtMost(tabNames(it).lastIndex)); watch() }
                     .onFailure { fail(it.message ?: it.javaClass.simpleName) }
             }
         }
+    }
+
+    /** [v] is what the screen shows from now on: the header counts the same read as the note under it. */
+    private fun took(v: EntryView) {
+        loaded = v
+        setSubtitle(v.subtitle)
     }
 
     private val again = Runnable { readAgain() }
@@ -125,7 +130,9 @@ class EntryScreen(
             // A read that failed leaves what is shown; the next one is tried.
             val fresh = runCatching { EntryModel.again(session.network, v) }.getOrNull()
             session.runOnMain {
-                if (loaded !== v || !view.isAttachedToWindow) return@runOnMain
+                if (!view.isAttachedToWindow) return@runOnMain
+                // A wider window came in meanwhile: this read is of what was; the reading goes on from the new one.
+                if (loaded !== v) return@runOnMain watch()
                 if (fresh != null && fresh.detail != v.detail) redraw(v, fresh)
                 watch(v)
             }
@@ -138,10 +145,9 @@ class EntryScreen(
         val drawn = window?.range?.count() ?: 0
         // Read back in history: the same messages stay drawn; at the latest, the new ones join them.
         val back = window?.takeIf { old.messagesAfter > 0 || it.hiddenAfter > 0 }?.reloaded(old.messages.map { it.id }, fresh.messages.map { it.id }, earlier = null)
-        loaded = fresh
+        took(fresh)
         windowOf = fresh
         window = back ?: MessageWindow(fresh.messages.size, null, maxOf(MessageWindow.PAGE, drawn))
-        setSubtitle(fresh.subtitle)
         showTab(tab)
     }
 
@@ -311,7 +317,7 @@ class EntryScreen(
                     // What is shown now: another tap or the open socket's read may have replaced [v] meanwhile.
                     val now = loaded ?: v
                     val moved = windowFor(now).reloaded(now.messages.map { it.id }, wider.messages.map { it.id }, earlier = !later)
-                    loaded = wider
+                    took(wider)
                     windowOf = wider
                     window = moved
                     showTab(tab)

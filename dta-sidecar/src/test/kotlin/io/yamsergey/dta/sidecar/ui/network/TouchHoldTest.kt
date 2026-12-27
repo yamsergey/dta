@@ -57,4 +57,18 @@ class TouchHoldTest {
         assertTrue("MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> touch.up()" in screen)
         assertTrue("open(snapshot.getOrNull(position))" in screen)
     }
+
+    /**
+     * A ListView between `notifyDataSetChanged` and its next layout ignores a finger that lands: no click (seen on a device, a
+     * redraw 9 ms before the press). The rows are laid out in the same task that changes them.
+     */
+    @Test
+    fun `the rows are laid out as they change, never left for the next frame`() {
+        val screen = File("src/main/kotlin/io/yamsergey/dta/sidecar/ui/network/NetworkScreen.kt").readText()
+        assertEquals(1, Regex("adapter\\.notifyDataSetChanged\\(\\)").findAll(screen).count(), "one place tells the list its data changed")
+        assertTrue("list.settle()" in screen.substringAfter("private fun redrawRows(").substringBefore("\n    }"))
+        assertTrue("layoutChildren()" in screen.substringAfter("class LiveListView").substringBefore("\n}"))
+        val draw = screen.substringAfter("private fun drawList(").substringBefore("\n    }")
+        assertTrue(draw.lastIndexOf("list.settle()") > draw.indexOf("setSelectionFromTop"), "after the row on top is put back: $draw")
+    }
 }

@@ -2,6 +2,7 @@ package io.yamsergey.dta.sidecar.ui.network
 
 import java.io.File
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /** A theme or window size change keeps where an entry's tab was scrolled to and what was open in its bodies. */
@@ -37,5 +38,15 @@ class EntryKeptTest {
         val load = entry.substringAfter("fun load(").substringBefore("private val again")
         assertTrue("restore?.socket" in load && load.indexOf("restore?.socket") < load.indexOf("EntryModel.load("), load)
         assertTrue("findViewWithTag" in entry && "row.tag = m.id" in entry)
+    }
+
+    /** The header and the note count the same read: whatever replaces what was read tells both (a wider window too). */
+    @Test
+    fun `what was read is replaced in one place, which tells the header`() {
+        val took = entry.substringAfter("private fun took(").substringBefore("\n    }")
+        assertTrue("loaded = " in took && "setSubtitle(" in took, took)
+        assertEquals(1, Regex("\\bloaded = ").findAll(entry).count(), "every read goes through took()")
+        // A wider window arriving while the socket is read again must not end the reading.
+        assertTrue("if (loaded !== v) return@runOnMain watch()" in entry)
     }
 }
