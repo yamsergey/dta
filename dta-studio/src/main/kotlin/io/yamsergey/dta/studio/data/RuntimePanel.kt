@@ -141,7 +141,7 @@ class RuntimePanel(
     }
 
     /** Feature 079: Property and Kind fit their words, the value column takes the rest of the window (the mockup's widths). */
-    private val propsWidths = io.yamsergey.dta.studio.ui.TableWidths(propsTable) {
+    private val propsWidths = io.yamsergey.dta.studio.ui.TableWidths(propsTable, rest = 2) {
         (0 until minOf(propsTable.rowCount, io.yamsergey.dta.present.data.ColumnWidths.MAX_ROWS)).map { r -> (0 until propsTable.columnCount).map { c -> propsTable.getValueAt(r, c).toString().replace('\n', ' ') } }
     }
 
@@ -204,6 +204,18 @@ class RuntimePanel(
     private fun stripAction(a: RuntimeAction, icon: javax.swing.Icon, enabled: () -> Boolean = { true }, run: () -> Unit) =
         StripAction(icon, { RuntimeCaptions.label(section, a) }, enabled, run)
 
+    /** The split gives the table less height (the viewer's Graph asks for more): the chosen row is scrolled back into view. */
+    private fun keepSelectionShown(scroll: JBScrollPane) {
+        var height = 0
+        scroll.viewport.addChangeListener {
+            val now = scroll.viewport.height
+            if (now == height) return@addChangeListener
+            height = now
+            val row = propsTable.selectedRow
+            if (row >= 0 && now > 0) propsTable.scrollRectToVisible(java.awt.Rectangle(propsTable.visibleRect.x, row * propsTable.rowHeight, 1, propsTable.rowHeight))
+        }
+    }
+
     /** The strip's tooltips now, in order (what the tests and the screen reader see). */
     val stripTexts: List<String> get() = RuntimeCaptions.strip(section).map { it.second }
 
@@ -246,7 +258,7 @@ class RuntimePanel(
             add(JBScrollPane(text), BorderLayout.CENTER)
         }, TEXT)
         propsTable.toolTipText = "Select a property to see its value. ✎ values: double-click or Edit (JSON: \"text\", 3, true, null, {…})."
-        right.add(adaptiveSplitter("dta.runtime.vm.split", 0.4f, JBScrollPane(propsTable), valueView), PROPS)
+        right.add(adaptiveSplitter("dta.runtime.vm.split", 0.4f, JBScrollPane(propsTable).also(::keepSelectionShown), valueView), PROPS)
         right.add(JBScrollPane(activitiesTable), ACTIVITIES_CARD)
         right.add(threadsView, THREADS)
         right.add(diView, DI)

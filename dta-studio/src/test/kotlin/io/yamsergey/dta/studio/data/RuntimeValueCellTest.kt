@@ -176,4 +176,44 @@ class RuntimeValueCellTest : BasePlatformTestCase() {
         }
         assertTrue("view models checked: $checked", checked >= 5)
     }
+
+    /** The bottom tool window: the table beside the viewer is narrow. A cell wider than what shows is cut by the window, with no "…". */
+    fun `test at 900 by 320 the value column ends where the table's window ends`() {
+        var narrow = 0
+        for (fx in fixtures) for (vm in structuredViewModels(fx).distinctBy { (it["className"] as JsonPrimitive).content }) {
+            val p = panel(fx)
+            p.load()
+            select(p, (vm["className"] as JsonPrimitive).content.substringAfterLast('.'))
+            p.setSize(900, 320)
+            repeat(3) { layout(p) }
+            val t = p.propsTable
+            val viewport = (t.parent as javax.swing.JViewport).width
+            val others = t.columnModel.getColumn(0).width + t.columnModel.getColumn(1).width
+            if (viewport - others < TableWidths.min()) continue
+            if (viewport < 500) narrow++
+            val widths = (0 until 3).map { t.columnModel.getColumn(it).width }
+            assertEquals("$fx: $widths in $viewport", viewport, widths.sum())
+        }
+        assertTrue("narrow tables checked: $narrow", narrow >= 3)
+    }
+
+    /** Graph asks for height and the table gets less of it: the chosen row is still on the screen. */
+    fun `test the chosen row stays in view when the table gets less height`() {
+        val (fx, vm) = fixtures.flatMap { fx -> structuredViewModels(fx).map { fx to it } }.maxBy { it.second["properties"]!!.jsonArray.size }
+        val p = panel(fx)
+        p.load()
+        select(p, (vm["className"] as JsonPrimitive).content.substringAfterLast('.'))
+        p.setSize(900, 900)
+        repeat(3) { layout(p) }
+        val t = p.propsTable
+        val last = t.rowCount - 1
+        assertTrue("rows: ${t.rowCount}", last >= 2)
+        t.setRowSelectionInterval(last, last)
+        val viewport = t.parent as javax.swing.JViewport
+        // As the split does: the table's window loses its height, down to two rows.
+        val scroll = viewport.parent as javax.swing.JScrollPane
+        scroll.setSize(scroll.width, scroll.height - viewport.height + t.rowHeight * 2)
+        layout(scroll)
+        assertTrue("row $last at ${t.getCellRect(last, 0, true)} of ${viewport.viewRect}", viewport.viewRect.contains(t.getCellRect(last, 0, true).let { java.awt.Rectangle(0, it.y, 1, it.height) }))
+    }
 }

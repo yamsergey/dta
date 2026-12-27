@@ -18,7 +18,12 @@ import java.awt.event.MouseEvent
  * (a drag, a double-click on a border, "Fit all columns" in the header menu) are kept for the session per [key] (store and table)
  * and put back after the next page, an edit or opening the table again. The table never shrinks columns to fit: it scrolls sideways.
  */
-class TableWidths(private val table: MonoTable, private val rows: () -> List<List<String>>) {
+class TableWidths(
+    private val table: MonoTable,
+    /** The column that takes what is left of the window and no more (ColumnWidths.fit's rest). */
+    private val rest: Int? = null,
+    private val rows: () -> List<List<String>>,
+) {
     /** Widths the person set. Computed widths are not kept: they follow the content. */
     private class Kept(val headers: List<String>, var widths: List<Int>)
 
@@ -61,7 +66,7 @@ class TableWidths(private val table: MonoTable, private val rows: () -> List<Lis
     private fun headers() = (0 until table.columnCount).map { table.getColumnName(it) }
     private fun viewport(): Int = (table.parent as? JViewport)?.width ?: 0
 
-    private fun fit() { set(ColumnWidths.fit(headers(), rows(), { cellWidth(table, 0, it) }, min(), cap(), viewport(), header = { headerWidth(table, it) })) }
+    private fun fit() { set(ColumnWidths.fit(headers(), rows(), { cellWidth(table, 0, it) }, min(), cap(), viewport(), header = { headerWidth(table, it) }, rest = rest)) }
 
     private fun set(widths: List<Int>) {
         if (widths.size != table.columnCount) return
