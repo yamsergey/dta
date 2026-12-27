@@ -35,6 +35,8 @@ class JsonViewModel(
     totals: List<Pair<List<String>, Int>> = emptyList(),
     /** The lists and maps the text holds only the start of: each says so at its end and offers the rest. */
     mores: List<More> = emptyList(),
+    /** The places of the value that hold a function (a ViewModel's state): drawn as one. */
+    functions: List<List<String>> = emptyList(),
 ) {
     /**
      * A cut list or map at [at] (names and indexes below the root): [text] says how much is shown and left, [action] reads on
@@ -43,7 +45,7 @@ class JsonViewModel(
     class More(val at: List<String>, val text: String, val action: String?, val id: Any, val copyNote: String)
 
     /** The value as a tree; null when [text] is not an object or an array. */
-    val root: DataNode? = (DataTrees.json(text) ?: DataTrees.jsonLines(text))?.let(::labelled)
+    val root: DataNode? = (DataTrees.json(text, functions) ?: DataTrees.jsonLines(text))?.let(::labelled)
 
     private fun labelled(node: DataNode): DataNode {
         if (labels.isEmpty()) return node
@@ -71,7 +73,8 @@ class JsonViewModel(
     fun summary(node: DataNode): String =
         if (!summaries || node.path == "$" || (node.kind != NodeKind.OBJECT && node.kind != NodeKind.ARRAY)) node.summary
         else ValueSummary.of(Json.parseToJsonElement(node.copyValue), realSize = totalOf[node.path],
-            fieldSizes = node.children.mapIndexedNotNull { i, c -> totalOf[c.path]?.let { (c.key.takeIf { _ -> node.kind == NodeKind.OBJECT } ?: "$i") to it } }.toMap())
+            fieldSizes = node.children.mapIndexedNotNull { i, c -> totalOf[c.path]?.let { (c.key.takeIf { _ -> node.kind == NodeKind.OBJECT } ?: "$i") to it } }.toMap(),
+            functions = node.children.mapIndexedNotNull { i, c -> listOf(if (node.kind == NodeKind.OBJECT) c.key else "$i").takeIf { c.kind == NodeKind.ELEMENT && c.value == DataTrees.FUNCTION } })
 
     val modes: List<JsonMode> = if (root == null) listOf(JsonMode.FORMATTED) else JsonMode.entries
 

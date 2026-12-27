@@ -605,11 +605,11 @@ class RuntimePanel(
         val vm = currentVm ?: return
         val i = propsTable.selectedRow
         if (i < 0 || i >= r.rows.size) return valueView.show(
-            "All properties of ${vm.className.substringAfterLast('.')}", r.whole(), structured = true, totals = r.wholeTotals(),
+            "All properties of ${vm.className.substringAfterLast('.')}", r.whole(), structured = true, totals = r.wholeTotals(), functions = r.wholeFunctions(),
             paged = r.wholePaged(), onRead = { cut -> r.wholeCut(cut)?.let { (row, own) -> readMore(r, row, own) } },
         )
         val label = r.rows[i].label
-        valueView.show(r.header(i), r.pretty(i), r.structured(i), paged = r.paged(i), onRead = { cut -> readMore(r, i, cut) }, onApply = if (!r.rows[i].editable) null else { text ->
+        valueView.show(r.header(i), r.pretty(i), r.structured(i), functions = r.functions(i), paged = r.paged(i), onRead = { cut -> readMore(r, i, cut) }, onApply = if (!r.rows[i].editable) null else { text ->
             runCatching { r.edit(i, text) }.fold(
                 { (op, params) -> write(op, JsonObject(params.mapValues { JsonPrimitive(it.value) })) { reloadViewModels(vm.id, label) } },
                 { valueView.refuse(it.message ?: "not JSON") },
@@ -653,9 +653,9 @@ class RuntimePanel(
         val r = rows ?: return
         val vm = currentVm ?: return
         val row = propsTable.selectedRow
-        if (row >= 0) { if (r.paged(row) === paged) valueView.refresh(r.header(row), r.pretty(row)) }
+        if (row >= 0) { if (r.paged(row) === paged) valueView.refresh(r.header(row), r.pretty(row), functions = r.functions(row)) }
         else if (r.rows.indices.any { r.paged(it) === paged }) {
-            valueView.refresh("All properties of ${vm.className.substringAfterLast('.')}", r.whole(), r.wholePaged(), r.wholeTotals())
+            valueView.refresh("All properties of ${vm.className.substringAfterLast('.')}", r.whole(), r.wholePaged(), r.wholeTotals(), r.wholeFunctions())
         }
     }
 

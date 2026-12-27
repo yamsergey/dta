@@ -48,6 +48,7 @@ class JsonValueView(project: Project) : JPanel(BorderLayout()) {
     private val asideRow = JPanel()
     private var paged: io.yamsergey.dta.present.data.PagedValue? = null
     private var totals: List<Pair<List<String>, Int>>? = null
+    private var functions: List<List<String>> = emptyList()
     private var onRead: (Int) -> Unit = {}
 
     private var text = ""
@@ -88,7 +89,10 @@ class JsonValueView(project: Project) : JPanel(BorderLayout()) {
         paged: io.yamsergey.dta.present.data.PagedValue? = null, onRead: (Int) -> Unit = {},
         /** D-300: the app's true size of each cut list (by its place in the value), shown as its count; default: the paged value's. */
         totals: List<Pair<List<String>, Int>>? = null,
+        /** The places of the value that hold a function: Tree and Graph draw them as one, any other text as the string it is. */
+        functions: List<List<String>> = emptyList(),
     ) {
+        this.functions = functions
         this.totals = totals
         this.paged = paged
         this.onRead = onRead
@@ -112,8 +116,10 @@ class JsonValueView(project: Project) : JPanel(BorderLayout()) {
         header: String, pretty: String,
         /** A value put together from several (all properties) is made anew at each step of a read: its cuts and totals. */
         paged: io.yamsergey.dta.present.data.PagedValue? = this.paged, totals: List<Pair<List<String>, Int>>? = this.totals,
+        functions: List<List<String>> = this.functions,
     ) {
         title.text = header
+        this.functions = functions
         val same = paged === this.paged
         this.paged = paged
         this.totals = totals
@@ -271,7 +277,7 @@ class JsonValueView(project: Project) : JPanel(BorderLayout()) {
                 setContent(editor)
             }
             Mode.TREE -> {
-                val t = tree ?: DataTrees.json(text)?.let { root -> BodyTree(root, paged, onRead, totals ?: paged?.totals().orEmpty()) { selectedPath = it } }?.also { tree = it }
+                val t = tree ?: DataTrees.json(text, functions)?.let { root -> BodyTree(root, paged, onRead, totals ?: paged?.totals().orEmpty()) { selectedPath = it } }?.also { tree = it }
                 if (t == null) { mode = Mode.FORMATTED; return render() }
                 selectedPath?.let(t::select)
                 actions.add(ActionLink("Expand all") { t.expandAll(true) })
@@ -280,7 +286,7 @@ class JsonValueView(project: Project) : JPanel(BorderLayout()) {
                 setContent(t)
             }
             Mode.GRAPH -> {
-                val g = graph ?: DataTrees.json(text)?.let { root -> io.yamsergey.dta.studio.network.BodyGraph(root) { selectedPath = it } }?.also { graph = it }
+                val g = graph ?: DataTrees.json(text, functions)?.let { root -> io.yamsergey.dta.studio.network.BodyGraph(root) { selectedPath = it } }?.also { graph = it }
                 if (g == null) { mode = Mode.FORMATTED; return render() }
                 selectedPath?.let(g::select)
                 setContent(g)

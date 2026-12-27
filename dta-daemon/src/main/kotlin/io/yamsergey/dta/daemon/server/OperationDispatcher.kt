@@ -99,6 +99,8 @@ class OperationDispatcher(
 ) {
     /** What one handler sees: resolved target and validated params. */
     private class Call(val serial: String?, val pkg: String?, val params: JsonObject, val kind: ClientKind? = null, val redact: Boolean = false, val key: ClientKey? = null) {
+        /** The plugin and the CLI draw values as text: they are told which places of one hold a function (D-378). */
+        val drawsValues: Boolean get() = kind == ClientKind.IDE || kind == ClientKind.CLI
         /** Who asks, as a record of changes names them (feature 055). */
         val client: String? get() = kind?.let { who(it) }
         val device: String get() = serial!!
@@ -1230,7 +1232,8 @@ class OperationDispatcher(
         fun told(p: io.yamsergey.dta.protocol.data.PropertyInfo) = if (p.omitted.isNullOrEmpty()) p else p.copy(how = io.yamsergey.dta.protocol.data.ViewModelHow.text(c.kind, p.omitted!!))
         val raw = unordered.copy(viewModels = unordered.viewModels.sortedWith(compareBy({ it.owner.orEmpty() }, { it.className }, { it.key.orEmpty() }, { it.id }))
             .map { vm -> vm.copy(properties = vm.properties.map(::told), savedState = vm.savedState?.map(::told)) })
-        val (list, info) = if (c.redact) io.yamsergey.dta.protocol.data.ValueRedaction.viewModels(raw) else io.yamsergey.dta.protocol.data.ValueRedaction.unmarked(raw) to null
+        val (answered, info) = if (c.redact) io.yamsergey.dta.protocol.data.ValueRedaction.viewModels(raw) else raw to null
+        val list = if (c.drawsValues) answered else io.yamsergey.dta.protocol.data.ValueRedaction.unmarked(answered)
         val redaction = info?.let { DtaJson.encodeToJsonElement(io.yamsergey.dta.protocol.network.RedactionInfo.serializer(), it) }
         if (file) {
             val header = buildJsonObject { put("op", "runtime.viewmodels"); put("device", c.device); put("app", c.app); put("time", java.time.Instant.now().toString()) }
@@ -1293,9 +1296,10 @@ class OperationDispatcher(
     private suspend fun <T> rtMasked(c: Call, method: String, s: KSerializer<T>, mask: (T) -> Pair<T, io.yamsergey.dta.protocol.network.RedactionInfo>, params: JsonObject = c.forward()): JsonElement {
         val value = ops.data(c.device, c.app).runtime(method, s, params)
         @Suppress("UNCHECKED_CAST")
-        if (!c.redact) return encode(s, if (value is io.yamsergey.dta.protocol.data.ViewModelPart) io.yamsergey.dta.protocol.data.ValueRedaction.unmarked(value) as T else value)
+        fun answer(v: T): T = if (v is io.yamsergey.dta.protocol.data.ViewModelPart && !c.drawsValues) io.yamsergey.dta.protocol.data.ValueRedaction.unmarked(v) as T else v
+        if (!c.redact) return encode(s, answer(value))
         val (masked, info) = mask(value)
-        return withRedaction(encode(s, masked), info)
+        return withRedaction(encode(s, answer(masked)), info)
     }
 
     /**

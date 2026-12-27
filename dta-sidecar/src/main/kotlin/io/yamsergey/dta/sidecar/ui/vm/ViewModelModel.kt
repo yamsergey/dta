@@ -2,6 +2,7 @@ package io.yamsergey.dta.sidecar.ui.vm
 
 import io.yamsergey.dta.present.Clock
 import io.yamsergey.dta.present.Units
+import io.yamsergey.dta.present.data.FunctionPlaces
 import io.yamsergey.dta.present.data.PagedValue
 import io.yamsergey.dta.present.network.DataNode
 import io.yamsergey.dta.present.network.DataTrees
@@ -184,7 +185,11 @@ class StateModel(
         }.toMap()
         val totals = read.paged.flatMap { (name, paged) -> paged.totals().map { (segments, total) -> (listOf(name) + segments) to total } }
         val mores = read.paged.flatMap { (name, paged) -> paged.cuts.map { more(name, it) } }
-        val json = JsonViewModel(tree.toString(), settings, measure, labels, summaries = true, totals = totals, mores = mores).also { it.expandAll() }
+        val functions = part.children.flatMap { p ->
+            val name = p.name ?: p.path
+            (read.paged[name]?.functions ?: FunctionPlaces.of(p)).map { listOf(name) + it }
+        }
+        val json = JsonViewModel(tree.toString(), settings, measure, labels, summaries = true, totals = totals, mores = mores, functions = functions).also { it.expandAll() }
         return State(part.name, read.readAt, json, loaded = true, continues = continues)
     }
 

@@ -80,4 +80,21 @@ class RuntimeBrowserTest {
         assertEquals(false, rows.structured(0))
         assertEquals("repository · reference · ForecastRepository · read-only (a reference)", rows.header(0))
     }
+
+    @Test
+    fun `rows read a function by its kind or marked place, not by its text`() {
+        val arrow = JsonPrimitive("→ function")
+        val rows = PropertyRows(io.yamsergey.dta.protocol.data.ViewModelInfo("v1", "com.x.Vm", properties = listOf(
+            io.yamsergey.dta.protocol.data.PropertyInfo("state", "stateflow", "State", kotlinx.serialization.json.JsonObject(mapOf("onPick" to arrow, "title" to arrow)), false, nonValues = listOf(listOf("onPick"))),
+            io.yamsergey.dta.protocol.data.PropertyInfo("arrowText", "stateflow", "String", arrow, false),
+            io.yamsergey.dta.protocol.data.PropertyInfo("callback", "reference", "function", arrow, false),
+        )))
+        assertEquals("{2} onPick → function · title \"→ function\"", rows.preview(0))
+        assertEquals("\"→ function\"", rows.preview(1))
+        assertEquals("\"→ function\"", rows.rows[1].preview)
+        assertEquals(listOf(listOf("onPick")), rows.functions(0))
+        assertEquals(emptyList(), rows.functions(1))
+        assertEquals(listOf(emptyList()), rows.functions(2))
+        assertEquals(listOf(listOf("state", "onPick"), listOf("callback")), rows.wholeFunctions())
+    }
 }

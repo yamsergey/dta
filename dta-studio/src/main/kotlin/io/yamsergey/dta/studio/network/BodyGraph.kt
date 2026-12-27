@@ -53,6 +53,7 @@ class BodyGraph(private val root: DataNode, private val onSelect: (String) -> Un
     private var graph: DataGraph = DataGraph(emptyList(), emptyList(), 0, 0)
     private var selected: String? = null
     private val note = JBLabel().apply { foreground = JBColor.GRAY }
+    internal val noteText: String get() = note.text
     private val canvas = Canvas()
 
     init {
@@ -98,7 +99,7 @@ class BodyGraph(private val root: DataNode, private val onSelect: (String) -> Un
         val titles = canvas.getFontMetrics(bold)
         // As it is drawn: a row that opens has ▸ before its summary, a title is bold and has its kind after it.
         graph = GraphLayout.layout(root, expanded, { metrics.stringWidth("$it▸ ") }, style, measureTitle = { title, kind -> titles.stringWidth(titleText(title, kind)) })
-        note.text = message ?: "${graph.cards.size} cards · click a row with { } [ ] < > to open or close it"
+        note.text = message ?: "${io.yamsergey.dta.present.Units.count(graph.cards.size, "card")} · click a row with { } [ ] < > to open or close it"
         canvas.repaint()
     }
 

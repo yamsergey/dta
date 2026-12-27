@@ -55,17 +55,18 @@ object DataTrees {
     const val FUNCTION = "→ function"
     private val SIMPLE_KEY = Regex("[A-Za-z_$][A-Za-z0-9_$]*")
 
-    fun json(text: String): DataNode? {
+    /** [functions]: the places of the value that hold a function (`FunctionPlaces`); a body has none. */
+    fun json(text: String, functions: Collection<List<String>> = emptyList()): DataNode? {
         val start = text.trimStart().firstOrNull()
         if (start != '{' && start != '[') return null
         val element = runCatching { Json.parseToJsonElement(text) }.getOrNull() ?: return null
-        return json("$", element, "$")
+        return json("$", element, "$", emptyList(), functions.toHashSet())
     }
 
     /** JSON Lines (024): a root array with one element per line. */
     fun jsonLines(text: String): DataNode? {
         val documents = documents(text) ?: return null
-        return json("$", JsonArray(documents), "$")
+        return json("$", JsonArray(documents), "$", emptyList(), emptySet())
     }
 
     /**
@@ -81,15 +82,19 @@ object DataTrees {
         }
     }
 
-    private fun json(key: String, e: JsonElement, path: String): DataNode = when (e) {
-        is JsonObject -> DataNode(key, NodeKind.OBJECT, null, e.entries.map { (k, v) -> json(k, v, member(path, k)) }, path, e.toString())
-        is JsonArray -> DataNode(key, NodeKind.ARRAY, null, e.mapIndexed { i, v -> json("[$i]", v, "$path[$i]") }, path, e.toString())
-        JsonNull -> DataNode(key, NodeKind.NULL, "null", emptyList(), path, "null")
-        is JsonPrimitive -> when {
-            e.isString && e.content == FUNCTION -> DataNode(key, NodeKind.ELEMENT, FUNCTION, emptyList(), path, FUNCTION)
-            e.isString -> DataNode(key, NodeKind.STRING, quote(e.content), emptyList(), path, e.content)
-            e.booleanOrNull != null -> DataNode(key, NodeKind.BOOLEAN, e.content, emptyList(), path, e.content)
-            else -> DataNode(key, NodeKind.NUMBER, e.content, emptyList(), path, e.content)
+    private fun json(key: String, e: JsonElement, path: String, at: List<String>, functions: Set<List<String>>): DataNode {
+        // Where each child is, only when there is a function to find.
+        fun under(k: String) = if (functions.isEmpty()) at else at + k
+        return when (e) {
+            is JsonObject -> DataNode(key, NodeKind.OBJECT, null, e.entries.map { (k, v) -> json(k, v, member(path, k), under(k), functions) }, path, e.toString())
+            is JsonArray -> DataNode(key, NodeKind.ARRAY, null, e.mapIndexed { i, v -> json("[$i]", v, "$path[$i]", under("$i"), functions) }, path, e.toString())
+            JsonNull -> DataNode(key, NodeKind.NULL, "null", emptyList(), path, "null")
+            is JsonPrimitive -> when {
+                e.isString && e.content == FUNCTION && at in functions -> DataNode(key, NodeKind.ELEMENT, FUNCTION, emptyList(), path, FUNCTION)
+                e.isString -> DataNode(key, NodeKind.STRING, quote(e.content), emptyList(), path, e.content)
+                e.booleanOrNull != null -> DataNode(key, NodeKind.BOOLEAN, e.content, emptyList(), path, e.content)
+                else -> DataNode(key, NodeKind.NUMBER, e.content, emptyList(), path, e.content)
+            }
         }
     }
 

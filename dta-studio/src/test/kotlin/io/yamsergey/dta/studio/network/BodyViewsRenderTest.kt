@@ -115,4 +115,9 @@ class BodyViewsRenderTest : BasePlatformTestCase() {
         assertTrue(titles.size >= 4)
         for ((title, needs, has) in titles) assertTrue("'$title' needs $needs px, the card gives $has", needs <= has)
     }
+
+    fun testTheGraphCountsItsCardsInWords() {
+        assertTrue(BodyGraph(DataTrees.json("{}")!!) {}.noteText.startsWith("1 card · "))
+        assertTrue(BodyGraph(DataTrees.json("""{"a":{"x":1}}""")!!) {}.noteText.startsWith("2 cards · "))
+    }
 }

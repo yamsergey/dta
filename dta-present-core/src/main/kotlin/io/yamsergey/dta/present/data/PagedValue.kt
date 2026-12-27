@@ -47,6 +47,10 @@ class PagedValue private constructor(private val property: PropertyInfo, initial
     var cuts: List<Cut> = cuts
         private set
 
+    /** Where [value] holds a function, the pages read on included. */
+    var functions: List<List<String>> = FunctionPlaces.of(property)
+        private set
+
     /** Every list ever cut, by its place, with its true size: a list read to its end still has it to say. */
     private val sizes = LinkedHashMap<List<String>, Pair<String, Int>>()
     init { remember() }
@@ -80,6 +84,11 @@ class PagedValue private constructor(private val property: PropertyInfo, initial
         val count = when (page) { is JsonArray -> page.size; is JsonObject -> page.size; else -> 0 }
         if (count == 0) return failed(i, "the app returned no items at ${c.read}")
         value = merge(value, c.segments, page)
+        // The page's marks count from the page: in the whole list its items stand after those already read.
+        functions = functions + answer.nonValues.orEmpty().map { mark ->
+            val index = mark.firstOrNull()?.toIntOrNull()
+            c.segments + if (page is JsonArray && index != null) listOf("${index + c.read}") + mark.drop(1) else mark
+        }
         val total = answer.total ?: c.total
         val read = c.read + count
         if (c.segments.isEmpty()) rootTotal = total

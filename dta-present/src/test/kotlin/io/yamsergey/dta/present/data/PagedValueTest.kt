@@ -282,4 +282,12 @@ class PagedValueTest {
         val all = PagedValue.combined(JsonObject(mapOf("products" to p.value)), listOf("products" to p))!!
         assertEquals("products[201].tags: 20 of 30", all.asideText())
     }
+
+    @Test
+    fun `a page read on keeps its functions at their places in the whole list`() {
+        val p = PagedValue.of(products().copy(nonValues = listOf(listOf("1", "onPick"))))!!
+        p.begin(0)
+        p.applied(0, page(200, 400).copy(nonValues = listOf(listOf("3", "onPick"))))
+        assertEquals(listOf(listOf("1", "onPick"), listOf("203", "onPick")), p.functions)
+    }
 }

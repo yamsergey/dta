@@ -50,13 +50,26 @@ class DataTreesTest {
         assertNull(DataTrees.json("42"))
     }
 
+    /** A function is one by its kind (the marked place), never by its text: an app string may read the same. */
     @Test
     fun `a function reads as an arrow, never as a quoted string`() {
-        val root = DataTrees.json("""{"onPick":"→ function","title":"→ functions"}""")!!
-        val (pick, title) = root.children
+        val text = """{"onPick":"→ function","title":"→ function","all":["→ function"]}"""
+        val marks = listOf(listOf("onPick"), listOf("all", "0"))
+        val (pick, title, all) = DataTrees.json(text, marks)!!.children
         assertEquals("→ function", pick.value)
         assertEquals(NodeKind.ELEMENT, pick.kind)
-        assertEquals("\"→ functions\"", title.value)
-        assertEquals("{2} onPick → function · title \"→ functions\"", io.yamsergey.dta.present.data.ValueSummary.of(kotlinx.serialization.json.Json.parseToJsonElement(root.copyValue)))
+        assertEquals(NodeKind.ELEMENT, all.children.single().kind)
+        assertEquals(NodeKind.STRING, title.kind)
+        assertEquals("\"→ function\"", title.value)
+        val value = kotlinx.serialization.json.Json.parseToJsonElement(text)
+        assertEquals("{3} onPick → function · title \"→ function\" · all [1]", io.yamsergey.dta.present.data.ValueSummary.of(value, functions = marks))
+    }
+
+    @Test
+    fun `a body's string that reads like a function is a string`() {
+        val arrow = DataTrees.json("""["→ function"]""")!!.children.single()
+        assertEquals(NodeKind.STRING, arrow.kind)
+        assertEquals("\"→ function\"", arrow.value)
+        assertEquals("[1] \"→ function\"", io.yamsergey.dta.present.data.ValueSummary.of(kotlinx.serialization.json.Json.parseToJsonElement("""["→ function"]""")))
     }
 }

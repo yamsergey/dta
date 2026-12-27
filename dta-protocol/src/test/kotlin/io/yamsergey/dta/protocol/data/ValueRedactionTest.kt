@@ -136,12 +136,12 @@ class ValueRedactionTest {
         assertEquals(arrow, (shown["all"] as JsonArray).single())
         assertTrue(mask.matches((shown["title"] as JsonPrimitive).content))
         assertEquals(2, info.masked.size)
-        assertTrue(p.values.all { it.nonValues == null }, "the marks are the mask's own")
+        assertEquals(listOf(listOf("onPick"), listOf("all", "0")), p.getValue("state").nonValues, "the marks go on to whoever draws the value")
 
         val (part, _) = ValueRedaction.viewModelPart(ViewModelPart("vm1/state", "state", "t", "stateflow", "x", value = state, nonValues = listOf(listOf("onPick"))))
         assertEquals(arrow, (part.value as JsonObject)["onPick"])
         assertTrue(mask.matches(((part.value as JsonObject)["title"] as JsonPrimitive).content))
-        assertNull(part.nonValues)
+        assertEquals(listOf(listOf("onPick")), part.nonValues)
 
         val (heap, _) = ValueRedaction.heapFields(fields(field("onPick", arrow).copy(nonValues = listOf(emptyList())), field("title", arrow)))
         assertEquals(arrow, heap.fields[0].value)

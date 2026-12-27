@@ -420,4 +420,19 @@ class ViewModelModelTest {
         assertTrue(third.treeRows().single { it.node.path == "$.extra" }.expanded)
         assertFalse(third.treeRows().single { it.node.path == "$.state.results" }.expanded)
     }
+
+    @Test
+    fun `a function is one by its marked place, a string that reads the same stays quoted`() {
+        val a = api()
+        val arrow = JsonPrimitive("→ function")
+        a.parts["vm1"] = FakeRuntimeApi.placesPart().copy(children = listOf(
+            PropertyInfo("state", "stateflow", "State", JsonObject(mapOf("onPick" to arrow, "title" to arrow)), false, name = "state", nonValues = listOf(listOf("onPick"))),
+            PropertyInfo("arrowText", "stateflow", "String", arrow, false, name = "arrowText"),
+        ))
+        val m = StateModel(a, "vm1", "Weather", utc, { 0 }); m.load()
+        val (state, text) = m.state.json!!.root!!.children
+        assertEquals(listOf(NodeKind.ELEMENT, NodeKind.STRING), state.children.map { it.kind })
+        assertEquals(NodeKind.STRING, text.kind)
+        assertEquals("{2} onPick → function · title \"→ function\"", m.state.json!!.summary(state))
+    }
 }

@@ -74,12 +74,14 @@ object ValueRedaction {
         return p.copy(
             // A reference's value is its class (or "→ function"), by its kind: nothing of the app to hide.
             value = if (p.kind == "reference") p.value else p.value?.let { pass.json("$here value", it, p.nonValues) },
-            nonValues = null,
             short = p.short?.let { if (p.hasValues) pass.text("$here short", it) else it },
         )
     }
 
-    /** The answers as they go out unmasked: [PropertyInfo.nonValues] is for the mask only. */
+    /**
+     * An answer without [PropertyInfo.nonValues], for who reads it as JSON only. The mask keeps them: who draws a value
+     * (the plugin, the CLI) needs to know which places hold a function and no string of the app.
+     */
     fun unmarked(l: ViewModelList): ViewModelList {
         fun bare(p: PropertyInfo) = p.copy(nonValues = null)
         return l.copy(viewModels = l.viewModels.map { vm -> vm.copy(properties = vm.properties.map(::bare), savedState = vm.savedState?.map(::bare)) })
@@ -104,7 +106,6 @@ object ValueRedaction {
         val masked = p.copy(
             short = if (p.hasValues) pass.text("$place short", p.short) else p.short,
             value = p.value?.let { pass.json("$place value", it, p.nonValues) },
-            nonValues = null,
             children = p.children.map { property(pass, place, it) },
         )
         return masked to pass.info()

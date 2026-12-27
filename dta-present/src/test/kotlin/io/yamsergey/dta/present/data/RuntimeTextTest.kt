@@ -14,6 +14,7 @@ import io.yamsergey.dta.protocol.data.ViewModelPart
 import io.yamsergey.dta.protocol.answers.Omitted
 import io.yamsergey.dta.protocol.answers.OmittedItem
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -126,8 +127,10 @@ class RuntimeTextTest {
             """.trimIndent(),
             RuntimeText.viewModelPart(part),
         )
-        val text = ViewModelPart(part = "v1/text", name = "text", type = "String", kind = "field", short = "lorem", value = JsonPrimitive("lorem-lorem"), offset = 0, total = 1_000_000)
-        assertEquals("v1/text  lorem  characters 0..10 of 1000000\n\"lorem-lorem\"", RuntimeText.viewModelPart(text))
+        val text = ViewModelPart(part = "v1/text", name = "text", type = "String", kind = "field", short = "lorem", value = JsonPrimitive("lorem-lorem"), offset = 0, total = 1_000_000,
+            // As the app states a window: what is left after it.
+            omitted = listOf(io.yamsergey.dta.protocol.answers.OmittedItem.value("v1/text", 999_989)), how = "next window: part=v1/text offset=11 limit=11")
+        assertEquals("v1/text  lorem  characters 0..10 of 1000000\n\"lorem-lorem\"\n999989 more characters; next window: part=v1/text offset=11 limit=11", RuntimeText.viewModelPart(text))
     }
 
     /** D-270: a property whose list shows only its first page says how many are left and how to read on, in the terminal too. */
@@ -200,5 +203,34 @@ class RuntimeTextTest {
         kotlin.test.assertFalse("200 read" in whole, whole)
         // The command line prints the value itself.
         assertTrue(info.value.toString() in RuntimeText.viewModels(list))
+    }
+
+    @Test
+    fun `a function is unquoted by its marked place, a string that reads the same stays quoted`() {
+        val arrow = JsonPrimitive("→ function")
+        val state = JsonObject(mapOf("onPick" to arrow, "title" to arrow))
+        val vm = ViewModelInfo("v1", "com.x.Vm", properties = listOf(
+            PropertyInfo("state", "stateflow", "State", state, false, nonValues = listOf(listOf("onPick"))),
+            PropertyInfo("callback", "reference", "function", arrow, false),
+            PropertyInfo("arrowText", "stateflow", "String", arrow, false),
+        ))
+        for (plugin in listOf(false, true)) {
+            val text = RuntimeText.viewModels(ViewModelList(listOf(vm)), forPlugin = plugin)
+            assertTrue("""{"onPick":→ function,"title":"→ function"}""" in text, text)
+            assertTrue("callback  reference  → function" in text, text)
+            assertTrue("arrowText  stateflow  \"→ function\"" in text, text)
+        }
+        val part = RuntimeText.viewModelPart(ViewModelPart("v1/state", "state", "State", "stateflow", "State{}", value = state, nonValues = listOf(listOf("onPick"))))
+        assertTrue("""{"onPick":→ function,"title":"→ function"}""" in part, part)
+    }
+
+    /** The agent's mask is longer than the value it stands for: the range is counted on the value, as the total is. */
+    @Test
+    fun `a masked text's range and total count the same thing`() {
+        val mask = JsonPrimitive("[redacted len=10 #0123456789ab]")
+        val whole = ViewModelPart("v1/arrowText", "arrowText", "String", "stateflow", "masked", value = mask, offset = 0, total = 10)
+        assertTrue("characters 0..9 of 10\n" in RuntimeText.viewModelPart(whole), RuntimeText.viewModelPart(whole))
+        val window = whole.copy(value = JsonPrimitive("[redacted len=4 #0123456789ab]"), offset = 2, omitted = listOf(io.yamsergey.dta.protocol.answers.OmittedItem.value("v1/arrowText", 4)))
+        assertTrue("characters 2..5 of 10\n" in RuntimeText.viewModelPart(window), RuntimeText.viewModelPart(window))
     }
 }

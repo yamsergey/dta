@@ -15,13 +15,14 @@ class PropertyRows(val vm: ViewModelInfo) {
     data class Row(
         val label: String, val kind: String, val value: String, val editable: Boolean, val saved: Boolean, val path: String, val note: String?,
         val type: String = "", val json: JsonElement = Json.parseToJsonElement(value),
+        val functions: List<List<String>> = emptyList(),
     ) {
         /** Feature 033: a reference (repository, client) reads as an arrow to its class; any other value as its one-line summary (079). */
-        val preview: String get() = if (kind == "reference") "→ " + type else ValueSummary.of(json)
+        val preview: String get() = if (kind == "reference") "→ " + type else ValueSummary.of(json, functions = functions)
     }
 
-    val rows: List<Row> = vm.properties.map { Row(it.path, it.kind, (it.value ?: JsonNull).toString(), it.editable, false, it.path, it.note, it.type, it.value ?: JsonNull) } +
-        vm.savedState.orEmpty().map { Row("saved: ${it.path}", it.kind, (it.value ?: JsonNull).toString(), true, true, it.path, null, it.type, it.value ?: JsonNull) }
+    val rows: List<Row> = vm.properties.map { Row(it.path, it.kind, (it.value ?: JsonNull).toString(), it.editable, false, it.path, it.note, it.type, it.value ?: JsonNull, FunctionPlaces.of(it)) } +
+        vm.savedState.orEmpty().map { Row("saved: ${it.path}", it.kind, (it.value ?: JsonNull).toString(), true, true, it.path, null, it.type, it.value ?: JsonNull, FunctionPlaces.of(it)) }
 
     /** D-270: the paging of row [i] when a list or map in it was cut (the page read so far is merged into what is shown); null otherwise. */
     fun paged(i: Int): PagedValue? = pagedRows.getOrPut(i) { vm.properties.getOrNull(i)?.let { PagedValue.of(it) } }
@@ -58,6 +59,16 @@ class PropertyRows(val vm: ViewModelInfo) {
         return null
     }
 
+    /** Where row [i]'s value holds a function, the pages read on included. */
+    fun functions(i: Int): List<List<String>> = paged(i)?.functions ?: rows[i].functions
+
+    /** [functions] of every row, at its place in [whole]. */
+    fun wholeFunctions(): List<List<String>> = rows.indices.flatMap { i ->
+        val r = rows[i]
+        val at = if (r.saved) listOf("savedState", r.path) else listOf(r.path)
+        functions(i).map { at + it }
+    }
+
     /** What row [i] shows: the value, with every page read on merged in. */
     fun json(i: Int): JsonElement = paged(i)?.value ?: rows[i].json
 
@@ -72,7 +83,7 @@ class PropertyRows(val vm: ViewModelInfo) {
         val r = rows[i]
         if (r.kind == "reference") return ValueSummary.cut("→ " + r.type, room, measure)
         val fields = paged(i)?.totals().orEmpty().mapNotNull { (segments, total) -> segments.singleOrNull()?.let { it to total } }.toMap()
-        return ValueSummary.of(json(i), room, measure, paged(i)?.rootSize, fields)
+        return ValueSummary.of(json(i), room, measure, paged(i)?.rootSize, fields, functions(i))
     }
 
     /** The cell's tooltip: the value indented, its first [TOOLTIP_LINES] lines, then how many more are shown below. */

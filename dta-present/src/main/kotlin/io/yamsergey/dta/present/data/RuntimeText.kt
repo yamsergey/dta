@@ -2,7 +2,9 @@ package io.yamsergey.dta.present.data
 
 import io.yamsergey.dta.present.Units
 import io.yamsergey.dta.present.network.DataTrees
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
 import io.yamsergey.dta.protocol.data.FunctionList
 import io.yamsergey.dta.protocol.data.DiReport
 import io.yamsergey.dta.protocol.data.MemoryState
@@ -84,21 +86,31 @@ object RuntimeText {
      */
     private fun shortened(p: PropertyInfo, paged: PagedValue?, vm: String): String {
         val value = paged?.value ?: p.value ?: return shown(p)
-        val json = plain(value)
+        val functions = paged?.functions ?: FunctionPlaces.of(p)
+        val json = plain(value, functions)
         if (json.length <= SUMMARY_VALUE) return json
         val fields = paged?.totals().orEmpty().mapNotNull { (segments, total) -> segments.singleOrNull()?.let { it to total } }.toMap()
-        return ValueSummary.of(value, SUMMARY_VALUE, { it.length }, paged?.rootSize, fields) +
+        return ValueSummary.of(value, SUMMARY_VALUE, { it.length }, paged?.rootSize, fields, functions) +
             "\n    shortened from ${json.length} characters: open ${p.path} of $vm to see it"
     }
 
     private const val SUMMARY_VALUE = 2000
 
-    /** The JSON as printed: a function value is no string, so it stands without quotes. */
-    private fun plain(value: JsonElement): String = value.toString().replace("\"${DataTrees.FUNCTION}\"", DataTrees.FUNCTION)
+    /** The JSON as printed: a function (at a place of [functions]) is no string, so it stands without quotes. */
+    private fun plain(value: JsonElement, functions: List<List<String>>): String {
+        if (functions.isEmpty()) return value.toString()
+        fun write(v: JsonElement, at: List<String>): String = when {
+            v is JsonObject -> v.entries.joinToString(",", "{", "}") { (k, x) -> "${JsonPrimitive(k)}:${write(x, at + k)}" }
+            v is JsonArray -> v.withIndex().joinToString(",", "[", "]") { (i, x) -> write(x, at + "$i") }
+            v is JsonPrimitive && v.isString && v.content == DataTrees.FUNCTION && at in functions -> v.content
+            else -> v.toString()
+        }
+        return write(value, emptyList())
+    }
 
     /** A property's value: the whole JSON (detailed), or its one line and the part that opens it (concise, 077). */
     private fun shown(p: PropertyInfo): String = when {
-        p.value != null -> plain(p.value!!)
+        p.value != null -> plain(p.value!!, FunctionPlaces.of(p))
         else -> (p.short ?: "") + (p.part?.let { "  [part $it]" } ?: "")
     }
 
@@ -107,16 +119,18 @@ object RuntimeText {
         append(p.part).append("  ").append(p.short)
         val offset = p.offset
         if (p.total != null && offset != null) {
-            val shownCount = if (p.children.isNotEmpty()) p.children.size else (p.value as? JsonPrimitive)?.content?.length ?: 0
-            val unit = if (p.children.isEmpty() && p.value is JsonPrimitive) "characters" else "items"
+            val text = p.children.isEmpty() && p.value is JsonPrimitive
+            // A text's window is counted on the app's text, as its total is: what is printed may be a mask of another length.
+            val shownCount = if (text) p.total!! - offset - p.omitted.sumOf { it.count ?: 0 } else p.children.size
+            val unit = if (text) "characters" else "items"
             append("  $unit $offset..${offset + shownCount - 1} of ${p.total}")
         }
         p.className?.let { append("\n  class $it") }
         p.key?.let { append("\n  key $it") }
         p.owner?.let { append("\n  owner $it") }
-        if (p.children.isEmpty() && p.value != null) append("\n").append(plain(p.value!!))
+        if (p.children.isEmpty() && p.value != null) append("\n").append(plain(p.value!!, p.nonValues.orEmpty()))
         p.children.forEach { c ->
-            append("\n  ${if (c.editable) "✎ " else ""}${c.name ?: c.path}  ${c.short ?: c.value?.let(::plain) ?: ""}")
+            append("\n  ${if (c.editable) "✎ " else ""}${c.name ?: c.path}  ${c.short ?: c.value?.let { plain(it, FunctionPlaces.of(c)) } ?: ""}")
             c.part?.let { append("  [part $it]") }
         }
         p.note?.let { append("\n").append(it) }
