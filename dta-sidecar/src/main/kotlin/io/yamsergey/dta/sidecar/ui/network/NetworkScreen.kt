@@ -213,7 +213,11 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
      * behind the first frame on the main thread. [onShown] reads again and follows as ever.
      */
     fun readAhead() {
-        session.worker.execute { if (session.link.connectAhead()) model.reread() }
+        session.worker.execute {
+            if (!session.link.connectAhead()) return@execute
+            model.readFirst()
+            model.reread()
+        }
     }
 
     /** The screen is in front: read the list and follow the app (or read what it recorded). */
