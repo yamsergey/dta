@@ -241,6 +241,38 @@ class RuntimeValueCellTest : BasePlatformTestCase() {
         }
     }
 
+    /**
+     * D-406: the tool window made narrower. Laid out as Swing does it: a table already wider than its window keeps its own
+     * size, so its layout is not run again and only the window's width says anything changed.
+     */
+    fun `test a table follows its window when it gets narrower`() {
+        val names = listOf("mStateAutomaticallySaved", "mChildNonConfigs")
+        val p = RuntimePanel(project, CoroutineScope(Dispatchers.Unconfined), ui = { it.run() }, now = { "10:58:12" }) { op, _ ->
+            if (op != "runtime.viewmodels") answer("plain-app", op) else Json.parseToJsonElement(
+                """{"viewModels":[{"id":"1","className":"androidx.fragment.app.FragmentManagerViewModel","properties":[${names.joinToString(",") { n ->
+                    """{"path":"$n","name":"$n","kind":"field","type":"HashMap","value":{},"editable":false}"""
+                }}]}]}""",
+            ).jsonObject
+        }
+        javax.swing.SwingUtilities.updateComponentTreeUI(p)
+        p.load()
+        select(p, "FragmentManagerViewModel")
+        p.setSize(900, 700)
+        repeat(3) { layout(p) }
+        val t = p.propsTable
+        val viewport = t.parent as javax.swing.JViewport
+        val wide = viewport.width
+        fun around(c: Component) { if (c === viewport) return; c.doLayout(); (c as? Container)?.components?.forEach(::around) }
+        for (width in listOf(330, 290)) {
+            p.setSize(width, 700)
+            repeat(3) { around(p) }
+            assertTrue("${viewport.width} < $wide", viewport.width < wide)
+            val widths = (0 until 3).map { t.columnModel.getColumn(it).width }
+            assertEquals("$width: $widths", viewport.width, widths.sum())
+            assertTrue("$width: $widths", widths[2] >= TableWidths.min())
+        }
+    }
+
     /** Graph asks for height and the table gets less of it: the chosen row is still on the screen. */
     fun `test the chosen row stays in view when the table gets less height`() {
         val (fx, vm) = fixtures.flatMap { fx -> structuredViewModels(fx).map { fx to it } }.maxBy { it.second["properties"]!!.jsonArray.size }
