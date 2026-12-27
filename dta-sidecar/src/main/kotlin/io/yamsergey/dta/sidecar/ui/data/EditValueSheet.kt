@@ -79,6 +79,7 @@ class EditValueSheet(
             setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE)
         }
         dialog.show()
-        if (restore?.focused == true) dialog.keyboardFor(input, restore.keyboard)
+        // Just opened, it is for typing; built again, its field is as it was.
+        if (restore == null) dialog.keyboardFor(input, true) else if (restore.focused) dialog.keyboardFor(input, restore.keyboard)
     }
 }

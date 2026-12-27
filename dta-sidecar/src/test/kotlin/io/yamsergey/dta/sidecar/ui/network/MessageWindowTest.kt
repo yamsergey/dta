@@ -103,4 +103,11 @@ class MessageWindowTest {
         val same = w.reloaded((0 until 1000).map { "m$it" }, (0 until 1000).map { "m$it" }, earlier = null)
         assertEquals(900 until 1000, same.range)
     }
+
+    @Test
+    fun `a window is put back where it was`() {
+        assertEquals(400 until 500, MessageWindow(1000, null).at(400 until 500).range)
+        // Not of this list: the window it would have anyway.
+        assertEquals(MessageWindow(10, null).range, MessageWindow(10, null).at(400 until 500).range)
+    }
 }

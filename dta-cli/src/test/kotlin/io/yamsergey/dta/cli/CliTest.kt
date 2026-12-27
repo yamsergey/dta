@@ -29,6 +29,7 @@ class CliTest {
     private val stdout get() = outBytes.toString()
     private val stderr get() = errBytes.toString()
 
+    private var awaitExit: (Long) -> Unit = {}
     private var existing: (suspend () -> io.yamsergey.dta.client.DaemonClient?)? = null
 
     @AfterTest
@@ -119,6 +120,17 @@ class CliTest {
         assertEquals("No DTA daemon is running.", stdout.trim())
     }
 
+    /** CLIENT-088: what the daemon takes down with it (its forwards) is gone when the command returns. */
+    @Test
+    fun `stop returns once the daemon's process has ended`() {
+        var pid = 0L
+        var waitedFor: Long? = null
+        existing = { daemon.connect().client.also { pid = it.daemon.pid } }
+        awaitExit = { waitedFor = it; assertEquals("", stdout, "said before the daemon ended") }
+        assertEquals(0, dta("daemon", "stop"))
+        assertEquals(pid, waitedFor)
+    }
+
     @Test
     fun `stop reaches the running daemon whatever its version`() {
         existing = { daemon.connect().client }
@@ -127,7 +139,7 @@ class CliTest {
     }
 
     private fun dta(vararg args: String, cwd: File = File("/work")): Int {
-        val runner = Runner(connect = { daemon.connect() }, existing = { existing?.invoke() }, out = out, err = err, formatters = { Formatters(Style.PLAIN) })
+        val runner = Runner(connect = { daemon.connect() }, existing = { existing?.invoke() }, awaitExit = { awaitExit(it) }, out = out, err = err, formatters = { Formatters(Style.PLAIN) })
         return Cli(runner = runner::run, mcp = { 0 }, out = out, err = err, cwd = cwd).run(arrayOf(*args))
     }
 

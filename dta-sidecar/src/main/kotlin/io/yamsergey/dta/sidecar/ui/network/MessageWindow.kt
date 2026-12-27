@@ -39,6 +39,9 @@ class MessageWindow(private val total: Int, focus: Int?, private val size: Int =
         }
     }
 
+    /** The window as it was kept, within this list. */
+    fun at(kept: IntRange): MessageWindow = also { if (kept.first in 0 until total) range = kept.first..minOf(kept.last, total - 1) }
+
     fun showEarlier() { range = maxOf(0, range.first - size) until range.last + 1 }
 
     fun showLater() { range = range.first until minOf(total, range.last + 1 + size) }

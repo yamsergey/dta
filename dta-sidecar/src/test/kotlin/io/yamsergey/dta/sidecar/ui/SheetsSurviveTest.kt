@@ -72,6 +72,8 @@ class SheetsSurviveTest {
         val edit = sources.getValue("ui/data/EditValueSheet.kt")
         assertTrue("Typed(it.text.toString(), it.hasFocus(), dialog?.keyboardShown == true)" in edit)
         assertTrue("dialog.keyboardFor(input, restore.keyboard)" in edit)
+        // A sheet just opened is for typing: its field has the focus and the keyboard.
+        assertTrue("if (restore == null) dialog.keyboardFor(input, true)" in edit)
         val rule = sources.getValue("ui/rules/AddRuleSheet.kt")
         assertTrue("Kept(model, from, customOpen, problem.text.toString(), typing, dialog.keyboardShown)" in rule)
         assertTrue("dialog.keyboardFor(it, keyboard)" in rule)

@@ -13,6 +13,7 @@ import android.text.style.AbsoluteSizeSpan
 import android.text.style.ForegroundColorSpan
 import android.text.style.TypefaceSpan
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
@@ -89,6 +90,8 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
         setOnClickListener { list.setSelection(0); newRows = 0; visibility = View.GONE }
     }
 
+    /** The list stays as drawn while a finger is on it: longer than the pressed state the platform runs the click after. */
+    private val touch = TouchHold(android.view.ViewConfiguration.getPressedStateDuration() + 100L, { delay, task -> main.postDelayed(task, delay) }) { renderGate.request() }
     private val adapter = Rows()
     private val search = EditText(context)
     private val chips = LinearLayout(context)
@@ -161,7 +164,14 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
         list.apply {
             adapter = this@NetworkScreen.adapter
             divider = null
-            setOnItemClickListener { _, _, position, _ -> open(snapshot.getOrNull(position)?.id) }
+            setOnItemClickListener { _, _, position, _ -> open(snapshot.getOrNull(position)) }
+            setOnTouchListener { _, event ->
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> touch.down()
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> touch.up()
+                }
+                false
+            }
             setOnScrollListener(object : AbsListView.OnScrollListener {
                 override fun onScrollStateChanged(v: AbsListView?, s: Int) {}
                 override fun onScroll(v: AbsListView?, first: Int, visible: Int, total: Int) {
@@ -296,6 +306,7 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
     private fun chipParams() = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ui.chipHeight).apply { rightMargin = ui.dp(8) }
 
     private fun drawList(items: List<NetworkListModel.Item>) {
+        if (!touch.admit()) return
         val ids = items.map { it.id }
         val first = list.firstVisiblePosition
         val anchorId = if (first > 0) shownIds.getOrNull(first) else null
@@ -339,11 +350,11 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
             FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
     }
 
-    private fun open(id: String?) {
-        id ?: return
-        selected = id
+    /** [item] is the row as drawn: a busy socket may have pushed it out of the model meanwhile. */
+    private fun open(item: NetworkListModel.Item?) {
+        item ?: return
+        selected = item.id
         adapter.notifyDataSetChanged()
-        val item = model.state.items.firstOrNull { it.id == id } ?: return
         history.open(item)
         show(item)
     }

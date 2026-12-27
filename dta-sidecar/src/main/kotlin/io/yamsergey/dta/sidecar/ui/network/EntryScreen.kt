@@ -32,7 +32,13 @@ class EntryScreen(
     private val onOpenConnection: (String) -> Unit = {},
 ) {
     /** What an entry built again takes over, for the tab it shows: the scroll position and each body by "id/part". */
-    class Kept(val scrollY: Int, val bodies: Map<String, BodyView.Kept>)
+    class Kept(val scrollY: Int, val bodies: Map<String, BodyView.Kept>, val socket: Socket? = null)
+
+    /**
+     * A socket as it was on the screen (FR-006): what was read, the messages drawn, those open under their rows, and the
+     * message on top with its offset (rows change height with the density and the width; null: the page's top).
+     */
+    class Socket(val view: EntryView, val range: IntRange, val open: Set<String>, val top: String?, val offsetDp: Float)
 
     private val ui = Ui(context)
     private var scroller: ScrollView? = null
@@ -81,6 +87,17 @@ class EntryScreen(
     fun load(first: Int = 0, restore: Kept? = null) {
         tab = first
         pending = restore
+        restore?.socket?.let { s ->
+            // Built again: what was read is shown, not the connection's latest read anew. An open one is read again from here.
+            loaded = s.view
+            windowOf = s.view
+            window = MessageWindow(s.view.messages.size, null).at(s.range)
+            openRows += s.open
+            setSubtitle(s.view.subtitle)
+            showTab(first.coerceAtMost(tabNames(s.view).lastIndex))
+            watch()
+            return
+        }
         body.removeAllViews()
         body.addView(ui.label("Reading…", 14f, ui.muted).apply { gravity = Gravity.CENTER }, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         session.worker.execute {
@@ -128,7 +145,17 @@ class EntryScreen(
         showTab(tab)
     }
 
-    fun keep(): Kept = pending ?: Kept(scroller?.scrollY ?: 0, bodies.mapNotNull { (key, b) -> b.keep()?.let { key to it } }.toMap())
+    fun keep(): Kept = pending ?: Kept(scroller?.scrollY ?: 0, bodies.mapNotNull { (key, b) -> b.keep()?.let { key to it } }.toMap(), keepSocket())
+
+    private fun keepSocket(): Socket? {
+        val v = loaded?.takeIf { it.isSocket } ?: return null
+        val w = windowFor(v)
+        val y = scroller?.scrollY ?: 0
+        val column = scroller?.getChildAt(0) as? ViewGroup
+        // The first message's row not scrolled away, while the Messages tab is the one shown.
+        val top = if (y == 0 || tab != 2) null else column?.let { c -> (0 until c.childCount).map(c::getChildAt).firstOrNull { it.tag is String && it.bottom > y } }
+        return Socket(v, w.range, openRows.toSet(), top?.tag as String?, top?.let { (y - it.top) / context.resources.displayMetrics.density } ?: 0f)
+    }
 
     private fun bodyView(id: String, part: BodyPart, info: io.yamsergey.dta.protocol.network.BodyInfo): BodyView =
         BodyView(context, session, id, part, info, pending?.bodies?.get("$id/$part")).also { bodies["$id/$part"] = it }
@@ -172,12 +199,14 @@ class EntryScreen(
         body.removeAllViews()
         val scroll = ScrollView(context).apply { addView(column) }
         scroller = scroll
+        val anchor = pending?.socket?.takeIf { v.isSocket && i == 2 }
         pending?.scrollY?.takeIf { it > 0 }?.let { y ->
             // Once the page has its height.
             scroll.addOnLayoutChangeListener(object : View.OnLayoutChangeListener {
                 override fun onLayoutChange(v: View, l: Int, t: Int, r: Int, b: Int, ol: Int, ot: Int, or: Int, ob: Int) {
                     v.removeOnLayoutChangeListener(this)
-                    scroll.scrollTo(0, y)
+                    val row = anchor?.top?.let { column.findViewWithTag<View>(it) }
+                    scroll.scrollTo(0, if (row == null) y else row.top + (anchor.offsetDp * context.resources.displayMetrics.density).toInt())
                 }
             })
         }
@@ -323,6 +352,7 @@ class EntryScreen(
                     else { openRows += m.id; openPayload() }
                 }
             }
+            row.tag = m.id
             column.addView(row)
             column.addView(expanded)
             if (m.id in openRows) openPayload()

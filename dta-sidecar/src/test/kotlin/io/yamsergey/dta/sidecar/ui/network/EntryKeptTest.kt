@@ -20,13 +20,22 @@ class EntryKeptTest {
 
     @Test
     fun `the entry keeps the scroll position and its bodies`() {
-        assertTrue("class Kept(val scrollY: Int, val bodies: Map<String, BodyView.Kept>)" in entry)
-        assertTrue("scrollTo(0, y)" in entry)
+        assertTrue("class Kept(val scrollY: Int, val bodies: Map<String, BodyView.Kept>, val socket: Socket? = null)" in entry)
+        assertTrue("scroll.scrollTo(0, if (row == null) y else" in entry)
     }
 
     @Test
     fun `the Network screen passes it to the entry built again`() {
         assertTrue("detail?.keep()" in network.substringAfter("fun keep()").substringBefore("\n"))
         assertTrue("show(page, it.tab, it.entry)" in network)
+    }
+
+    /** FR-006: a socket's messages as they were drawn, a window from the middle of its history too, survive a size change. */
+    @Test
+    fun `a socket is built again with what it had read, not read anew at its latest`() {
+        assertTrue("class Socket(val view: EntryView, val range: IntRange, val open: Set<String>, val top: String?, val offsetDp: Float)" in entry)
+        val load = entry.substringAfter("fun load(").substringBefore("private val again")
+        assertTrue("restore?.socket" in load && load.indexOf("restore?.socket") < load.indexOf("EntryModel.load("), load)
+        assertTrue("findViewWithTag" in entry && "row.tag = m.id" in entry)
     }
 }
