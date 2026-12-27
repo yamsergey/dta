@@ -435,4 +435,16 @@ class ViewModelModelTest {
         assertEquals(NodeKind.STRING, text.kind)
         assertEquals("{2} onPick → function · title \"→ function\"", m.state.json!!.summary(state))
     }
+
+    @Test
+    fun `Formatted reads a function unquoted and a string that reads the same quoted`() {
+        val a = api()
+        val arrow = JsonPrimitive("→ function")
+        a.parts["vm1"] = FakeRuntimeApi.placesPart().copy(children = listOf(
+            PropertyInfo("action", "stateflow", "Lambda", arrow, false, name = "action", nonValues = listOf(emptyList())),
+            PropertyInfo("arrowText", "stateflow", "String", arrow, false, name = "arrowText"),
+        ))
+        val m = StateModel(a, "vm1", "Weather", utc, { 0 }); m.load()
+        assertEquals("{\n  \"action\": → function,\n  \"arrowText\": \"→ function\"\n}", m.state.json!!.formatted)
+    }
 }

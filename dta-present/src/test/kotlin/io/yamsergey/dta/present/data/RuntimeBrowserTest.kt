@@ -97,4 +97,15 @@ class RuntimeBrowserTest {
         assertEquals(listOf(emptyList()), rows.functions(2))
         assertEquals(listOf(listOf("state", "onPick"), listOf("callback")), rows.wholeFunctions())
     }
+
+    @Test
+    fun `the tooltip reads a function unquoted, a string quoted`() {
+        val arrow = JsonPrimitive("→ function")
+        val rows = PropertyRows(io.yamsergey.dta.protocol.data.ViewModelInfo("v1", "com.x.Vm", properties = listOf(
+            io.yamsergey.dta.protocol.data.PropertyInfo("action", "stateflow", "Vm${'$'}Lambda0", arrow, false, nonValues = listOf(emptyList())),
+            io.yamsergey.dta.protocol.data.PropertyInfo("arrowText", "stateflow", "String", arrow, false),
+        )))
+        assertEquals("→ function", rows.tooltip(0))
+        assertEquals("\"→ function\"", rows.tooltip(1))
+    }
 }

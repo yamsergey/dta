@@ -88,7 +88,7 @@ class PropertyRows(val vm: ViewModelInfo) {
 
     /** The cell's tooltip: the value indented, its first [TOOLTIP_LINES] lines, then how many more are shown below. */
     fun tooltip(i: Int): String {
-        val lines = pretty(i).lines()
+        val lines = FunctionPlaces.unquoted(PRETTY.encodeToString(JsonElement.serializer(), FunctionPlaces.marked(json(i), functions(i)))).lines()
         return if (lines.size <= TOOLTIP_LINES) lines.joinToString("\n") else (lines.take(TOOLTIP_LINES) + "… ${lines.size - TOOLTIP_LINES} more lines — shown below").joinToString("\n")
     }
 

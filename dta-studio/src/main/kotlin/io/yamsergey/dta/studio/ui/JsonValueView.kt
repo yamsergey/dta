@@ -175,7 +175,17 @@ class JsonValueView(project: Project) : JPanel(BorderLayout()) {
     internal val treeViewWidth: Int get() = tree?.viewWidth() ?: 0
 
     /** The text the viewer shows (Formatted). */
-    internal val shownText: String get() = text
+    internal val shownText: String get() = display().first
+
+    /** Formatted as it reads, and where its functions stand: a function unquoted (D-378). Edit and Copy keep [text], which is JSON. */
+    private fun display(): Pair<String, List<IntRange>> {
+        val asItIs = text to emptyList<IntRange>()
+        if (functions.isEmpty()) return asItIs
+        val value = runCatching { kotlinx.serialization.json.Json.parseToJsonElement(text) }.getOrNull() ?: return asItIs
+        val marked = io.yamsergey.dta.present.data.FunctionPlaces.marked(value, functions).toString()
+        val printed = io.yamsergey.dta.present.network.PrettyJson.format(marked) ?: marked
+        return io.yamsergey.dta.present.data.FunctionPlaces.unquoted(printed) to io.yamsergey.dta.present.data.FunctionPlaces.spans(printed)
+    }
 
     /** What the tree's "more" rows read, in order. */
     internal val moreRows: List<String> get() = if (mode == Mode.TREE) tree?.moreRows.orEmpty() else emptyList()
@@ -268,7 +278,8 @@ class JsonValueView(project: Project) : JPanel(BorderLayout()) {
             setContent(editor)
         } else when (mode) {
             Mode.FORMATTED -> {
-                editor.show(text, "json")
+                val (shown, plain) = display()
+                editor.show(shown, "json", plain = plain)
                 actions.add(ActionLink("Copy") { CopyPasteManager.getInstance().setContents(StringSelection(text)) })
                 if (structured) {
                     actions.add(ActionLink("Expand all") { editor.foldAll(false) })

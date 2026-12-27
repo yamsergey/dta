@@ -1,5 +1,6 @@
 package io.yamsergey.dta.sidecar.ui.json
 
+import io.yamsergey.dta.present.data.FunctionPlaces
 import io.yamsergey.dta.present.data.ValueSummary
 import io.yamsergey.dta.present.network.DataGraph
 import io.yamsergey.dta.present.network.DataNode
@@ -36,7 +37,7 @@ class JsonViewModel(
     /** The lists and maps the text holds only the start of: each says so at its end and offers the rest. */
     mores: List<More> = emptyList(),
     /** The places of the value that hold a function (a ViewModel's state): drawn as one. */
-    functions: List<List<String>> = emptyList(),
+    private val functions: List<List<String>> = emptyList(),
 ) {
     /**
      * A cut list or map at [at] (names and indexes below the root): [text] says how much is shown and left, [action] reads on
@@ -82,10 +83,13 @@ class JsonViewModel(
         private set
 
     /** The text indented; as it came when it does not parse. */
-    val formatted: String by lazy { if (moreAt.isEmpty()) PrettyJson.format(text) ?: text else marked(mores) }
+    val formatted: String by lazy {
+        val source = if (functions.isEmpty()) text else FunctionPlaces.marked(Json.parseToJsonElement(text), functions).toString()
+        FunctionPlaces.unquoted(if (moreAt.isEmpty()) PrettyJson.format(source) ?: source else marked(source, mores))
+    }
 
     /** The text with a line at the end of each cut list, so that none closes as if it were whole. */
-    private fun marked(mores: List<More>): String {
+    private fun marked(source: String, mores: List<More>): String {
         fun mark(value: JsonElement, at: List<String>, mark: String): JsonElement {
             val head = at.firstOrNull()
             return when (value) {
@@ -94,7 +98,7 @@ class JsonViewModel(
                 else -> value
             }
         }
-        var tree = Json.parseToJsonElement(text)
+        var tree = Json.parseToJsonElement(source)
         // Deepest first: a mark added to a list does not move the items the other paths name.
         mores.forEachIndexed { i, m -> tree = mark(tree, m.at, "$MARK$i") }
         val pretty = PrettyJson.format(tree.toString()) ?: tree.toString()

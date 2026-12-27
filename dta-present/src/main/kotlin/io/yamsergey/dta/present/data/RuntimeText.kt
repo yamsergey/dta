@@ -2,9 +2,7 @@ package io.yamsergey.dta.present.data
 
 import io.yamsergey.dta.present.Units
 import io.yamsergey.dta.present.network.DataTrees
-import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.JsonObject
 import io.yamsergey.dta.protocol.data.FunctionList
 import io.yamsergey.dta.protocol.data.DiReport
 import io.yamsergey.dta.protocol.data.MemoryState
@@ -96,17 +94,8 @@ object RuntimeText {
 
     private const val SUMMARY_VALUE = 2000
 
-    /** The JSON as printed: a function (at a place of [functions]) is no string, so it stands without quotes. */
-    private fun plain(value: JsonElement, functions: List<List<String>>): String {
-        if (functions.isEmpty()) return value.toString()
-        fun write(v: JsonElement, at: List<String>): String = when {
-            v is JsonObject -> v.entries.joinToString(",", "{", "}") { (k, x) -> "${JsonPrimitive(k)}:${write(x, at + k)}" }
-            v is JsonArray -> v.withIndex().joinToString(",", "[", "]") { (i, x) -> write(x, at + "$i") }
-            v is JsonPrimitive && v.isString && v.content == DataTrees.FUNCTION && at in functions -> v.content
-            else -> v.toString()
-        }
-        return write(value, emptyList())
-    }
+    /** The JSON as printed: a function (at a place of [functions]) stands without quotes. */
+    private fun plain(value: JsonElement, functions: List<List<String>>): String = FunctionPlaces.unquoted(FunctionPlaces.marked(value, functions).toString())
 
     /** A property's value: the whole JSON (detailed), or its one line and the part that opens it (concise, 077). */
     private fun shown(p: PropertyInfo): String = when {
@@ -116,7 +105,9 @@ object RuntimeText {
 
     /** Feature 077: an opened ViewModel part: its line, its children each with the part that opens it, what is left. */
     fun viewModelPart(p: ViewModelPart): String = buildString {
-        append(p.part).append("  ").append(p.short)
+        // The line follows the kind, as the value under it does: an opened text is quoted here too. A function has no value here.
+        val string = p.children.isEmpty() && (p.value as? JsonPrimitive)?.isString == true && emptyList<String>() !in p.nonValues.orEmpty()
+        append(p.part).append("  ").append(if (string) JsonPrimitive(p.short).toString() else p.short)
         val offset = p.offset
         if (p.total != null && offset != null) {
             val text = p.children.isEmpty() && p.value is JsonPrimitive

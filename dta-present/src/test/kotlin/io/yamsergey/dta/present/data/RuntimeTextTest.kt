@@ -130,7 +130,7 @@ class RuntimeTextTest {
         val text = ViewModelPart(part = "v1/text", name = "text", type = "String", kind = "field", short = "lorem", value = JsonPrimitive("lorem-lorem"), offset = 0, total = 1_000_000,
             // As the app states a window: what is left after it.
             omitted = listOf(io.yamsergey.dta.protocol.answers.OmittedItem.value("v1/text", 999_989)), how = "next window: part=v1/text offset=11 limit=11")
-        assertEquals("v1/text  lorem  characters 0..10 of 1000000\n\"lorem-lorem\"\n999989 more characters; next window: part=v1/text offset=11 limit=11", RuntimeText.viewModelPart(text))
+        assertEquals("v1/text  \"lorem\"  characters 0..10 of 1000000\n\"lorem-lorem\"\n999989 more characters; next window: part=v1/text offset=11 limit=11", RuntimeText.viewModelPart(text))
     }
 
     /** D-270: a property whose list shows only its first page says how many are left and how to read on, in the terminal too. */
@@ -232,5 +232,15 @@ class RuntimeTextTest {
         assertTrue("characters 0..9 of 10\n" in RuntimeText.viewModelPart(whole), RuntimeText.viewModelPart(whole))
         val window = whole.copy(value = JsonPrimitive("[redacted len=4 #0123456789ab]"), offset = 2, omitted = listOf(io.yamsergey.dta.protocol.answers.OmittedItem.value("v1/arrowText", 4)))
         assertTrue("characters 2..5 of 10\n" in RuntimeText.viewModelPart(window), RuntimeText.viewModelPart(window))
+    }
+
+    /** The header line follows the kind as the value under it does: a text is quoted in both, a function in neither. */
+    @Test
+    fun `an opened text's header quotes it`() {
+        val arrow = JsonPrimitive("→ function")
+        val text = ViewModelPart("v1/arrowText", "arrowText", "String", "stateflow", "→ function", value = arrow, offset = 0, total = 10)
+        assertEquals("v1/arrowText  \"→ function\"  characters 0..9 of 10\n\"→ function\"", RuntimeText.viewModelPart(text))
+        val function = ViewModelPart("v1/action", "action", "function", "stateflow", "→ function", note = "nothing inside to open")
+        assertEquals("v1/action  → function\nnothing inside to open", RuntimeText.viewModelPart(function))
     }
 }
