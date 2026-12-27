@@ -67,7 +67,11 @@ internal object ValueParts {
 
     private fun isScalar(v: Any?) = v == null || v is CharSequence || v is Number || v is Boolean || v is Char || v is Enum<*>
 
-    private fun typeName(v: Any?): String = if (v == null) "null" else if (Values.isFunction(v)) "function" else v.javaClass.simpleName.ifEmpty { v.javaClass.name }
+    /** D-378: the mark of a property that is a function: the whole of it is no value of the app. Null for anything else. */
+    fun marks(v: Any?): List<List<String>>? = if (Values.isFunction(v)) listOf(emptyList()) else null
+
+    /** What every answer calls a value's type: a function is "function" by its kind, never the name of its class. */
+    fun typeName(v: Any?): String = if (v == null) "null" else if (Values.isFunction(v)) "function" else v.javaClass.simpleName.ifEmpty { v.javaClass.name }
 
     private fun oneLine(s: String, max: Int): String {
         val flat = s.replace('\n', ' ').replace('\r', ' ')
@@ -150,6 +154,7 @@ internal object ValueParts {
         return PropertyInfo(
             path.joinToString("."), kind, typeName(unwrap(value)), null, editable, note,
             name = name, short = s.text, hasValues = s.hasValues, part = part(vmId, path).takeIf { openable(value) },
+            nonValues = marks(unwrap(value)),
         )
     }
 
@@ -226,7 +231,7 @@ internal object ValueParts {
         if (v is CharSequence) return openText(v, part, name, type, kind, s, offset, limit, editable, note)
         if (isScalar(v)) return ViewModelPart(part, name, type, kind, s.text, s.hasValues, value = render(v, 0), editable = editable, note = note)
         val page = kids(v, offset, limit)
-            ?: return ViewModelPart(part, name, type, kind, s.text, s.hasValues, note = note ?: "nothing inside to open")
+            ?: return ViewModelPart(part, name, type, kind, s.text, s.hasValues, note = note ?: "nothing inside to open", nonValues = marks(v))
         val shown = page.items
         val children = shown.map { (childName, child) ->
             val childPart = "$part/${segment(childName)}"

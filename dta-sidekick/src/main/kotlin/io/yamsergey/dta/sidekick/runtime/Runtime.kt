@@ -348,7 +348,7 @@ internal class Runtime(private val context: Context) {
     }
 
     /** [conciseFor] is the ViewModel's id for the concise form (a line and a part per property, no value), null for the detailed one. */
-    private fun properties(vm: Any, conciseFor: String? = null, vmId: String = id(vm)): Pair<List<PropertyInfo>, List<PropertyInfo>?> {
+    internal fun properties(vm: Any, conciseFor: String? = null, vmId: String = id(vm)): Pair<List<PropertyInfo>, List<PropertyInfo>?> {
         var saved: List<PropertyInfo>? = null
         val list = props(vm).mapNotNull { p ->
             val v = p.value
@@ -368,8 +368,8 @@ internal class Runtime(private val context: Context) {
                     cut -> ValueParts.cutNote(p.name, rendered)
                     else -> null
                 }
-                if (conciseFor != null) ValueParts.concise(conciseFor, p.name, kind, inner, editable = whole && !cut, note = note).copy(type = inner?.javaClass?.simpleName ?: "null")
-                else PropertyInfo(p.name, kind, inner?.javaClass?.simpleName ?: "null", json, whole && !cut, note, name = p.name, omitted = omitted.takeIf { it.isNotEmpty() }, how = how,
+                if (conciseFor != null) ValueParts.concise(conciseFor, p.name, kind, inner, editable = whole && !cut, note = note).copy(type = ValueParts.typeName(inner))
+                else PropertyInfo(p.name, kind, ValueParts.typeName(inner), json, whole && !cut, note, name = p.name, omitted = omitted.takeIf { it.isNotEmpty() }, how = how,
                     settable = settable(inner, p.name, mutable), nonValues = rendered.nonValues.takeIf { it.isNotEmpty() })
             } else if (Values.isReference(v)) {
                 val function = Values.isFunction(v)
@@ -402,7 +402,7 @@ internal class Runtime(private val context: Context) {
         (Reflect.call(handle, "keys") as Set<*>).map { k ->
             val v = Reflect.call(handle, "get", k)
             if (conciseFor != null) ValueParts.concise(conciseFor, k.toString(), "savedstate", v, path = listOf("savedState", k.toString()), editable = true).copy(path = k.toString())
-            else PropertyInfo(k.toString(), "savedstate", v?.javaClass?.simpleName ?: "null", Values.render(v), true, name = k.toString())
+            else PropertyInfo(k.toString(), "savedstate", ValueParts.typeName(v), Values.render(v), true, name = k.toString(), nonValues = ValueParts.marks(v))
         }
     }.getOrDefault(emptyList())
 
