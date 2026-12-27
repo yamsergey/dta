@@ -98,7 +98,7 @@ data class EntryDetail(
                     "http" -> {
                         add(Field("Request", "${e.str("method")} ${e.str("url")}"))
                         e.long("status")?.let { add(Field("Status", "$it")) }
-                        e.str("failure")?.let { add(Field("Failure", it)) }
+                        failure(e)?.let { add(Field("Failure", it)) }
                     }
                     "ws-connection" -> {
                         add(Field("Connection", e.str("url") ?: ""))
@@ -169,7 +169,7 @@ data class EntryDetail(
         private val CLOCK = java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss.SSS")
 
         /** A socket's failure as the library said it; an exception without a message is its class alone (not "…: null"). */
-        private fun failure(e: JsonObject): String? = e.str("failure")?.removeSuffix(": null")
+        private fun failure(e: JsonObject): String? = e.str("failure")?.let(io.yamsergey.dta.present.FailureText::readable)
 
         /** D-023: when a socket ended and how long it had lived (from its start); null while it lives. */
         private fun socketEnd(e: JsonObject, zone: ZoneId): Pair<String, String>? {

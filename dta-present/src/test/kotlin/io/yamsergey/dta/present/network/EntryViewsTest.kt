@@ -159,10 +159,10 @@ class EntryViewsTest {
             "state":"failed","openedAtMs":1700000000100,"closedAtMs":1700000062005,"failure":"java.io.EOFException: null","messageCount":3},
             "messages":[${m(1, "out")},${m(2, "in")},${m(3, "in")}]}""").jsonObject
         val d = EntryDetail.of(detail, zone = ZoneOffset.UTC)
-        assertEquals("✕ failed at 22:14:22.005 after 62.0 s: java.io.EOFException", d.ending)
+        assertEquals("✕ failed at 22:14:22.005 after 62.0 s: Connection closed by the server", d.ending)
         val fields = d.summary.associate { it.label to it.value }
         assertEquals("failed", fields["State"])
-        assertEquals("java.io.EOFException", fields["Failure"], "an exception without a message is its class alone")
+        assertEquals("Connection closed by the server", fields["Failure"], "an exception without a message is said in words")
         assertEquals("22:14:22.005 · 62.0 s", fields["Ended"])
         assertEquals("3 · ↑1 ↓2", fields["Messages"])
         assertEquals("Messages · 3", d.messagesTitle)

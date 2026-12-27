@@ -141,7 +141,7 @@ object EntryModel {
             add(Row("Started", Clock.dateTime(e.timeMs, zone)))
             e.requestBody?.let { add(Row("Request body", describe(it))) }
             e.responseBody?.let { add(Row("Response body", describe(it))) }
-            e.failure?.let { add(Row("Failure", it)) }
+            e.failure?.let { add(Row("Failure", io.yamsergey.dta.present.FailureText.readable(it))) }
         }
         val sub = listOfNotNull(e.status?.toString() ?: e.state.name.lowercase(), e.durationMs?.let(Units::millis), e.responseBody?.let { Units.bytes(it.storedBytes) }, NetworkListModel.libraryName(e.library)).joinToString(" · ")
         return EntryView(
@@ -161,7 +161,7 @@ object EntryModel {
             e.closeCode?.let { add(Row("Close code", listOfNotNull(it.toString(), e.closeReason?.takeIf { r -> r.isNotBlank() }).joinToString(" "))) }
             add(Row("Messages", e.messageCount.toString()))
             add(Row("Library", NetworkListModel.libraryName(e.library)))
-            e.failure?.let { add(Row("Failure", it)) }
+            e.failure?.let { add(Row("Failure", io.yamsergey.dta.present.FailureText.readable(it))) }
         }
         val messages = detail.messages.orEmpty().map { m ->
             MessageRow(m.id, Clock.time(m.timeMs, zone), if (m.direction == Direction.OUT) "↑" else "↓",

@@ -100,7 +100,7 @@ object Statements {
         entry.obj("injected")?.let { add(injected(it)) }
         if (bodies.any { it.bool("binary") }) add(Statement(StatementKind.BINARY))
         when (entry.str("state")) {
-            "failed" -> add(Statement(StatementKind.FAILED, detail = entry.str("failure") ?: "failed"))
+            "failed" -> add(Statement(StatementKind.FAILED, detail = entry.str("failure")?.let(FailureText::readable) ?: "failed"))
             "pending" -> add(Statement(StatementKind.PENDING))
             "process-ended" -> add(Statement(StatementKind.PROCESS_ENDED, code = "process-ended", explanation = "The app process ended before this entry finished."))
         }
