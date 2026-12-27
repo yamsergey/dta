@@ -84,6 +84,10 @@ class NetworkExportTest {
         assertEquals("{}", first["content"]!!.jsonObject["text"]!!.jsonPrimitive.content)
         assertEquals("AQID", entries[1]["response"]!!.jsonObject["content"]!!.jsonObject["text"]!!.jsonPrimitive.content)
         assertTrue("not-read" in entries[2]["response"]!!.jsonObject["content"]!!.jsonObject["comment"]!!.jsonPrimitive.content)
+        // A body left out keeps the size it has; only its text is missing, and the comment says why.
+        val left = entries[2]["response"]!!.jsonObject
+        assertEquals(listOf("41", "41"), listOf(left["content"]!!.jsonObject["size"], left["bodySize"]).map { it!!.jsonPrimitive.content })
+        assertEquals(null, left["content"]!!.jsonObject["text"])
         assertEquals(listOf("hi", "yo"), entries[3]["_webSocketMessages"]!!.jsonArray.map { it.jsonObject["data"]!!.jsonPrimitive.content })
     }
 

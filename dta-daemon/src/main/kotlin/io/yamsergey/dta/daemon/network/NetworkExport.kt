@@ -63,7 +63,7 @@ class NetworkExport(
             val note = if (info.completeness == Completeness.COMPLETE) null else "${wire(info.completeness)}: ${info.completenessReason}"
             if (info.storedBytes == 0L && info.completeness != Completeness.COMPLETE) {
                 omitted++
-                return Har.Content(info.contentType, 0, null, comment = "body not stored ($note)")
+                return Har.leftOut(info, "body not stored ($note)")
             }
             return try {
                 val file = File(work, "${id.replace(Regex("[^A-Za-z0-9]"), "_")}-${part.name}")
@@ -74,7 +74,7 @@ class NetworkExport(
                 else Har.Content(info.contentType, bytes.size.toLong(), String(bytes, Charsets.UTF_8), comment = note)
             } catch (e: Exception) {
                 omitted++
-                Har.Content(info.contentType, 0, null, comment = "body not exported: ${e.message ?: e.javaClass.simpleName}")
+                Har.leftOut(info, "body not exported: ${e.message ?: e.javaClass.simpleName}")
             }
         }
 

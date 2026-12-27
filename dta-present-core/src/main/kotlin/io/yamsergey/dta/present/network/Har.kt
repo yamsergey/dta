@@ -22,6 +22,10 @@ object Har {
     /** A body for the file: [text] as text, or base64 of binary bytes; null [text] with a [comment] when it is not stored. */
     data class Content(val mimeType: String?, val size: Long, val text: String?, val base64: Boolean = false, val comment: String? = null)
 
+    /** A body the file does not carry: it keeps the size the entry knows for it (never 0 for a body that was there), and [why]. */
+    fun leftOut(info: io.yamsergey.dta.protocol.network.BodyInfo, why: String) =
+        Content(info.contentType, info.storedBytes.takeIf { it > 0 } ?: info.declaredBytes ?: 0, null, comment = why)
+
     fun http(e: HttpEntry, request: Content?, response: Content?): JsonObject = buildJsonObject {
         put("startedDateTime", iso(e.timeMs))
         put("time", e.durationMs ?: 0)

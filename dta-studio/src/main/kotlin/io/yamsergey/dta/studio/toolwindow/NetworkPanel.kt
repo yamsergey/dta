@@ -651,9 +651,11 @@ class NetworkPanel(
         com.intellij.openapi.wm.StatusBar.Info.set("Exporting HAR${if (unredacted) " with secrets" else ""} to ${file.path}…", project)
         network.export(file.absolutePath, unredacted) { result ->
             result.onSuccess { o ->
-                fun n(k: String) = (o[k] as? JsonPrimitive)?.content ?: "0"
-                val omitted = n("bodiesOmitted").takeIf { it != "0" }?.let { " $it bodies left out (the file says why)." } ?: ""
-                com.intellij.openapi.wm.StatusBar.Info.set("Exported${if (unredacted) " with secrets" else " (secrets masked)"} ${n("entries")} entries, ${n("webSocketMessages")} WebSocket messages, ${n("bodies")} bodies to ${file.path}.$omitted", project)
+                val said = exportStatement(o, unredacted, file.path)
+                com.intellij.openapi.wm.StatusBar.Info.set(said, project)
+                // The status bar is easy to miss, and the statement says what the file left out: the plugin's balloon too.
+                com.intellij.notification.NotificationGroupManager.getInstance().getNotificationGroup("DTA history")
+                    .createNotification("Export HAR", said, com.intellij.notification.NotificationType.INFORMATION).notify(project)
             }.onFailure { e -> Messages.showErrorDialog(project, e.message ?: e.javaClass.simpleName, "Export HAR") }
         }
     }
@@ -1099,3 +1101,10 @@ private class RequestCell : javax.swing.JComponent() {
 /** The user's Basic Completion shortcut, as the placeholder names it. */
 private fun completionShortcut(): String =
     com.intellij.openapi.keymap.KeymapUtil.getFirstKeyboardShortcutText(com.intellij.openapi.actionSystem.IdeActions.ACTION_CODE_COMPLETION).ifEmpty { "Ctrl+Space" }
+
+/** What an export wrote, as `network.export` answered it. */
+internal fun exportStatement(o: JsonObject, unredacted: Boolean, path: String): String {
+    fun n(k: String) = (o[k] as? JsonPrimitive)?.content ?: "0"
+    val omitted = n("bodiesOmitted").takeIf { it != "0" }?.let { " $it ${if (it == "1") "body" else "bodies"} left out (the file says why)." } ?: ""
+    return "Exported${if (unredacted) " with secrets" else " (secrets masked)"} ${n("entries")} entries, ${n("webSocketMessages")} WebSocket messages, ${n("bodies")} bodies to $path.$omitted"
+}

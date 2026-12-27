@@ -143,7 +143,7 @@ class ShareModel(
             val gap = if (info.completeness == Completeness.COMPLETE) null else "${info.completeness.name.lowercase().replace('_', '-')}: ${info.completenessReason}"
             if (info.storedBytes == 0L && info.completeness != Completeness.COMPLETE) {
                 omitted++
-                return Har.Content(info.contentType, 0, null, comment = "body not stored ($gap)")
+                return Har.leftOut(info, "body not stored ($gap)")
             }
             return try {
                 val raw = readAll(id, part, info)
@@ -159,7 +159,7 @@ class ShareModel(
                 }
             } catch (e: Exception) {
                 omitted++
-                Har.Content(info.contentType, 0, null, comment = "body not exported: ${e.message ?: e.javaClass.simpleName}")
+                Har.leftOut(info, "body not exported: ${e.message ?: e.javaClass.simpleName}")
             }
         }
 
