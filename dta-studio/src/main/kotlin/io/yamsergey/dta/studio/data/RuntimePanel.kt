@@ -586,7 +586,10 @@ class RuntimePanel(
         val r = rows ?: return
         val vm = currentVm ?: return
         val i = propsTable.selectedRow
-        if (i < 0 || i >= r.rows.size) return valueView.show("All properties of ${vm.className.substringAfterLast('.')}", r.whole(), structured = true, totals = r.wholeTotals())
+        if (i < 0 || i >= r.rows.size) return valueView.show(
+            "All properties of ${vm.className.substringAfterLast('.')}", r.whole(), structured = true, totals = r.wholeTotals(),
+            paged = r.wholePaged(), onRead = { cut -> r.wholeCut(cut)?.let { (row, own) -> readMore(r, row, own) } },
+        )
         val label = r.rows[i].label
         valueView.show(r.header(i), r.pretty(i), r.structured(i), paged = r.paged(i), onRead = { cut -> readMore(r, i, cut) }, onApply = if (!r.rows[i].editable) null else { text ->
             runCatching { r.edit(i, text) }.fold(
@@ -601,7 +604,7 @@ class RuntimePanel(
         val paged = r.paged(i) ?: return
         val segments = paged.cuts.getOrNull(cutIndex)?.segments ?: return
         val request = paged.begin(cutIndex)
-        showing(paged)?.let { valueView.refresh(r.header(i), r.pretty(i)) }
+        refreshRead(paged)
         scope.launch {
             val params = JsonObject(mapOf(
                 "part" to JsonPrimitive(request.part), "offset" to JsonPrimitive(request.offset), "limit" to JsonPrimitive(request.limit), "depth" to JsonPrimitive(PAGE_DEPTH),
@@ -619,13 +622,24 @@ class RuntimePanel(
                     },
                 )
                 // The panel may have read its ViewModels again meanwhile: the view follows the rows it shows now.
-                rows?.let { now -> val row = propsTable.selectedRow; if (row >= 0 && now.paged(row) === paged) valueView.refresh(now.header(row), now.pretty(row)) }
+                refreshRead(paged)
             })
         }
     }
 
-    /** Unit when [paged] is the value the viewer shows now (the person may have chosen another meanwhile, or the panel read again). */
-    private fun showing(paged: io.yamsergey.dta.present.data.PagedValue): Unit? = rows?.let { r -> propsTable.selectedRow.takeIf { it >= 0 && r.paged(it) === paged } }?.let { Unit }
+    /**
+     * Shows where a read of [paged] stands, when the viewer shows it now: the chosen property's, or all properties (the
+     * person may have chosen another meanwhile, or the panel read again).
+     */
+    private fun refreshRead(paged: io.yamsergey.dta.present.data.PagedValue) {
+        val r = rows ?: return
+        val vm = currentVm ?: return
+        val row = propsTable.selectedRow
+        if (row >= 0) { if (r.paged(row) === paged) valueView.refresh(r.header(row), r.pretty(row)) }
+        else if (r.rows.indices.any { r.paged(it) === paged }) {
+            valueView.refresh("All properties of ${vm.className.substringAfterLast('.')}", r.whole(), r.wholePaged(), r.wholeTotals())
+        }
+    }
 
     private fun reloadViewModels(selectId: String?, selectRow: String? = null) {
         scope.launch {

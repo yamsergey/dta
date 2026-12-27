@@ -56,22 +56,40 @@ object RuntimeText {
             if (i > 0) append("\n\n")
             append("${vm.className.substringAfterLast('.')}  ${vm.id}")
             vm.owner?.let { append("  ($it)") }
+            val name = vm.className.substringAfterLast('.')
             vm.properties.forEachIndexed { index, p ->
-                append("\n  ${if (p.editable) "✎" else " "} ${p.path}  ${p.kind}  ${shown(p)}")
+                // What the tab has read of it, not the first answer's page (D-303).
+                val paged = if (forPlugin) pagedOf(vm.id, index) ?: PagedValue.of(p) else null
+                append("\n  ${if (p.editable) "✎" else " "} ${p.path}  ${p.kind}  ${if (forPlugin) shortened(p, paged, name) else shown(p)}")
                 // D-270: a list shown with its first page only says how many it has left and how to read on.
                 // The plugin says counts in its words; how to read on is for agents (D-300).
                 if (forPlugin) {
-                    // What the tab has read of it, not the first answer's page (D-303).
-                    (pagedOf(vm.id, index) ?: PagedValue.of(p))?.summaryLines(p.path)?.forEach { append("\n    $it") }
+                    paged?.summaryLines()?.forEach { append("\n    $it") }
+                    p.note?.substringAfter("shown cut (", "")?.substringBefore("):")?.takeIf { it.isNotEmpty() }?.let { append("\n    ${p.path}: $it") }
                 } else p.omitted?.forEach { o -> append("\n    ${o.count} more items of ${o.list}: ${p.how}") }
             }
             vm.savedState?.let { saved ->
                 append("\n  saved state")
-                saved.forEach { p -> append("\n  ✎ ${p.path}  ${shown(p)}") }
+                saved.forEach { p -> append("\n  ✎ ${p.path}  ${if (forPlugin) shortened(p, null, name) else shown(p)}") }
             }
         }
         l.completeness.forEach { append("\nDegraded: ${it.reason}") }
     }
+
+    /**
+     * The plugin's section summary holds many ViewModels: a value's JSON up to [SUMMARY_VALUE] characters; a longer one as its
+     * fields and counts in that room, saying how long it is and where the whole of it reads.
+     */
+    private fun shortened(p: PropertyInfo, paged: PagedValue?, vm: String): String {
+        val value = paged?.value ?: p.value ?: return shown(p)
+        val json = value.toString()
+        if (json.length <= SUMMARY_VALUE) return json
+        val fields = paged?.totals().orEmpty().mapNotNull { (segments, total) -> segments.singleOrNull()?.let { it to total } }.toMap()
+        return ValueSummary.of(value, SUMMARY_VALUE, { it.length }, paged?.rootSize, fields) +
+            "\n    shortened from ${json.length} characters: open ${p.path} of $vm to see it"
+    }
+
+    private const val SUMMARY_VALUE = 2000
 
     /** A property's value: the whole JSON (detailed), or its one line and the part that opens it (concise, 077). */
     private fun shown(p: PropertyInfo): String = when {

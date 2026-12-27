@@ -170,4 +170,35 @@ class RuntimeTextTest {
         assertTrue("products: 500 items" in whole, whole)
         kotlin.test.assertFalse("read" in whole, whole)
     }
+
+    /** 250 groups, the first 200 listed: a value far over what a summary holds, its cut list inside an object. */
+    private fun shapes(): io.yamsergey.dta.protocol.data.PropertyInfo {
+        val groups = kotlinx.serialization.json.JsonArray((0 until 200).map { i -> kotlinx.serialization.json.JsonObject(mapOf("name" to kotlinx.serialization.json.JsonPrimitive("group-$i-" + "x".repeat(40)))) })
+        val value = kotlinx.serialization.json.JsonObject(mapOf("title" to kotlinx.serialization.json.JsonPrimitive("shapes"), "groups" to groups))
+        val omitted = listOf(io.yamsergey.dta.protocol.answers.OmittedItem(io.yamsergey.dta.protocol.answers.OmittedItem.ITEMS, count = 50, next = "200", part = "vm1/state/groups", list = "state.groups"))
+        return io.yamsergey.dta.protocol.data.PropertyInfo("state", "stateflow", "Shapes", value, false,
+            note = "shown cut (objects nested deeper than 6 levels show their class): set a field inside it by path (state.field), not the whole value", omitted = omitted)
+    }
+
+    // Constitution X: the plugin's summary is bounded, and says what it shortened and every cut the value holds.
+    @Test
+    fun `the plugin's summary is bounded and states every cut it holds`() {
+        val info = shapes()
+        val list = io.yamsergey.dta.protocol.data.ViewModelList(listOf(io.yamsergey.dta.protocol.data.ViewModelInfo("vm1", "app.ShapesViewModel", properties = listOf(info))))
+        val text = RuntimeText.viewModels(list, forPlugin = true)
+        assertTrue(text.length < 3000, "${text.length}")
+        assertTrue("state.groups: 250 items, 200 read" in text, text)
+        assertTrue("objects nested deeper than 6 levels show their class" in text, text)
+        assertTrue("shortened from ${info.value.toString().length} characters: open state of ShapesViewModel to see it" in text, text)
+        assertTrue("groups [250]" in text, text)
+        val paged = PagedValue.of(info)!!
+        paged.begin(0)
+        paged.applied(0, ViewModelPart("vm1/state/groups", "groups", "List", "field", "[250]",
+            value = kotlinx.serialization.json.JsonArray((200 until 250).map { kotlinx.serialization.json.JsonPrimitive(it) }), offset = 200, total = 250))
+        val whole = RuntimeText.viewModels(list, forPlugin = true) { _, _ -> paged }
+        assertTrue("state.groups: 250 items" in whole, whole)
+        kotlin.test.assertFalse("200 read" in whole, whole)
+        // The command line prints the value itself.
+        assertTrue(info.value.toString() in RuntimeText.viewModels(list))
+    }
 }

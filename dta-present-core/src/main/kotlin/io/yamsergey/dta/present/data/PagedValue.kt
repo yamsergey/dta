@@ -47,6 +47,11 @@ class PagedValue private constructor(private val property: PropertyInfo, initial
     var cuts: List<Cut> = cuts
         private set
 
+    /** Every list ever cut, by its place, with its true size: a list read to its end still has it to say. */
+    private val sizes = LinkedHashMap<List<String>, Pair<String, Int>>()
+    init { remember() }
+    private fun remember() { cuts.forEach { sizes[it.segments] = it.label to it.total } }
+
     /** The real size of the property's own list or map (its cut or, once all is read, what it grew to); null when the property is not one. */
     private var rootTotal: Int? = cuts.firstOrNull { it.segments.isEmpty() }?.total
     val rootSize: Int? get() = rootTotal ?: when (val v = value) { is JsonArray -> v.size; is JsonObject -> v.size; else -> null }
@@ -85,6 +90,8 @@ class PagedValue private constructor(private val property: PropertyInfo, initial
                 else -> x.copy(total = total, read = read, loading = false, error = null)
             }
         } + cutsOf(answer.omitted, c.property)
+        sizes[c.segments] = c.label to total
+        remember()
     }
 
     /** The first cut list that still has items to read: what the Formatted view's aside speaks of. */
@@ -97,9 +104,11 @@ class PagedValue private constructor(private val property: PropertyInfo, initial
     }
 
     /** The plugin's summary of what is cut and read: `products: 500 items, 200 read` for each cut list, `products: 500 items` once all is read. */
-    fun summaryLines(property: String): List<String> =
-        if (cuts.isEmpty()) listOfNotNull(rootTotal?.let { "$property: $it items" })
-        else cuts.map { "${it.label}: ${it.total} items, ${it.read} read" }
+    fun summaryLines(): List<String> = sizes.map { (segments, size) ->
+        val (label, total) = size
+        val cut = cuts.firstOrNull { it.segments == segments }
+        if (cut == null) "$label: $total items" else "$label: $total items, ${cut.read} read"
+    }
 
     fun asideText(): String? = aside?.let { "${it.read} of ${it.total}" }
     fun asideAction(): String? = aside?.actionText
@@ -130,6 +139,15 @@ class PagedValue private constructor(private val property: PropertyInfo, initial
                 val parts = o.part!!.split('/').map { it.replace("%2F", "/").replace("%25", "%") }
                 Cut(parts.drop(2), o.part!!, read + (o.count ?: 0), read, property = property)
             }
+
+        /**
+         * D-270: several properties shown as one value ([value], each property under its name): every list of [parts] not read
+         * to its end, at its place in that value, as it stands now. Read on through the property's own paging; null when none is cut.
+         */
+        fun combined(value: JsonElement, parts: List<Pair<String, PagedValue>>): PagedValue? {
+            val cuts = parts.flatMap { (name, p) -> p.cuts.map { it.copy(segments = listOf(name) + it.segments) } }
+            return if (cuts.isEmpty()) null else PagedValue(PropertyInfo("", "", "", value, false), value, cuts)
+        }
 
         /** The paging of [info]; null when nothing of it was cut. */
         fun of(info: PropertyInfo): PagedValue? {

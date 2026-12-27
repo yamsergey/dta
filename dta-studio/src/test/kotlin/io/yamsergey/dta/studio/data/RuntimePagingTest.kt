@@ -352,4 +352,38 @@ class RuntimePagingTest : BasePlatformTestCase() {
         selectSection(p, "ViewModels")
         assertFalse(p.statusLine, p.statusLine.contains("CatalogViewModel"))
     }
+
+    // Constitution X: "All properties" offers the same read-on row and statement as the property, whatever was read before.
+    fun `test all properties reads a cut list on`() {
+        val p = panel()
+        p.propsTable.clearSelection()
+        p.valueView.select(JsonValueView.Mode.TREE)
+        assertEquals(listOf("300 more · Show next 200"), p.valueView.moreRows)
+        p.valueView.select(JsonValueView.Mode.FORMATTED)
+        assertEquals("200 of 500 · Show next 200", p.valueView.asideLine)
+        p.valueView.pressMore(0)
+        assertEquals("67c4cd9/products", calls.last { it.first == "runtime.viewmodel" }.second["part"]!!.jsonPrimitive.content)
+        assertEquals("400 of 500 · Show next 100", p.valueView.asideLine)
+        assertTrue(p.valueView.header, p.valueView.header.startsWith("All properties of CatalogViewModel"))
+        p.valueView.select(JsonValueView.Mode.TREE)
+        assertEquals(listOf("100 more · Show next 100"), p.valueView.moreRows)
+        failNext = "the app did not answer in 10 s"
+        p.valueView.pressMore(0)
+        assertEquals(listOf("Not read: the app did not answer in 10 s · Try again"), p.valueView.moreRows)
+        p.valueView.pressMore(0)
+        assertEquals(emptyList<String>(), p.valueView.moreRows)
+        assertTrue(p.valueView.shownText.contains("\"id\": 499"))
+        p.propsTable.setRowSelectionInterval(0, 0)
+        assertTrue(p.valueView.header, p.valueView.header.startsWith("products · 500 items · "))
+    }
+
+    fun `test all properties shows the row for what is left after pages read in the property`() {
+        val p = panel()
+        p.valueView.select(JsonValueView.Mode.TREE)
+        p.valueView.pressMore(0)
+        p.load()
+        p.propsTable.clearSelection()
+        p.valueView.select(JsonValueView.Mode.TREE)
+        assertEquals(listOf("100 more · Show next 100"), p.valueView.moreRows)
+    }
 }

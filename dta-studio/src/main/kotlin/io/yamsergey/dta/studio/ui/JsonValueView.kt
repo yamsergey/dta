@@ -108,9 +108,16 @@ class JsonValueView(project: Project) : JPanel(BorderLayout()) {
      * D-270: the same value with a page read on (or a read begun or failed): the text and header follow, the tree keeps
      * its open nodes and selection.
      */
-    fun refresh(header: String, pretty: String) {
+    fun refresh(
+        header: String, pretty: String,
+        /** A value put together from several (all properties) is made anew at each step of a read: its cuts and totals. */
+        paged: io.yamsergey.dta.present.data.PagedValue? = this.paged, totals: List<Pair<List<String>, Int>>? = this.totals,
+    ) {
         title.text = header
-        if (pretty == text) {
+        val same = paged === this.paged
+        this.paged = paged
+        this.totals = totals
+        if (pretty == text && same) {
             tree?.refreshMore()
             renderAside()
             return

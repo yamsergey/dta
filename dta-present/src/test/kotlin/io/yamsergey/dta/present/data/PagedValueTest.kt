@@ -254,4 +254,16 @@ class PagedValueTest {
         val rows = PropertyRows(ViewModelInfo("vm", "app.VM", properties = listOf(info)))
         assertEquals("{2} title \"t\" · groups [250]", rows.summary(0, 1000) { it.length })
     }
+
+    @Test
+    fun `several properties read as one value name each cut by its place in it`() {
+        val p = PagedValue.of(products())!!
+        val whole = JsonObject(mapOf("products" to p.value, "title" to JsonPrimitive("t")))
+        val all = PagedValue.combined(whole, listOf("products" to p))!!
+        assertEquals(listOf(listOf("products")), all.cuts.map { it.segments })
+        assertEquals("200 of 500", all.asideText())
+        p.begin(0)
+        assertTrue(PagedValue.combined(whole, listOf("products" to p))!!.cuts[0].loading)
+        assertNull(PagedValue.combined(whole, emptyList()))
+    }
 }

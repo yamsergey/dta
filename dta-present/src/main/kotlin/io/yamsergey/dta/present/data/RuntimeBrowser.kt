@@ -41,6 +41,23 @@ class PropertyRows(private val vm: ViewModelInfo) {
         paged(i)?.totals()?.map { (segments, total) -> (listOf(vm.properties[i].path) + segments) to total }.orEmpty()
     }
 
+    /** The paging of [whole]: the cut lists of every property as they stand now; null when none is cut. */
+    fun wholePaged(): PagedValue? = PagedValue.combined(
+        JsonObject(vm.properties.indices.associate { vm.properties[it].path to json(it) }),
+        vm.properties.indices.mapNotNull { i -> paged(i)?.let { vm.properties[i].path to it } },
+    )
+
+    /** The row and the cut of its own paging that cut [index] of [wholePaged] is. */
+    fun wholeCut(index: Int): Pair<Int, Int>? {
+        var left = index
+        vm.properties.indices.forEach { i ->
+            val n = paged(i)?.cuts?.size ?: 0
+            if (left < n) return i to left
+            left -= n
+        }
+        return null
+    }
+
     /** What row [i] shows: the value, with every page read on merged in. */
     fun json(i: Int): JsonElement = paged(i)?.value ?: rows[i].json
 
