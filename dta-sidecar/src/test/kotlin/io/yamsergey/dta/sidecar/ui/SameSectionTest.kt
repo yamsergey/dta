@@ -25,4 +25,15 @@ class SameSectionTest {
         assertTrue(show.indexOf("network?.onHidden()") in 0 until show.indexOf("network = null"))
         assertTrue("if (s != section) {" !in show, "the old screen is dropped also when the section stays")
     }
+
+    @Test
+    fun `the Network query and chips are kept while another section is shown`() {
+        val stash = show.indexOf("network?.keep()?.let { networkList = it.listOnly() }")
+        assertTrue(stash in 0 until show.indexOf("network = null"), show)
+        assertTrue("?: networkList.takeIf { s == Section.NETWORK }" in show)
+        // And through a day and night change made while another section is shown.
+        val activity = File("src/main/kotlin/io/yamsergey/dta/sidecar/ui/MainActivity.kt").readText()
+        assertTrue("Retained(keep(), networkList)" in activity)
+        assertTrue("networkList = retained?.networkList" in activity)
+    }
 }

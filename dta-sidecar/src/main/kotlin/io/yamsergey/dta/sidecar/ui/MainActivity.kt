@@ -35,6 +35,8 @@ class MainActivity : Activity() {
     private var title = ""
     private var subtitleText = ""
     private var network: NetworkScreen? = null
+    /** The Network list's query, chips and rows as they were last left for another section. */
+    private var networkList: NetworkScreen.Kept? = null
     private var data: io.yamsergey.dta.sidecar.ui.data.DataScreen? = null
     private var viewModels: io.yamsergey.dta.sidecar.ui.vm.ViewModelsScreen? = null
     private var layout: io.yamsergey.dta.sidecar.ui.layout.LayoutScreen? = null
@@ -53,7 +55,9 @@ class MainActivity : Activity() {
         registerBack()
         // After a recreate (day and night) the section's screen goes on where it was.
         @Suppress("DEPRECATION")
-        show(section, lastNonConfigurationInstance)
+        val retained = lastNonConfigurationInstance as? Retained
+        networkList = retained?.networkList
+        show(section, retained?.screen)
         openAgain(lastNonConfigurationInstance)
         // The intent's ask is for the first screen only; after a recreate the kept state says whether Rules is open.
         if (savedInstanceState == null && intent?.getStringExtra(EXTRA_SCREEN) == "rules") network?.openRules()
@@ -62,7 +66,10 @@ class MainActivity : Activity() {
     }
 
     @Deprecated("The platform's way to keep an object across recreate(); no AndroidX ViewModel here.")
-    override fun onRetainNonConfigurationInstance(): Any? = keep().also { io.yamsergey.dta.sidecar.ui.kit.OpenDialogs.stash() }
+    override fun onRetainNonConfigurationInstance(): Any? = Retained(keep(), networkList).also { io.yamsergey.dta.sidecar.ui.kit.OpenDialogs.stash() }
+
+    /** What an activity built again takes over: the shown section's screen, and the Network list left behind. */
+    private class Retained(val screen: Any?, val networkList: NetworkScreen.Kept?)
 
     /** What is open in the section's screen, for the screen built after it. */
     private fun keep(): Any? = network?.keep() ?: data?.keep() ?: viewModels?.keep() ?: layout?.keep()
@@ -240,7 +247,8 @@ class MainActivity : Activity() {
             bar.actions(io.yamsergey.dta.sidecar.ui.kit.TopAppBar.Action(R.drawable.dta_sidecar_ic_settings, "Settings") { openSettings() })
         }
         // The same section built again (back from Settings, its bar item tapped again) goes on where it was.
-        val carried = kept ?: keep().takeIf { s == section }.let { if (asked) atTop(it) else it }
+        val carried = kept ?: keep().takeIf { s == section }.let { if (asked) atTop(it) else it } ?: networkList.takeIf { s == Section.NETWORK }
+        network?.keep()?.let { networkList = it.listOnly() }
         network?.onHidden()
         network?.closeSheet()
         network = null

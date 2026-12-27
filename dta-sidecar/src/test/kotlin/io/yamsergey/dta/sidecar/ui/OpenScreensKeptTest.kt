@@ -15,7 +15,7 @@ class OpenScreensKeptTest {
     @Test
     fun `the activity keeps whichever section's screen is there`() {
         assertTrue("private fun keep(): Any? = network?.keep() ?: data?.keep() ?: viewModels?.keep() ?: layout?.keep()" in activity)
-        assertTrue("override fun onRetainNonConfigurationInstance(): Any? = keep().also" in activity)
+        assertTrue("override fun onRetainNonConfigurationInstance(): Any? = Retained(keep(), networkList).also" in activity)
         val changed = activity.substringAfter("override fun onConfigurationChanged").substringBefore("\n    }")
         assertTrue(changed.indexOf("val kept = keep()") in 0 until changed.indexOf("data = null") && "show(section, kept)" in changed, changed)
         assertTrue("carried as? DataScreen.Kept" in activity.replace("io.yamsergey.dta.sidecar.ui.data.", ""))
