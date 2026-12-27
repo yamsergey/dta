@@ -308,20 +308,37 @@ class EntryScreen(
         return window!!
     }
 
+    private val taps = TapQueue(::takeTap)
+
+    /** One tap on "Earlier" / "Later", against what is shown now: draws a page more of what is loaded, else reads for it (true). */
+    private fun takeTap(later: Boolean): Boolean {
+        val v = loaded ?: return false
+        val w = windowFor(v)
+        when {
+            !later && w.hiddenBefore > 0 -> w.showEarlier()
+            later && w.hiddenAfter > 0 -> w.showLater()
+            (if (later) v.messagesAfter else v.messagesBefore) > 0 -> { loadMore(v, later); return true }
+            else -> return false
+        }
+        showTab(tab)
+        return false
+    }
+
     /** Reads a wider window of the connection off the main thread ([later]: towards its end), keeping what the tab showed. */
-    private fun loadMore(v: EntryView, later: Boolean = false) {
+    private fun loadMore(v: EntryView, later: Boolean) {
         session.worker.execute {
             val result = runCatching { EntryModel.more(session.network, v, later = later) }
             session.runOnMain {
                 result.onSuccess { wider ->
-                    // What is shown now: another tap or the open socket's read may have replaced [v] meanwhile.
+                    // What is shown now: the open socket's read may have replaced [v] meanwhile.
                     val now = loaded ?: v
                     val moved = windowFor(now).reloaded(now.messages.map { it.id }, wider.messages.map { it.id }, earlier = !later)
                     took(wider)
                     windowOf = wider
                     window = moved
                     showTab(tab)
-                }.onFailure { fail(it.message ?: it.javaClass.simpleName) }
+                    taps.done()
+                }.onFailure { taps.clear(); fail(it.message ?: it.javaClass.simpleName) }
             }
         }
     }
@@ -330,8 +347,8 @@ class EntryScreen(
         if (v.messages.isEmpty()) column.addView(ui.label("No messages yet.", 13f, ui.muted).apply { setPadding(ui.dp(16), ui.dp(8), ui.dp(16), ui.dp(8)) })
         val w = windowFor(v)
         v.noteFor(w.range)?.let { column.addView(ui.note(it), margins()) }
-        if (w.hiddenBefore == 0 && v.messagesBefore > 0) column.addView(ui.textButton("Earlier messages › (${v.messagesBefore} not loaded)") { loadMore(v) }, margins())
-        if (w.hiddenBefore > 0) column.addView(ui.textButton("Earlier messages (${w.hiddenBefore})") { w.showEarlier(); showTab(tab) }, margins())
+        if (w.hiddenBefore == 0 && v.messagesBefore > 0) column.addView(ui.textButton("Earlier messages › (${v.messagesBefore} not loaded)") { taps.tap(later = false) }, margins())
+        if (w.hiddenBefore > 0) column.addView(ui.textButton("Earlier messages (${w.hiddenBefore})") { taps.tap(later = false) }, margins())
         v.messages.slice(w.range).forEach { m ->
             val expanded = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
             fun openPayload() {
@@ -363,8 +380,8 @@ class EntryScreen(
             column.addView(expanded)
             if (m.id in openRows) openPayload()
         }
-        if (w.hiddenAfter > 0) column.addView(ui.textButton("Later messages (${w.hiddenAfter})") { w.showLater(); showTab(tab) }, margins())
-        if (w.hiddenAfter == 0 && v.messagesAfter > 0) column.addView(ui.textButton("Later messages › (${v.messagesAfter} not loaded)") { loadMore(v, later = true) }, margins())
+        if (w.hiddenAfter > 0) column.addView(ui.textButton("Later messages (${w.hiddenAfter})") { taps.tap(later = true) }, margins())
+        if (w.hiddenAfter == 0 && v.messagesAfter > 0) column.addView(ui.textButton("Later messages › (${v.messagesAfter} not loaded)") { taps.tap(later = true) }, margins())
     }
 
     private fun margins() = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(ui.dp(12), ui.dp(4), ui.dp(12), ui.dp(4)) }
