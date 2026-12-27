@@ -605,6 +605,8 @@ class RuntimePanel(
         scope.launch {
             val params = JsonObject(mapOf(
                 "part" to JsonPrimitive(request.part), "offset" to JsonPrimitive(request.offset), "limit" to JsonPrimitive(request.limit), "depth" to JsonPrimitive(PAGE_DEPTH),
+                // As the listing's first page: whole inside its items, a long list there named to be read on.
+                "form" to JsonPrimitive("detailed"),
             ))
             val result = attempt { kotlinx.coroutines.withTimeout(READ_TIMEOUT_MS) { decode(ViewModelPart.serializer(), call("runtime.viewmodel", params)) } }
             ui.invoke(Runnable {

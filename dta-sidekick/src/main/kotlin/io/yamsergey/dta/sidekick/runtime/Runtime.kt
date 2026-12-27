@@ -255,7 +255,7 @@ internal class Runtime(private val context: Context) {
                 val key = rest.first()
                 if (key !in keys) throw InvalidParamsException("no saved-state key '$key' in ${vm.javaClass.simpleName} (it has ${keys.joinToString()})")
                 val value = ValueParts.resolve(Reflect.call(handle, "get", key), rest.drop(1))
-                return ValueParts.open(value, part, rest.last(), depth, offset, window(value, limit), kind = "savedstate", editable = rest.size == 1)
+                return ValueParts.open(value, part, rest.last(), depth, offset, window(value, limit), kind = "savedstate", editable = rest.size == 1, detailed = detailed)
             }
             throw InvalidParamsException("${vm.javaClass.simpleName} has no property '$first' (it has ${all.joinToString { it.name }}${if (handle != null) ", savedState" else ""}); open $vmId for its properties")
         }
@@ -268,7 +268,7 @@ internal class Runtime(private val context: Context) {
         val settable = settable(if (holder != null) holder.second else v, prop.name, writable).orEmpty().toSet()
         val at = names.drop(1).joinToString(".")
         return ValueParts.open(value, part, rest.lastOrNull() ?: prop.name, depth, offset, window(value, limit), kind = if (rest.isEmpty()) kind else "field",
-            editable = rest.isEmpty() && writable, settable = settable, at = at)
+            editable = rest.isEmpty() && writable, settable = settable, at = at, detailed = detailed)
     }
 
     /** A text opens in windows of characters, anything else in pages of items. */

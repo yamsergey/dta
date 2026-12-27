@@ -4,6 +4,8 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
 import io.yamsergey.dta.protocol.rpc.InvalidParamsException
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.coroutines.flow.asStateFlow
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -55,6 +57,20 @@ class ValuesTest {
         assertEquals("vm/items/1/tags", inner.part)
         assertEquals("20", inner.next)
         assertEquals(10, inner.count)
+    }
+
+    data class Note(val text: String)
+
+    @Test
+    fun `a detailed page cuts inside its items as the first page of a property does`() {
+        val items = List(3) { Tagged(it, List(if (it == 1) 30 else 2) { n -> n }) }
+        val part = ValueParts.open(items, "vm/items", "items", 8, 1, 2, detailed = true)
+        assertTrue(part.omitted.none { it.part != null }, "30 items are whole on the first page too: ${part.omitted}")
+        assertEquals(30, part.value!!.jsonArray[0].jsonObject["tags"]!!.jsonArray.size)
+        val long = ValueParts.open(listOf(List(230) { it }), "vm/lists", "lists", 8, 0, 2, detailed = true)
+        assertEquals("200", long.omitted.single { it.part == "vm/lists/0" }.next)
+        val notes = ValueParts.open(listOf(Note("n".repeat(500))), "vm/notes", "notes", 8, 0, 2, detailed = true)
+        assertEquals(500, notes.value!!.jsonArray[0].jsonObject["text"]!!.jsonPrimitive.content.length, "a text is whole, as on the first page")
     }
 
     @Test

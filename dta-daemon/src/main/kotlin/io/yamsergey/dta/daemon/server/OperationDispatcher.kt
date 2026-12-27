@@ -443,7 +443,7 @@ class OperationDispatcher(
         // D-290: advice to filter is not given to a call that has the filter.
         val spec = (FITS[method] ?: return answer).let { if (method == "runtime.viewmodels" && c.params["filter"] != null) it.narrowedBy(null) else it }
         val nested = NESTED[method].orEmpty()
-        val obj = (answer as? JsonObject ?: return answer).let { if (method == "runtime.viewmodel") itemsStatedHere(toldFor(it, c)) else it }.let { windowed(method, c, it) }.let { a -> if (method == "runtime.viewmodel") insideProperties(method, c, a) else a }.let { a -> nested.fold(a) { acc, n -> io.yamsergey.dta.daemon.answers.NestedList.lift(acc, n.first, n.second, n.third) } }
+        val obj = (answer as? JsonObject ?: return answer).let { if (method == "runtime.viewmodel") itemsStatedHere(toldFor(it, c), c) else it }.let { windowed(method, c, it) }.let { a -> if (method == "runtime.viewmodel") insideProperties(method, c, a) else a }.let { a -> nested.fold(a) { acc, n -> io.yamsergey.dta.daemon.answers.NestedList.lift(acc, n.first, n.second, n.third) } }
         return shapeLifted(method, c, obj, spec).let { r -> if (r is JsonObject && method == "runtime.viewmodels") insideProperties(method, c, r) else r }.let { r -> if (r is JsonObject) nested.fold(r) { acc, n -> io.yamsergey.dta.daemon.answers.NestedList.lower(acc, n.first, n.second, n.third) } else r }
     }
 
@@ -474,7 +474,8 @@ class OperationDispatcher(
         val s = c.syntax
         val limit = c.long("limit")?.toString()
         fun read(next: Int) = s.command("runtime.viewmodel", *listOfNotNull("part" to part, "offset" to next.toString(), limit?.let { "limit" to it }).toTypedArray())
-        val text = omitted.firstNotNullOfOrNull { o ->
+        // A list cut inside an item names its own part and is worded from it; this words the answer's own rest.
+        val text = omitted.filter { o -> o.part == null || o.part == (a["part"] as? JsonPrimitive)?.content }.firstNotNullOfOrNull { o ->
             when (o.kind) {
                 io.yamsergey.dta.protocol.answers.OmittedItem.ITEMS -> o.next?.toIntOrNull()?.let { "next page: ${read(it)}" }
                 io.yamsergey.dta.protocol.answers.OmittedItem.VALUE -> {
@@ -509,12 +510,21 @@ class OperationDispatcher(
 
     /**
      * D-290: a page of a list part states what is left once, here (the fit knows what it cut and where the page ends): the app's own
-     * statement of the page's rest (`items`, with its next offset) would give a second cursor, past what the fit cut.
+     * statement of the page's rest (`items`, with its next offset) would give a second cursor, past what the fit cut. The lists cut
+     * inside the page's items (named by their own part) stay: nothing else states them.
      */
-    private fun itemsStatedHere(a: JsonObject): JsonObject {
+    private fun itemsStatedHere(a: JsonObject, c: Call): JsonObject {
         if ((a["children"] as? JsonArray).isNullOrEmpty()) return a
-        val kept = (a["omitted"] as? JsonArray)?.filter { ((it as? JsonObject)?.get("kind") as? JsonPrimitive)?.content != "items" }.orEmpty()
-        return JsonObject(a - "omitted" - "how" + (if (kept.isEmpty()) emptyMap() else mapOf("omitted" to JsonArray(kept), "how" to (a["how"] ?: JsonPrimitive("")))))
+        fun isItems(o: JsonElement) = ((o as? JsonObject)?.get("kind") as? JsonPrimitive)?.content == "items"
+        val all = (a["omitted"] as? JsonArray).orEmpty()
+        val own = (a["part"] as? JsonPrimitive)?.content
+        val inside = all.filter { isItems(it) && ((it as JsonObject)["part"] as? JsonPrimitive)?.content.let { p -> p != null && p != own } }
+        val others = all.filterNot(::isItems)
+        if (others.isEmpty() && inside.isEmpty()) return JsonObject(a - "omitted" - "how")
+        val how = if (inside.isEmpty()) a["how"] ?: JsonPrimitive("") else JsonPrimitive(io.yamsergey.dta.protocol.data.ViewModelHow.text(
+            c.kind, inside.map { DtaJson.decodeFromJsonElement(io.yamsergey.dta.protocol.answers.OmittedItem.serializer(), it) },
+        ))
+        return JsonObject(a + ("omitted" to JsonArray(others + inside)) + ("how" to how))
     }
 
     /** D-268: for an agent, one value over the budget (a header, a string field) is a window inside its item. */
