@@ -110,8 +110,6 @@ class NetworkListModel(
         val run: Run? = null,
         /** A filtered page is shown and the run behind it was never counted yet. */
         val counting: Boolean = false,
-        /** Only the first screenful of the first page is here ([readFirst]); nothing is counted yet. */
-        val partial: Boolean = false,
     ) {
         val filtered: Boolean get() = search.isNotBlank() || chips.isNotEmpty() || (saved?.onCount ?: 0) > 0
 
@@ -133,7 +131,7 @@ class NetworkListModel(
         internal val whole: Run get() = run ?: Run(items.size, hasMore, items.any { it.isMessage })
 
         /** The run's number for the top bar, never the filter's: "3", "200+" while more follow; null until a page was read. */
-        val total: String? get() = if (stored == null || counting || partial) null else whole.let { "${it.size}${if (it.more) "+" else ""}" }
+        val total: String? get() = if (stored == null || counting) null else whole.let { "${it.size}${if (it.more) "+" else ""}" }
 
         /** The top bar's count: "3 requests", "200+ requests", "11 rows" with socket messages among them. */
         val headline: String?
@@ -164,7 +162,7 @@ class NetworkListModel(
     val countLine: String
         get() = when {
             asked.get() > answered -> "Filtering…"
-            state.loaded && !state.partial -> state.count
+            state.loaded -> state.count
             else -> "Reading…"
         }
 
@@ -257,26 +255,6 @@ class NetworkListModel(
     @Synchronized
     fun reread() = read(keep = state.items.size.coerceAtMost(MAX_ROWS))
 
-    /**
-     * A cold start's first rows: a screenful is decoded in a fraction of the time of a whole page. [reread] follows and reads
-     * the page. Says nothing when it fails: that read does.
-     */
-    @Synchronized
-    fun readFirst() {
-        if (state.loaded) return
-        try {
-            saved?.let { it.loadIfNeeded(); state = state.copy(saved = it.view, savedError = it.error) }
-            if (problemOf(line()) != null) return
-            applied = line()
-            appliedSearch = state.search
-            val page = api.list(query(queryLine(), null, FIRST_ROWS))
-            state = state.copy(items = page.entries.distinctBy { it.id }.map(::item), recorded = api.recorded, loaded = true, partial = true)
-        } catch (_: Exception) {
-            return
-        }
-        onChange()
-    }
-
     private fun read(keep: Int) {
         lastRefreshAt = clock()
         saved?.let { it.loadIfNeeded(); state = state.copy(saved = it.view, savedError = it.error) }
@@ -298,7 +276,7 @@ class NetworkListModel(
             val filtered = state.filtered
             state = state.copy(items = entries.distinctBy { it.id }.map(::item), hasMore = next != null, stored = page.coverage.stored.toLong(),
                 error = null, problem = problem, recorded = api.recorded, loaded = true, gone = gone(page.coverage),
-                run = if (filtered) before else Run(entries.size, next != null, entries.any { it is WsMessageEntry }), counting = filtered && before == null, partial = false)
+                run = if (filtered) before else Run(entries.size, next != null, entries.any { it is WsMessageEntry }), counting = filtered && before == null)
             answered = taken
             // The list first: the top bar's count of the whole run is a second read, of its first page alone.
             if (filtered) {
@@ -306,7 +284,7 @@ class NetworkListModel(
                 state = state.copy(run = runOf(api.list(query(null, null))), counting = false)
             }
         } catch (e: Exception) {
-            state = state.copy(error = failure("read the list", e), problem = problem, recorded = api.recorded, loaded = true, partial = false)
+            state = state.copy(error = failure("read the list", e), problem = problem, recorded = api.recorded, loaded = true)
             answered = taken
         }
         onChange()
@@ -458,8 +436,8 @@ class NetworkListModel(
 
     private fun item(entry: NetworkEntry) = Item(entry) { EntryRows.of(DtaJson.encodeToJsonElement(NetworkEntry.serializer(), entry).jsonObject, zone) }
 
-    private fun query(line: String?, before: String?, limit: Int = pageSize) =
-        NetworkQuery(filter = NetworkFilter(kinds = listOf(WireKind.HTTP, WireKind.WS_CONNECTION, WireKind.WS_MESSAGE), runs = RunScope.CURRENT), limit = limit, before = before, q = line)
+    private fun query(line: String?, before: String?) =
+        NetworkQuery(filter = NetworkFilter(kinds = listOf(WireKind.HTTP, WireKind.WS_CONNECTION, WireKind.WS_MESSAGE), runs = RunScope.CURRENT), limit = pageSize, before = before, q = line)
 
     /** The plugin's and the CLI's words for an evicted history ("N older entries evicted"), and the phone's side of "kept on this computer only". */
     private fun gone(coverage: Coverage): String? {
@@ -481,9 +459,6 @@ class NetworkListModel(
 
     companion object {
         const val PAGE = 200
-
-        /** What [readFirst] asks: more rows than a phone or a tablet shows. */
-        const val FIRST_ROWS = 30
 
         /** Rows kept in memory: a busy socket writes thousands of rows; the oldest go, and "more" reads them again from the app. */
         const val MAX_ROWS = 3_000

@@ -30,36 +30,6 @@ class NetworkListModelTest {
     private fun newestFirst(n: Int) = (n downTo 1).map { http(it) }
 
     @Test
-    fun `the first rows of a cold start are a screenful, with no count until the page is read`() {
-        val api = FakeNetworkApi(newestFirst(1000), stored = 1000)
-        val m = model(api)
-        m.readFirst()
-        assertEquals(30, api.queries.single().limit)
-        assertEquals(30, m.state.items.size)
-        assertNull(m.state.headline, "no number before it is known")
-        assertEquals("Reading…", m.countLine)
-        m.loadMore()
-        assertEquals(1, api.queries.size, "nothing to read on yet")
-        m.reread()
-        assertEquals(200, m.state.items.size)
-        assertEquals("200+ requests", m.state.headline)
-        assertEquals("200 shown · more", m.countLine)
-        m.readFirst()
-        assertEquals(2, api.queries.size, "only before the first page")
-    }
-
-    @Test
-    fun `a first read that fails says nothing and leaves it to the page's read`() {
-        val api = FakeNetworkApi(newestFirst(3)).apply { failure = IllegalStateException("not yet") }
-        val m = model(api)
-        m.readFirst()
-        assertNull(m.state.error)
-        assertEquals("Reading…", m.countLine)
-        m.reread()
-        assertTrue(m.state.error!!.contains("not yet"))
-    }
-
-    @Test
     fun `a problem in the line names the word once`() {
         val m = model(FakeNetworkApi(newestFirst(1)))
         m.setSearch("status:")

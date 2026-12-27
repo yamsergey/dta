@@ -111,16 +111,6 @@ class SidekickLink(
         execute { connect() }
     }
 
-    /**
-     * A screen is being built: connect before it is in front, so that its first read need not wait for it. True when the app
-     * answers. A frozen app is left to [screenShown]: the screen is about to thaw it, and saying paused now would only flash.
-     */
-    fun connectAhead(): Boolean {
-        if (processes.frozen(packageName)) return false
-        connect()
-        return status.state == LinkState.RUNNING
-    }
-
     /** No screen is in front: the retries stop. An open connection stays until the process ends or [close]. */
     fun screenHidden() {
         synchronized(state) {

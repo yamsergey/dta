@@ -208,18 +208,6 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
 
     private fun margins() = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(ui.dp(16), ui.dp(4), ui.dp(16), ui.dp(8)) }
 
-    /**
-     * Reads the first page while the screen is still being laid out: waiting to be told the link is up would queue the read
-     * behind the first frame on the main thread. [onShown] reads again and follows as ever.
-     */
-    fun readAhead() {
-        session.worker.execute {
-            if (!session.link.connectAhead()) return@execute
-            model.readFirst()
-            model.reread()
-        }
-    }
-
     /** The screen is in front: read the list and follow the app (or read what it recorded). */
     fun onShown(status: LinkStatus) {
         // Connecting: the answer comes with the next status; the recorded run would only flash first.

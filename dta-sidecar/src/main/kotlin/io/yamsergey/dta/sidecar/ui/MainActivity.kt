@@ -54,9 +54,6 @@ class MainActivity : Activity() {
         // After a recreate (day and night) the section's screen goes on where it was.
         @Suppress("DEPRECATION")
         show(section, lastNonConfigurationInstance)
-        // Not after a recreate, which hands the rows over; after Android ended this process there is a saved state and nothing to hand.
-        @Suppress("DEPRECATION")
-        if (lastNonConfigurationInstance == null) network?.readAhead()
         // The intent's ask is for the first screen only; after a recreate the kept state says whether Rules is open.
         if (savedInstanceState == null && intent?.getStringExtra(EXTRA_SCREEN) == "rules") network?.openRules()
         val fromRecents = ((intent?.flags ?: 0) and android.content.Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0
