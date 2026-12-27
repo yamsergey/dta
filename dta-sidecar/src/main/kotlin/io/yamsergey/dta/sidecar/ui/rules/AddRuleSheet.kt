@@ -147,8 +147,14 @@ class AddRuleSheet(
                     }
                 })
                 setOnFocusChangeListener { _, focused -> if (!focused) commitAddress(text.toString()) }
-                // The keyboard's Enter does what "Turn on" does; a hardware key calls this again on release.
-                setOnEditorActionListener { _, _, key -> if (key == null || key.action == android.view.KeyEvent.ACTION_DOWN) { commitAddress(text.toString()); turnOn() }; true }
+                // Enter does what "Turn on" does. The keyboard's own button comes as an editor action; a hardware Enter is taken
+                // from the key, on whichever half of the press arrives ([EnterPresses]).
+                setOnKeyListener { _, code, event ->
+                    val isEnter = code == android.view.KeyEvent.KEYCODE_ENTER || code == android.view.KeyEvent.KEYCODE_NUMPAD_ENTER
+                    if (isEnter && !event.isCanceled && enter.first(event.downTime)) enterTurnsOn()
+                    isEnter
+                }
+                setOnEditorActionListener { _, _, _ -> enterTurnsOn(); true }
             }, ui.matchWidth())
         }
         column.addView(scopes, ui.matchWidth())
@@ -224,6 +230,14 @@ class AddRuleSheet(
         AddRuleModel.Kind.DELAY_MESSAGES -> "Delay each incoming message"
         AddRuleModel.Kind.PAUSE_STREAM -> "Hold back messages for"
         else -> ""
+    }
+
+    /** One per sheet: the field can be built anew between a press and its release. */
+    private val enter = io.yamsergey.dta.sidecar.ui.kit.EnterPresses()
+
+    private fun enterTurnsOn() {
+        addressField?.let { commitAddress(it.text.toString()) }
+        turnOn()
     }
 
     private fun commitAddress(text: String) {

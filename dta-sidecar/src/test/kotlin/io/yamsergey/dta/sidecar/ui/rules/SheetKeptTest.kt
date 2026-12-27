@@ -46,6 +46,7 @@ class SheetKeptTest {
     fun `Enter in the address does what Turn on does`() {
         val field = sheet.substringAfter("addressField = this").substringBefore("}, ui.matchWidth())")
         val enter = field.substringAfter("setOnEditorActionListener").substringBefore("\n")
-        assertTrue("turnOn()" in enter, enter)
+        assertTrue("enterTurnsOn()" in enter, enter)
+        assertTrue("turnOn()" in sheet.substringAfter("private fun enterTurnsOn").substringBefore("\n    }"))
     }
 }
