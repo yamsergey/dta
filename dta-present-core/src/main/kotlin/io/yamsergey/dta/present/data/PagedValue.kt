@@ -84,7 +84,7 @@ class PagedValue private constructor(private val property: PropertyInfo, initial
                 read >= total -> null
                 else -> x.copy(total = total, read = read, loading = false, error = null)
             }
-        }
+        } + cutsOf(answer.omitted, c.property)
     }
 
     /** The first cut list that still has items to read: what the Formatted view's aside speaks of. */
@@ -122,14 +122,18 @@ class PagedValue private constructor(private val property: PropertyInfo, initial
     companion object {
         const val PAGE = 200
 
+        /** The lists [omitted] names with the part that reads on in each (a page's own rest names none). */
+        private fun cutsOf(omitted: List<OmittedItem>, property: String): List<Cut> =
+            omitted.filter { it.kind == OmittedItem.ITEMS && it.part != null }.mapNotNull { o ->
+                val read = o.next?.toIntOrNull() ?: return@mapNotNull null
+                // part = <vm id>/<property>/<inside…>
+                val parts = o.part!!.split('/').map { it.replace("%2F", "/").replace("%25", "%") }
+                Cut(parts.drop(2), o.part!!, read + (o.count ?: 0), read, property = property)
+            }
+
         /** The paging of [info]; null when nothing of it was cut. */
         fun of(info: PropertyInfo): PagedValue? {
-            val cuts = info.omitted.orEmpty().filter { it.kind == OmittedItem.ITEMS && it.part != null }.mapNotNull { o ->
-                val read = o.next?.toIntOrNull() ?: return@mapNotNull null
-                val parts = o.part!!.split('/').map { it.replace("%2F", "/").replace("%25", "%") }
-                // part = <vm id>/<property>/<inside…>
-                Cut(parts.drop(2), o.part!!, read + (o.count ?: 0), read, property = info.name ?: info.path)
-            }
+            val cuts = cutsOf(info.omitted.orEmpty(), info.name ?: info.path)
             if (cuts.isEmpty()) return null
             return PagedValue(info, info.value ?: JsonNull, cuts)
         }

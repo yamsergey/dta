@@ -121,8 +121,10 @@ internal object ValueParts {
 
     private fun childFields(v: Any): List<java.lang.reflect.Field> {
         val name = v.javaClass.name
-        if (name.startsWith("java.") || name.startsWith("android.") || name.startsWith("kotlin.")) return emptyList()
-        return if (Values.copyMethod(v.javaClass) != null) Values.constructorFields(v) else Values.instanceFields(v.javaClass)
+        if (name.startsWith("java.") || name.startsWith("android.")) return emptyList()
+        // A Pair or Triple is a data class: its fields are parts, and can be set, like any data class's.
+        if (Values.copyMethod(v.javaClass) != null) return Values.constructorFields(v)
+        return if (name.startsWith("kotlin.")) emptyList() else Values.instanceFields(v.javaClass)
     }
 
     /** Whether the value has more than its short form shows: a part opens it. */
@@ -208,8 +210,13 @@ internal object ValueParts {
      * [value] opened as part [part]: detailed. A text is a window of characters, a list, map or array a page, an object its
      * fields; [depth] levels of the value, the children each with their own part. [omitted] and [how] say what is left.
      */
-    fun open(value: Any?, part: String, name: String, depth: Int, offset: Int, limit: Int, kind: String = "field", editable: Boolean = false, note: String? = null): ViewModelPart {
+    fun open(
+        value: Any?, part: String, name: String, depth: Int, offset: Int, limit: Int, kind: String = "field", editable: Boolean = false, note: String? = null,
+        /** The paths below the ViewModel that can be set one by one ([Values.settableFields]) and where this part is among them. */
+        settable: Set<String> = emptySet(), at: String = name,
+    ): ViewModelPart {
         val v = unwrap(value)
+        val editable = editable || at in settable
         val s = short(v)
         val type = typeName(v)
         if (v is CharSequence) return openText(v, part, name, type, kind, s, offset, limit, editable, note)
@@ -219,23 +226,28 @@ internal object ValueParts {
         val shown = page.items
         val children = shown.map { (childName, child) ->
             val childPart = "$part/${segment(childName)}"
-            val c = concise("", childName, page.kind, child, listOf(childName), false).let { it.copy(path = pathOf(part, childName), part = if (openable(child)) childPart else null) }
+            val c = concise("", childName, page.kind, child, listOf(childName), "$at.$childName" in settable).let { it.copy(path = pathOf(part, childName), part = if (openable(child)) childPart else null) }
             c
         }
         val levels = depth.coerceAtLeast(1)
         val inner = if (levels <= 1) null else levels - 1
+        // The lists and maps inside the page's values that show only their first items: each named, with where to read on.
+        val inside = mutableListOf<OmittedItem>()
+        fun value(n: String, c: Any?) = if (inner == null) JsonPrimitive(short(c).text) else render(c, inner, "$part/${segment(n)}", inside)
         val json: JsonElement = when {
-            v is Map<*, *> || (page.kind == "field") || v is android.os.Bundle ->
-                JsonObject(shown.associate { (n, c) -> n to if (inner == null) JsonPrimitive(short(c).text) else render(c, inner) })
-            else -> JsonArray(shown.map { (_, c) -> if (inner == null) JsonPrimitive(short(c).text) else render(c, inner) })
+            v is Map<*, *> || (page.kind == "field") || v is android.os.Bundle -> JsonObject(shown.associate { (n, c) -> n to value(n, c) })
+            else -> JsonArray(shown.map { (n, c) -> value(n, c) })
         }
         val left = page.total - (offset + shown.size)
         val omitted = if (left > 0) listOf(OmittedItem.items(left, (offset + shown.size).toString())) else emptyList()
-        val how = if (left > 0) "next page: part=$part offset=${offset + shown.size} limit=$limit" else null
+        val how = listOfNotNull(
+            "next page: part=$part offset=${offset + shown.size} limit=$limit".takeIf { left > 0 },
+            inside.takeIf { it.isNotEmpty() }?.let { io.yamsergey.dta.protocol.data.ViewModelHow.text(io.yamsergey.dta.protocol.ops.ClientKind.MCP, it) },
+        ).joinToString("; ").ifEmpty { null }
         val nested = levels > 1 && shown.any { (_, c) -> nestedCut(c) }
         return ViewModelPart(
             part, name, type, kind, s.text, s.hasValues, json, children,
-            offset = offset.takeIf { page.kind == "item" || it > 0 }, total = page.total, omitted = omitted, how = how, editable = editable,
+            offset = offset.takeIf { page.kind == "item" || it > 0 }, total = page.total, omitted = omitted + inside, how = how, editable = editable,
             note = note ?: "lists and maps nested in the value show their first $NESTED_ITEMS items and long texts their first $NESTED_TEXT characters; open a child's part for the rest".takeIf { nested },
         )
     }
@@ -262,8 +274,8 @@ internal object ValueParts {
         return (x is Collection<*> && x.size > NESTED_ITEMS) || (x is Map<*, *> && x.size > NESTED_ITEMS) || (x is CharSequence && x.length > NESTED_TEXT)
     }
 
-    /** [v] as JSON, [levels] more levels of containers; a deeper container is its short line. */
-    private fun render(v: Any?, levels: Int): JsonElement {
+    /** [v] as JSON, [levels] more levels of containers; a deeper container is its short line. [cuts] hears of each list or map cut ([part] is [v]'s). */
+    private fun render(v: Any?, levels: Int, part: String = "", cuts: MutableList<OmittedItem>? = null): JsonElement {
         val x = unwrap(v)
         return when {
             x == null -> JsonNull
@@ -276,8 +288,12 @@ internal object ValueParts {
             else -> {
                 val page = kids(x, 0, NESTED_ITEMS) ?: return JsonPrimitive(short(x).text)
                 val inner = page.items
-                if (x is Map<*, *> || page.kind == "field" || x is android.os.Bundle) JsonObject(inner.associate { (n, c) -> n to render(c, levels - 1) })
-                else JsonArray(inner.map { (_, c) -> render(c, levels - 1) })
+                if (page.kind == "item" && page.total > inner.size) cuts?.add(
+                    OmittedItem(OmittedItem.ITEMS, count = page.total - inner.size, next = inner.size.toString(), part = part, list = split(part).drop(1).joinToString(".")),
+                )
+                fun child(n: String, c: Any?) = render(c, levels - 1, "$part/${segment(n)}", cuts)
+                if (x is Map<*, *> || page.kind == "field" || x is android.os.Bundle) JsonObject(inner.associate { (n, c) -> n to child(n, c) })
+                else JsonArray(inner.map { (n, c) -> child(n, c) })
             }
         }
     }

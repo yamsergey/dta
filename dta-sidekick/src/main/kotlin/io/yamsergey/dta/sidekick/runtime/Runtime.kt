@@ -264,8 +264,11 @@ internal class Runtime(private val context: Context) {
         if (holder == null && Values.isReference(v)) throw InvalidParamsException("${prop.name} is a reference to an object the ViewModel uses (${v!!.javaClass.name}): DTA shows it by its class; runtime.heap.instances reads such an object")
         val kind = holder?.first ?: "field"
         val value = ValueParts.resolve(v, rest)
-        val editable = rest.isEmpty() && (if (holder != null) Values.isA(v.javaClass, MUTABLE[kind]!!) else !Modifier.isFinal(prop.field.modifiers))
-        return ValueParts.open(value, part, rest.lastOrNull() ?: prop.name, depth, offset, window(value, limit), kind = if (rest.isEmpty()) kind else "field", editable = editable)
+        val writable = if (holder != null) Values.isA(v.javaClass, MUTABLE[kind]!!) else !Modifier.isFinal(prop.field.modifiers)
+        val settable = settable(if (holder != null) holder.second else v, prop.name, writable).orEmpty().toSet()
+        val at = names.drop(1).joinToString(".")
+        return ValueParts.open(value, part, rest.lastOrNull() ?: prop.name, depth, offset, window(value, limit), kind = if (rest.isEmpty()) kind else "field",
+            editable = rest.isEmpty() && writable, settable = settable, at = at)
     }
 
     /** A text opens in windows of characters, anything else in pages of items. */
@@ -364,7 +367,8 @@ internal class Runtime(private val context: Context) {
                     else -> null
                 }
                 if (conciseFor != null) ValueParts.concise(conciseFor, p.name, kind, inner, editable = mutable && !cut, note = note).copy(type = inner?.javaClass?.simpleName ?: "null")
-                else PropertyInfo(p.name, kind, inner?.javaClass?.simpleName ?: "null", json, mutable && !cut, note, name = p.name, omitted = omitted.takeIf { it.isNotEmpty() }, how = how)
+                else PropertyInfo(p.name, kind, inner?.javaClass?.simpleName ?: "null", json, mutable && !cut, note, name = p.name, omitted = omitted.takeIf { it.isNotEmpty() }, how = how,
+                    settable = settable(inner, p.name, mutable))
             } else if (Values.isReference(v)) {
                 PropertyInfo(
                     p.name, "reference", v!!.javaClass.simpleName.ifEmpty { v.javaClass.name },
@@ -379,12 +383,17 @@ internal class Runtime(private val context: Context) {
                 val (omitted, how) = ValueParts.cutStatement(vmId, listOf(p.name), rendered.lists)
                 val editable = !Modifier.isFinal(p.field.modifiers) && simple && !rendered.cut
                 if (conciseFor != null) ValueParts.concise(conciseFor, p.name, "field", v, editable = editable, note = ValueParts.cutNote(p.name, rendered)).copy(type = p.field.type.simpleName)
-                else PropertyInfo(p.name, "field", p.field.type.simpleName, json, editable, ValueParts.cutNote(p.name, rendered), name = p.name, omitted = omitted.takeIf { it.isNotEmpty() }, how = how)
+                else PropertyInfo(p.name, "field", p.field.type.simpleName, json, editable, ValueParts.cutNote(p.name, rendered), name = p.name, omitted = omitted.takeIf { it.isNotEmpty() }, how = how,
+                    settable = settable(v, p.name, !Modifier.isFinal(p.field.modifiers)))
             }
         }
         if (saved == null) handleOf(vm)?.let { saved = savedState(it, conciseFor) }
         return list to saved
     }
+
+    /** What inside [value] can be set by path when its property takes a new value ([writable]). */
+    private fun settable(value: Any?, name: String, writable: Boolean): List<String>? =
+        if (!writable) null else runCatching { Values.settableFields(value, name) }.getOrNull()?.takeIf { it.isNotEmpty() }
 
     private fun savedState(handle: Any, conciseFor: String? = null): List<PropertyInfo> = runCatching {
         (Reflect.call(handle, "keys") as Set<*>).map { k ->

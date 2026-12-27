@@ -36,6 +36,16 @@ class PagedValueTest {
         ViewModelPart(part, "products", "ArrayList", "field", "[500]", value = items(from, to), offset = from, total = total)
 
     @Test
+    fun `a list cut inside a page is offered too`() {
+        val p = PagedValue.of(products())!!
+        val inner = OmittedItem(OmittedItem.ITEMS, count = 10, next = "20", part = "67c4cd9/products/201/tags", list = "products.201.tags")
+        p.begin(0); p.applied(0, page(200, 400).copy(omitted = listOf(OmittedItem.items(100, "400"), inner)))
+        assertEquals(listOf(emptyList(), listOf("201", "tags")), p.cuts.map { it.segments })
+        assertEquals(30, p.cuts[1].total)
+        assertEquals("products[201].tags", p.cuts[1].label)
+    }
+
+    @Test
     fun `a property that was not cut has no paging`() {
         assertNull(PagedValue.of(PropertyInfo("selected", "stateflow", "String", JsonPrimitive("a"), false)))
     }

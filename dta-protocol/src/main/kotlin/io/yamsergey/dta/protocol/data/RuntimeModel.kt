@@ -99,6 +99,8 @@ data class PropertyInfo(
     val omitted: List<io.yamsergey.dta.protocol.answers.OmittedItem>? = null,
     /** D-270: how to read what [omitted] names, with the parameters to give. */
     val how: String? = null,
+    /** Detailed form: the paths inside [value] that runtime.vm.set takes one by one (`state.query`): simple fields reached through data classes. */
+    val settable: List<String>? = null,
 )
 
 @Serializable

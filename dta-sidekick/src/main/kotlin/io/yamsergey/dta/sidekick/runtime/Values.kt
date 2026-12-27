@@ -75,6 +75,26 @@ internal object Values {
         }
     }
 
+    /**
+     * The paths below [prefix] that [with] can change one by one: the simple fields of [value] and of the data classes inside it. A list item,
+     * a map entry and a field of a class without `copy` cannot be.
+     */
+    fun settableFields(value: Any?, prefix: String, depth: Int = 0): List<String> {
+        if (value == null || depth >= SETTABLE_DEPTH) return emptyList()
+        val copy = copyMethod(value.javaClass) ?: return emptyList()
+        val fields = constructorFields(value)
+        return fields.indices.flatMap { i ->
+            val current = runCatching { fields[i].get(value) }.getOrNull()
+            val path = "$prefix.${fields[i].name}"
+            // As [convert] chooses it: the current value's type, else the declared one.
+            if (isSimple(current?.javaClass ?: copy.parameterTypes[i])) listOf(path) else settableFields(current, path, depth + 1)
+        }
+    }
+
+    private const val SETTABLE_DEPTH = 6
+
+    private fun isSimple(type: Class<*>) = type == String::class.java || type.isEnum || type.kotlin.javaPrimitiveType.let { it == Int::class.java || it == Long::class.java || it == Double::class.java || it == Float::class.java || it == Boolean::class.java }
+
     /** A StateFlow / LiveData / Compose State: its value (kind, value). */
     fun holder(v: Any): Pair<String, Any?>? {
         fun implements(name: String) = isA(v.javaClass, name)
@@ -128,7 +148,8 @@ internal object Values {
     private fun fields(v: Any, depth: Int, max: Int, seen: IdentityHashMap<Any, Boolean>, c: Cuts, path: List<String>): JsonElement {
         val fs = instanceFields(v.javaClass)
         if (fs.isEmpty() || v.javaClass.name.startsWith("java.") || v.javaClass.name.startsWith("android.")) {
-            return JsonPrimitive(runCatching { v.toString() }.getOrDefault(v.javaClass.name).take(200))
+            val text = runCatching { v.toString() }.getOrDefault(v.javaClass.name)
+            return JsonPrimitive(if (text.length > 200) text.take(200) + "…" else text)
         }
         return JsonObject(fs.take(ITEMS).cut(c, fs.size, path).associate { f -> f.name to render(runCatching { f.get(v) }.getOrNull(), depth + 1, max, seen, c, path + f.name) })
     }

@@ -18,6 +18,45 @@ class ValuesTest {
 
     private val state = State(2, null, false, Mode.LIGHT, listOf("a", "b"), Address("Oslo", 150))
 
+    data class Query(val text: String, val page: Int?, val chart: Pair<String, Int>, val tags: List<String>, val inner: Address?)
+    class Holder(val name: String)
+    data class Wrapper(val holder: Holder, val label: String)
+
+    @Test
+    fun `the settable fields are the simple leaves reached through data classes`() {
+        assertEquals(
+            listOf("state.text", "state.page", "state.chart.first", "state.chart.second", "state.inner.city", "state.inner.zip"),
+            Values.settableFields(Query("a", null, "x" to 1, listOf("t"), Address("Oslo", 1)), "state"),
+        )
+        assertEquals(listOf("state.label"), Values.settableFields(Wrapper(Holder("h"), "l"), "state"), "a plain class cannot be rebuilt")
+        assertEquals(emptyList(), Values.settableFields(Query("a", 1, "x" to 1, emptyList(), null).tags, "state"), "a list item cannot be set")
+        assertEquals(emptyList(), Values.settableFields("plain", "query"))
+    }
+
+    @Test
+    fun `an opened part marks the fields that can be set`() {
+        val q = Query("a", 2, "x" to 1, listOf("t"), Address("Oslo", 1))
+        val settable = Values.settableFields(q, "state").toSet()
+        val top = ValueParts.open(q, "vm/state", "state", 2, 0, 50, settable = settable, at = "state")
+        assertEquals(mapOf("text" to true, "page" to true, "chart" to false, "tags" to false, "inner" to false), top.children.associate { it.name!! to it.editable })
+        val chart = ValueParts.open(q.chart, "vm/state/chart", "chart", 2, 0, 50, settable = settable, at = "state.chart")
+        assertEquals(listOf(true, true), chart.children.map { it.editable })
+        val leaf = ValueParts.open(q.text, "vm/state/text", "text", 2, 0, 50, settable = settable, at = "state.text")
+        assertTrue(leaf.editable)
+    }
+
+    data class Tagged(val id: Int, val tags: List<Int>)
+
+    @Test
+    fun `a page of a list names the lists it cut inside its items`() {
+        val items = List(3) { Tagged(it, List(if (it == 1) 30 else 2) { n -> n }) }
+        val part = ValueParts.open(items, "vm/items", "items", 8, 1, 2)
+        val inner = part.omitted.single { it.part != null }
+        assertEquals("vm/items/1/tags", inner.part)
+        assertEquals("20", inner.next)
+        assertEquals(10, inner.count)
+    }
+
     @Test
     fun `data classes, enums, collections and nulls render as JSON`() {
         assertEquals(
