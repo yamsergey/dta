@@ -57,10 +57,11 @@ class Notifier(
         send(Content("Screen captured · Open", null, listOf(Action.OPEN), captureId = captureId))
     }
 
-    /** The capture from the notification did not work: the reason, at once. */
+    /** The capture from the notification did not work: the reason, at once, held as "Screen captured" is. */
     @Synchronized
     fun failed(reason: String, captureId: String?) {
         if (!allowed()) return
+        heldUntil = clock() + HOLD_MS
         send(Content("Screen not captured", reason, listOf(Action.OPEN), captureId = captureId))
     }
 
@@ -89,7 +90,7 @@ class Notifier(
     companion object {
         const val MIN_GAP_MS = 2_000L
 
-        /** "Screen captured · Open" stays this long before the counts come back. */
+        /** "Screen captured · Open" and "Screen not captured" stay this long before the counts come back. */
         const val HOLD_MS = 10_000L
     }
 }

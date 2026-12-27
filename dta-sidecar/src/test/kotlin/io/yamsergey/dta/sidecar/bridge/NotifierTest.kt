@@ -104,6 +104,17 @@ class NotifierTest {
     }
 
     @Test
+    fun `the reason of a failed capture stays as long as a capture does before the counts come back`() {
+        notifier.failed("no window", "7")
+        now += Notifier.MIN_GAP_MS
+        notifier.update(Notifier.State(3, 0, null))
+        assertEquals(listOf("Screen not captured"), posted.map { it.title })
+        now += Notifier.HOLD_MS
+        notifier.flush()
+        assertEquals("3 requests · 0 errors", posted.last().title)
+    }
+
+    @Test
     fun `a capture that failed says why`() {
         notifier.failed("no window", "7")
         assertEquals("Screen not captured", posted.single().title)
