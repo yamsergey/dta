@@ -153,13 +153,20 @@ internal object Values {
     }
 
     private fun fields(v: Any, depth: Int, max: Int, seen: IdentityHashMap<Any, Boolean>, c: Cuts, path: List<String>): JsonElement {
-        val fs = instanceFields(v.javaClass)
+        val fs = orderedFields(v)
         if (fs.isEmpty() || v.javaClass.name.startsWith("java.") || v.javaClass.name.startsWith("android.")) {
             val text = runCatching { v.toString() }.getOrDefault(v.javaClass.name)
             return JsonPrimitive(if (text.length > 200) text.take(200) + "…" else text)
         }
         return JsonObject(fs.take(ITEMS).cut(c, fs.size, path).associate { f -> f.name to render(runCatching { f.get(v) }.getOrNull(), depth + 1, max, seen, c, path + f.name) })
     }
+
+    /**
+     * The order every reading of an object's keys uses (first page, later pages, an opened part):
+     * a data class's constructor order, else the fields as reflection gives them.
+     */
+    fun orderedFields(value: Any): List<Field> =
+        if (copyMethod(value.javaClass) != null) constructorFields(value) else instanceFields(value.javaClass)
 
     /** Instance fields in declaration order, the class's own last-declared hierarchy first. */
     fun instanceFields(type: Class<*>): List<Field> =
@@ -216,24 +223,33 @@ internal object Values {
         m.name == "copy" && !Modifier.isStatic(m.modifiers) && m.parameterTypes.size == instanceFields(type).size && m.returnType == type
     }
 
+    /** The constructor order found once per class: the same on every page, and `toString` is not called again for each item. */
+    private val constructorOrders = java.util.concurrent.ConcurrentHashMap<Class<*>, List<Field>>()
+
     /**
      * A data class's fields in constructor (= `copy`) order. The runtime may order declared
      * fields differently (ART does), so the order comes from the data class's generated
      * `toString` (`Name(a=…, b=…)`), else by matching `componentN()` values to fields.
      */
     fun constructorFields(value: Any): List<Field> {
+        constructorOrders[value.javaClass]?.let { return it }
         val fields = instanceFields(value.javaClass)
         val byName = fields.associateBy { it.name }
         val names = topLevelNames(runCatching { value.toString() }.getOrDefault(""), value.javaClass.simpleName)
-        if (names.size == fields.size && names.all { it in byName }) return names.map { byName.getValue(it) }
+        if (names.size == fields.size && names.all { it in byName }) return names.map { byName.getValue(it) }.also { constructorOrders[value.javaClass] = it }
         val left = fields.toMutableList()
-        return (1..fields.size).map { i ->
+        // Kept for the class only when these values told every field apart.
+        var sure = true
+        val order = (1..fields.size).map { i ->
             val component = runCatching { value.javaClass.getMethod("component$i").invoke(value) }.getOrNull()
-            val match = left.firstOrNull { f -> runCatching { f.get(value) }.getOrNull().let { it === component || (it != null && it == component && left.count { o -> o.get(value) == component } == 1) } }
-                ?: left.first()
+            val same = left.filter { f -> runCatching { f.get(value) }.getOrNull() == component }
+            if (same.size != 1) sure = false
+            val match = same.firstOrNull() ?: left.first()
             left.remove(match)
             match
         }
+        if (sure) constructorOrders[value.javaClass] = order
+        return order
     }
 
     private fun topLevelNames(text: String, simpleName: String): List<String> {

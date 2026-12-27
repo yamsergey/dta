@@ -124,7 +124,7 @@ internal object ValueParts {
         if (name.startsWith("java.") || name.startsWith("android.")) return emptyList()
         // A Pair or Triple is a data class: its fields are parts, and can be set, like any data class's.
         if (Values.copyMethod(v.javaClass) != null) return Values.constructorFields(v)
-        return if (name.startsWith("kotlin.")) emptyList() else Values.instanceFields(v.javaClass)
+        return if (name.startsWith("kotlin.")) emptyList() else Values.orderedFields(v)
     }
 
     /** Whether the value has more than its short form shows: a part opens it. */

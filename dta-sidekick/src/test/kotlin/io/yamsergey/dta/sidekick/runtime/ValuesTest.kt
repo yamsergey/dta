@@ -324,5 +324,23 @@ class ValuesTest {
         assertTrue(props.first { it.name == "items" }.part == "vm00/items")
         assertEquals(null, props.first { it.name == "coupon" }.part)
     }
-}
 
+    /** A data class as ART reflects it: the fields come back in an order that is not the constructor's ("entries", "name"). */
+    class Group(val entries: List<String>, val name: String) {
+        fun copy(name: String, entries: List<String>) = Group(entries, name)
+        override fun toString() = "Group(name=$name, entries=$entries)"
+    }
+
+    @Test
+    fun `the first page and every later page order an object's keys alike, as the class declares them`() {
+        val groups = (0 until 250).map { Group(listOf("e$it"), "g$it") }
+        fun keys(json: kotlinx.serialization.json.JsonElement) = json.jsonArray.map { it.jsonObject.keys.toList() }.distinct()
+        val first = keys(Values.renderCut(groups).json)
+        val later = keys(ValueParts.open(groups, "vm/groups", "groups", 8, 200, 50, detailed = true).value!!)
+        val agent = keys(ValueParts.open(groups, "vm/groups", "groups", 8, 200, 50).value!!)
+        assertEquals(listOf(listOf("name", "entries")), first)
+        assertEquals(first, later)
+        assertEquals(first, agent)
+        assertEquals(listOf("name", "entries"), ValueParts.open(groups[0], "vm/groups/0", "0", 2, 0, 50).children.map { it.name })
+    }
+}
