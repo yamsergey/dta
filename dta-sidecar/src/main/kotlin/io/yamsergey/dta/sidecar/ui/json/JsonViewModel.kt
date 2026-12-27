@@ -1,6 +1,7 @@
 package io.yamsergey.dta.sidecar.ui.json
 
 import io.yamsergey.dta.present.data.FunctionPlaces
+import io.yamsergey.dta.present.data.PagedValue
 import io.yamsergey.dta.present.data.ValueSummary
 import io.yamsergey.dta.present.network.DataGraph
 import io.yamsergey.dta.present.network.DataNode
@@ -207,7 +208,8 @@ class JsonViewModel(
     private fun shown(): Set<String> = cards ?: (root?.let { GraphLayout.defaultExpanded(it) } ?: emptySet()).also { cards = it }
 
     fun graph(): DataGraph = GraphLayout.layout(requireNotNull(root) { "not a JSON object or array" }, shown(), measure,
-        cut = { node -> moreAt[node.path]?.let { GraphCut(it.row, it.action) } })
+        cut = { node -> moreAt[node.path]?.let { GraphCut(it.row, it.action) } },
+        cutRoom = { node -> node.realSize?.let { "$it shown · $it more · Show next ${PagedValue.PAGE}" } })
 
     private var picked: String? = null
 

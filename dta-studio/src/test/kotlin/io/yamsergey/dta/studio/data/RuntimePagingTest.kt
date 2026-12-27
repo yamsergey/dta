@@ -130,6 +130,23 @@ class RuntimePagingTest : BasePlatformTestCase() {
         assertTrue(drawn, drawn.startsWith("Not read: Cannot") && drawn.endsWith("… · Try again"))
     }
 
+    /** D-402: the cards beside a cut list's do not move while it is read on. */
+    fun `test the graph's card keeps its width through reading, failing and the next page`() {
+        val p = panel()
+        p.valueView.select(JsonValueView.Mode.GRAPH)
+        val width = p.valueView.graphCardWidth!!
+        failNext = "the app did not answer in 10 s"
+        p.valueView.pressGraphRow("200 of 500 read · Show next 200")
+        assertEquals("not read", width, p.valueView.graphCardWidth)
+        gate = kotlinx.coroutines.CompletableDeferred()
+        p.valueView.pressGraphRow("Not read: the app did not answer in 10 s · Try again")
+        assertEquals("reading", width, p.valueView.graphCardWidth)
+        gate!!.complete(Unit)
+        assertEquals("next page", width, p.valueView.graphCardWidth)
+        p.valueView.pressGraphRow("400 of 500 read · Show next 100")
+        assertEquals("all read", width, p.valueView.graphCardWidth)
+    }
+
     fun `test the graph of all properties counts a cut list by its real size`() {
         val p = panel()
         p.propsTable.clearSelection()

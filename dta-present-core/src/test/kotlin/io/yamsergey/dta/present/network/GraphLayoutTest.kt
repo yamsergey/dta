@@ -125,4 +125,13 @@ class GraphLayoutTest {
         // No tail: cut at the end, as any row.
         assertEquals("abc…", GraphLayout.fitRow("abcdefgh", "", 4 * 7, measure))
     }
+
+    @Test
+    fun `a cut list's card is as wide whatever its cut row says, and once all is read`() {
+        val list = DataTrees.json("""[1,2,3]""")!!.also { it.realSize = 250 }
+        val room = "250 of 250 read · Show next 200"
+        val rows = listOf(GraphCut("3 of 250 read", "Show next 200"), GraphCut("Reading items 3–202…", null), GraphCut("Not read: a very long reason that goes on and on and on", "Try again"), null)
+        val widths = rows.map { row -> GraphLayout.layout(list, emptySet(), measure, style, cut = { row }, cutRoom = { room }).card("$")!!.width }
+        assertEquals(List(4) { measure(room) + 2 * style.padding }, widths)
+    }
 }

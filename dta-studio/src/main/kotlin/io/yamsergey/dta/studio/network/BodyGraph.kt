@@ -134,7 +134,8 @@ class BodyGraph(
         val metrics = canvas.getFontMetrics(font)
         val titles = canvas.getFontMetrics(bold)
         // As it is drawn: a row that opens has ▸ before its summary, a title is bold and has its kind after it.
-        graph = GraphLayout.layout(root, expanded, { metrics.stringWidth("$it▸ ") }, style, measureTitle = { title, kind -> titles.stringWidth(titleText(title, kind)) }, cut = ::cutText)
+        graph = GraphLayout.layout(root, expanded, { metrics.stringWidth("$it▸ ") }, style, measureTitle = { title, kind -> titles.stringWidth(titleText(title, kind)) }, cut = ::cutText,
+            cutRoom = { node -> node.realSize?.let { "$it of $it read · Show next ${io.yamsergey.dta.present.data.PagedValue.PAGE}" } })
         note.text = message ?: "${io.yamsergey.dta.present.Units.count(graph.cards.size, "card")} · click a row with { } [ ] < > to open or close it"
         canvas.repaint()
     }
@@ -145,6 +146,8 @@ class BodyGraph(
     internal fun drawnCutRow(): String? = graph.cards.firstOrNull()?.let { c -> c.rows.firstOrNull { it.cut }?.let { drawn(it, c.width - 2 * style.padding, canvas.getFontMetrics(font)) } }
 
     private fun drawn(row: GraphRow, room: Int, fm: java.awt.FontMetrics): String = GraphLayout.fitRow(row.text, row.tail, room, fm::stringWidth)
+
+    internal fun cardWidth(): Int? = graph.cards.firstOrNull()?.width
 
     internal fun press(text: String) {
         val i = rowTexts().indexOf(text)

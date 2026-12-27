@@ -150,6 +150,7 @@ class JsonValueView(project: Project) : JPanel(BorderLayout()) {
     /** The rows of the Graph's first card, as they read. */
     internal val graphRows: List<String> get() = if (mode == Mode.GRAPH) graph?.rowTexts().orEmpty() else emptyList()
     internal val graphDrawnCutRow: String? get() = graph?.drawnCutRow()
+    internal val graphCardWidth: Int? get() = graph?.cardWidth()
     /** Presses the first card's row that reads [text], as a click does. */
     internal fun pressGraphRow(text: String) { graph?.press(text) }
     internal fun expandTree() { tree?.expandAll(true) }
