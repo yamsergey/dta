@@ -26,11 +26,15 @@ class EnterPressesTest {
     fun `a release that comes before its press acts once`() = assertEquals(2, acted(10, 10, 20, 20))
 
     @Test
-    fun `the address field takes Enter from the key itself, and the keyboard's button as before`() {
-        val field = File("src/main/kotlin/io/yamsergey/dta/sidecar/ui/rules/AddRuleSheet.kt").readText()
-            .substringAfter("addressField = this").substringBefore("}, ui.matchWidth())")
-        val key = field.substringAfter("setOnKeyListener")
-        assertTrue("enter.first(event.downTime)" in key && "KEYCODE_NUMPAD_ENTER" in key && "enterTurnsOn()" in key, field)
-        assertTrue("enterTurnsOn()" in field.substringAfter("setOnEditorActionListener").substringBefore("\n"), field)
+    fun `a field acts on Enter only through onEnter, which takes the keyboard's button and the key once per press`() {
+        val sources = File("src/main").walk().filter { it.extension == "kt" || it.extension == "java" }.toList()
+        val helper = sources.single { it.name == "EnterPresses.kt" }.readText().substringAfter("fun EditText.onEnter(")
+        assertTrue("setOnEditorActionListener { _, _, _ -> act(); true }" in helper, helper)
+        assertTrue("presses.first(event.downTime)" in helper && "KEYCODE_NUMPAD_ENTER" in helper && "setOnKeyListener" in helper, helper)
+        // A field that listens on its own would miss or repeat a hardware Enter.
+        val own = sources.filter { it.name != "EnterPresses.kt" && Regex("setOnEditorActionListener|setOnKeyListener|KEYCODE_(NUMPAD_)?ENTER").containsMatchIn(it.readText()) }
+        assertEquals(emptyList(), own.map { it.name })
+        val field = sources.single { it.name == "AddRuleSheet.kt" }.readText().substringAfter("addressField = this").substringBefore("}, ui.matchWidth())")
+        assertTrue("onEnter(enter) { enterTurnsOn() }" in field, field)
     }
 }

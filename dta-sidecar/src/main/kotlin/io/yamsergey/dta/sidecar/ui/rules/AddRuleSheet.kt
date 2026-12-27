@@ -14,6 +14,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import io.yamsergey.dta.sidecar.SidecarSession
 import io.yamsergey.dta.sidecar.ui.Ui
+import io.yamsergey.dta.sidecar.ui.kit.onEnter
 
 /**
  * Add rule (feature 081, FR-030, FR-030a): what the rule applies to, what it does, the ready values or a custom one,
@@ -147,14 +148,8 @@ class AddRuleSheet(
                     }
                 })
                 setOnFocusChangeListener { _, focused -> if (!focused) commitAddress(text.toString()) }
-                // Enter does what "Turn on" does. The keyboard's own button comes as an editor action; a hardware Enter is taken
-                // from the key, on whichever half of the press arrives ([EnterPresses]).
-                setOnKeyListener { _, code, event ->
-                    val isEnter = code == android.view.KeyEvent.KEYCODE_ENTER || code == android.view.KeyEvent.KEYCODE_NUMPAD_ENTER
-                    if (isEnter && !event.isCanceled && enter.first(event.downTime)) enterTurnsOn()
-                    isEnter
-                }
-                setOnEditorActionListener { _, _, _ -> enterTurnsOn(); true }
+                // Enter does what "Turn on" does.
+                onEnter(enter) { enterTurnsOn() }
             }, ui.matchWidth())
         }
         column.addView(scopes, ui.matchWidth())
