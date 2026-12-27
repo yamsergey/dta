@@ -130,12 +130,16 @@ class JsonValueView(project: Project) : JPanel(BorderLayout()) {
         render()
         open?.let { tree?.expandPaths(it) }
         // The rebuilt tree is laid out later: the position is set now and again once it has its size.
-        scrolled?.let { y -> tree?.scrollTo(y); javax.swing.SwingUtilities.invokeLater { tree?.scrollTo(y) } }
+        scrolled?.let { y -> tree?.scrollTo(y); javax.swing.SwingUtilities.invokeLater { tree?.scrollTo(y); tree?.revealPending() } }
     }
 
     /** What the Formatted aside says ("200 of 500 · Show next 200"); empty when nothing is cut. */
     internal val asideLine: String get() = asideTexts().let { (a, b) -> if (a == null) "" else listOfNotNull(a, b).joinToString(" · ") }
 
+    internal fun expandTree() { tree?.expandAll(true) }
+    internal fun showMoreRowAtBottom() { tree?.showMoreRowAtBottom() }
+    /** How many px of the tree's last "more" row are out of view. */
+    internal fun moreRowClippedPx(): Int = tree?.moreRowClippedPx() ?: 0
     internal val treeScrollY: Int get() = tree?.scrollY() ?: 0
     internal fun scrollTreeTo(y: Int) { tree?.scrollTo(y) }
 
@@ -176,12 +180,13 @@ class JsonValueView(project: Project) : JPanel(BorderLayout()) {
     }
 
     private fun asideTexts(): Pair<String?, String?> {
-        val c = paged?.cuts?.firstOrNull()
+        val p = paged
+        val c = p?.cuts?.firstOrNull()
         if (c == null || mode != Mode.FORMATTED || editing) return null to null
         return when {
-            c.loading -> c.loadingText to null
+            c.loading -> listOfNotNull(p.asideName(c), c.loadingText).joinToString(": ") to null
             c.error != null -> c.errorText to c.errorAction
-            else -> "${c.read} of ${c.total}" to c.actionText
+            else -> p.asideText() to c.actionText
         }
     }
 

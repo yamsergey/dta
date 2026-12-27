@@ -36,7 +36,7 @@ class PagedValue private constructor(private val property: PropertyInfo, initial
         val errorText: String get() = "Not read: ${error.orEmpty().lineSequence().firstOrNull().orEmpty()}"
         val errorAction: String get() = "Try again"
         /** `products[3].tags`: the list as a path. */
-        val label: String get() = property + segments.joinToString("") { if (it.toIntOrNull() != null) "[$it]" else ".$it" }
+        val label: String get() = (property + segments.joinToString("") { if (it.toIntOrNull() != null) "[$it]" else ".$it" }).removePrefix(".")
     }
 
     /** What to ask the app for: `runtime.viewmodel part=<part> offset limit`. */
@@ -110,7 +110,13 @@ class PagedValue private constructor(private val property: PropertyInfo, initial
         if (cut == null) "$label: $total items" else "$label: $total items, ${cut.read} read"
     }
 
-    fun asideText(): String? = aside?.let { "${it.read} of ${it.total}" }
+    /**
+     * The name the aside gives [c]: its path wherever it could be taken for another list (a list inside the value, or one of
+     * several pending); null for the value's own list alone, which the header names.
+     */
+    fun asideName(c: Cut): String? = c.label.takeIf { cuts.size > 1 || c.segments.isNotEmpty() }
+
+    fun asideText(): String? = aside?.let { c -> listOfNotNull(asideName(c), "${c.read} of ${c.total}").joinToString(": ") }
     fun asideAction(): String? = aside?.actionText
 
     private fun merge(at: JsonElement, segments: List<String>, page: JsonElement): JsonElement {
@@ -145,7 +151,7 @@ class PagedValue private constructor(private val property: PropertyInfo, initial
          * to its end, at its place in that value, as it stands now. Read on through the property's own paging; null when none is cut.
          */
         fun combined(value: JsonElement, parts: List<Pair<String, PagedValue>>): PagedValue? {
-            val cuts = parts.flatMap { (name, p) -> p.cuts.map { it.copy(segments = listOf(name) + it.segments) } }
+            val cuts = parts.flatMap { (name, p) -> p.cuts.map { it.copy(segments = listOf(name) + it.segments, property = "") } }
             return if (cuts.isEmpty()) null else PagedValue(PropertyInfo("", "", "", value, false), value, cuts)
         }
 

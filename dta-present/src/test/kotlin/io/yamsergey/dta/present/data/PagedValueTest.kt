@@ -261,9 +261,25 @@ class PagedValueTest {
         val whole = JsonObject(mapOf("products" to p.value, "title" to JsonPrimitive("t")))
         val all = PagedValue.combined(whole, listOf("products" to p))!!
         assertEquals(listOf(listOf("products")), all.cuts.map { it.segments })
-        assertEquals("200 of 500", all.asideText())
+        assertEquals("products: 200 of 500", all.asideText())
+        assertEquals("products", all.asideName(all.cuts[0]))
+        // The property's own list alone needs no name.
+        assertEquals("200 of 500", p.asideText())
         p.begin(0)
         assertTrue(PagedValue.combined(whole, listOf("products" to p))!!.cuts[0].loading)
         assertNull(PagedValue.combined(whole, emptyList()))
+    }
+
+    // Wherever more than one list can still be pending, the aside names the one it reads on.
+    @Test
+    fun `the aside names a list inside the value, and the root list once another is pending`() {
+        val p = PagedValue.of(products())!!
+        val inner = OmittedItem(OmittedItem.ITEMS, count = 10, next = "20", part = "67c4cd9/products/201/tags", list = "products.201.tags")
+        p.begin(0); p.applied(0, page(200, 400).copy(omitted = listOf(OmittedItem.items(100, "400"), inner)))
+        assertEquals("products: 400 of 500", p.asideText())
+        p.begin(0); p.applied(0, page(400, 500))
+        assertEquals("products[201].tags: 20 of 30", p.asideText())
+        val all = PagedValue.combined(JsonObject(mapOf("products" to p.value)), listOf("products" to p))!!
+        assertEquals("products[201].tags: 20 of 30", all.asideText())
     }
 }

@@ -572,7 +572,8 @@ class RuntimePanel(
 
     private fun showViewModel(vm: ViewModelInfo, select: String? = null, adopt: PropertyRows? = null) {
         currentVm = vm
-        rows = PropertyRows(vm).also { fresh -> adopt?.let(fresh::adopt); pagedByVm[vm.id] = fresh }
+        // Pages read of this ViewModel stay, also when the person looked at something else and chose it again.
+        rows = PropertyRows(vm).also { fresh -> (adopt ?: pagedByVm[vm.id])?.let(fresh::adopt); pagedByVm[vm.id] = fresh }
         propsModel.fireTableDataChanged()
         propsWidths.apply("vm|${vm.id}")
         val row = rows!!.rows.indexOfFirst { it.label == select }
@@ -644,7 +645,8 @@ class RuntimePanel(
     private fun reloadViewModels(selectId: String?, selectRow: String? = null) {
         scope.launch {
             val list = attempt { decode(ViewModelList.serializer(), call("runtime.viewmodels", EMPTY_PARAMS)) }.getOrNull()
-            ui.invoke(Runnable { list?.viewModels?.firstOrNull { it.id == selectId }?.let { v -> val s = status.text; showViewModel(v, selectRow); status.text = s } })
+            // After a write: the app's values, not the pages read before it.
+            ui.invoke(Runnable { list?.viewModels?.firstOrNull { it.id == selectId }?.let { v -> pagedByVm.remove(v.id); val s = status.text; showViewModel(v, selectRow); status.text = s } })
         }
     }
 

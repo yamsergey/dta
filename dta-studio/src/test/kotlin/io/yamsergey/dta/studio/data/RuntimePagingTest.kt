@@ -41,8 +41,11 @@ class RuntimePagingTest : BasePlatformTestCase() {
         ).jsonObject
     }
 
+    /** Holds the next page's answer back, so the read stays running. */
+    private var gate: kotlinx.coroutines.CompletableDeferred<Unit>? = null
+
     private fun panel(): RuntimePanel {
-        val p = RuntimePanel(project, CoroutineScope(Dispatchers.Unconfined), ui = { it.run() }) { op, params -> answer(op, params) }
+        val p = RuntimePanel(project, CoroutineScope(Dispatchers.Unconfined), ui = { it.run() }) { op, params -> if (op == "runtime.viewmodel") gate?.await(); answer(op, params) }
         p.load()
         val root = p.tree.model.root as DefaultMutableTreeNode
         val node = root.depthFirstEnumeration().toList().map { it as DefaultMutableTreeNode }.first { it.userObject.toString().contains("CatalogViewModel") }
@@ -360,10 +363,10 @@ class RuntimePagingTest : BasePlatformTestCase() {
         p.valueView.select(JsonValueView.Mode.TREE)
         assertEquals(listOf("300 more · Show next 200"), p.valueView.moreRows)
         p.valueView.select(JsonValueView.Mode.FORMATTED)
-        assertEquals("200 of 500 · Show next 200", p.valueView.asideLine)
+        assertEquals("products: 200 of 500 · Show next 200", p.valueView.asideLine)
         p.valueView.pressMore(0)
         assertEquals("67c4cd9/products", calls.last { it.first == "runtime.viewmodel" }.second["part"]!!.jsonPrimitive.content)
-        assertEquals("400 of 500 · Show next 100", p.valueView.asideLine)
+        assertEquals("products: 400 of 500 · Show next 100", p.valueView.asideLine)
         assertTrue(p.valueView.header, p.valueView.header.startsWith("All properties of CatalogViewModel"))
         p.valueView.select(JsonValueView.Mode.TREE)
         assertEquals(listOf("100 more · Show next 100"), p.valueView.moreRows)
@@ -385,5 +388,53 @@ class RuntimePagingTest : BasePlatformTestCase() {
         p.propsTable.clearSelection()
         p.valueView.select(JsonValueView.Mode.TREE)
         assertEquals(listOf("100 more · Show next 100"), p.valueView.moreRows)
+    }
+
+    private fun clickViewModel(p: RuntimePanel) {
+        val root = p.tree.model.root as DefaultMutableTreeNode
+        p.tree.selectionPath = TreePath((root.depthFirstEnumeration().toList().map { it as DefaultMutableTreeNode }.first { it.userObject.toString().contains("CatalogViewModel") }).path)
+    }
+
+    // The pages read stay while the person looks at another section and comes back to the ViewModel.
+    fun `test the pages read are kept when the ViewModel is chosen again`() {
+        val p = panel()
+        p.valueView.select(JsonValueView.Mode.TREE)
+        p.valueView.pressMore(0)
+        selectSection(p, "ViewModels")
+        clickViewModel(p)
+        p.propsTable.clearSelection()
+        p.valueView.select(JsonValueView.Mode.TREE)
+        assertEquals(listOf("100 more · Show next 100"), p.valueView.moreRows)
+        p.propsTable.setRowSelectionInterval(0, 0)
+        assertTrue(p.valueView.header, p.valueView.header.startsWith("products · 500 items, 400 read"))
+    }
+
+    private fun settle(p: RuntimePanel) {
+        repeat(3) { layout(p); com.intellij.util.ui.UIUtil.dispatchAllInvocationEvents() }
+    }
+
+    // The row of a running or failed read stays in view when the panel gets shorter (a banner above it), and when it changes.
+    fun `test the loading and error row stays in view when the panel shrinks`() {
+        for (all in listOf(false, true)) {
+            val p = panel()
+            if (all) p.propsTable.clearSelection()
+            p.valueView.select(JsonValueView.Mode.TREE)
+            p.valueView.expandTree()
+            p.setSize(420, 590); settle(p)
+            p.valueView.showMoreRowAtBottom(); settle(p)
+            assertEquals(0, p.valueView.moreRowClippedPx())
+            val held = kotlinx.coroutines.CompletableDeferred<Unit>()
+            gate = held
+            failNext = "the app did not answer in 10 s"
+            p.valueView.pressMore(0)
+            p.setSize(420, 527); settle(p)
+            assertTrue(p.valueView.moreRows.toString(), p.valueView.moreRows.single().startsWith("Reading items"))
+            assertEquals("loading, all=$all", 0, p.valueView.moreRowClippedPx())
+            held.complete(Unit); gate = null
+            settle(p)
+            p.setSize(420, 480); settle(p)
+            assertTrue(p.valueView.moreRows.toString(), p.valueView.moreRows.single().startsWith("Not read"))
+            assertEquals("error, all=$all", 0, p.valueView.moreRowClippedPx())
+        }
     }
 }
