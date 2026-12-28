@@ -98,6 +98,26 @@ class HistoryOperationTest {
         assertTrue("may be stalled" in next && "reading the app's history" !in next, next)
     }
 
+    /** Seen on the device: the app ran again and was being read, and the quick answer still said it did not answer. */
+    @Test
+    fun `a stall is not repeated once the app has answered`() = runBlocking<Unit> {
+        val app = FakeJournalApp()
+        http(app, 1)
+        var stalled = true
+        var slow = false
+        val host = HostIndex(store(), DeviceIdentity("dev1", "emulator-5554"), "io.example", clock = { now }) {
+            if (stalled) throw io.yamsergey.dta.daemon.connection.StalledAppException("the app did not answer at ws://x")
+            if (slow) kotlinx.coroutines.delay(HostIndex.HISTORY_WAIT_MS + 300)
+            app
+        }
+        assertTrue("may be stalled" in host.history().deviceUnknown!!)
+        stalled = false
+        host.list(NetworkQuery())
+        slow = true
+        val said = host.history().deviceUnknown.orEmpty()
+        assertTrue("may be stalled" !in said, said)
+    }
+
     @Test
     fun `the timeline's state of a stalled app does not ask to open it again`() = runBlocking<Unit> {
         fun said(error: Exception) = io.yamsergey.dta.daemon.timeline.TimelineService(

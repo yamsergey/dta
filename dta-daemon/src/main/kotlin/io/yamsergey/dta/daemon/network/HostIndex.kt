@@ -494,7 +494,6 @@ class HostIndex(
         val deviceHistory = try {
             dialling = true
             val app = try { connection() } finally { dialling = false }
-            stallSaid = null
             sync(app)
             val c = context?.coverage
             if (c?.keepBytes == null || c.warnBytes == null) {
@@ -954,6 +953,7 @@ class HostIndex(
      */
     private suspend fun sync(app: AppConnection, pages: Int = queryPages(), between: (suspend () -> Unit)? = null): Boolean {
         val identity = DtaJson.decodeFromJsonElement(JournalIdentityResult.serializer(), app.request("network_identity"))
+        stallSaid = null // it answers
         archiving = identity.persisted
         if (!identity.persisted) return false
         context = identity.context
