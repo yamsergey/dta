@@ -309,6 +309,12 @@ class StatementsTest {
     }
 
     @Test
+    fun `entries an earlier run of this computer took are said to be its own`() {
+        val s = coverage(""""archivedByEarlierRun":18131""").single { it.code == "history-earlier-run" }
+        assertTrue("earlier DTA run on this computer" in s.sentence && "another computer" !in s.sentence, s.sentence)
+    }
+
+    @Test
     fun `nothing is said when the history is within its budget`() {
         val s = coverage(""""deviceBytes":${100 * mb},"keepBytes":${256 * mb},"warnBytes":${512 * mb}""")
         assertTrue(s.none { it.code?.startsWith("history-") == true }, s.toString())

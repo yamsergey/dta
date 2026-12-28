@@ -18,6 +18,6 @@ object SessionStores {
     /** Opens a new session store under [home] with [key], after removing any leftover. */
     fun open(home: File, key: SessionKey, remover: DirRemover = DirRemover()): HostStore {
         removeLeftover(home, remover)
-        return HostStore(SessionMedium(File(home, FOLDER), key), remover)
+        return HostStore(SessionMedium(File(home, FOLDER), key), remover, home = home)
     }
 }

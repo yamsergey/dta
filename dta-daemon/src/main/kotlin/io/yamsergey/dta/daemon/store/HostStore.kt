@@ -93,17 +93,24 @@ class HostStore(
     internal val medium: StoreMedium,
     private val remover: DirRemover = DirRemover(),
     private val bodies: BodyStore = medium.bodyStore(remover),
+    /** The DTA home this store is one of: its id is told beside the store's own, to know this computer's earlier runs. */
+    private val home: File? = null,
 ) : HistoryStore {
     /** History on disk under [root], as before feature 076. */
-    constructor(root: File, bodies: BodyStore = FileBodyStore(File(root, "bodies")), remover: DirRemover = DirRemover()) : this(DiskMedium(root), remover, bodies)
+    constructor(root: File, bodies: BodyStore = FileBodyStore(File(root, "bodies")), remover: DirRemover = DirRemover(), home: File? = null) : this(DiskMedium(root), remover, bodies, home)
 
     internal val root: File get() = medium.root
     private val db: Connection
 
-    /** Feature 066: this DTA home's stable id, told to devices with what it archived. */
-    override val hostId: String by lazy {
-        val file = File(root, "host-id")
-        runCatching { file.readText().trim() }.getOrNull()?.takeIf { it.isNotEmpty() }
+    /**
+     * Feature 066: this store's id, told to devices with what it archived; with the home's own before it (D-421), since a
+     * session's store and its id end with its daemon.
+     */
+    override val hostId: String by lazy { listOfNotNull(home?.let(::idIn), idIn(root)).joinToString("~") }
+
+    private fun idIn(dir: File): String {
+        val file = File(dir, "host-id")
+        return runCatching { file.readText().trim() }.getOrNull()?.takeIf { it.isNotEmpty() }
             ?: java.util.UUID.randomUUID().toString().also { id -> runCatching { file.writeText(id); ownerOnly(file, directory = false) } }
     }
 

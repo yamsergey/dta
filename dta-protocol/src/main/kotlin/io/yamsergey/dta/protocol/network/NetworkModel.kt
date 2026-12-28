@@ -522,6 +522,8 @@ data class Coverage(
     val archivedOnly: Map<String, Int>? = null,
     /** Entries the device removed after another computer archived them (they are not here). */
     val archivedByOther: Int? = null,
+    /** Entries the device removed after an earlier DTA run of this computer archived them, whose history was not kept. */
+    val archivedByEarlierRun: Int? = null,
     /** Entries kept on this computer only: the device removed them after archiving. */
     val hostOnly: Long? = null,
     /** Why this computer does not let the device trim: `copy-behind`, `archive-stopped`. */

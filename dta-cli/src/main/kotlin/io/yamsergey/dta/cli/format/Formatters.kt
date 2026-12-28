@@ -710,7 +710,7 @@ class Formatters(private val style: Style) {
         val a = o.obj("archive") ?: JsonObject(emptyMap())
         val since = a.long("earliestMs")?.let { "since ${time(it)}" }
         val hostOnly = o.long("hostOnly")?.takeIf { it > 0 }?.let { "$it kept here only" }
-        append(label.format("This computer") + listOfNotNull("${a.long("entries") ?: 0} entries", bytes(a.long("bytes") ?: 0), since, hostOnly).joinToString(" · "))
+        append(label.format("This computer") + listOfNotNull("${a.long("entries") ?: 0} entries", bytes(a.long("bytes") ?: 0) + " of bodies", since, hostOnly).joinToString(" · "))
         // Feature 071: an archive made anew by its format's rule says so, with why.
         a.str("startedOver")?.let { append("\n" + label.format("") + style.mark(StatementKind.NOT_CAPTURED, "archive started over: $it")) }
         a.arr("installations").forEach { i ->
@@ -722,7 +722,7 @@ class Formatters(private val style: Style) {
                 val closed = ep.long("closedMs")
                 val state = if (closed == null) style.paint("live", Token.ACCENT) else closeReason(ep.str("reason"))
                 val delete = if (closed == null) "" else "  " + style.paint("delete: dta archive delete --epoch ${ep.str("id")}", Token.INK_MUTED)
-                append("\n    ${time(ep.long("openedMs"))} → ${closed?.let { time(it) } ?: "now"}  $state  ${ep.long("entries")} entries  ${bytes(ep.long("bytes") ?: 0)}$delete")
+                append("\n    ${time(ep.long("openedMs"))} → ${closed?.let { time(it) } ?: "now"}  $state  ${ep.long("entries")} entries  ${bytes(ep.long("bytes") ?: 0)} of bodies$delete")
             }
         }
     }

@@ -434,11 +434,15 @@ class HostIndex(
                 archivedEpochs = extra.archivedEpochs.takeUnless { query.archive },
                 archivingStopped = extra.archivingStopped,
                 hostOnly = extra.hostOnly,
-                archivedByOther = page.coverage.archivedOnly?.filterKeys { it != store.hostId }?.values?.sum()?.takeIf { it > 0 },
+                archivedByOther = page.coverage.archivedOnly?.filterKeys { it != store.hostId && !earlierRun(it) }?.values?.sum()?.takeIf { it > 0 },
+                archivedByEarlierRun = page.coverage.archivedOnly?.filterKeys { it != store.hostId && earlierRun(it) }?.values?.sum()?.takeIf { it > 0 },
                 archiveHeld = extra.archiveHeld,
             ),
         )
     }
+
+    /** Whether a store of this computer's DTA home made [hostId] ([HostStore.hostId]: the home's id, `~`, the store's). */
+    private fun earlierRun(hostId: String) = '~' in store.hostId && hostId.startsWith(store.hostId.substringBefore('~') + "~")
 
     /** Under the mutex: the live epoch and context, and the coverage this computer adds to an answer. */
     private fun liveSnapshot() = Triple(epoch?.id, context!!, removals) to Extra(

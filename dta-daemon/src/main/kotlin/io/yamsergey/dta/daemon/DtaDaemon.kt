@@ -110,7 +110,7 @@ class DtaDaemon(
         val folder = java.io.File(dataDir, "store")
         if (storageSettings.keepOnDisk || !java.io.File(folder, "dta.db").isFile) return
         try {
-            earlyDisk = io.yamsergey.dta.daemon.store.HostStore(folder).also { old -> old.startedOver?.let(log) }
+            earlyDisk = io.yamsergey.dta.daemon.store.HostStore(folder, home = folder.parentFile).also { old -> old.startedOver?.let(log) }
         } catch (e: io.yamsergey.dta.daemon.store.NewerStoreException) {
             log("history on disk not read: ${e.message}")
         } catch (e: Exception) {

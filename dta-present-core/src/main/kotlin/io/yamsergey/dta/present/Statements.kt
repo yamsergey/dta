@@ -205,6 +205,10 @@ object Statements {
             add(Statement(StatementKind.NOT_CAPTURED, word = "on this computer", code = "history-host-only", detail = "$it entries kept on this computer only",
                 explanation = "$it entries are kept on this computer only (the device removed them after archiving); they are listed and read as before."))
         }
+        coverage.long("archivedByEarlierRun")?.takeIf { it > 0 }?.let {
+            add(Statement(StatementKind.NOT_CAPTURED, word = "earlier run", code = "history-earlier-run", detail = "$it entries archived by an earlier DTA run on this computer",
+                explanation = "$it entries left the device after an earlier DTA run on this computer archived them; they are not in the history it keeps now (history for a session only ends with its daemon)."))
+        }
         coverage.long("archivedByOther")?.takeIf { it > 0 }?.let {
             add(Statement(StatementKind.NOT_CAPTURED, word = "elsewhere", code = "history-other-host", detail = "$it entries archived by another computer",
                 explanation = "$it entries left the device after another computer archived them; they are not here."))

@@ -44,7 +44,7 @@ class StorageSwitch private constructor(
         val started = System.nanoTime()
         val existed = diskFolder.exists()
         val target = try {
-            disk ?: step("opening history on disk") { HostStore(DiskMedium(diskFolder)) }
+            disk ?: step("opening history on disk") { HostStore(DiskMedium(diskFolder), home = home) }
         } catch (e: StorageSwitchException) {
             throw e
         }
@@ -72,7 +72,7 @@ class StorageSwitch private constructor(
         val now = System.currentTimeMillis()
         val fresh = step("starting a session store") {
             io.yamsergey.dta.daemon.store.SessionStores.removeLeftover(home, remover)
-            HostStore(SessionMedium(File(home, SESSION), key), remover)
+            HostStore(SessionMedium(File(home, SESSION), key), remover, home = home)
         }
         fun undo() {
             runCatching { fresh.close() }
@@ -125,12 +125,12 @@ class StorageSwitch private constructor(
         fun start(home: File, key: SessionKey, keepOnDisk: Boolean, remover: DirRemover = DirRemover(), fault: (String) -> Unit = {}, openedDisk: HostStore? = null): StorageSwitch {
             io.yamsergey.dta.daemon.store.SessionStores.removeLeftover(home, remover)
             if (keepOnDisk) {
-                val disk = HostStore(DiskMedium(File(home, "store")))
+                val disk = HostStore(DiskMedium(File(home, "store")), home = home)
                 return StorageSwitch(home, key, remover, fault, CompositeStore(disk), null, disk)
             }
-            val session = HostStore(SessionMedium(File(home, SESSION), key), remover)
+            val session = HostStore(SessionMedium(File(home, SESSION), key), remover, home = home)
             // History on disk from earlier stays readable (research R4).
-            val disk = openedDisk ?: File(home, "store").takeIf { File(it, "dta.db").isFile }?.let { HostStore(DiskMedium(it)) }
+            val disk = openedDisk ?: File(home, "store").takeIf { File(it, "dta.db").isFile }?.let { HostStore(DiskMedium(it), home = home) }
             return StorageSwitch(home, key, remover, fault, CompositeStore(session, listOfNotNull(session, disk)), session, disk)
         }
     }
