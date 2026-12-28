@@ -359,4 +359,43 @@ class HostIndexStoppedTest {
         store.putEntries(epoch, listOf(HttpEntry("r2:1", "r2", 2_000, "okhttp3", method = "GET", url = "https://api.example.test/late/1", state = HttpState.COMPLETE, status = 200)))
         assertEquals(2_000L, host.list(NetworkQuery()).scope!!.run!!.endedMs, "a record copied later gives the run its end")
     }
+
+    private fun all() = NetworkQuery(archiveScope = io.yamsergey.dta.protocol.network.ArchiveScope(all = true))
+
+    /** `--archive-scope all` reads the archived histories only: beside a stopped app a bare "No entries." would say there is nothing. */
+    @Test
+    fun `the whole archive of a stopped app says the device was not read, with and without a copy`() = runBlocking<Unit> {
+        val bare = HostStore(java.io.File(dir, "bare")).also { stores += it }
+        running = false
+        assertTrue(host(bare).list(all()).scope!!.deviceNotRead, "no copy, list")
+        assertTrue(host(bare).search(all().copy(q = "token")).scope!!.deviceNotRead, "no copy, search")
+        assertTrue(host(bare).find(all().copy(q = "token"), null).scope.deviceNotRead, "no copy, streamed search")
+        running = true
+        val (_, host) = stopped()
+        for (scope in listOf(host.list(all()).scope!!, host.search(all().copy(q = "token")).scope!!, host.find(all().copy(q = "token"), null).scope)) {
+            assertTrue(scope.deviceNotRead, "with a copy: $scope")
+            assertTrue("--archive" in scope.notRead.orEmpty(), "where the copy is listed: $scope")
+        }
+        running = true
+        assertEquals(false, host.list(all()).scope!!.deviceNotRead, "a running app: nothing to say")
+    }
+
+    /** With nothing to answer from, the refusal of every history read says the same: the recorded history was not read. */
+    @Test
+    fun `with nothing copied every refusal of a stopped app says its recorded history was not read`() = runBlocking<Unit> {
+        running = false
+        val host = host(HostStore(dir).also { stores += it })
+        val asks: Map<String, suspend () -> Any?> = mapOf(
+            "list" to { host.list(NetworkQuery()) },
+            "search" to { host.search(NetworkQuery(q = "token")) },
+            "streamed search" to { host.find(NetworkQuery(q = "token"), null) },
+            "entry" to { host.entry("r1:1") },
+            "export" to { host.catchUp(NetworkQuery()) },
+        )
+        for ((name, ask) in asks) {
+            val said = runCatching { ask() }.exceptionOrNull()
+            assertTrue(said is AppNotRunningException, "$name: $said")
+            assertTrue("was not read" in said.message.orEmpty() && "DTA on the device" in said.message.orEmpty(), "$name: ${said.message}")
+        }
+    }
 }

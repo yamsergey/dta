@@ -139,6 +139,21 @@ class NetworkExportTest {
         assertTrue("the app is not running: this is the copy" in out.readText())
     }
 
+    /** A file with no entry from a stopped app this computer has no copy of would read as "the app made no request". */
+    @Test
+    fun `an empty file of a stopped app says inside it that the recorded history was not read`() = runBlocking {
+        val scope = io.yamsergey.dta.protocol.network.HistoryScope(false, 0, deviceNotRead = true)
+        val empty = NetworkExport(
+            page = { NetworkPage(emptyList(), coverage = Coverage(searched = 0, stored = 0, persisted = true), scope = scope) },
+            entry = { error("no entry") },
+            body = { _, _, _ -> error("no body") },
+            version = "0.10.0",
+        )
+        val out = File(Files.createTempDirectory("har").toFile(), "s.har")
+        empty.export(NetworkQuery(), out)
+        assertTrue("was not read" in out.readText(), out.readText())
+    }
+
     @Test
     fun `the result states the scope the list answered`() = runBlocking {
         val scope = io.yamsergey.dta.protocol.network.HistoryScope(false, 7, io.yamsergey.dta.protocol.network.ScopeRun("r1", 7, 1_000), outside = 5)

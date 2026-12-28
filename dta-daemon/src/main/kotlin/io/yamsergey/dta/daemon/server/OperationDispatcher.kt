@@ -729,9 +729,13 @@ class OperationDispatcher(
         val searched = ((obj["coverage"] as? JsonObject)?.get("searched") as? JsonPrimitive)?.content
         // D-291: the scope (the app's current run, or everything the archive keeps) and the way out are said the same to every connection.
         val scope = io.yamsergey.dta.protocol.answers.NothingMatched.scopeText(c.bool("archive"), c.string("archiveScope"))
+        // 081 (D-430): the list the note points to keeps the archive options: without them it is the current run's, which a stopped app refuses.
+        val kept = c.string("archiveScope")?.let { c.syntax.flag("network.list", "archiveScope", it) }
+            ?: if (c.bool("archive")) c.syntax.flag("network.list", "archive", "true") else null
+        val list = c.syntax.op("network.list").let { op -> if (kept == null) op else if (c.syntax.cli) "${op.removeSuffix("`")} $kept`" else "$op with $kept" }
         val note = io.yamsergey.dta.protocol.answers.NothingMatched.note(
             c.params, c.redact, scope + (searched?.let { " ($it entries searched)" } ?: ""),
-            if (c.params["q"] != null) "${c.syntax.op("network.list")} without the query lists every entry" else "the same call without those filters lists every entry",
+            if (c.params["q"] != null) "$list without the query lists every entry" else "the same call without those filters lists every entry",
         ) ?: return page
         return JsonObject(obj + ("note" to JsonPrimitive(note)))
     }

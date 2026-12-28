@@ -402,14 +402,14 @@ class HostIndex(
      * snapshot outside the mutex; the coverage this computer adds is read under it, before.
      */
     internal suspend fun list(query: NetworkQuery, pass: (NetworkHistoryView) -> NetworkPage): NetworkPage {
-        query.archiveScope?.let { return archived(query, it) }
+        query.archiveScope?.let { asked -> return archived(query, asked).let { it.copy(scope = it.scope?.let { s -> unreadBeside(asked, s) }) } }
         // One hold of the mutex when there are no bodies to copy: beside a catch-up, each hold waits for a page.
         var snapshot: Pair<Triple<String?, HistoryContext, Long>, Extra>? = null
         var stopped: Pair<String?, HistoryContext>? = null
         var pausedNow = false
         var noRun = false
         val toCopy = mutex.withLock {
-            val app = try { connection() } catch (e: Exception) { stopped = stoppedAt(e); pausedNow = e is io.yamsergey.dta.daemon.adb.AppPausedException; noRun = stopped == null && noRunToShow(query, e); if (stopped == null && !noRun) throw e; null }
+            val app = try { connection() } catch (e: Exception) { stopped = stoppedAt(e); pausedNow = e is io.yamsergey.dta.daemon.adb.AppPausedException; noRun = stopped == null && noRunToShow(query, e); if (stopped == null && !noRun) throw unread(e); null }
             if (app == null) return@withLock emptyList()
             if (!sync(app)) return appAnswers(app, query)
             (if (needsBodies(query)) pending() else emptyList()).also { if (it.isEmpty()) snapshot = liveSnapshot() }
@@ -645,14 +645,15 @@ class HostIndex(
     internal suspend fun search(query: NetworkQuery, pass: (NetworkHistoryView) -> SearchPage): SearchPage {
         query.archiveScope?.let { scope ->
             val epochs = store.epochs(device.key, packageName, scope)
-            return archivePass(query, epochs) { v -> v.search(query) }.copy(scope = explicitScope(scope, epochs))
+            val found = archivePass(query, epochs) { v -> v.search(query) }
+            return found.copy(scope = unreadBeside(scope, explicitScope(scope, epochs)))
         }
         var at: Pair<String?, HistoryContext>? = null
         var stopped: Pair<String?, HistoryContext>? = null
         var pausedNow = false
         var noRun = false
         val toCopy = mutex.withLock {
-            val app = try { connection() } catch (e: Exception) { stopped = stoppedAt(e); pausedNow = e is io.yamsergey.dta.daemon.adb.AppPausedException; noRun = stopped == null && noRunToShow(query, e); if (stopped == null && !noRun) throw e; null }
+            val app = try { connection() } catch (e: Exception) { stopped = stoppedAt(e); pausedNow = e is io.yamsergey.dta.daemon.adb.AppPausedException; noRun = stopped == null && noRunToShow(query, e); if (stopped == null && !noRun) throw unread(e); null }
             if (app == null) return@withLock emptyList()
             if (!sync(app)) {
                 return SearchPage(emptyList(), degraded = listOf(DegradationMarker(NetworkHistoryView.CAPABILITY, DegradationCodes.NETWORK_SEARCH_UNAVAILABLE)))
@@ -678,13 +679,13 @@ class HostIndex(
     class Pass(val scope: io.yamsergey.dta.protocol.network.HistoryScope, val walk: (stop: io.yamsergey.dta.protocol.network.PatternStop, onItem: (io.yamsergey.dta.protocol.network.FoundItem) -> Unit) -> io.yamsergey.dta.protocol.network.FindEnd)
 
     suspend fun find(query: NetworkQuery, limit: Int?): Pass {
-        query.archiveScope?.let { return findArchived(query, limit, it) }
+        query.archiveScope?.let { asked -> return findArchived(query, limit, asked).let { Pass(unreadBeside(asked, it.scope), it.walk) } }
         var at: Pair<String?, HistoryContext>? = null
         var stopped: Pair<String?, HistoryContext>? = null
         var pausedNow = false
         var noRun = false
         val toCopy = mutex.withLock {
-            val app = try { connection() } catch (e: Exception) { stopped = stoppedAt(e); pausedNow = e is io.yamsergey.dta.daemon.adb.AppPausedException; noRun = stopped == null && noRunToShow(query, e); if (stopped == null && !noRun) throw e; null }
+            val app = try { connection() } catch (e: Exception) { stopped = stoppedAt(e); pausedNow = e is io.yamsergey.dta.daemon.adb.AppPausedException; noRun = stopped == null && noRunToShow(query, e); if (stopped == null && !noRun) throw unread(e); null }
             if (app == null) return@withLock emptyList()
             check(sync(app)) { "this app keeps no history to search on this computer" }
             (if (needsBodies(query)) pending() else emptyList()).also { if (it.isEmpty()) at = epoch?.id to context!! }
@@ -787,6 +788,29 @@ class HostIndex(
         return live.id to ctx
     }
 
+    /** 081 (D-430): with nothing to answer from, a stopped app's refusal still says that its recorded history was not read. */
+    private fun unread(e: Throwable): Throwable =
+        if (e !is io.yamsergey.dta.daemon.adb.AppNotRunningException || e is io.yamsergey.dta.daemon.adb.AppWithoutDtaException || e is io.yamsergey.dta.daemon.adb.AppPausedException) e
+        else io.yamsergey.dta.daemon.adb.AppNotRunningException("${e.message}; the history it recorded on the device was not read. Start the app and ask again, or read it with DTA on the device")
+
+    /**
+     * 081 (D-430): `--archive-scope all` is answered by this computer alone and does not hold the current history. Beside a stopped or
+     * paused app it says so, as every other answer does, and where the copy of the current history is listed.
+     */
+    private suspend fun unreadBeside(asked: io.yamsergey.dta.protocol.network.ArchiveScope, answer: io.yamsergey.dta.protocol.network.HistoryScope): io.yamsergey.dta.protocol.network.HistoryScope {
+        if (asked.all != true) return answer
+        val gone = try { connection(); return answer } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { e }
+        if (gone !is io.yamsergey.dta.daemon.adb.AppNotRunningException || gone is io.yamsergey.dta.daemon.adb.AppWithoutDtaException) return answer
+        val paused = gone is io.yamsergey.dta.daemon.adb.AppPausedException
+        val copy = (epoch ?: store.liveEpoch(device.key, packageName))?.let {
+            (if (paused) "the app is paused (frozen by the system)" else "the app is not running") +
+                ": this answer holds the archived histories only; this computer's copy of the current one is listed with --archive. " +
+                "What the app recorded on the device after this computer last read it was not read. " +
+                if (paused) "Open the app and ask again" else "Start the app and ask again, or read it with DTA on the device"
+        }
+        return answer.copy(deviceNotRead = true, notRead = copy)
+    }
+
     /**
      * D-296 (071 edge "No run received yet": the list is empty and says why; with the switch on, the archive shows): the app is not running
      * and this computer holds no run of it, so there is no current session to read; with the archive switch on the answer is the archive.
@@ -812,7 +836,7 @@ class HostIndex(
                     throw e
                 } catch (e: Exception) {
                     // The archive, and what this computer kept of a stopped app, are exported with what is here.
-                    if (query.archiveScope == null && stoppedAt(e) == null && !noRunToShow(query, e)) throw e
+                    if (query.archiveScope == null && stoppedAt(e) == null && !noRunToShow(query, e)) throw unread(e)
                     return behindNow.takeIf { it > 0 }
                 }
             }
@@ -906,8 +930,8 @@ class HostIndex(
             if (app == null) {
                 val gone = runCatching { connection() }.exceptionOrNull()
                 if (gone != null) {
-                    val (liveId, ctx) = stoppedAt(gone) ?: throw gone
-                    if (liveId == null || store.entry(liveId, id) == null) throw gone
+                    val (liveId, ctx) = stoppedAt(gone) ?: throw unread(gone)
+                    if (liveId == null || store.entry(liveId, id) == null) throw unread(gone)
                     // A socket may have written more on the device than the copy has: said, as for a list from the copy.
                     val answer = liveView(liveId, ctx).entry(id)
                     return (if (answer.entry is io.yamsergey.dta.protocol.network.WsConnectionEntry) answer.copy(notRead = notReadSays(liveId, gone is io.yamsergey.dta.daemon.adb.AppPausedException)) else answer) to null
