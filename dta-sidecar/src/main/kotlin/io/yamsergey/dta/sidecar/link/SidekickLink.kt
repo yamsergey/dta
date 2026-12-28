@@ -17,9 +17,12 @@ import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 
 /** Where the link stands (data-model "Link state"). [INCOMPATIBLE]: the app runs a sidekick of another protocol version. */
 enum class LinkState { CONNECTING, RUNNING, PAUSED, NOT_RUNNING, INCOMPATIBLE }
@@ -113,6 +116,63 @@ class SidekickLink(
     private var generation = 0
     /** When the running app last answered a hello or a probe. */
     @Volatile private var answeredAt = 0L
+    /** The one dial still waiting for its hello; see [Dial]. */
+    @Volatile private var waiting: Dial? = null
+
+    /**
+     * A dial and its hello. An app that does not answer keeps every connection ever made to it in its socket's backlog,
+     * closed ones too, and a full backlog blocks the next connect: of this process, and of adbd, which takes all of adb
+     * with it (about four minutes of one dial every 5 s). So a silent app is dialled once and that dial is waited for.
+     */
+    private inner class Dial(val socket: LinkSocket) {
+        val hello = CompletableFuture<RpcClient>()
+        /** Which of the link's connections it is, once taken. */
+        @Volatile var generation = -1
+        /** No hello within the timeout: it is waited for without blocking anyone. */
+        @Volatile var overdue = false
+
+        fun start(): Dial {
+            Thread({
+                try {
+                    hello.complete(
+                        RpcClient.start(
+                            socket.input, socket.output, CLIENT_NAME, clientVersion,
+                            helloTimeoutMs = HELD_HELLO_MS,
+                            onEvent = onEvent,
+                            onLost = { reason -> lost(generation, reason) },
+                        ),
+                    )
+                } catch (e: Throwable) {
+                    hello.completeExceptionally(e)
+                }
+                if (overdue) execute { connect() }
+            }, "dta-sidecar-hello").apply { isDaemon = true }.start()
+            return this
+        }
+
+        /** The client once it answered; null when it has not yet. Throws what the dial failed with. */
+        fun await(ms: Long): RpcClient? = try {
+            hello.get(ms, TimeUnit.MILLISECONDS)
+        } catch (_: TimeoutException) {
+            overdue = true
+            // Answered between the two: the thread may not have seen that nobody waits.
+            if (hello.isDone) hello.get() else null
+        } catch (e: ExecutionException) {
+            throw e.cause ?: e
+        }
+
+        fun silence(): String = "No WebSocket upgrade within $helloTimeoutMs ms"
+
+        fun discard() {
+            if (hello.isDone) runCatching { hello.getNow(null)?.close() }
+            runCatching { socket.close() }
+        }
+    }
+
+    private fun discardWaiting() {
+        waiting?.discard()
+        waiting = null
+    }
 
     /** A screen of the sidecar is in front: connect now, and keep trying while the app is not answering. */
     fun screenShown() {
@@ -156,30 +216,36 @@ class SidekickLink(
         // The first attempt says connecting; a retry of a paused or stopped app keeps what it said (no flicker every 5 s).
         if (status.state == LinkState.CONNECTING || status.state == LinkState.INCOMPATIBLE) publish(LinkStatus(LinkState.CONNECTING))
         if (packageName !in processes.running()) {
+            discardWaiting()
             publish(LinkStatus(LinkState.NOT_RUNNING, "$packageName is not running"))
             afterAttempt()
             return
         }
-        var opened: LinkSocket? = null
-        val mine: Int
-        synchronized(state) { mine = ++generation }
+        // A dial that failed meanwhile (the process it waited for is gone) says nothing about this one.
+        if (waiting?.hello?.isCompletedExceptionally == true) discardWaiting()
+        var dial = waiting
         try {
-            val s = opener.open().also { opened = it }
-            val c = RpcClient.start(
-                s.input, s.output, CLIENT_NAME, clientVersion,
-                helloTimeoutMs = helloTimeoutMs,
-                onEvent = onEvent,
-                onLost = { reason -> lost(mine, reason) },
-            )
-            synchronized(state) { client = c; socket = s }
-            answeredAt = now()
-            publish(LinkStatus(LinkState.RUNNING, hello = c.hello))
+            if (dial == null) dial = Dial(opener.open()).start()
+            val c = dial.await(if (dial.overdue) 0 else helloTimeoutMs)
+            if (c == null) {
+                waiting = dial
+                publish(unanswered(dial.silence()))
+            } else {
+                waiting = null
+                synchronized(state) { dial.generation = ++generation; client = c; socket = dial.socket }
+                answeredAt = now()
+                publish(LinkStatus(LinkState.RUNNING, hello = c.hello))
+                // Lost between the hello and its adoption: nothing else would say so.
+                if (!c.isOpen) lost(dial.generation, "closed")
+            }
         } catch (e: RpcErrorException) {
-            opened?.close?.invoke()
+            waiting = null
+            dial?.discard()
             if (e.code == ErrorCodes.VERSION_INCOMPATIBLE) publish(LinkStatus(LinkState.INCOMPATIBLE, e.message))
             else publish(unanswered(e.message ?: "hello refused"))
         } catch (e: Throwable) {
-            opened?.close?.invoke()
+            waiting = null
+            dial?.discard()
             publish(unanswered(e.message ?: e.javaClass.simpleName))
         }
         afterAttempt()
@@ -196,28 +262,26 @@ class SidekickLink(
         try {
             c.call(PROBE_METHOD, timeoutMs = probeTimeoutMs)
         } catch (_: RpcTimeoutException) {
-            val silence = helloSilence()
-            if (silence != null) {
-                drop(c)
-                publish(unanswered(silence))
-            }
+            checkOnAFreshDial(c)
         } catch (_: Exception) {
             // An answer, if an error: it is there. A lost link says so itself.
         }
         answeredAt = now()
     }
 
-    /** Why a connection of its own gets no hello; null when it does. The connection is closed again. */
-    private fun helloSilence(): String? {
-        var opened: LinkSocket? = null
-        return try {
-            val s = opener.open().also { opened = it }
-            RpcClient.start(s.input, s.output, CLIENT_NAME, clientVersion, helloTimeoutMs = helloTimeoutMs).close()
-            null
+    /** A dial of its own: answered, [quiet] is only busy and is kept; silent, [quiet] is cut and that dial is waited for. */
+    private fun checkOnAFreshDial(quiet: RpcClient) {
+        var dial: Dial? = null
+        try {
+            dial = Dial(opener.open()).start()
+            if (dial.await(helloTimeoutMs) != null) return dial.discard()
+            drop(quiet)
+            waiting = dial
+            publish(unanswered(dial.silence()))
         } catch (e: Throwable) {
-            e.message ?: e.javaClass.simpleName
-        } finally {
-            opened?.close?.invoke()
+            dial?.discard()
+            drop(quiet)
+            publish(unanswered(e.message ?: e.javaClass.simpleName))
         }
     }
 
@@ -288,6 +352,7 @@ class SidekickLink(
         }
         runCatching { c?.close() }
         runCatching { s?.close?.invoke() }
+        discardWaiting()
     }
 
     private fun lost(mine: Int, reason: String) {
@@ -336,6 +401,8 @@ class SidekickLink(
         const val PROBE_MS = 10_000L
         const val PROBE_TIMEOUT_MS = 5_000L
         private const val PROBE_METHOD = "ping"
+        /** How long a dial's hello is waited for at all: a breakpoint lasts as long as its owner reads. */
+        const val HELD_HELLO_MS = 24 * 60 * 60_000L
 
         /** The link of the running app's sidecar: its own socket, its own process list, the recorded run under the app's files. */
         fun create(context: Context, clientVersion: String, onStatus: (LinkStatus) -> Unit = {}, onEvent: (Event) -> Unit = {}): SidekickLink {

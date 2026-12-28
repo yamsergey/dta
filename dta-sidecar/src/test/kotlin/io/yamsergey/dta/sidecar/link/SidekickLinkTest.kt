@@ -57,7 +57,22 @@ class SidekickLinkTest {
                 while (!server.isClosed) {
                     val socket = try { server.accept() } catch (_: Exception) { break }
                     sockets += socket
-                    if (!answers) continue // accepted and never answered: what a frozen process does
+                    if (!answers) { waiting += socket; continue } // accepted and not answered: what a stalled process does
+                    serve(socket)
+                }
+            }, "fake-accept").apply { isDaemon = true; start() }
+        }
+
+        private val waiting = CopyOnWriteArrayList<Socket>()
+
+        /** The process runs again: what waited in its backlog is answered. */
+        fun resume() {
+            answers = true
+            mute = false
+            waiting.toList().also { waiting.removeAll(it) }.forEach(::serve)
+        }
+
+        private fun serve(socket: Socket) {
                     Thread({
                         val delegate = ServerSessionConnectionListener(SessionIdentity("com.example.fixture", "9.9.9"), registry) { sessions += it }
                         WebSocketConnection(socket.getInputStream(), socket.getOutputStream(), object : WebSocketConnection.Listener {
@@ -68,8 +83,6 @@ class SidekickLinkTest {
                             }
                         }).run()
                     }, "fake-app").apply { isDaemon = true; start() }
-                }
-            }, "fake-accept").apply { isDaemon = true; start() }
         }
 
         fun opener(): SocketOpener = SocketOpener {
@@ -132,6 +145,12 @@ class SidekickLinkTest {
             onMainThread = { onMain() },
         ).also { links += it }
 
+    /** The held dial's answer comes on its own thread. */
+    private fun awaitRunning(l: SidekickLink) {
+        val until = System.currentTimeMillis() + 3_000
+        while (l.status.state != LinkState.RUNNING && System.currentTimeMillis() < until) Thread.sleep(10)
+    }
+
     @AfterTest
     fun tearDown() { links.forEach { runCatching { it.close() } }; apps.forEach { runCatching { it.close() } } }
 
@@ -168,6 +187,29 @@ class SidekickLinkTest {
         assertEquals(LinkState.RUNNING, l.status.state)
         assertEquals(opened + 1, a.hellos.size, "asked once more with a fresh hello")
         assertEquals(listOf(LinkState.CONNECTING, LinkState.RUNNING), seen)
+    }
+
+    /**
+     * A stopped process takes no connection from its socket's backlog, closed ones neither: one dial every 5 s filled it in
+     * four minutes, and the next connect (adbd's, for the computer) blocked, taking all of adb with it (seen on the device).
+     */
+    @Test
+    fun `a stalled app is dialled once and waited for, however long it stalls`() {
+        val a = app().also { it.answers = false }
+        processes += pkg
+        var opened = 0
+        val opener = a.opener()
+        val l = link(SocketOpener { opened++; opener.open() }, helloTimeoutMs = 300)
+        l.screenShown()
+        assertEquals(LinkState.PAUSED, l.status.state)
+        repeat(60) { clock.advance(5_000) }
+        assertEquals(LinkState.PAUSED, l.status.state)
+        assertTrue(l.status.silent)
+        assertEquals(1, opened, "dialled once")
+        a.resume()
+        awaitRunning(l)
+        assertEquals(LinkState.RUNNING, l.status.state, "the same dial is answered when the app runs again")
+        assertEquals(1, opened)
     }
 
     @Test
@@ -329,8 +371,8 @@ class SidekickLinkTest {
         val l = link(a.opener(), helloTimeoutMs = 100)
         l.screenShown()
         assertEquals(LinkState.PAUSED, l.status.state)
-        a.answers = true
-        clock.advance(5_000)
+        a.resume()
+        awaitRunning(l)
         assertEquals(LinkState.RUNNING, l.status.state)
         assertEquals(1, a.hellos.size, "a running link is not connected again")
     }
@@ -456,8 +498,8 @@ class SidekickLinkTest {
         assertFailsWith<NotRunningException> { l.call("hang", timeoutMs = 150) }
         assertEquals(LinkState.PAUSED, l.status.state)
         assertTrue(clock.pending.isNotEmpty(), "a retry is queued while the screen is shown")
-        a.answers = true
-        clock.advance(5_000)
+        a.resume()
+        awaitRunning(l)
         assertEquals(LinkState.RUNNING, l.status.state)
         assertEquals("empty", (l.call("echo").result as JsonPrimitive).content)
     }
