@@ -424,6 +424,7 @@ class HostIndex(
         copyAll(toCopy)
         val (at, extra) = snapshot ?: mutex.withLock { liveSnapshot() }
         val page = livePass(query, at.first, at.second, pass)
+        val (earlier, elsewhere) = notHere(page.coverage.archivedOnly, extra.heldRemoved)
         return page.copy(
             scope = scopeOf(query, at.first, at.second),
             archived = if (query.archive) marks(page.entries.map { it.id }) else page.archived,
@@ -434,15 +435,24 @@ class HostIndex(
                 archivedEpochs = extra.archivedEpochs.takeUnless { query.archive },
                 archivingStopped = extra.archivingStopped,
                 hostOnly = extra.hostOnly,
-                archivedByOther = page.coverage.archivedOnly?.filterKeys { it != store.hostId && !earlierRun(it) }?.values?.sum()?.takeIf { it > 0 },
-                archivedByEarlierRun = page.coverage.archivedOnly?.filterKeys { it != store.hostId && earlierRun(it) }?.values?.sum()?.takeIf { it > 0 },
+                archivedByOther = elsewhere,
+                archivedByEarlierRun = earlier,
                 archiveHeld = extra.archiveHeld,
             ),
         )
     }
 
-    /** Whether a store of this computer's DTA home made [hostId] ([HostStore.hostId]: the home's id, `~`, the store's). */
-    private fun earlierRun(hostId: String) = '~' in store.hostId && hostId.startsWith(store.hostId.substringBefore('~') + "~")
+    /**
+     * D-421: of what the device removed after archiving ([removed], by computer), the entries this computer does not hold:
+     * archived here by an earlier DTA run, and by other computers. The [held] ones are kept here and said as that, so they
+     * are taken from this computer's own count first, then (a count the device folded, or a copy two computers made) from
+     * the others': no entry is said twice.
+     */
+    private fun notHere(removed: Map<String, Int>?, held: Int): Pair<Int?, Int?> {
+        val mine = removed?.get(store.hostId) ?: 0
+        val others = (removed?.values?.sum() ?: 0) - mine
+        return (mine - held).takeIf { it > 0 } to (others - (held - mine).coerceAtLeast(0)).takeIf { it > 0 }
+    }
 
     /** Under the mutex: the live epoch and context, and the coverage this computer adds to an answer. */
     private fun liveSnapshot() = Triple(epoch?.id, context!!, removals) to Extra(
@@ -452,12 +462,13 @@ class HostIndex(
         archivedEpochs = store.archivedCount(device.key, packageName).takeIf { it > 0 },
         archivingStopped = store.archivingStopped,
         hostOnly = (liveCount() - deviceEntries).toLong().takeIf { lag == 0L && it > 0 },
+        heldRemoved = (liveCount() - deviceEntries).coerceAtLeast(0),
         archiveHeld = archiveHeld,
     )
 
     private class Extra(
         val hostLagRecords: Long?, val bodiesPending: Int?, val bodiesNotArchived: Int?, val archivedEpochs: Int?,
-        val archivingStopped: String?, val hostOnly: Long?, val archiveHeld: String?,
+        val archivingStopped: String?, val hostOnly: Long?, val heldRemoved: Int, val archiveHeld: String?,
     )
 
     /**

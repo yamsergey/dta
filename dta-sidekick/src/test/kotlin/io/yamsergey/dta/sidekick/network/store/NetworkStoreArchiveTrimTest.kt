@@ -434,6 +434,22 @@ class NetworkStoreArchiveTrimTest {
         assertEquals(10 - kept, s.coverage().archivedOnly!!.values.sum())
     }
 
+    /** D-421: more computers archived before than are told apart; the one archiving now still has its own count. */
+    @Test
+    fun `the computer that archives now is never folded into the others`() {
+        val s = tiny()
+        repeat(18) { n ->
+            repeat(10) { s.upsert(http(s)) }
+            s.flush()
+            s.setBudgetForTest(s.diskBytes() / 2)
+            assertTrue(ack(s, through = "100000:0", host = "computer$n").accepted)
+            s.trimArchived()
+        }
+        val counts = s.coverage().archivedOnly!!
+        assertTrue((counts["computer17"] ?: 0) > 0, "the last one reads as another computer: $counts")
+        assertEquals(180 - s.coverage().stored, counts.values.sum(), "every entry removed is counted once")
+    }
+
     @Test
     fun `a body written before its entry says so still leaves with the entry`() {
         val later = ArrayDeque<Runnable>()

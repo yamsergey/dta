@@ -93,7 +93,7 @@ class HostStore(
     internal val medium: StoreMedium,
     private val remover: DirRemover = DirRemover(),
     private val bodies: BodyStore = medium.bodyStore(remover),
-    /** The DTA home this store is one of: its id is told beside the store's own, to know this computer's earlier runs. */
+    /** The DTA home this store is one of; its id is the computer's ([hostId]). */
     private val home: File? = null,
 ) : HistoryStore {
     /** History on disk under [root], as before feature 076. */
@@ -103,10 +103,10 @@ class HostStore(
     private val db: Connection
 
     /**
-     * Feature 066: this store's id, told to devices with what it archived; with the home's own before it (D-421), since a
-     * session's store and its id end with its daemon.
+     * Feature 066: the id told to devices with what was archived. It is the DTA home's (D-421), the same in every run of
+     * this computer: a session's store ends with its daemon, and the device counts what it removed by this id.
      */
-    override val hostId: String by lazy { listOfNotNull(home?.let(::idIn), idIn(root)).joinToString("~") }
+    override val hostId: String by lazy { idIn(home ?: root) }
 
     private fun idIn(dir: File): String {
         val file = File(dir, "host-id")

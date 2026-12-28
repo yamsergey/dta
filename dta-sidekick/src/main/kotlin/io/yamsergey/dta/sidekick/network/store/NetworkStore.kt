@@ -48,7 +48,7 @@ internal data class StoreState(
     val warnBytes: Long? = null,
     /** The last acknowledgement accepted for this journal: what a computer has archived. */
     val ack: io.yamsergey.dta.protocol.network.ArchiveAck? = null,
-    /** Entries removed after a computer archived them, by that computer's id (at most 4 ids). */
+    /** Entries removed after a computer archived them, by that computer's id (the last 16; older ones as `other`). */
     val archivedOnly: Map<String, Int> = emptyMap(),
     /** The process run that opened the store last: a reader of the files knows it though it recorded nothing (feature 081). */
     val latestRun: String? = null,
@@ -601,10 +601,7 @@ class NetworkStore(
                 segmentNewest.remove(file)
                 synchronized(lock) {
                     stored -= removed
-                    val counts = state.archivedOnly.toMutableMap()
-                    val host = if (ack.hostId in counts || counts.size < MAX_HOSTS) ack.hostId else "other"
-                    counts[host] = (counts[host] ?: 0) + removed
-                    state = state.copy(archivedOnly = counts)
+                    if (removed > 0) state = state.copy(archivedOnly = counted(state.archivedOnly, ack.hostId, removed))
                 }
                 true
             }
@@ -625,6 +622,21 @@ class NetworkStore(
             synchronized(lock) { earliestMs = firstRecordTime() }
             saveState()
         }
+    }
+
+    /**
+     * D-421: [removed] more counted for the computer [hostId]. It is put last, so the one that archives now keeps its own
+     * count; beyond [MAX_HOSTS] computers the one that archived longest ago is counted as `other`.
+     */
+    private fun counted(before: Map<String, Int>, hostId: String, removed: Int): Map<String, Int> {
+        val counts = LinkedHashMap(before)
+        val mine = (counts.remove(hostId) ?: 0) + removed
+        while (counts.keys.count { it != OTHER_HOSTS } >= MAX_HOSTS) {
+            val oldest = counts.keys.first { it != OTHER_HOSTS }
+            counts[OTHER_HOSTS] = (counts[OTHER_HOSTS] ?: 0) + counts.remove(oldest)!!
+        }
+        counts[hostId] = mine
+        return counts
     }
 
     private fun deleteBodies(bodies: List<Pair<File, Long>>) {
@@ -1341,7 +1353,8 @@ class NetworkStore(
         private const val SNAPSHOT_PAGE = 2_000
         /** An acknowledgement older than this, with the history over its budget, is stated as stale. */
         const val STALE_ACK_MS = 3_600_000L
-        const val MAX_HOSTS = 4
+        const val MAX_HOSTS = 16
+        const val OTHER_HOSTS = "other"
         const val SEQ_BITS = 40
         const val SEQ_MASK = (1L shl SEQ_BITS) - 1
     }
