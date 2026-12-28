@@ -869,23 +869,54 @@ class HostIndex(
         }
     }
 
-    /** An entry of the live history, else of the archive (marked); the archive answers with the app gone. */
+    /**
+     * An entry of the live history, else of the archive (marked); the archive answers with the app gone. Beside a stopped or
+     * paused app the answer says the device was not read, as every read does (DELTA12), also to a daemon whose feed outlived it.
+     */
     suspend fun entry(id: String): NetworkEntryDetail {
+        // Asked first: a stopped app's run has ended before the answer is read.
+        val gone = gone() ?: return held(id)
+        val (liveId, ctx) = stoppedAt(gone) ?: return held(id)
+        val says = notReadSays(liveId, gone is io.yamsergey.dta.daemon.adb.AppPausedException)
+        // An entry of the current history is read from the copy without asking again for the app.
+        val answer = if (liveId != null && store.entry(liveId, id) != null) liveView(liveId, ctx).entry(id) else held(id)
+        return answer.copy(notRead = says)
+    }
+
+    /** What an answer from this computer's copy says beside a stopped or paused app, else null. */
+    suspend fun notReadNow(): String? {
+        val gone = gone() ?: return null
+        val stopped = stoppedAt(gone) ?: return null
+        return notReadSays(stopped.first, gone is io.yamsergey.dta.daemon.adb.AppPausedException)
+    }
+
+    /** That the app was not there when last asked (null failure: it did not answer), and when. */
+    @Volatile private var askedAfter: Pair<Long, Throwable?>? = null
+
+    /**
+     * Why the app is not there, else null. A failure holds for a second (an export reads every entry, and a look for a stopped
+     * app is a look at the device), and an app that does not answer is not waited for: its copy is read without it (D-033).
+     */
+    private suspend fun gone(): Throwable? {
+        val now = clock()
+        askedAfter?.takeIf { now - it.first in 0 until ASK_EVERY_MS }?.let { return it.second }
+        var answered = false
+        val failure = kotlinx.coroutines.withTimeoutOrNull(ASK_WAIT_MS) {
+            try { connection(); null } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { e }
+                .also { answered = true }
+        }
+        askedAfter = if (answered && failure == null) null else now to failure
+        return failure
+    }
+
+    private suspend fun held(id: String): NetworkEntryDetail {
         // D-033: with the feed live this computer's copy follows the app within its lag, so an entry it holds is
         // answered from it — without asking the app and without the mutex, which the feed's batches wait for (a
         // busy app took seconds to say its journal's identity, and archiving waited as long). Archived epochs never change.
         if (feedSub != null) {
             val e = epoch
             val ctx = context
-            val held = if (e != null && ctx != null) store.entry(e.id, id) else null
-            if (e != null && ctx != null && held != null) {
-                // DELTA11: the subscription outlives a stopped app, and a socket may have written more on the device than
-                // the copy has: for a socket alone, whether the app is still there is asked.
-                val gone = if (held !is io.yamsergey.dta.protocol.network.WsConnectionEntry) null else
-                    try { connection(); null } catch (x: kotlinx.coroutines.CancellationException) { throw x } catch (x: Exception) { x }
-                val stopped = gone?.let { stoppedAt(it) } ?: return liveView(e.id, ctx).entry(id)
-                return liveView(e.id, stopped.second).entry(id).copy(notRead = notReadSays(e.id, gone is io.yamsergey.dta.daemon.adb.AppPausedException))
-            }
+            if (e != null && ctx != null && store.entry(e.id, id) != null) return liveView(e.id, ctx).entry(id)
         }
         store.findArchived(device.key, packageName, id)?.let { (archivedEpoch, _) ->
             if (epoch?.let { store.entry(it.id, id) } == null) return archiveView(listOf(archivedEpoch)).entry(id).copy(archived = mark(archivedEpoch))
@@ -945,9 +976,7 @@ class HostIndex(
                 if (gone != null) {
                     val (liveId, ctx) = stoppedAt(gone) ?: throw unread(gone)
                     if (liveId == null || store.entry(liveId, id) == null) throw unread(gone)
-                    // A socket may have written more on the device than the copy has: said, as for a list from the copy.
-                    val answer = liveView(liveId, ctx).entry(id)
-                    return (if (answer.entry is io.yamsergey.dta.protocol.network.WsConnectionEntry) answer.copy(notRead = notReadSays(liveId, gone is io.yamsergey.dta.daemon.adb.AppPausedException)) else answer) to null
+                    return liveView(liveId, ctx).entry(id) to null
                 }
             }
             // D-009: subscribed, a record the app wrote may still be on its way in a batch; the app answers for it.
@@ -1498,6 +1527,9 @@ class HostIndex(
         private const val CHUNK = 256L * 1024
         /** Feature 066: acknowledgements at most this often per app, and at most this many entries kept for their bodies. */
         const val ACK_EVERY_MS = 10_000L
+        /** DELTA12: how often reads ask whether the app is there, and how long one waits for that. */
+        const val ASK_EVERY_MS = 1_000L
+        const val ASK_WAIT_MS = 3_000L
         /** Feature 068: entries held for a watcher that has not taken them yet. */
         const val APPLIED_BUFFER = 65_536
         /** The app's word that a session's events were dropped (its SessionHub). */

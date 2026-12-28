@@ -98,6 +98,46 @@ class HostIndexStoppedTest {
         assertEquals(0, body?.second?.size)
     }
 
+    /** DELTA12: every read of a stopped app says the device was not read, whatever the entry and whichever daemon. */
+    @Test
+    fun `an HTTP entry of a stopped app says the device was not read, live run and archive`() = runBlocking<Unit> {
+        val (store, following) = stopped()
+        for (host in listOf(following, host(store))) {
+            for (id in listOf("r2:1", "r1:1")) {
+                val said = host.entry(id).notRead.orEmpty()
+                assertTrue("this computer's copy" in said && "was not read" in said, "$id: $said")
+            }
+        }
+        running = true
+        now += 1_000
+        assertEquals(null, following.entry("r2:1").notRead, "running: all is read")
+        running = false
+        assertTrue(following.entry("r2:1").notRead != null, "an app just stopped is said at once: only a failed look is kept")
+        running = true
+        paused = true
+        now += 1_000
+        assertTrue("the app is paused" in following.entry("r2:1").notRead.orEmpty())
+    }
+
+    /** D-033: saying what was not read must not make entry reads wait on a busy app, nor ask it per entry of an export. */
+    @Test
+    fun `entry reads ask after the app once a second and do not wait for one that does not answer`() = runBlocking<Unit> {
+        val (store, _) = stopped()
+        var asked = 0
+        val counting = HostIndex(store, DeviceIdentity("dev1"), "io.example", clock = { now }) {
+            asked++
+            throw AppNotRunningException("io.example is not running on dev1 — launch it first")
+        }
+        repeat(10) { counting.entry("r1:1") }
+        assertEquals(1, asked, "one ask within the second")
+        now += 1_000
+        counting.entry("r1:1")
+        assertEquals(2, asked)
+        val silent = HostIndex(store, DeviceIdentity("dev1"), "io.example", clock = { now }) { kotlinx.coroutines.awaitCancellation() }
+        val body = kotlinx.coroutines.withTimeoutOrNull(5_000) { silent.notReadNow() ?: "" }
+        assertEquals("", body, "an app that does not answer is not said to be stopped, and is not waited for")
+    }
+
     /** 079 US6, FR-008: a paused app answers from the copy as a stopped one does, but its run did not end. */
     @Test
     fun `a list and a search with the app paused answer from the copy and the run is not ended`() = runBlocking<Unit> {
@@ -328,8 +368,9 @@ class HostIndexStoppedTest {
         running = false
         val answer = read("r1:1")
         assertTrue("this computer's copy" in answer && "newest entry" in answer && "was not read" in answer, answer)
-        assertTrue("notRead" !in read("r1:2"), "an HTTP entry is whole, as a fresh daemon says")
+        assertTrue("was not read" in read("r1:2"), "an HTTP entry too: every read of a stopped app says it")
         running = true; paused = true
+        now += 1_000
         val frozen = read("r1:1")
         assertTrue("the app is paused" in frozen, frozen)
     }
