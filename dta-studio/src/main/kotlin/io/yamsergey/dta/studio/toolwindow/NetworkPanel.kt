@@ -762,7 +762,7 @@ class NetworkPanel(
         if (forward) network.nextHit() else network.previousHit()
     }
 
-    private data class Column(val title: String, val sample: String?, val tooltip: String? = null)
+    internal data class Column(val title: String, val sample: String?, val tooltip: String? = null)
 
     /** The live list's rows (oldest to newest) shown in [order]; indexes here are shown places. */
     private inner class RowsModel : AbstractTableModel() {
@@ -909,6 +909,8 @@ class NetworkPanel(
                 0 -> append(r.time, muted)
                 2 -> {
                     val st = r.outcome.statement
+                    // A longer word than the column's widest usual one is cut: the whole of it is on hover.
+                    toolTipText = (st?.let { "${it.kind.glyph} ${it.word}" } ?: r.outcome.text).ifEmpty { null }
                     when {
                         st != null -> append("${st.kind.glyph} ${st.word}", SimpleTextAttributes(SimpleTextAttributes.STYLE_PLAIN, DtaColors.text(st.kind)))
                         r.outcome.token != null -> append(r.outcome.text, SimpleTextAttributes(SimpleTextAttributes.STYLE_BOLD, DtaColors.of(r.outcome.token!!)))
@@ -1005,7 +1007,7 @@ class NetworkPanel(
     /** Feature 071: a separator row's cell. */
     private class Separator(val text: String)
 
-    private companion object {
+    internal companion object {
         /** Feature 071: ids of separator rows (never an entry's). */
         const val SEPARATOR = "sep:"
         const val ORDER_KEY = "dta.network.order"
@@ -1020,7 +1022,7 @@ class NetworkPanel(
         val COLUMNS = listOf(
             Column("Time", "00:00:00.000"),
             Column("Request", null, "The method or socket direction, then host and path; ✎ scripted when the network script changed it (every note in the tooltip)"),
-            Column("Status", "101 · open"), Column("Duration · Size", "1.3 s · 18.4 KB"),
+            Column("Status", "closed 1000"), Column("Duration · Size", "1.3 s · 18.4 KB"),
         )
 
         /** Fixed columns as wide as their widest content (bold, as statuses are drawn); Request takes the rest. */
