@@ -198,10 +198,21 @@ class RuntimePagingTest : BasePlatformTestCase() {
         p.valueView.pressGraphRow("Not read: the app did not answer in 10 s · Try again")
         sized(p.valueView, 420, 220)
         assertTrue("reading", p.valueView.graphCutRowInView)
-        // A page read leaves the view where it is: the person reads on from where they were.
-        val at = p.valueView.graphViewOffset
         gate!!.complete(Unit)
-        assertEquals(at, p.valueView.graphViewOffset)
+    }
+
+    /** D-417: the view moved only to keep the failed or running row on the screen; once the row is read it goes back. */
+    fun `test the graph goes back where it stood once the kept row is read`() {
+        val p = panel()
+        p.valueView.select(JsonValueView.Mode.GRAPH)
+        sized(p.valueView, 420, 700)
+        val before = p.valueView.graphViewOffset
+        failNext = "the app did not answer in 10 s"
+        p.valueView.pressGraphRow("200 of 500 read · Show next 200")
+        sized(p.valueView, 420, 300)
+        assertTrue("moved to keep the row", p.valueView.graphViewOffset != before)
+        p.valueView.pressGraphRow("Not read: the app did not answer in 10 s · Try again")
+        assertEquals(before, p.valueView.graphViewOffset)
     }
 
     /** D-401/D-403: on a graph opened narrow the card with the cut row is partly off to the right, and "Try again" with it. */

@@ -68,7 +68,7 @@ class BodyGraph(
     private val canvas = Canvas()
 
     /** What is open, chosen and in view, for the graph built again when more of the value was read. */
-    internal class State(val expanded: Set<String>, val selected: String?, val held: String?, val scale: Double, val dx: Double, val dy: Double, val placed: Boolean)
+    internal class State(val expanded: Set<String>, val selected: String?, val held: String?, val scale: Double, val dx: Double, val dy: Double, val placed: Boolean, val moved: Pair<Double, Double>)
 
     internal fun state() = canvas.state()
 
@@ -78,6 +78,7 @@ class BodyGraph(
         held = state.held
         canvas.restore(state)
         relayout(null)
+        keepCut()
     }
 
     /** A read began or failed: the value is the same, the cut rows say other words. */
@@ -86,11 +87,14 @@ class BodyGraph(
         keepCut()
     }
 
-    /** D-403: brings the held cut row back onto the canvas, by no more than it takes, while it says a read or a failure. */
+    /**
+     * D-403: brings the held cut row back onto the canvas, by no more than it takes, while it says a read or a failure.
+     * D-417: once it says neither (read, or all read), the graph goes back where it stood.
+     */
     private fun keepCut() {
         val path = held ?: return
-        val cut = cutAt(path)?.let { paged!!.cuts[it] } ?: return
-        if (cut.loading || cut.error != null) canvas.keep(path)
+        val cut = cutAt(path)?.let { paged!!.cuts[it] }
+        if (cut != null && (cut.loading || cut.error != null)) canvas.keep(path) else canvas.putBack()
     }
 
     /** The cut list whose card is at [path], as it stands now (its index in [PagedValue.cuts]). */
@@ -213,6 +217,19 @@ class BodyGraph(
         private var dy = JBUI.scale(16).toDouble()
         private var drag: Point2D.Double? = null
         private var fitted = false
+        /** How far [keep] moved the graph from where it stood; forgotten once someone else moves it. */
+        private var movedX = 0.0
+        private var movedY = 0.0
+
+        private fun stays() { movedX = 0.0; movedY = 0.0 }
+
+        fun putBack() {
+            if (movedX == 0.0 && movedY == 0.0) return
+            dx -= movedX
+            dy -= movedY
+            stays()
+            repaint()
+        }
 
         init {
             isOpaque = true
@@ -222,6 +239,7 @@ class BodyGraph(
                 override fun mouseDragged(e: MouseEvent) {
                     val d = drag ?: return
                     cursor = Cursor.getPredefinedCursor(Cursor.MOVE_CURSOR)
+                    stays()
                     dx += e.x - d.x; dy += e.y - d.y
                     drag = Point2D.Double(e.x.toDouble(), e.y.toDouble())
                     repaint()
@@ -236,6 +254,7 @@ class BodyGraph(
                     if (e.isControlDown || e.isMetaDown) zoomBy(if (e.preciseWheelRotation < 0) 1.1 else 1 / 1.1, Point2D.Double(e.x.toDouble(), e.y.toDouble()))
                     else {
                         val step = e.preciseWheelRotation * JBUI.scale(30)
+                        stays()
                         if (e.isShiftDown) dx -= step else dy -= step
                         repaint()
                     }
@@ -246,13 +265,15 @@ class BodyGraph(
             addMouseWheelListener(mouse)
         }
 
-        fun state() = State(expanded, selected, held, scale, dx, dy, fitted)
+        fun state() = State(expanded, selected, held, scale, dx, dy, fitted, movedX to movedY)
 
         fun restore(state: State) {
             scale = state.scale
             dx = state.dx
             dy = state.dy
             fitted = state.placed
+            movedX = state.moved.first
+            movedY = state.moved.second
         }
 
         fun keep(path: String) {
@@ -263,6 +284,8 @@ class BodyGraph(
             val right = if (row.x + row.width > width) width - (row.x + row.width) else if (row.x < 0 && row.width <= width) -row.x else 0
             dx += right
             dy += down
+            movedX += right
+            movedY += down
             repaint()
         }
 
@@ -283,6 +306,7 @@ class BodyGraph(
         fun zoomBy(factor: Double, at: Point2D.Double?) {
             val p = at ?: Point2D.Double(width / 2.0, height / 2.0)
             val next = (scale * factor).coerceIn(0.1, 3.0)
+            stays()
             // Keep the point under the cursor where it is.
             dx = p.x - (p.x - dx) * next / scale
             dy = p.y - (p.y - dy) * next / scale
@@ -292,6 +316,7 @@ class BodyGraph(
 
         fun fit() {
             if (width == 0 || graph.cards.isEmpty()) return
+            stays()
             val margin = JBUI.scale(16)
             scale = min(1.0, min((width - 2.0 * margin) / max(1, graph.width), (height - 2.0 * margin) / max(1, graph.height))).coerceAtLeast(0.1)
             dx = margin.toDouble(); dy = margin.toDouble()
@@ -319,6 +344,7 @@ class BodyGraph(
             val sx = dx + cx * scale
             val sy = dy + cy * scale
             if (sx !in 0.0..width.toDouble() || sy !in 0.0..height.toDouble()) {
+                stays()
                 dx = width / 2.0 - cx * scale
                 dy = height / 2.0 - cy * scale
             }
