@@ -229,6 +229,21 @@ class HostIndexStoppedTest {
         assertTrue("\"deviceNotRead\":true" in found, found)
     }
 
+    /** The CLI and MCP search as a stream: it answers a stopped app's empty archive as the list does, not with "not running". */
+    @Test
+    fun `a streamed search of a stopped app's empty archive answers as the list does`() = runBlocking<Unit> {
+        running = false
+        val host = host(HostStore(dir).also { stores += it })
+        val answered = runCatching { host.find(NetworkQuery(archive = true, q = "token"), null) }
+        assertEquals(null, answered.exceptionOrNull()?.message, "no failure: the archive is read, as for a list")
+        val pass = answered.getOrThrow()
+        assertEquals("all", pass.scope.explicit)
+        assertTrue(pass.scope.deviceNotRead)
+        val items = mutableListOf<String>()
+        pass.walk(PatternStop.NONE) { items += it.entry.id }
+        assertEquals(emptyList(), items)
+    }
+
     /**
      * D-310 (071 data-model: `ScopeRun.endedMs` is the time of the run's last record, on both sides): the value while the app is stopped is the one
      * the app gives after it starts again, also when the process died long after its last record; a run with no record has no end time.

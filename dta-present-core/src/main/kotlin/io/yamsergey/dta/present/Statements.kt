@@ -131,8 +131,12 @@ object Statements {
     fun forSearch(page: io.yamsergey.dta.protocol.network.SearchPage): List<Statement> = buildList {
         page.degraded?.let { addAll(markers(io.yamsergey.dta.protocol.rpc.DtaJson.encodeToJsonElement(kotlinx.serialization.builtins.ListSerializer(io.yamsergey.dta.protocol.rpc.DegradationMarker.serializer()), it))) }
         page.notSearched?.forEach { add(Statement(StatementKind.DEGRADED, detail = "not searched: $it")) }
-        if (page.scope?.deviceNotRead == true) add(deviceNotRead())
+        addAll(forScope(page.scope))
     }
+
+    /** What an answer's scope says it did not read. */
+    fun forScope(scope: io.yamsergey.dta.protocol.network.HistoryScope?): List<Statement> =
+        if (scope?.deviceNotRead == true) listOf(deviceNotRead()) else emptyList()
 
     /** An answer made while the app is not running, by a computer that had read none of its current history. */
     private fun deviceNotRead() = Statement(StatementKind.NOT_CAPTURED, word = "app not running", code = "device-not-read",

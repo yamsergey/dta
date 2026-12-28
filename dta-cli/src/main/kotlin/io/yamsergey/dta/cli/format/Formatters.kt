@@ -524,7 +524,7 @@ class Formatters(private val style: Style) {
         val state = page.str("state")?.let { s -> io.yamsergey.dta.protocol.network.FindState.entries.firstOrNull { it.name.lowercase() == s } }
         val scope = page["scope"]?.let { io.yamsergey.dta.protocol.rpc.DtaJson.decodeFromJsonElement(io.yamsergey.dta.protocol.network.HistoryScope.serializer(), it) }
         val saved = page["saved"]?.let { io.yamsergey.dta.protocol.rpc.DtaJson.decodeFromJsonElement(io.yamsergey.dta.protocol.network.SavedFiltersApplied.serializer(), it) }
-        if (shown == 0 && state != io.yamsergey.dta.protocol.network.FindState.STOPPED) appendLine("Not found.")
+        if (shown == 0 && state != io.yamsergey.dta.protocol.network.FindState.STOPPED) appendLine(if (scope?.deviceNotRead == true) "Not found on this computer." else "Not found.")
         val caption = io.yamsergey.dta.present.network.ScopeCaption.of(scope, shown, filtered = true, state = state.takeIf { it != io.yamsergey.dta.protocol.network.FindState.LIMIT }, saved = saved, error = page.str("error"))
         append(style.paint(io.yamsergey.dta.present.network.ScopeCaption.cli(caption), Token.INK_MUTED))
         page.str("next")?.let { append(style.paint("  next page: --before $it", Token.INK_MUTED)) }
@@ -532,6 +532,7 @@ class Formatters(private val style: Style) {
         // 077 FR-010 (D-305): what the streamed search found nothing for, in the answer's own words.
         page.str("note")?.let { append("\n" + style.paint(it, Token.INK_MUTED)) }
         page.arr("notSearched").forEach { append("\n" + style.mark(io.yamsergey.dta.present.StatementKind.DEGRADED, "not searched: ${it.jsonContent}")) }
+        Statements.forScope(scope).forEach { append("\n" + style.mark(it)) }
         Statements.forRedaction(page["redaction"]).forEach { append("\n" + style.mark(it)) }
     }
 

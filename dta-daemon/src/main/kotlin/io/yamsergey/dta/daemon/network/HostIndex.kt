@@ -678,23 +678,19 @@ class HostIndex(
     class Pass(val scope: io.yamsergey.dta.protocol.network.HistoryScope, val walk: (stop: io.yamsergey.dta.protocol.network.PatternStop, onItem: (io.yamsergey.dta.protocol.network.FoundItem) -> Unit) -> io.yamsergey.dta.protocol.network.FindEnd)
 
     suspend fun find(query: NetworkQuery, limit: Int?): Pass {
-        query.archiveScope?.let { scope ->
-            val epochs = store.epochs(device.key, packageName, scope)
-            val ids = epochs.map { it.id }
-            val marks = epochs.associate { it.id to mark(it) }
-            return Pass(explicitScope(scope, epochs)) { stop, onItem ->
-                archiveView(epochs, stop).find(query, limit) { item -> onItem(item.copy(archived = store.epochOf(ids, item.entry.id)?.let { marks.getValue(it) })) }
-            }
-        }
+        query.archiveScope?.let { return findArchived(query, limit, it) }
         var at: Pair<String?, HistoryContext>? = null
         var stopped: Pair<String?, HistoryContext>? = null
         var pausedNow = false
+        var noRun = false
         val toCopy = mutex.withLock {
-            val app = try { connection() } catch (e: Exception) { stopped = stoppedAt(e) ?: throw e; pausedNow = e is io.yamsergey.dta.daemon.adb.AppPausedException; null }
+            val app = try { connection() } catch (e: Exception) { stopped = stoppedAt(e); pausedNow = e is io.yamsergey.dta.daemon.adb.AppPausedException; noRun = stopped == null && noRunToShow(query, e); if (stopped == null && !noRun) throw e; null }
             if (app == null) return@withLock emptyList()
             check(sync(app)) { "this app keeps no history to search on this computer" }
             (if (needsBodies(query)) pending() else emptyList()).also { if (it.isEmpty()) at = epoch?.id to context!! }
         }
+        // As [list]: with no run of a stopped app here, the archive answers and says the device was not read.
+        if (noRun) return findArchived(query, limit, ALL_ARCHIVE).let { Pass(it.scope.copy(deviceNotRead = true), it.walk) }
         // D-060: the app is not running: the copy answers (nothing to copy from it), its last run said ended.
         if (stopped == null) copyAll(toCopy)
         val (epochId, ctx) = stopped ?: at ?: mutex.withLock { epoch?.id to context!! }
@@ -708,6 +704,15 @@ class HostIndex(
                 else store.epochOf(archivedIds, item.entry.id)?.let { archivedMarks.getValue(it) }
                 onItem(if (mark != null) item.copy(archived = mark) else item)
             }
+        }
+    }
+
+    private fun findArchived(query: NetworkQuery, limit: Int?, scope: io.yamsergey.dta.protocol.network.ArchiveScope): Pass {
+        val epochs = store.epochs(device.key, packageName, scope)
+        val ids = epochs.map { it.id }
+        val marks = epochs.associate { it.id to mark(it) }
+        return Pass(explicitScope(scope, epochs)) { stop, onItem ->
+            archiveView(epochs, stop).find(query, limit) { item -> onItem(item.copy(archived = store.epochOf(ids, item.entry.id)?.let { marks.getValue(it) })) }
         }
     }
 

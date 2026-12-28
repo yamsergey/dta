@@ -99,4 +99,11 @@ class StatementsInTextTest {
             assertTrue("was not read" in t && "Start the app" in t, t)
         }
     }
+
+    @Test
+    fun `a streamed search of a stopped app says the device was not read, as the list does`() {
+        val t = f.findEnd(Json.parseToJsonElement("""{"entries":[],"state":"done","scope":{"archive":false,"entries":0,"explicit":"all","deviceNotRead":true}}""") as kotlinx.serialization.json.JsonObject, 0)
+        assertTrue("Not found." !in t, t)
+        assertTrue("was not read" in t && "Start the app" in t, t)
+    }
 }
