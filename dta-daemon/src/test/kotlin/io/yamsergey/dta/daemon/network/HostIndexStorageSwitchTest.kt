@@ -177,4 +177,34 @@ class HostIndexStorageSwitchTest {
             sw.store.close()
         }
     }
+
+    /**
+     * D-444: a daemon that died between moving the history to disk and writing the setting down (or a settings file that is
+     * lost) starts with "Keep on disk" off and an epoch on disk still open.
+     */
+    @Test
+    fun `an epoch left open on disk is closed as switched off, and its records are counted once`() = runBlocking<Unit> {
+        val app = FakeJournalApp()
+        fun switch() = StorageSwitch.start(home, SessionKey.generate(), keepOnDisk = false, remover = DirRemover { it.deleteRecursively() })
+        val first = switch()
+        try {
+            val host = HostIndex(first.store, DeviceIdentity("dev1", "emulator-5554"), "io.example") { app }
+            first.on()
+            add(app, 1, 20)
+            host.list(NetworkQuery())
+        } finally {
+            first.store.close()
+        }
+        val next = switch()
+        try {
+            val host = HostIndex(next.store, DeviceIdentity("dev1", "emulator-5554"), "io.example") { app }
+            assertEquals(20, host.list(NetworkQuery(archive = true)).entries.size)
+            val history = host.history().archive
+            assertEquals(20L, history.entries, "counted once: ${history.installations.flatMap { it.epochs }}")
+            assertEquals(listOf(io.yamsergey.dta.protocol.network.EpochCloseReason.STORAGE_SWITCHED),
+                history.installations.flatMap { it.epochs }.filter { it.closedMs != null }.map { it.reason })
+        } finally {
+            next.store.close()
+        }
+    }
 }

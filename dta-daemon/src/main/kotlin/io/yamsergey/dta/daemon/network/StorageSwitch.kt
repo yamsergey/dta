@@ -131,6 +131,9 @@ class StorageSwitch private constructor(
             val session = HostStore(SessionMedium(File(home, SESSION), key), remover, home = home)
             // History on disk from earlier stays readable (research R4).
             val disk = openedDisk ?: File(home, "store").takeIf { File(it, "dta.db").isFile }?.let { HostStore(DiskMedium(it), home = home) }
+            // D-444: with "Keep on disk" off no epoch on disk goes on. One left open (a daemon that died while switching, a lost
+            // settings file) stops as turning off stops it, so what the session reads again is not counted twice.
+            disk?.closeLiveEpochs(System.currentTimeMillis(), EpochCloseReason.STORAGE_SWITCHED)
             return StorageSwitch(home, key, remover, fault, CompositeStore(session, listOfNotNull(session, disk)), session, disk)
         }
     }
