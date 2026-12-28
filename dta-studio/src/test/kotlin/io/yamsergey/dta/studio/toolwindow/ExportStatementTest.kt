@@ -28,6 +28,17 @@ class ExportStatementTest {
         assertTrue("the app is not running: this is the copy" in said, said)
     }
 
+    /** DELTA13 (SIDECAR-154): with nothing held of a stopped app the daemon answers `deviceNotRead` with no account of a copy. */
+    @Test
+    fun `an export with nothing held of a stopped app says the device was not read, in the words the CLI uses`() {
+        val o = buildJsonObject {
+            put("entries", 0); put("webSocketMessages", 0); put("bodies", 0)
+            put("scope", buildJsonObject { put("deviceNotRead", true) })
+        }
+        assertEquals("Exported (secrets masked) 0 entries, 0 WebSocket messages, 0 bodies. In the file: the app is not running: the history it recorded on the device " +
+            "was not read. Start the app and ask again, or read it with DTA on the device. Saved to /tmp/a.har.", exportStatement(o, false, "/tmp/a.har"))
+    }
+
     @Test
     fun `records that could not be read from the device are said`() {
         val o = buildJsonObject { put("entries", 3); put("webSocketMessages", 0); put("bodies", 2); put("recordsNotRead", 2900) }

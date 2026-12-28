@@ -1115,10 +1115,14 @@ private fun completionShortcut(): String =
 internal fun exportStatement(o: JsonObject, unredacted: Boolean, path: String): String {
     fun n(k: String) = (o[k] as? JsonPrimitive)?.content ?: "0"
     fun counted(k: String, one: String, many: String = one + "s") = "${n(k)} ${if (n(k) == "1") one else many}"
+    // With nothing held of a stopped app the answer has no account of a copy: the CLI's words for it then.
+    val scope = o["scope"] as? JsonObject
+    val unread = (scope?.get("notRead") as? JsonPrimitive)?.content
+        ?: scope?.takeIf { (it["deviceNotRead"] as? JsonPrimitive)?.content == "true" }?.let { io.yamsergey.dta.present.Statements.deviceNotRead(null).detail }
     val omitted = listOfNotNull(
         n("bodiesOmitted").takeIf { it != "0" }?.let { " $it ${if (it == "1") "body" else "bodies"} left out (the file says why)." },
         n("recordsNotRead").takeIf { it != "0" }?.let { " ${counted("recordsNotRead", "record")} on the device ${if (it == "1") "was not read and is" else "were not read and are"} not in the file." },
-        ((o["scope"] as? JsonObject)?.get("notRead") as? JsonPrimitive)?.content?.let { " In the file: $it." },
+        unread?.let { " In the file: $it." },
     ).joinToString("").ifEmpty { null }
     return "Exported${if (unredacted) " with secrets" else " (secrets masked)"} ${counted("entries", "entry", "entries")}, ${counted("webSocketMessages", "WebSocket message")}, ${counted("bodies", "body", "bodies")}" +
         // What was left out comes before the path: a collapsed balloon cuts a long path, not the statement.
