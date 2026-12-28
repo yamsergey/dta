@@ -39,7 +39,7 @@ class EntryScreen(
      * A socket as it was on the screen (FR-006): what was read, the messages drawn, those open under their rows, and the
      * message on top with its offset (rows change height with the density and the width; null: the page's top).
      */
-    class Socket(val view: EntryView, val range: IntRange, val open: Set<String>, val top: String?, val offsetDp: Float, val following: Boolean = true)
+    class Socket(val view: EntryView, val range: IntRange, val open: Set<String>, val top: String?, val offsetDp: Float, val following: Boolean = true, val held: Boolean = false)
 
     private val ui = Ui(context)
     private var scroller: ScrollView? = null
@@ -98,7 +98,7 @@ class EntryScreen(
         restore?.socket?.let { s ->
             // Built again: what was read is shown, not the connection's latest read anew. An open one is read again from here.
             took(s.view)
-            page = SocketPage(s.view, MessageWindow(s.view.messages.size, null).at(s.range), s.following)
+            page = SocketPage(s.view, MessageWindow(s.view.messages.size, null).at(s.range), s.following, s.held)
             openRows += s.open
             showTab(first.coerceAtMost(tabNames(s.view).lastIndex))
             watch()
@@ -167,7 +167,7 @@ class EntryScreen(
         val column = scroller?.getChildAt(0) as? ViewGroup
         // The first message's row not scrolled away, while the Messages tab is the one shown.
         val top = if (y == 0 || tab != 2) null else column?.let { c -> (0 until c.childCount).map(c::getChildAt).firstOrNull { it.tag is String && it.bottom > y } }
-        return Socket(v, w.range, openRows.toSet(), top?.tag as String?, top?.let { (y - it.top) / context.resources.displayMetrics.density } ?: 0f, pageFor(v).following)
+        return Socket(v, w.range, openRows.toSet(), top?.tag as String?, top?.let { (y - it.top) / context.resources.displayMetrics.density } ?: 0f, pageFor(v).following, pageFor(v).held)
     }
 
     private fun bodyView(id: String, part: BodyPart, info: io.yamsergey.dta.protocol.network.BodyInfo): BodyView =
@@ -356,6 +356,8 @@ class EntryScreen(
         context, ui, openRows, ::margins, onPage = { later -> taps.tap(later = later) },
         payload = { m -> bodyView(m.id, BodyPart.MESSAGE, m.body).also { it.load() }.view },
         forget = { id -> bodies.remove("$id/${BodyPart.MESSAGE}") },
+        // D-425: an open row is being read; the page holds, as after "Earlier", until it is closed.
+        onOpen = { any -> loaded?.let(::pageFor)?.let { if (any) it.hold() else it.release() } },
     )
 
     /** The Messages page already shown takes what [v] has, in place; false when it is not the page shown. */

@@ -23,6 +23,8 @@ internal class MessageList(
     /** A message's payload, to show under its row; [forget] when the row no longer shows that message. */
     private val payload: (MessageRow) -> View,
     private val forget: (id: String) -> Unit,
+    /** A row was opened or closed: whether any is open now. */
+    private val onOpen: (any: Boolean) -> Unit = {},
 ) {
     private class Item(val block: LinearLayout, val arrow: TextView, val preview: TextView, val time: TextView, val size: TextView, val expanded: LinearLayout) {
         var message: MessageRow? = null
@@ -119,6 +121,7 @@ internal class MessageList(
                 val id = item.message?.id ?: return@setOnClickListener
                 if (expanded.visibility == View.VISIBLE) { expanded.visibility = View.GONE; openRows -= id }
                 else { openRows += id; open(item) }
+                onOpen(items.any { it.expanded.visibility == View.VISIBLE })
             }
         }, ui.matchWidth())
         block.addView(expanded, ui.matchWidth())

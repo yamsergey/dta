@@ -146,4 +146,49 @@ class SocketPageTest {
         live.tick(arrived = 500)
         assertEquals(from, live.first)
     }
+
+    /** D-425: at the head of a busy socket the opened row's messages left the page with the next read. */
+    @Test
+    fun `a row opened at the head stays through the next reads`() {
+        val page = SocketPage(read(900..999, total = 1000))
+        val opened = page.drawn()
+        // A periodic read of the latest is under way when the row is tapped; it holds none of what is drawn.
+        val base = page.view
+        page.hold()
+        assertFalse(page.reread(base, read(1900..1999, total = 2000)), "a read of the latest does not replace the held rows")
+        assertEquals(opened, page.drawn())
+        // The next one is asked around what is drawn.
+        assertEquals("m974", page.readAround())
+        assertTrue(page.reread(page.view, read(924..1023, total = 3000)))
+        assertEquals(opened, page.drawn())
+    }
+
+    @Test
+    fun `closing the row follows the newest again`() {
+        val page = SocketPage(read(900..999, total = 1000))
+        page.hold()
+        assertTrue(page.reread(page.view, read(924..1023, total = 3000)))
+        page.release()
+        assertEquals("end", page.readAround())
+        assertTrue(page.reread(page.view, read(2900..2999, total = 3000)))
+        assertEquals("m2999", page.drawn().last())
+        assertEquals(null, page.readAround())
+    }
+
+    @Test
+    fun `closing a row opened in history leaves the page where it was`() {
+        val page = SocketPage(read(900..999, total = 1000))
+        page.step(later = false)
+        val drawn = page.drawn()
+        page.hold()
+        page.release()
+        assertFalse(page.following)
+        assertEquals(drawn, page.drawn())
+    }
+
+    @Test
+    fun `the screen holds the page while a row is open`() {
+        val screen = java.io.File("src/main/kotlin/io/yamsergey/dta/sidecar/ui/network/EntryScreen.kt").readText()
+        assertTrue(".hold()" in screen && ".release()" in screen)
+    }
 }
