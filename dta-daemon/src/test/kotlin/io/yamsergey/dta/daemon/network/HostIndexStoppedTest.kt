@@ -67,6 +67,24 @@ class HostIndexStoppedTest {
         return store to host
     }
 
+    /** DELTA12: a daemon started after the app stopped serves the bodies this computer holds of its last run. */
+    @Test
+    fun `a daemon started after the app stopped serves the bodies it holds`() = runBlocking<Unit> {
+        val store = HostStore(dir).also { stores += it }
+        val bytes = ByteArray(600) { (it % 251).toByte() }
+        app.runId = "r2"
+        app.record(HttpEntry("r2:1", "r2", clock++, "okhttp3", method = "GET", url = "https://api.example.test/blob", state = HttpState.COMPLETE, status = 200,
+            responseBody = BodyInfo(BodyPart.RESPONSE, 600, completeness = Completeness.COMPLETE, contentType = "application/octet-stream", binary = true)))
+        app.bodies["r2:1" to BodyPart.RESPONSE] = bytes
+        val first = host(store)
+        first.list(NetworkQuery())
+        first.copyBeforeClear()
+        running = false
+        val next = host(store)
+        assertEquals(bytes.toList(), next.storedBody("r2:1", BodyPart.RESPONSE)?.second?.toList())
+        assertEquals(listOf("r2:1"), next.entries(setOf("r2:1")).keys.toList())
+    }
+
     /** 079 US6, FR-008: a paused app answers from the copy as a stopped one does, but its run did not end. */
     @Test
     fun `a list and a search with the app paused answer from the copy and the run is not ended`() = runBlocking<Unit> {

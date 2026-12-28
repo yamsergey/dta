@@ -904,7 +904,7 @@ class HostIndex(
      * is asked and no mutex taken, as `entry` does for one it holds. An id held nowhere is left out.
      */
     fun entries(ids: Set<String>): Map<String, NetworkEntry> {
-        val live = epoch
+        val live = liveOrStored()
         val out = HashMap<String, NetworkEntry>()
         for (id in ids) {
             val found = live?.let { store.entry(it.id, id) } ?: store.findArchived(device.key, packageName, id)?.second
@@ -957,9 +957,15 @@ class HostIndex(
         archiveView(listOf(archivedEpoch)).entry(id).copy(archived = mark(archivedEpoch)) to null
     }
 
+    /**
+     * The live epoch: the one this daemon reads, else the one stored for the app. A daemon started after the app stopped
+     * has read nothing, and what an earlier one copied of the last run is still here (DELTA12).
+     */
+    private fun liveOrStored(): Epoch? = epoch ?: store.liveEpoch(device.key, packageName)
+
     /** A body as the host holds it (live or archived), or null when it has not been copied. */
     suspend fun storedBody(id: String, part: BodyPart): Pair<BodyInfo, ByteArray>? = mutex.withLock {
-        val (epochId, entry) = epoch?.let { e -> store.entry(e.id, id)?.let { e.id to it } }
+        val (epochId, entry) = liveOrStored()?.let { e -> store.entry(e.id, id)?.let { e.id to it } }
             ?: store.findArchived(device.key, packageName, id)?.let { (e, entry) -> e.id to entry }
             ?: return null
         val info = NetworkHistoryView.bodyOf(entry, part) ?: return null
