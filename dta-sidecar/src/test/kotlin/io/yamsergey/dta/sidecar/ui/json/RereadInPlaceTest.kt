@@ -20,6 +20,14 @@ class RereadInPlaceTest {
         assertTrue(".text = highlight(" in reformat && "removeAllViews" !in reformat)
     }
 
+    /** Seen on a device: rows laid out between a finger's down and up lose their press, and there is no click (4 of 250 taps). */
+    @Test
+    fun `a ViewModel's value read again is drawn once no finger is on it`() {
+        val screen = File("src/main/kotlin/io/yamsergey/dta/sidecar/ui/vm/StateScreen.kt").readText()
+        assertTrue("dispatchTouchEvent" in screen && "held.touch(" in screen)
+        assertTrue("held.run { render() }" in screen)
+    }
+
     @Test
     fun `the tree's rows are laid out at once`() {
         assertTrue("settle()" in update)

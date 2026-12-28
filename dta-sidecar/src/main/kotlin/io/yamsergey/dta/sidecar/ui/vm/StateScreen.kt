@@ -19,7 +19,15 @@ class StateScreen(private val context: Context, private val session: SidecarSess
     // Its own top bar on a phone (the activity's steps aside); beside the list, two lines of text as an entry has.
     private val bar = if (twoPane) null else io.yamsergey.dta.sidecar.ui.kit.TopAppBar(ui)
     private val header = if (twoPane) io.yamsergey.dta.sidecar.ui.kit.PaneHeader(ui, name, action = refresh) else null
-    private val body = FrameLayout(context)
+    /** A read is drawn once no finger is on the value: rows laid out under it lose their press (D-400). */
+    private val held = io.yamsergey.dta.sidecar.ui.network.HeldRedraw()
+    private val body = object : FrameLayout(context) {
+        override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
+            val action = event.actionMasked
+            val end = action == android.view.MotionEvent.ACTION_UP || action == android.view.MotionEvent.ACTION_CANCEL
+            return held.touch(action == android.view.MotionEvent.ACTION_DOWN, end, { super.dispatchTouchEvent(event) }, { post(it) })
+        }
+    }
     private var shown: io.yamsergey.dta.sidecar.ui.json.JsonView? = null
     private val problem = ui.label("", 12.5f, ui.error)
     private var editing: Pair<Edit, EditValueSheet>? = null
@@ -36,7 +44,7 @@ class StateScreen(private val context: Context, private val session: SidecarSess
         addView(body, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
     }
 
-    init { model.onChange = { session.runOnMain { render() } } }
+    init { model.onChange = { session.runOnMain { held.run { render() } } } }
 
     fun load() { session.worker.execute { model.load() } }
 
