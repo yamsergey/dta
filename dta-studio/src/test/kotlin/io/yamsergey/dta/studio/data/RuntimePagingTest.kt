@@ -170,6 +170,13 @@ class RuntimePagingTest : BasePlatformTestCase() {
         assertEquals("all read", width, p.valueView.graphCardWidthAt("$.groups"))
     }
 
+    /** D-408: the class-name line over the table is cut in a narrow tool window: it is read whole on hover. */
+    fun `test the line naming the ViewModel has its whole text as tooltip`() {
+        val p = panel()
+        assertTrue(p.statusLine, p.statusLine.startsWith("com.example.shop.CatalogViewModel"))
+        assertEquals(p.statusLine, p.statusTooltip)
+    }
+
     private fun sized(view: java.awt.Component, width: Int, height: Int) {
         fun layout(c: java.awt.Component) { c.doLayout(); (c as? java.awt.Container)?.components?.forEach(::layout) }
         view.setSize(width, height)

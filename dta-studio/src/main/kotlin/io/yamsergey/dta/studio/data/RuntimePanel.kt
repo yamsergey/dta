@@ -78,6 +78,7 @@ class RuntimePanel(
 
     /** The one statement line above the content: about the section shown, reset whenever another is chosen (075). */
     internal val statusLine: String get() = status.value
+    internal val statusTooltip: String? get() = status.label.toolTipText
     private val status = StatusLine()
     private var counts = RuntimeCounts()
     private var section: Section? = null

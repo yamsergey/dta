@@ -23,6 +23,8 @@ class StatusLine {
         set(value) {
             field = value ?: ""
             label.html = (value ?: "").replace("&", "&amp;").replace("<", "&lt;")
+            // D-408: a long name cut in a narrow window is read whole on hover.
+            label.toolTipText = value?.takeIf { it.isNotEmpty() }
         }
 
     val value: String get() = text.orEmpty()
