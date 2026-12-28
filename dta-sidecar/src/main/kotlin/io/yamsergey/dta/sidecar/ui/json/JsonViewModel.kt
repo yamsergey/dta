@@ -168,6 +168,7 @@ class JsonViewModel(
 
     /** Takes over what is open in [old], the same value with less of it read; new items open as the last one before them was. */
     fun adopt(old: JsonViewModel) {
+        keepMode(old)
         open.clear()
         open += old.open
         cards = old.cards
@@ -181,12 +182,18 @@ class JsonViewModel(
         }
     }
 
+    /** The mode shown is the person's: this model was built before a tap that may have chosen another one (D-400). */
+    private fun keepMode(old: JsonViewModel) {
+        if (old.mode in modes) mode = old.mode
+    }
+
     /** Takes over what is open and closed in [old], the value read before; an object or list that was not in it keeps this model's default. */
     fun adoptReread(old: JsonViewModel) {
         val before = HashSet<String>()
         fun walk(node: DataNode) { if (node.container) { before += node.path; node.children.forEach(::walk) } }
         old.root?.let(::walk)
         val added = open.filter { it !in before }
+        keepMode(old)
         open.clear()
         open += old.open
         open += added

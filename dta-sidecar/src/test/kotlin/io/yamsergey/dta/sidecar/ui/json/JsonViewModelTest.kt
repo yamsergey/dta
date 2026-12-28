@@ -274,4 +274,25 @@ class JsonViewModelTest {
         assertTrue("CutLine(" in java.io.File("src/main/kotlin/io/yamsergey/dta/sidecar/ui/json/JsonTreeAdapter.kt").readText(), "Tree")
         assertTrue("CutLine(" in java.io.File("src/main/kotlin/io/yamsergey/dta/sidecar/ui/json/JsonView.kt").readText(), "Formatted")
     }
+
+    /** D-400: the next read is built before a mode is tapped and put up after it; the tap's mode was undone by it. */
+    @Test
+    fun `a mode chosen while the value is read again stays`() {
+        val s = settings()
+        val shown = model(s = s)
+        val next = model(s = s)
+        shown.select(JsonMode.TREE)
+        next.adoptReread(shown)
+        assertEquals(JsonMode.TREE, next.mode)
+    }
+
+    @Test
+    fun `a mode chosen while more of the value is read stays`() {
+        val s = settings()
+        val shown = model(s = s)
+        val next = model(s = s)
+        shown.select(JsonMode.GRAPH)
+        next.adopt(shown)
+        assertEquals(JsonMode.GRAPH, next.mode)
+    }
 }
