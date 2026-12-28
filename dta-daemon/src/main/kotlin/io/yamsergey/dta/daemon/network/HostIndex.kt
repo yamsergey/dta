@@ -562,7 +562,7 @@ class HostIndex(
         return io.yamsergey.dta.protocol.network.ArchiveHistory(
             // 081 (D-431): copies of one record in two epochs (Keep on disk turned) are one entry held.
             entries = store.entriesHeldOnce(device.key, packageName).values.sum(),
-            bytes = epochs.sumOf { it.bytes },
+            bytes = store.bodyBytesHeldOnce(device.key, packageName),
             earliestMs = epochs.minOfOrNull { it.openedMs },
             latestMs = epochs.maxOfOrNull { it.closedMs ?: clock() },
             installations = installations,

@@ -3,7 +3,10 @@ package io.yamsergey.dta.daemon.store
 import io.yamsergey.dta.protocol.network.EpochCloseReason
 
 /** One epoch as the count of held entries needs it. */
-internal class HeldEpoch(val store: HostStore, val id: String, val journalId: String, val openedMs: Long, val reason: EpochCloseReason?, val entries: Int)
+internal class HeldEpoch(val store: HostStore, val id: String, val journalId: String, val openedMs: Long, val reason: EpochCloseReason?, val entries: Int, val bodyBytes: Long) {
+    /** Whether this epoch, not the newest of its journal, holds records a newer one holds too. */
+    val copied: Boolean get() = reason == null || reason == EpochCloseReason.STORAGE_SWITCHED
+}
 
 /**
  * 081 (D-431): the app's entries across [stores], each once. "Keep on disk" turned leaves two epochs of one journal that
@@ -16,7 +19,7 @@ internal fun heldOnce(stores: List<HostStore>, deviceKey: String, packageName: S
         val covered = HashMap<String, MutableList<LongRange>>()
         for (e in newestFirst) {
             var mine = e.entries.toLong()
-            val copy = e !== newestFirst.first() && (e.reason == null || e.reason == EpochCloseReason.STORAGE_SWITCHED)
+            val copy = e !== newestFirst.first() && e.copied
             val runs = if (newestFirst.size > 1) e.store.runs(e.id) else emptyList()
             for (run in runs) {
                 val held = e.store.numbers(e.id, run.runId) ?: continue
@@ -37,3 +40,17 @@ internal fun heldOnce(stores: List<HostStore>, deviceKey: String, packageName: S
         }
     }
 }
+
+/** 081 (D-443): the bytes of the app's stored bodies across [stores], counted as [heldOnce] counts entries: each body once. */
+internal fun bodyBytesHeldOnce(stores: List<HostStore>, deviceKey: String, packageName: String): Long =
+    stores.flatMap { it.held(deviceKey, packageName) }.groupBy { it.journalId }.values.sumOf { epochs ->
+        if (epochs.size == 1) return@sumOf epochs.single().bodyBytes
+        val newestFirst = epochs.sortedByDescending { it.openedMs }
+        val seen = HashSet<String>()
+        newestFirst.sumOf { e ->
+            val copy = e !== newestFirst.first() && e.copied
+            var mine = e.bodyBytes
+            e.store.storedBodies(e.id) { body, bytes -> if (!seen.add(body) && copy) mine -= bytes }
+            mine.coerceAtLeast(0)
+        }
+    }

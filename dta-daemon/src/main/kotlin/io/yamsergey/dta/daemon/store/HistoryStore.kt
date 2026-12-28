@@ -61,6 +61,9 @@ interface HistoryStore : AutoCloseable {
     fun listing(): ArchiveListing
     /** 081 (D-431): what each of the app's epochs holds that no newer copy of it holds, by epoch id: their sum counts each record once. */
     fun entriesHeldOnce(deviceKey: String, packageName: String): Map<String, Long>
+
+    /** 081 (D-443): the bytes of the app's stored bodies, each body once. */
+    fun bodyBytesHeldOnce(deviceKey: String, packageName: String): Long
     fun delete(target: DeleteTarget, dryRun: Boolean = false): ArchiveDeleted
     fun pendingWords(epochIds: List<String>, limit: Int): List<PendingWords>
     fun putWords(writes: List<WordWrite>)

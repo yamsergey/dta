@@ -141,6 +141,8 @@ class CompositeStore(active: HostStore, readable: List<HostStore> = listOf(activ
 
     override fun entriesHeldOnce(deviceKey: String, packageName: String): Map<String, Long> = heldOnce(state.readable, deviceKey, packageName)
 
+    override fun bodyBytesHeldOnce(deviceKey: String, packageName: String): Long = bodyBytesHeldOnce(state.readable, deviceKey, packageName)
+
     override fun listing(): ArchiveListing {
         val lists = state.readable.map { s -> s to s.listing() }
         if (lists.size == 1) return lists.single().second

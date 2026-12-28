@@ -147,4 +147,34 @@ class HostIndexStorageSwitchTest {
             next.store.close()
         }
     }
+
+    /** D-443: the bodies are counted as the entries are, each once, with a run's records both on disk and in the session. */
+    @Test
+    fun `this computer counts each stored body once after Keep on disk is turned off`() = runBlocking<Unit> {
+        val app = FakeJournalApp()
+        fun withBody(n: Int) {
+            val body = "x".repeat(100)
+            val id = "r1-1:$n"
+            app.record(HttpEntry(id, "r1-1", t++, "okhttp3", method = "GET", url = "https://api.example.test/$n", state = HttpState.COMPLETE, status = 200,
+                responseBody = io.yamsergey.dta.protocol.network.BodyInfo(io.yamsergey.dta.protocol.network.BodyPart.RESPONSE, 100, completeness = io.yamsergey.dta.protocol.network.Completeness.COMPLETE, contentType = "text/plain")))
+            app.bodies[id to io.yamsergey.dta.protocol.network.BodyPart.RESPONSE] = body.toByteArray()
+        }
+        val sw = StorageSwitch.start(home, SessionKey.generate(), keepOnDisk = false, remover = DirRemover { it.deleteRecursively() })
+        try {
+            val host = HostIndex(sw.store, DeviceIdentity("dev1", "emulator-5554"), "io.example") { app }
+            sw.on()
+            (1..20).forEach(::withBody)
+            host.list(NetworkQuery())
+            host.copyBeforeClear()
+            assertEquals(2000L, host.history().archive.bytes, "on disk")
+            sw.off()
+            (21..25).forEach(::withBody)
+            host.list(NetworkQuery())
+            host.copyBeforeClear()
+            assertEquals(25L, host.history().archive.entries)
+            assertEquals(2500L, host.history().archive.bytes, "each body once")
+        } finally {
+            sw.store.close()
+        }
+    }
 }

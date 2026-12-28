@@ -236,9 +236,17 @@ class HostStore(
 
     @Synchronized
     internal fun held(deviceKey: String, packageName: String): List<HeldEpoch> = query(
-        "SELECT e.id, e.journal_id, e.opened_ms, e.close_reason, e.entries FROM epoch e JOIN installation i ON e.installation_id=i.id WHERE i.device_key=? AND i.package=?",
+        "SELECT e.id, e.journal_id, e.opened_ms, e.close_reason, e.entries, e.body_bytes FROM epoch e JOIN installation i ON e.installation_id=i.id WHERE i.device_key=? AND i.package=?",
         deviceKey, packageName,
-    ) { HeldEpoch(this, it.getString(1), it.getString(2), it.getLong(3), it.getString(4)?.let(EpochCloseReason::valueOf), it.getInt(5)) }
+    ) { HeldEpoch(this, it.getString(1), it.getString(2), it.getLong(3), it.getString(4)?.let(EpochCloseReason::valueOf), it.getInt(5), it.getLong(6)) }
+
+    override fun bodyBytesHeldOnce(deviceKey: String, packageName: String): Long = bodyBytesHeldOnce(listOf(this), deviceKey, packageName)
+
+    /** Each body [epochId] has the bytes of, as `entry/part` with its size. */
+    @Synchronized
+    internal fun storedBodies(epochId: String, body: (String, Long) -> Unit) {
+        query("SELECT entry_id, part, bytes FROM body_ref WHERE epoch_id=? AND bytes>0 AND not_archived IS NULL", epochId) { body(it.getString(1) + "/" + it.getString(2), it.getLong(3)) }
+    }
 
     /** The record numbers (of `run:number`) [epochId] holds of [runId] from first to last, read by its write order; null when none. */
     @Synchronized
