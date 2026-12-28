@@ -820,7 +820,8 @@ class Formatters(private val style: Style) {
         // Completeness and binary are on the header line; the rest follow it.
         Statements.forBody(o).filter { it.kind != StatementKind.INCOMPLETE && it.kind != StatementKind.BINARY }.forEach { appendLine(style.mark(it)) }
         o.str("file")?.let { appendLine("Wrote ${bytes(o.long("bytes") ?: 0)} to $it  sha256 ${o.str("sha256")}") }
-        o.str("text")?.let { append(it) }
+        o.str("text")?.let { appendLine(it) }
+        o.str("notRead")?.let { append(style.mark(Statements.deviceNotRead(it))) }
     }.trimEnd()
 
     /** One script of the list: id, name, origin, on or off, what it did in this run, and what keeps it from applying. */

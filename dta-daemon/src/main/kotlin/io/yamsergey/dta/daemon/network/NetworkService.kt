@@ -157,8 +157,16 @@ class NetworkService(
         redact: Boolean = false,
     ): BodyResult {
         // The host's copy first (archived bodies exist nowhere else, feature 011), else the app's.
-        val (info, wire) = host?.storedBody(id, part) ?: run {
-            val response = connection().requestFull(
+        val held = host?.storedBody(id, part)
+        // Said as every answer from the copy says it (D-446).
+        val notRead = if (held == null) null else host?.notReadNow()
+        val (info, wire) = held ?: run {
+            val app = try {
+                connection()
+            } catch (e: io.yamsergey.dta.daemon.adb.AppNotRunningException) {
+                throw host?.unread(e) ?: e
+            }
+            val response = app.requestFull(
                 "network_body",
                 buildJsonObject {
                     put("id", id)
@@ -172,6 +180,10 @@ class NetworkService(
         val degraded = if (!info.completeness.isGap) null
         else listOf(DegradationMarker("network", DegradationCodes.NETWORK_BODY_INCOMPLETE))
 
+        return answer(id, part, info, wire, output, redact, degraded).copy(notRead = notRead)
+    }
+
+    private suspend fun answer(id: String, part: BodyPart, info: BodyInfo, wire: ByteArray, output: BodyOutput, redact: Boolean, degraded: List<DegradationMarker>?): BodyResult {
         val structured = structured(id, part, info, wire)
         val decoding = structured.info
         if (redact) return redactedBody(id, part, info, wire, structured, output, degraded)

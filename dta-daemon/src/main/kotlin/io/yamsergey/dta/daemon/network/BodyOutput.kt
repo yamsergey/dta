@@ -40,6 +40,8 @@ data class BodyResult(
     val decoding: DecodingInfo? = null,
     /** Feature 039: a text WebSocket message's envelope, read from the whole text. */
     val envelope: io.yamsergey.dta.protocol.network.Envelope? = null,
+    /** Beside a stopped or paused app: the body is this computer's copy and the device's history was not read, in words. */
+    val notRead: String? = null,
 )
 
 /** Text was requested for a binary body. */

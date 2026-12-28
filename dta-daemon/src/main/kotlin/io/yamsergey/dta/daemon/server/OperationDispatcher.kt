@@ -1056,7 +1056,8 @@ class OperationDispatcher(
         is io.yamsergey.dta.daemon.adb.AppPausedException -> ClientException(ClientErrorCodes.NOT_AVAILABLE, e.message!!, unavailable("connection", "paused"))
         is io.yamsergey.dta.daemon.adb.AppNotRunningException -> ClientException(
             ClientErrorCodes.NOT_AVAILABLE,
-            "${e.message}; DTA works only in apps built with DTA inside.",
+            // D-446: with its history known to this computer the app has DTA; that is not the cause to offer.
+            if (e is io.yamsergey.dta.daemon.adb.HistoryUnreadException) e.message!! else "${e.message}; DTA works only in apps built with DTA inside.",
             // 081 (D-426): the plugin tells a history it could not read from any other refusal.
             if (e is io.yamsergey.dta.daemon.adb.HistoryUnreadException) JsonObject(unavailable("connection", e.message ?: "app not running") + (io.yamsergey.dta.protocol.ops.ClientErrorCodes.HISTORY_NOT_READ to JsonPrimitive(true)))
             else unavailable("connection", e.message ?: "app not running"),

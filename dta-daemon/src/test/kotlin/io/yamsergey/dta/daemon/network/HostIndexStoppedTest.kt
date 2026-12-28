@@ -138,6 +138,17 @@ class HostIndexStoppedTest {
         assertEquals("", body, "an app that does not answer is not said to be stopped, and is not waited for")
     }
 
+    /** DELTA12 (D-446): a body read of a stopped app says what was not read, and one not held here fails as a history not read does. */
+    @Test
+    fun `a body of a stopped app is answered with the statement, and one not copied says the history was not read`() = runBlocking<Unit> {
+        val (_, host) = stopped()
+        val service = NetworkService(host = host) { throw AppNotRunningException("io.example is not running on dev1 — launch it first") }
+        val held = DtaJson.encodeToString(BodyResult.serializer(), service.body("r2:1", BodyPart.RESPONSE))
+        assertTrue("this computer's copy" in held && "was not read" in held, held)
+        val missing = runCatching { service.body("r2:99", BodyPart.RESPONSE) }.exceptionOrNull()
+        assertTrue(missing is io.yamsergey.dta.daemon.adb.HistoryUnreadException, "$missing")
+    }
+
     /** 079 US6, FR-008: a paused app answers from the copy as a stopped one does, but its run did not end. */
     @Test
     fun `a list and a search with the app paused answer from the copy and the run is not ended`() = runBlocking<Unit> {

@@ -794,7 +794,7 @@ class HostIndex(
     }
 
     /** 081 (D-430): with nothing to answer from, a stopped app's refusal still says that its recorded history was not read. */
-    private fun unread(e: Throwable): Throwable =
+    internal fun unread(e: Throwable): Throwable =
         if (e !is io.yamsergey.dta.daemon.adb.AppNotRunningException || e is io.yamsergey.dta.daemon.adb.AppWithoutDtaException || e is io.yamsergey.dta.daemon.adb.AppPausedException) e
         else io.yamsergey.dta.daemon.adb.HistoryUnreadException("${e.message}; the history it recorded on the device was not read. Start the app and ask again, or read it with DTA on the device")
 

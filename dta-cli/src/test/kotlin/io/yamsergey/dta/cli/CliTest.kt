@@ -148,6 +148,15 @@ class CliTest {
         assertEquals(ExitCodes.NOT_AVAILABLE, code)
     }
 
+    /** D-446: an app whose history this computer holds was built with DTA: that is not offered as the cause. */
+    @Test
+    fun `a history not read does not suggest the app is built without DTA`() {
+        daemon.ops.findWalk = { _, _ -> { _, _ -> throw io.yamsergey.dta.daemon.adb.HistoryUnreadException("io.example is not running on emulator-5554 — launch it first; the history it recorded on the device was not read") } }
+        val code = dta("network", "search", "token")
+        assertTrue("was not read" in stderr && "built with DTA" !in stderr, stderr)
+        assertEquals(ExitCodes.NOT_AVAILABLE, code)
+    }
+
     private fun dta(vararg args: String, cwd: File = File("/work")): Int {
         val runner = Runner(connect = { daemon.connect() }, existing = { existing?.invoke() }, awaitExit = { awaitExit(it) }, out = out, err = err, formatters = { Formatters(Style.PLAIN) })
         return Cli(runner = runner::run, mcp = { 0 }, out = out, err = err, cwd = cwd).run(arrayOf(*args))
