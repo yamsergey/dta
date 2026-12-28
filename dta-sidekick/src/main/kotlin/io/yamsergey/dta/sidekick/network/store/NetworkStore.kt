@@ -217,6 +217,10 @@ class NetworkStore(
     @Volatile private var runStartSegment = -1
 
     // Made before the init block below, which reads the earlier runs into them.
+    /** Tests: how often a segment's number was read from its name (a regular expression: not to be run per entry). */
+    @Volatile internal var segmentNamesReadForTest = 0L
+
+    private val segmentNumbers = java.util.concurrent.ConcurrentHashMap<String, Int>()
     private val indexLock = Any()
 
     /** A run's stored entries and links among them, by sequence number. */
@@ -508,11 +512,17 @@ class NetworkStore(
         val earlier = HashSet<String>()
         val later = HashMap<String, MutableList<File>>()
         synchronized(writeLock) {
-            for (id in segment.ids) {
-                val key = keyOf(id) ?: continue
-                for ((other, ids) in segmentIds) {
-                    val at = segmentIndex(other) ?: continue
-                    if (at == index || !ids.contains(key)) continue
+            val keys = segment.ids.map { it to keyOf(it) }
+            val lowest = keys.minOfOrNull { it.second ?: Long.MAX_VALUE } ?: Long.MAX_VALUE
+            val highest = keys.maxOfOrNull { it.second ?: Long.MIN_VALUE } ?: Long.MIN_VALUE
+            // Only segments whose keys reach these can hold any of them: the others are not asked about every entry.
+            val others = segmentIds.entries.mapNotNull { (file, held) ->
+                segmentIndex(file)?.takeIf { it != index && held.reaches(lowest, highest) }?.let { Triple(it, file, held) }
+            }
+            for ((id, key) in keys) {
+                if (key == null) continue
+                for ((at, other, ids) in others) {
+                    if (!ids.contains(key)) continue
                     if (at < index) { earlier += id; break }
                     later.getOrPut(id) { ArrayList() } += other
                 }
@@ -1522,7 +1532,13 @@ class NetworkStore(
     /** What a body file takes on the device's disk: whole blocks (a 46-byte message takes one). */
     private fun onDisk(bytes: Long): Long = if (bytes <= 0) 0 else (bytes + BODY_BLOCK - 1) / BODY_BLOCK * BODY_BLOCK
 
-    private fun segmentIndex(file: File): Int? = SEGMENT.matchEntire(file.name)?.groupValues?.get(1)?.toIntOrNull()
+
+    private fun segmentIndex(file: File): Int? {
+        val name = file.name
+        segmentNumbers[name]?.let { return it }
+        segmentNamesReadForTest++
+        return SEGMENT.matchEntire(name)?.groupValues?.get(1)?.toIntOrNull()?.also { segmentNumbers[name] = it }
+    }
 
     internal companion object {
         /** How a record's own id starts in its line (ids inside texts are escaped). */
@@ -1581,6 +1597,8 @@ private class SegmentIds {
     /** Most segments are ruled out by their range: a walk asks every segment about every id. */
     private var lowest = Long.MAX_VALUE
     private var highest = Long.MIN_VALUE
+
+    fun reaches(from: Long, to: Long): Boolean = from <= highest && to >= lowest
 
     fun add(key: Long) {
         if (size == keys.size) keys = keys.copyOf(size * 2)

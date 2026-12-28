@@ -126,6 +126,18 @@ class BoundedAnswersTest {
         assertTrue(read < 600, "read $read lines for 50 of 3,000 messages")
     }
 
+    /** A screen asks every two seconds: the segments' numbers are read once a segment, not for every entry against every segment. */
+    @Test
+    fun `a page of rows does not read every segment's name for every entry`() {
+        val s = store()
+        busy(s, 3_000)
+        val m = methods(s)
+        val before = s.segmentNamesReadForTest
+        assertEquals(500, m.list(params("limit" to "500")).entries.size)
+        val read = s.segmentNamesReadForTest - before
+        assertTrue(read < 5_000, "read $read segment names for 500 rows")
+    }
+
     /** The reference: the same questions answered over the whole history held as a list. */
     private fun reference(s: NetworkStore, run: Boolean) = NetworkHistoryView(
         entries = { if (run) s.currentRunSnapshot() else s.snapshot() }, byId = s::get, context = methods(s)::context, bodyBytes = { _, _ -> null },
