@@ -10,6 +10,7 @@ import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.ui.JBColor
 import com.intellij.ui.components.ActionLink
 import com.intellij.ui.components.JBLabel
+import io.yamsergey.dta.studio.ui.StatusLine
 import com.intellij.ui.components.JBScrollPane
 import com.intellij.ui.components.JBTextArea
 import com.intellij.util.ui.FormBuilder
@@ -268,7 +269,8 @@ class ScriptPanel(
         status.removeAll()
         val column = JPanel().apply { layout = javax.swing.BoxLayout(this, javax.swing.BoxLayout.Y_AXIS); isOpaque = false }
         if (view == null) {
-            column.add(JBLabel(problem ?: "").apply { alignmentX = 0f })
+            // D-416: wrapped to the tab's width and whole on hover; a stall's reason is longer than a line.
+            status.add(StatusLine().also { it.text = problem }.label, BorderLayout.NORTH)
         } else {
             column.add(JBLabel(view.headline).apply { name = "script-headline"; alignmentX = 0f; border = JBUI.Borders.empty(2, 0, 4, 0) })
             val selected = view.rows.firstOrNull { it.id == selectedId } ?: view.rows.firstOrNull()
@@ -374,7 +376,7 @@ class ScriptPanel(
         ).toTypedArray())
         changes.add(head, BorderLayout.NORTH)
         when {
-            problem != null -> changes.add(JBLabel(problem).apply { foreground = DtaColors.of("status-server") }, BorderLayout.CENTER)
+            problem != null -> changes.add(StatusLine().also { it.text = problem }.label.apply { foreground = DtaColors.of("status-server") }, BorderLayout.CENTER)
             result == null -> Unit
             result.rows.isEmpty() -> Unit
             else -> changes.add(rowsOf(result, query), BorderLayout.CENTER)
