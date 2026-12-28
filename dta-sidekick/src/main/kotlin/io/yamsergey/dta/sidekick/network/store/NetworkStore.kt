@@ -103,7 +103,8 @@ data class StorePage(
  * in coverage; a persisted watermark keeps evicted entries from coming back.
  *
  * Every failure degrades instead of throwing: an unusable directory or a write error turns
- * persistence off (`coverage.persisted = false`, everything then stays in memory); a full
+ * persistence off (`coverage.persisted = false`; the in-flight entries and the newest
+ * [memoryOnlyWindow] finished ones are then all there is, the rest counted as evicted); a full
  * writer queue counts the record as dropped (constitution I, III).
  */
 class NetworkStore(
@@ -115,6 +116,8 @@ class NetworkStore(
     val bounds: StoreBounds = StoreBounds(),
     /** Finished entries held in memory besides the in-flight ones. */
     private val recentWindow: Int = 2_000,
+    /** 081 (D-433): the finished entries kept when there is no journal to read older ones from. */
+    private val memoryOnlyWindow: Int = 5_000,
     /** Runs on the writer thread just before the earlier runs are read (tests hold the read with it). */
     private val beforeLoad: () -> Unit = {},
     /** Feature 066: where the start warning goes when the history is over its warning size (the device log). */
@@ -136,9 +139,12 @@ class NetworkStore(
     private val seq = AtomicLong()
 
     private val lock = Any()
-    /** In-flight entries and the recent window, in insertion order; everything when not persisted. */
+    /** In-flight entries and the recent window, the least recently updated first. */
     private val entries = LinkedHashMap<String, NetworkEntry>()
     private var finishedInMemory = 0
+    /** D-433: entries no longer anywhere because there is no journal, and this run's sequence numbers among them (a late update stays out). */
+    private var forgotten = 0
+    private val forgottenSeqs = java.util.BitSet()
     private var dropped = 0
     private var state = StoreState()
     private var journalReason: String? = null
@@ -327,11 +333,15 @@ class NetworkStore(
 
     internal fun flushQueuedForTest() = flushQueued()
 
+    /** Tests: the next record cannot be written, as on a full or unusable disk. */
+    internal fun failWriterForTest() = synchronized(writeLock) { segmentWriter?.close() }
+
     /** The entry in memory; null when it was evicted. */
     private fun remember(entry: NetworkEntry): EntryChange? {
         return synchronized(lock) {
             if (isEvicted(entry.id)) return null
             val created = isNew(entry.id)
+            if (!created && ownSeq(entry.id)?.let(forgottenSeqs::get) == true) return null
             val previous = entries.remove(entry.id)
             if (previous != null && !inFlight(previous)) finishedInMemory--
             entries[entry.id] = entry
@@ -630,7 +640,7 @@ class NetworkStore(
             searched = stored,
             stored = stored,
             earliestMs = earliestMs,
-            evicted = state.evicted,
+            evicted = state.evicted + forgotten,
             dropped = dropped,
             persisted = persisted,
             runs = runs(),
@@ -1013,6 +1023,8 @@ class NetworkStore(
             deferred.clear()
             journaledAt.clear()
             finishedInMemory = 0
+            forgotten = 0
+            forgottenSeqs.clear()
             stored = 0
             earliestMs = null
             runLastTime.clear()
@@ -1183,6 +1195,8 @@ class NetworkStore(
         else -> false
     }
 
+    private fun ownSeq(id: String): Int? = idParts(id)?.takeIf { it.first == runId }?.second?.toInt()
+
     /** Only this process creates entries, with growing sequence numbers. */
     private fun isNew(id: String): Boolean {
         val (run, n) = idParts(id) ?: return !entries.containsKey(id)
@@ -1192,19 +1206,26 @@ class NetworkStore(
         return true
     }
 
-    /** Drops the oldest finished entries beyond the window; they stay in the journal. */
+    /** Drops the oldest finished entries beyond the window: they stay in the journal, and without one they are gone. */
     private fun trimWindow() {
         // Not while the earlier runs are read: the journal is not written then, so [get] must find
         // the live run's entries in memory.
-        if (!persisted || finishedInMemory <= recentWindow || reading()) return
+        val window = if (persisted) recentWindow else memoryOnlyWindow
+        if (finishedInMemory <= window || reading()) return
         val iterator = entries.values.iterator()
-        while (finishedInMemory > recentWindow && iterator.hasNext()) {
+        while (finishedInMemory > window && iterator.hasNext()) {
             val e = iterator.next()
             if (!inFlight(e)) {
                 iterator.remove()
                 finishedInMemory--
+                if (!persisted) {
+                    stored--
+                    forgotten++
+                    ownSeq(e.id)?.let(forgottenSeqs::set)
+                }
             }
         }
+        if (!persisted) earliestMs = entries.values.firstOrNull()?.timeMs
     }
 
     /** The latest record of [id] in the journal (newest segments first). */
@@ -1427,6 +1448,14 @@ class NetworkStore(
             persisted = false
             runCatching { segmentWriter?.close() }
             segmentWriter = null
+            queue.clear()
+            synchronized(lock) {
+                // D-433: what only the journal held cannot be answered any more.
+                forgotten += (stored - entries.size).coerceAtLeast(0)
+                stored = entries.size
+                earliestMs = entries.values.firstOrNull()?.timeMs
+                trimWindow()
+            }
         }
     }
 

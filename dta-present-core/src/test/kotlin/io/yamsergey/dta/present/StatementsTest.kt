@@ -377,4 +377,13 @@ class StatementsTest {
         assertTrue("not running" in s.sentence && "Start the app" in s.sentence, s.sentence)
         assertTrue(Statements.forNetworkTab(listOf(s)).isNotEmpty(), "the Network tab shows it too")
     }
+
+    /** D-433: a history with no journal drops older entries for its own reason, which is what is said. */
+    @Test
+    fun `entries dropped from a memory-only history are not blamed on the size limit`() {
+        val page = Json.parseToJsonElement("""{"entries":[],"coverage":{"searched":5000,"stored":5000,"persisted":false,"evicted":7}}""").jsonObject
+        val evicted = Statements.forNetworkList(page).single { it.code == "network-history-evicted" }
+        assertEquals("7 older entries evicted", evicted.detail)
+        assertEquals("7 older entries were dropped: the app keeps this history in memory only, and only the newest entries are kept there.", evicted.sentence)
+    }
 }

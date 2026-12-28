@@ -164,8 +164,9 @@ object Statements {
             add(Statement(StatementKind.DEGRADED, detail = "not searched: ${runs.joinToString { it.content }}"))
         }
         coverage?.long("evicted")?.takeIf { it > 0 }?.let {
-            add(Statement(StatementKind.EVICTED, detail = "$it older entries evicted", code = "network-history-evicted",
-                explanation = "$it older entries were removed by the history size limit."))
+            // 081 (D-433): without a journal it is not the size limit that lets older entries go.
+            val why = if (coverage.bool("persisted") == false) "were dropped: the app keeps this history in memory only, and only the newest entries are kept there" else "were removed by the history size limit"
+            add(Statement(StatementKind.EVICTED, detail = "$it older entries evicted", code = "network-history-evicted", explanation = "$it older entries $why."))
         }
         // The host's own coverage (feature 011): what it has not read or copied, and the archive.
         coverage?.str("archivingStopped")?.let {

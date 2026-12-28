@@ -194,6 +194,51 @@ class NetworkStoreTest {
         assertEquals(1, s.list(limit = 5).entries.size)
     }
 
+    private fun finished(store: NetworkStore, url: String = "http://h/x") = http(store, url, HttpState.COMPLETE)
+
+    /** D-433: with no journal to read older entries from, memory holds the newest ones only, and says how many are gone. */
+    @Test
+    fun `a memory-only history keeps the newest entries and counts the rest as evicted`() {
+        val s = NetworkStore(storage = null, pid = 42, clock = { now++ }, memoryOnlyWindow = 10).also { opened += it }
+        val open = http(s).also(s::upsert)
+        val all = (1..30).map { finished(s).also(s::upsert) }
+        assertEquals(11, s.inMemory())
+        val coverage = s.coverage()
+        assertEquals(11, coverage.stored)
+        assertEquals(20, coverage.evicted)
+        assertEquals(open.timeMs, coverage.earliestMs)
+        assertEquals(listOf(open.id) + all.takeLast(10).map { it.id }, s.snapshot().map { it.id })
+        // A late update of an entry that was dropped does not bring it back.
+        s.upsert(all.first().copy(url = "http://h/late"))
+        assertEquals(11, s.inMemory())
+        assertEquals(11, s.coverage().stored)
+    }
+
+    @Test
+    fun `memory is bounded by default too`() {
+        val s = store(root = null)
+        repeat(6_000) { s.upsert(finished(s)) }
+        assertEquals(5_000, s.inMemory())
+        assertEquals(1_000, s.coverage().evicted)
+    }
+
+    /** D-433: the journal fails under a store that had already let older entries go to it: what is answerable is stated. */
+    @Test
+    fun `after a failed write the entries only the journal held are counted as evicted`() {
+        val s = NetworkStore(storage = StorageDir(dir), pid = 42, clock = { now++ }, recentWindow = 3, memoryOnlyWindow = 10, startWriter = false)
+            .also { opened += it }
+        repeat(8) { s.upsert(finished(s)) }
+        s.flush()
+        assertEquals(3, s.inMemory())
+        s.failWriterForTest()
+        repeat(2) { s.upsert(finished(s)) }
+        s.flush()
+        val coverage = s.coverage()
+        assertFalse(coverage.persisted)
+        assertEquals(s.inMemory(), coverage.stored)
+        assertEquals(10, coverage.stored + coverage.evicted)
+    }
+
     @Test
     fun `coverage states stored count, earliest time and the live run`() {
         val s = store()

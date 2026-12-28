@@ -329,7 +329,8 @@ class NetworkHistoryView private constructor(
     /** Eviction (FR-026) and lost persistence (FR-029) as markers on the page. */
     private fun List<DegradationMarker>?.plusHistory(coverage: Coverage, reachesEvicted: Boolean): List<DegradationMarker>? {
         val extra = buildList {
-            if (reachesEvicted) add(DegradationCodes.NETWORK_HISTORY_EVICTED)
+            // 081 (D-433): without a journal nothing is removed by a size limit; NOT_PERSISTED says what became of older entries.
+            if (reachesEvicted && coverage.persisted) add(DegradationCodes.NETWORK_HISTORY_EVICTED)
             if (!coverage.persisted) add(DegradationCodes.NETWORK_HISTORY_NOT_PERSISTED)
         }.map { DegradationMarker(CAPABILITY, it) }
         return (orEmpty() + extra).ifEmpty { null }
