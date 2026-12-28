@@ -55,6 +55,8 @@ data class FoundEvent(
     val next: String? = null,
     val reason: StopReason? = null,
     val error: String? = null,
+    /** With [error]: the error code the same refusal has as a call's answer (`ErrorCodes`, `ClientErrorCodes`). */
+    val code: Int? = null,
     /** What the search could not read, for the entries it read (content, never time). */
     val notSearched: List<String>? = null,
     val scope: HistoryScope? = null,

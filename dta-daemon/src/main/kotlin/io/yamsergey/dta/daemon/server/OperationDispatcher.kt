@@ -1031,6 +1031,9 @@ class OperationDispatcher(
 
     // --- Errors
 
+    /** [e] as a call answers it, for a stream that says its failure in an event instead. */
+    fun refusal(e: Exception, pkg: String?): ClientException? = translate(e, pkg) as? ClientException
+
     private fun translate(e: Exception, pkg: String?): Exception = when (e) {
         is ClientException -> e
         is io.yamsergey.dta.daemon.runtime.HeapRefusal -> ClientException(ClientErrorCodes.NOT_AVAILABLE, e.message ?: "heap refused", unavailable("heap", e.message ?: "refused"))

@@ -138,6 +138,16 @@ class CliTest {
         assertTrue("is stopping" in stdout, stdout)
     }
 
+    /** A search that fails prints no result of its own, and says and exits as `network list` does for the same reason. */
+    @Test
+    fun `a search of an app that is not running fails as a list does, with no Not found first`() {
+        daemon.ops.findWalk = { _, _ -> { _, _ -> throw io.yamsergey.dta.daemon.adb.AppNotRunningException("io.example is not running on emulator-5554 — launch it first") } }
+        val code = dta("network", "search", "token")
+        assertTrue("Not found" !in stdout && "Search failed" !in stdout, stdout)
+        assertTrue("io.example is not running on emulator-5554 — launch it first; DTA works only in apps built with DTA inside." in stderr, stderr)
+        assertEquals(ExitCodes.NOT_AVAILABLE, code)
+    }
+
     private fun dta(vararg args: String, cwd: File = File("/work")): Int {
         val runner = Runner(connect = { daemon.connect() }, existing = { existing?.invoke() }, awaitExit = { awaitExit(it) }, out = out, err = err, formatters = { Formatters(Style.PLAIN) })
         return Cli(runner = runner::run, mcp = { 0 }, out = out, err = err, cwd = cwd).run(arrayOf(*args))

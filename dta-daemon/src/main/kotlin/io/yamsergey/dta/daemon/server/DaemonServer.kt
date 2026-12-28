@@ -432,9 +432,10 @@ class DaemonServer(
                         }
                         throw e
                     } catch (e: ClientException) {
-                        found(io.yamsergey.dta.protocol.network.FoundEvent(id, io.yamsergey.dta.protocol.network.FindState.FAILED, error = e.message))
+                        found(io.yamsergey.dta.protocol.network.FoundEvent(id, io.yamsergey.dta.protocol.network.FindState.FAILED, error = e.message, code = e.code))
                     } catch (e: Exception) {
-                        found(io.yamsergey.dta.protocol.network.FoundEvent(id, io.yamsergey.dta.protocol.network.FindState.FAILED, error = e.message ?: e.javaClass.simpleName))
+                        val said = dispatcher.refusal(e, pkg)
+                        found(io.yamsergey.dta.protocol.network.FoundEvent(id, io.yamsergey.dta.protocol.network.FindState.FAILED, error = said?.message ?: e.message ?: e.javaClass.simpleName, code = said?.code))
                     } finally {
                         finds.remove(id)
                     }

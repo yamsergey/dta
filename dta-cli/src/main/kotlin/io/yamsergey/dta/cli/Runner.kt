@@ -127,8 +127,12 @@ class Runner(
         }
         val page = collector.json((params["fields"] as? kotlinx.serialization.json.JsonArray)?.map { (it as kotlinx.serialization.json.JsonPrimitive).content }, params, io.yamsergey.dta.protocol.answers.Syntax.CLI)
         if (globals.json) out.println(DtaJson.encodeToString(Selected.serializer(), Selected(selection, page)))
-        else out.println(formatters.findEnd(page, shown))
-        return if (collector.final?.state == io.yamsergey.dta.protocol.network.FindState.FAILED) ExitCodes.INTERNAL else ExitCodes.OK
+        val failed = collector.final?.takeIf { it.state == io.yamsergey.dta.protocol.network.FindState.FAILED }
+        if (!globals.json) {
+            // A search that failed before any row has no result to caption: it says why, as a list does.
+            if (failed != null && shown == 0) err.println(failed.error ?: "the search failed") else out.println(formatters.findEnd(page, shown))
+        }
+        return failed?.let { it.code?.let(ExitCodes::of) ?: ExitCodes.INTERNAL } ?: ExitCodes.OK
     }
 
     private suspend fun watch(spec: OperationSpec, client: DaemonClient, params: JsonObject, globals: Globals): Int {
