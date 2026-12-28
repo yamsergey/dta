@@ -194,18 +194,13 @@ class StateModel(
     }
 
     private fun more(property: String, cut: PagedValue.Cut): JsonViewModel.More {
-        val shown = "${cut.read} shown · ${cut.moreText}"
+        // The words of the Graph's cut row, on every surface.
         val (text, action) = when {
-            cut.loading -> "$shown. ${cut.loadingText}" to null
-            cut.error != null -> "$shown. ${cut.errorText}" to cut.errorAction
-            else -> shown to cut.actionText
+            cut.loading -> cut.loadingText to null
+            cut.error != null -> cut.errorText to cut.errorAction
+            else -> "${cut.read} shown · ${cut.moreText}" to cut.actionText
         }
-        val row = when {
-            cut.loading -> cut.loadingText
-            cut.error != null -> cut.errorText
-            else -> shown
-        }
-        return JsonViewModel.More(listOf(property) + cut.segments, text, action, MoreId(property, cut.segments), "${cut.label}: ${cut.read} of ${cut.total} read", row)
+        return JsonViewModel.More(listOf(property) + cut.segments, text, action, MoreId(property, cut.segments), "${cut.label}: ${cut.read} of ${cut.total} read")
     }
 
     /** Reads the next page of the cut list [id] names (a row's [JsonViewModel.More.id]); what is read stays. */

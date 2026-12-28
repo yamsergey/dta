@@ -54,24 +54,17 @@ class JsonTreeAdapter(
 
     /** The end of a cut list: how much is shown and left, and the button that reads on. */
     private inner class MoreRow : LinearLayout(context) {
-        private val text = ui.label("", 13f, ui.muted)
-        private var moreId: Any? = null
-        private val action = ui.textButton("") { moreId?.let(onReadMore) }
+        private val line = CutLine(context, ui, onReadMore)
 
         init {
-            orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             minimumHeight = ui.dp(48)
-            addView(text, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
-            addView(action, LayoutParams(LayoutParams.WRAP_CONTENT, ui.dp(40)))
+            addView(line, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         }
 
         fun bind(depth: Int, more: JsonViewModel.More) {
-            moreId = more.id
             setPadding(ui.dp(14 * depth + 28), 0, ui.dp(4), 0)
-            text.text = more.text
-            action.visibility = if (more.action == null) View.GONE else View.VISIBLE
-            action.text = more.action.orEmpty()
+            line.bind(more)
         }
     }
 

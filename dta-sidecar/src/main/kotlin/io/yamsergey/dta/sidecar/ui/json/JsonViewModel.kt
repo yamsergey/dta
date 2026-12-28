@@ -42,14 +42,15 @@ class JsonViewModel(
     private val functions: List<List<String>> = emptyList(),
 ) {
     /**
-     * A cut list or map at [at] (names and indexes below the root): [text] says how much is shown and left, [action] reads on
+     * A cut list or map at [at] (names and indexes below the root): [text] says how much is shown and left, or the running read, or why it failed; [action] reads on
      * (none while reading), [id] names it to whoever reads, [copyNote] is what a copy of it holds.
      */
     class More(
         val at: List<String>, val text: String, val action: String?, val id: Any, val copyNote: String,
-        /** What the Graph's cut row says before the action: the running read or the failure alone, as the contract words it. */
-        val row: String = text,
-    )
+    ) {
+        /** What stands before the action in the Tree and Formatted, as the Graph's row reads: joined by "·". */
+        val before: String get() = if (action == null) text else "$text ·"
+    }
 
     /** The value as a tree; null when [text] is not an object or an array. */
     val root: DataNode? = (DataTrees.json(text, functions) ?: DataTrees.jsonLines(text))?.let(::labelled)
@@ -208,7 +209,7 @@ class JsonViewModel(
     private fun shown(): Set<String> = cards ?: (root?.let { GraphLayout.defaultExpanded(it) } ?: emptySet()).also { cards = it }
 
     fun graph(): DataGraph = GraphLayout.layout(requireNotNull(root) { "not a JSON object or array" }, shown(), measure,
-        cut = { node -> moreAt[node.path]?.let { GraphCut(it.row, it.action) } },
+        cut = { node -> moreAt[node.path]?.let { GraphCut(it.text, it.action) } },
         cutRoom = { node -> node.realSize?.let { "$it shown · $it more · Show next ${PagedValue.PAGE}" } })
 
     private var picked: String? = null

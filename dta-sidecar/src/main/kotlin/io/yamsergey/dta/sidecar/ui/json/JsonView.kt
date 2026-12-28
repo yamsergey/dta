@@ -85,8 +85,7 @@ class JsonView(
                 val text = ui.label(highlight(model.formatted), 12.5f, ui.text, mono = true).apply { setPadding(ui.dp(16), ui.dp(8), ui.dp(16), ui.dp(8)) }.apply { setTextIsSelectable(true) }
                 // The cut is said above the text too: its line is at the list's end, far down.
                 model.mores.firstOrNull()?.let { m ->
-                    actions.addView(ui.label(m.text, 12.5f, ui.muted), LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = ui.dp(16); gravity = android.view.Gravity.CENTER_VERTICAL })
-                    m.action?.let { a -> actions.addView(ui.textButton(a) { onReadMore(m.id) }, small()) }
+                    actions.addView(CutLine(context, ui, onReadMore).also { it.bind(m) }, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = ui.dp(16); gravity = android.view.Gravity.CENTER_VERTICAL })
                 }
                 if (fill) stage.addView(android.widget.ScrollView(context).apply { addView(text); scroll = this }) else stage.addView(text)
             }

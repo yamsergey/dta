@@ -325,6 +325,7 @@ class ViewModelModelTest {
         val rows = json.treeRows()
         val more = rows.single { it.more != null }
         assertEquals("200 shown · 250 more", more.more!!.text)
+        assertEquals("200 shown · 250 more ·", more.more!!.before)
         assertEquals("Show next 200", more.more!!.action)
         assertEquals("$.products", more.node.path)
         assertTrue(rows.indexOf(more) == rows.lastIndex, "after the last item read")
@@ -372,7 +373,8 @@ class ViewModelModelTest {
         a.failure = IllegalStateException("the app is gone")
         m.readMore(id)
         val more = m.state.json!!.treeRows().single { it.more != null }.more!!
-        assertEquals("200 shown · 250 more. Not read: the app is gone", more.text)
+        assertEquals("Not read: the app is gone", more.text)
+        assertEquals("Not read: the app is gone ·", more.before)
         // D-401: the Graph's row is the reason and the way to try again (the contract's wording).
         val card = m.state.json!!.let { json -> json.expandAllCards(); json.graph().card("$.products")!! }
         assertEquals("Not read: the app is gone · Try again", card.rows.last().text)
