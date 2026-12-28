@@ -71,6 +71,29 @@ class RecordedBoundsTest {
         assertEquals(listOf("2500 older entries not read here"), page.coverage.notSearched)
     }
 
+    /** The list states what it left out; what is asked for by its id is still on the device and is read (seen at 200 MB). */
+    @Test
+    fun `an entry older than the indexed ones is read by its id`() {
+        segments((1..3000).map(::http))
+        val run = RecordedRun.open(dir, cap = 500)!!
+        assertEquals("r1-1:5", RecordedNetworkApi { run }.entry("r1-1:5", null, null).entry.id)
+        assertTrue(run.decodedEntries <= 5, "decoded ${run.decodedEntries}")
+    }
+
+    @Test
+    fun `a socket older and longer than the index still gives every message window`() {
+        val socket = WsConnectionEntry("r1-1:0", "r1-1", 1_700_000_000_000L, "okhttp3", url = "http://127.0.0.1:8090/ws", state = WsState.OPEN)
+        segments(listOf<NetworkEntry>(socket) + (1..3000).map(::message))
+        val run = RecordedRun.open(dir, cap = 500)!!
+        val end = RecordedNetworkApi { run }.entry("r1-1:0", "end", 200)
+        assertEquals((2801..3000).map { "r1-1:$it" }, end.messages!!.map { it.id })
+        assertEquals(2800, end.messagesBefore)
+        val middle = RecordedNetworkApi { run }.entry("r1-1:0", "r1-1:1000", 200)
+        assertEquals((900..1099).map { "r1-1:$it" }, middle.messages!!.map { it.id })
+        assertEquals(899 to 1901, middle.messagesBefore to middle.messagesTruncated)
+        assertTrue(run.decodedEntries <= 410, "decoded ${run.decodedEntries}")
+    }
+
     @Test
     fun `a socket's window decodes its own messages only`() {
         val socket = WsConnectionEntry("r1-1:0", "r1-1", 1_700_000_000_000L, "okhttp3", url = "http://127.0.0.1:8090/ws", state = WsState.OPEN)

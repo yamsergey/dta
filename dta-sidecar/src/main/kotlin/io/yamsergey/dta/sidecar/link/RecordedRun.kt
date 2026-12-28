@@ -63,7 +63,19 @@ class RecordedRun private constructor(
         return order.asSequence().map { slots[it] }.filter { links || !it.link }.mapNotNull(::read)
     }
 
-    fun entry(id: String): NetworkEntry? = index.position[id]?.let { read(index.slots[it]) }
+    /** The socket last asked for, with all its messages, while the index does not hold the whole history. */
+    private var socket: Pair<String, RecordedIndex.Socket>? = null
+
+    /**
+     * The entry [id], an older one than the indexed ones too: what the list leaves out is still on the device, and is
+     * found by one pass over it.
+     */
+    fun entry(id: String): NetworkEntry? {
+        index.position[id]?.let { return read(index.slots[it]) }
+        if (index.left == 0 || reader == null) return null
+        val slot = socket?.second?.slot(id) ?: RecordedIndex.find(reader, id) ?: return null
+        return read(slot)
+    }
 
     /** The first entry's id in first-record order. */
     fun first(links: Boolean): String? = index.slots.firstOrNull { links || !it.link }?.id
@@ -72,7 +84,12 @@ class RecordedRun private constructor(
     fun earliestMs(): Long? = index.slots.firstOrNull()?.let(::read)?.timeMs
 
     /** The ids of a socket's messages, oldest first. */
-    fun messageIds(connectionId: String): List<String> = index.messages[connectionId].orEmpty()
+    fun messageIds(connectionId: String): List<String> {
+        if (index.left == 0 || reader == null) return index.messages[connectionId].orEmpty()
+        val stamp = "$connectionId;" + RecordedIndex.stamp(root, reader)
+        socket?.takeIf { it.first == stamp }?.let { return it.second.ids }
+        return RecordedIndex.socket(reader, connectionId).also { socket = stamp to it }.ids
+    }
 
     /**
      * The latest run of the app, which may have recorded nothing: the one its state file names, or the one of the newest

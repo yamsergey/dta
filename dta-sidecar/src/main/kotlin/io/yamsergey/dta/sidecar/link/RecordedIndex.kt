@@ -19,6 +19,23 @@ internal class RecordedIndex private constructor(
 ) {
     class Slot(val id: String, val run: Long, val seq: Long, val segment: File, val offset: Long, val length: Int, val link: Boolean, val connectionId: String?)
 
+    /** One socket's messages, oldest first. */
+    class Socket(val connectionId: String, private val segments: List<File>, private val seq: LongArray, private val at: LongArray, private val where: LongArray) {
+        private val run = connectionId.substringBeforeLast(':')
+
+        val ids: List<String> = object : AbstractList<String>() {
+            override val size: Int get() = seq.size
+            override fun get(index: Int): String = "$run:${seq[index]}"
+        }
+
+        fun slot(id: String): Slot? {
+            if (id.substringBeforeLast(':') != run) return null
+            val i = java.util.Arrays.binarySearch(seq, id.substringAfterLast(':').toLongOrNull() ?: return null)
+            if (i < 0) return null
+            return Slot(id, runStart(id), seq[i], segments[(where[i] shr 32).toInt()], at[i], where[i].toInt(), false, connectionId)
+        }
+    }
+
     @Serializable
     private class Record(val entry: Head)
 
@@ -39,13 +56,69 @@ internal class RecordedIndex private constructor(
 
         private var last: Pair<String, RecordedIndex>? = null
 
+        /** Changes whenever the files do. */
+        fun stamp(root: File?, reader: JournalReader): String {
+            val state = root?.let { File(it, "state.json") }
+            return "${state?.lastModified()}:${state?.length()};" + reader.segmentFiles().joinToString(";") { "${it.path}:${it.length()}:${it.lastModified()}" }
+        }
+
+        private fun head(text: String): Head? = runCatching { DtaJson.decodeFromString(Record.serializer(), text).entry }.getOrNull()
+
+        /** Where the latest record of [id] stands, indexed or not: one pass that keeps nothing else. */
+        fun find(reader: JournalReader, id: String): Slot? {
+            if (reader.gone(id)) return null
+            val quoted = "\"$id\""
+            var found: Slot? = null
+            reader.scan { segment, offset, length, text ->
+                if (quoted !in text) return@scan
+                val head = head(text)?.takeIf { it.id == id } ?: return@scan
+                found = slot(head, segment, offset, length)
+            }
+            return found
+        }
+
+        private fun slot(head: Head, segment: File, offset: Long, length: Int) =
+            Slot(head.id, runStart(head.id), head.id.substringAfterLast(':').toLongOrNull() ?: 0L, segment, offset, length, head.type == "link", head.connectionId)
+
+        /**
+         * Every message of one socket, older than what is indexed among them, in one pass: its number and place each, in
+         * arrays (some thirty bytes a message), not an object per entry.
+         */
+        fun socket(reader: JournalReader, connectionId: String): Socket {
+            val quoted = "\"$connectionId\""
+            val segments = ArrayList<File>()
+            var seq = LongArray(1024)
+            var at = LongArray(1024)
+            var where = LongArray(1024)
+            var size = 0
+            reader.scan { segment, offset, length, text ->
+                if (quoted !in text) return@scan
+                val head = head(text)?.takeIf { it.connectionId == connectionId && it.type != "link" } ?: return@scan
+                val number = head.id.substringAfterLast(':').toLongOrNull() ?: return@scan
+                if (reader.gone(head.id)) return@scan
+                if (segments.lastOrNull() != segment) segments += segment
+                if (size == seq.size) { seq = seq.copyOf(size * 2); at = at.copyOf(size * 2); where = where.copyOf(size * 2) }
+                seq[size] = number
+                at[size] = offset
+                where[size] = (segments.lastIndex.toLong() shl 32) or length.toLong()
+                size++
+            }
+            // By number, a later record after an earlier one of the same message; the latest of each is kept.
+            var sorted = true
+            for (i in 1 until size) if (seq[i] <= seq[i - 1]) { sorted = false; break }
+            val order: IntArray = if (sorted) IntArray(size) { it } else {
+                val byNumber = (0 until size).sortedWith(compareBy<Int> { seq[it] }.thenBy { it })
+                byNumber.filterIndexed { i, r -> i == byNumber.lastIndex || seq[byNumber[i + 1]] != seq[r] }.toIntArray()
+            }
+            return Socket(connectionId, segments, LongArray(order.size) { seq[order[it]] }, LongArray(order.size) { at[order[it]] }, LongArray(order.size) { where[order[it]] })
+        }
+
         /** The start time in an id `r<startMs>-<pid>:<n>`; 0 for an id of another shape. */
         fun runStart(id: String): Long = id.substringBeforeLast(':').removePrefix("r").substringBefore('-').toLongOrNull() ?: 0L
 
         @Synchronized
         fun of(root: File?, reader: JournalReader, cap: Int): RecordedIndex {
-            val state = root?.let { File(it, "state.json") }
-            val stamp = "$cap;${state?.lastModified()}:${state?.length()};" + reader.segmentFiles().joinToString(";") { "${it.path}:${it.length()}:${it.lastModified()}" }
+            val stamp = "$cap;" + stamp(root, reader)
             last?.takeIf { it.first == stamp }?.let { return it.second }
             last = null
             return build(reader, cap).also { last = stamp to it }
@@ -58,9 +131,9 @@ internal class RecordedIndex private constructor(
             // The newest entry left out: a later record of it, or of an older one, does not bring it back.
             var floor: Slot? = null
             val lost = reader.scan { segment, offset, length, text ->
-                val head = runCatching { DtaJson.decodeFromString(Record.serializer(), text).entry }.getOrNull() ?: return@scan
+                val head = head(text) ?: return@scan
                 if (reader.gone(head.id)) return@scan
-                val slot = Slot(head.id, runStart(head.id), head.id.substringAfterLast(':').toLongOrNull() ?: 0L, segment, offset, length, head.type == "link", head.connectionId)
+                val slot = slot(head, segment, offset, length)
                 val old = byId[head.id]
                 if (old != null) order.remove(old) else floor?.let { if (order.comparator().compare(slot, it) <= 0) return@scan }
                 order.add(slot)
