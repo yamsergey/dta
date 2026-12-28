@@ -90,8 +90,7 @@ class EntryScreen(
         restore?.socket?.let { s ->
             // Built again: what was read is shown, not the connection's latest read anew. An open one is read again from here.
             took(s.view)
-            windowOf = s.view
-            window = MessageWindow(s.view.messages.size, null).at(s.range)
+            page = SocketPage(s.view, MessageWindow(s.view.messages.size, null).at(s.range))
             openRows += s.open
             showTab(first.coerceAtMost(tabNames(s.view).lastIndex))
             watch()
@@ -141,13 +140,11 @@ class EntryScreen(
 
     /** The same page with what is new: the scroll position, the open rows and the number of messages drawn stay. */
     private fun redraw(old: EntryView, fresh: EntryView) {
-        pending = keep()
-        val drawn = window?.range?.count() ?: 0
-        // Read back in history: the same messages stay drawn; at the latest, the new ones join them.
-        val back = window?.takeIf { old.messagesAfter > 0 || it.hiddenAfter > 0 }?.reloaded(old.messages.map { it.id }, fresh.messages.map { it.id }, earlier = null)
+        val kept = keep()
+        windowFor(old)
+        if (page?.reread(old, fresh) != true) return
+        pending = kept
         took(fresh)
-        windowOf = fresh
-        window = back ?: MessageWindow(fresh.messages.size, null, maxOf(MessageWindow.PAGE, drawn))
         showTab(tab)
     }
 
@@ -297,30 +294,22 @@ class EntryScreen(
     private companion object { const val WATCH_MS = 2_000L }
 
     /** The messages drawn: a page around the focused one or the latest, grown by "Earlier" and "Later" (all 1000 as views took seconds). */
-    private var window: MessageWindow? = null
-    private var windowOf: EntryView? = null
+    private var page: SocketPage? = null
 
-    private fun windowFor(v: EntryView): MessageWindow {
-        if (windowOf !== v || window == null) {
-            windowOf = v
-            window = MessageWindow(v.messages.size, null)
-        }
-        return window!!
-    }
+    private fun pageFor(v: EntryView): SocketPage = page?.takeIf { it.view === v } ?: SocketPage(v).also { page = it }
+
+    private fun windowFor(v: EntryView): MessageWindow = pageFor(v).window
 
     private val taps = TapQueue(::takeTap)
 
     /** One tap on "Earlier" / "Later", against what is shown now: draws a page more of what is loaded, else reads for it (true). */
     private fun takeTap(later: Boolean): Boolean {
         val v = loaded ?: return false
-        val w = windowFor(v)
-        when {
-            !later && w.hiddenBefore > 0 -> w.showEarlier()
-            later && w.hiddenAfter > 0 -> w.showLater()
-            (if (later) v.messagesAfter else v.messagesBefore) > 0 -> { loadMore(v, later); return true }
-            else -> return false
+        when (pageFor(v).step(later)) {
+            SocketPage.Step.DRAWN -> showTab(tab)
+            SocketPage.Step.READ -> { loadMore(v, later); return true }
+            SocketPage.Step.NONE -> {}
         }
-        showTab(tab)
         return false
     }
 
@@ -330,15 +319,13 @@ class EntryScreen(
             val result = runCatching { EntryModel.more(session.network, v, later = later) }
             session.runOnMain {
                 result.onSuccess { wider ->
-                    // What is shown now: the open socket's read may have replaced [v] meanwhile.
-                    val now = loaded ?: v
-                    val moved = windowFor(now).reloaded(now.messages.map { it.id }, wider.messages.map { it.id }, earlier = !later)
+                    // What is shown now: the open socket's read may have replaced [v] before the tap was taken.
+                    val shownNow = pageFor(loaded ?: v)
+                    shownNow.wider(wider, later)
                     took(wider)
-                    windowOf = wider
-                    window = moved
                     showTab(tab)
                     taps.done()
-                }.onFailure { taps.clear(); fail(it.message ?: it.javaClass.simpleName) }
+                }.onFailure { page?.failed(); taps.clear(); fail(it.message ?: it.javaClass.simpleName) }
             }
         }
     }

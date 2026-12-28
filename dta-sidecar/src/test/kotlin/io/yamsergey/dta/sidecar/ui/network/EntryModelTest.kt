@@ -454,6 +454,7 @@ class EntryModelTest {
     fun `the Messages tab offers the messages not loaded on both sides`() {
         val screen = java.io.File("src/main/kotlin/io/yamsergey/dta/sidecar/ui/network/EntryScreen.kt").readText()
         assertTrue("Later messages › (${'$'}{v.messagesAfter} not loaded)" in screen)
-        assertTrue(".reloaded(" in screen)
+        assertTrue(".wider(wider, later)" in screen)
+        assertTrue(".reloaded(" in java.io.File("src/main/kotlin/io/yamsergey/dta/sidecar/ui/network/SocketPage.kt").readText())
     }
 }
