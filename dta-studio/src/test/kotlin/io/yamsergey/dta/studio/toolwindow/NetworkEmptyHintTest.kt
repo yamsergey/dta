@@ -1,5 +1,6 @@
 package io.yamsergey.dta.studio.toolwindow
 
+import kotlin.test.assertTrue
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -19,9 +20,11 @@ class NetworkEmptyHintTest {
     @Test
     fun `an empty list of a stopped app says the recorded history was not read`() {
         val none = NetworkEmptyHint.of(true, true, false, true, true, true, true, notRead = true)
-        assertEquals("The app is not running: what it recorded on the device was not read. Start it, or read it with DTA on the device.", none)
+        assertEquals("Not running: its device history was not read. Start it, or read it with DTA on the device.", none)
         val filtered = NetworkEmptyHint.of(true, true, false, true, true, noFilter = false, allKinds = true, notRead = true)
-        assertEquals("Nothing on this computer matches; what the app recorded on the device was not read. Start it, or read it with DTA on the device.", filtered)
+        assertEquals("No match here; the device history was not read. Start the app, or read it with DTA there.", filtered)
+        // The footer of a 900 px tool window holds about 93 characters before it cuts the way to read the rest.
+        assertTrue(none.length <= 93 && filtered.length <= 93, "${none.length}, ${filtered.length}")
     }
 
     /** D-429: the list's statement and its search's are one and the same: one mark. */
