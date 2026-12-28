@@ -15,6 +15,15 @@ class NetworkEmptyHintTest {
         assertEquals("", NetworkEmptyHint.of(true, false, true, true, true, true, true))
     }
 
+    /** D-426: an empty list whose app's recorded history was not read never says there was no traffic, or nothing that matches. */
+    @Test
+    fun `an empty list of a stopped app says the recorded history was not read`() {
+        val none = NetworkEmptyHint.of(true, true, false, true, true, true, true, notRead = true)
+        assertEquals("The app is not running: what it recorded on the device was not read. Start it, or read it with DTA on the device.", none)
+        val filtered = NetworkEmptyHint.of(true, true, false, true, true, noFilter = false, allKinds = true, notRead = true)
+        assertEquals("Nothing on this computer matches; what the app recorded on the device was not read. Start it, or read it with DTA on the device.", filtered)
+    }
+
     /** D-429: the list's statement and its search's are one and the same: one mark. */
     @Test
     fun `the not running mark is shown once after a search`() {

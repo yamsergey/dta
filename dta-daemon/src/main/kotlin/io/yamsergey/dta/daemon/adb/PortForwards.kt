@@ -15,6 +15,8 @@ class AppWithoutDtaException(message: String) : AppNotRunningException(message)
 class AppPausedException(val app: String) : AppNotRunningException(
     "$app is paused by Android in the background (cached). It resumes when the app is opened; network history is still answered from the copy.",
 )
+/** 081 (D-426): a history read of a stopped app with nothing here to answer from: what it recorded on the device was not read. */
+class HistoryUnreadException(message: String) : AppNotRunningException(message)
 class DeviceGoneException(message: String) : Exception(message)
 class AdbCommandException(message: String) : Exception(message)
 

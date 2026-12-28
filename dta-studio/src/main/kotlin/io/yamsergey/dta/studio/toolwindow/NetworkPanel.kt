@@ -1,6 +1,7 @@
 package io.yamsergey.dta.studio.toolwindow
 
 import com.intellij.icons.AllIcons
+import io.yamsergey.dta.studio.network.notRead
 import com.intellij.ide.util.PropertiesComponent
 import com.intellij.openapi.actionSystem.ActionManager
 import com.intellij.openapi.actionSystem.ActionUpdateThread
@@ -35,6 +36,7 @@ import io.yamsergey.dta.studio.ContextController
 import io.yamsergey.dta.studio.network.EntryDetailPane
 import io.yamsergey.dta.studio.network.NetworkController
 import io.yamsergey.dta.studio.network.NetworkViewState
+import io.yamsergey.dta.studio.network.notRead
 import io.yamsergey.dta.studio.ui.DtaColors
 import io.yamsergey.dta.studio.ui.Keyboard
 import io.yamsergey.dta.studio.ui.StatementMark
@@ -515,6 +517,7 @@ class NetworkPanel(
         problemRow.isVisible = problems.isNotEmpty()
         hitLabel.text = when {
             !s.applied.finds -> ""
+            s.notRead && s.hits.total == 0 && !s.searching -> ""
             s.searching && s.hits.total == 0 -> "Searching…"
             else -> s.hits.label
         }
@@ -525,7 +528,8 @@ class NetworkPanel(
         val words = if (s.scope == null) null else io.yamsergey.dta.present.network.ScopeCaption.of(s.scope, s.list.shown, filtered, s.find, s.savedApplied, s.findError)
         caption.text = words?.text ?: io.yamsergey.dta.present.network.SavedChip.caption(s.list.shown, s.list.history, s.savedApplied, filtered, more = s.list.older != null)
         // D-083: no daemon, no run: no count of one ("0 entries in this run").
-        if (!s.online) caption.text = ""
+        // 081 (D-426): nothing was read, so there is nothing to count either.
+        if (!s.online || (s.scope == null && s.notRead)) caption.text = ""
         if (s.findHeld && words != null) caption.text = words.text + " · more as you scroll"
         caption.toolTipText = caption.text.ifEmpty { null }   // D-106: the whole words when the row ends them with an ellipsis
         spinner.isVisible = words?.searching == true
@@ -545,7 +549,7 @@ class NetworkPanel(
         newBar.isVisible = s.list.newCount > 0
         empty.text = NetworkEmptyHint.of(
             hasApp = s.app != null, online = s.online, loading = s.loading, rowsEmpty = s.list.rows.isEmpty(),
-            noSaved = s.saved.saved.isEmpty(), noFilter = s.applied.text.isBlank(), allKinds = s.kind == io.yamsergey.dta.present.network.KindChoice.ALL,
+            noSaved = s.saved.saved.isEmpty(), noFilter = s.applied.text.isBlank(), allKinds = s.kind == io.yamsergey.dta.present.network.KindChoice.ALL, notRead = s.notRead,
         )
         val target = JsonObject(listOfNotNull(s.device?.let { "device" to JsonPrimitive(it) }, s.app?.let { "app" to JsonPrimitive(it) }).toMap())
         val selectedRow = s.list.selectedId?.let(model::indexOf)

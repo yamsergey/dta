@@ -43,6 +43,29 @@ class NetworkControllerTest {
     private fun http(seq: Int, state: HttpState = HttpState.COMPLETE) =
         HttpEntry("r1-1:$seq", "r1-1", 1_700_000_000_000 + seq * 1000L, "okhttp3", method = "GET", url = "https://api.example.com/$seq", state = state, status = if (state == HttpState.COMPLETE) 200 else null)
 
+    private fun NetworkViewState.saysNotRead() = (statements + searchStatements).any { it.code == "device-not-read" }
+
+    private suspend fun settled(check: (NetworkViewState) -> Boolean): NetworkViewState =
+        kotlinx.coroutines.withTimeoutOrNull(5_000) { network.state.first(check) } ?: network.state.value
+
+    /** D-426: a stopped app this computer holds nothing of: the list and a search say the history was not read, and the app started lists. */
+    @Test
+    fun `a stopped app with nothing held says its history was not read, and lists once it runs`() = runBlocking<Unit> {
+        daemon.ops.historyFailure = io.yamsergey.dta.daemon.adb.HistoryUnreadException("com.example.shop is not running on emulator-5554; the history it recorded on the device was not read")
+        session.start()
+        val listed = settled { it.saysNotRead() || it.error != null }
+        assertEquals(true to null, listed.saysNotRead() to listed.error, "the list")
+        network.setQuery("token")
+        val searched = settled { !it.searching && (it.saysNotRead() || it.error != null) && it.find != io.yamsergey.dta.protocol.network.FindState.SEARCHING }
+        assertEquals(true to null, searched.saysNotRead() to searched.error, "the search")
+        assertEquals(false, searched.searching)
+        network.setQuery("")
+        daemon.ops.historyFailure = null
+        daemon.ops.appEventFlow.emit(io.yamsergey.dta.protocol.ops.AppConnectionEvent("emulator-5554", "com.example.shop", "connected"))
+        val back = settled { it.list.rows.size == 3 }
+        assertEquals(3 to false, back.list.rows.size to back.saysNotRead())
+    }
+
     @Test
     fun `loads the newest page, then follows live entries and updates in place`() = runBlocking<Unit> {
         session.start()
