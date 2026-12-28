@@ -132,10 +132,10 @@ class RpcClient private constructor(
     override fun close() {
         if (open) {
             open = false
-            lossReason = lossReason ?: "closed by this side"
+            lossReason = lossReason ?: CLOSED_HERE
             runCatching { connection.close(1000, "bye") }
         }
-        failAll(lossReason ?: "closed by this side")
+        failAll(lossReason ?: CLOSED_HERE)
         timers.shutdownNow()
     }
 
@@ -199,6 +199,9 @@ class RpcClient private constructor(
     }
 
     companion object {
+        /** What a request still waiting is told when its own side closes the link; a side that knows why says that instead. */
+        private const val CLOSED_HERE = "DTA closed its connection to the app before it answered; retry"
+
         /**
          * Runs the opening handshake and `hello` over [input]/[output] and answers a client ready for calls.
          * [helloTimeoutMs] bounds the handshake plus hello. Throws the handshake's

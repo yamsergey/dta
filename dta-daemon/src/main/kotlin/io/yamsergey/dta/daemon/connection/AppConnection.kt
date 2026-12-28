@@ -54,6 +54,9 @@ interface AppConnection {
         RpcResult(result = request(method, params, timeout))
 
     suspend fun close()
+
+    /** Closes the link for a reason: the requests in flight on it fail with [why], not as if the app had dropped them. */
+    suspend fun cut(why: Exception) = close()
 }
 
 /** What is said of an app that is there and does not answer. */

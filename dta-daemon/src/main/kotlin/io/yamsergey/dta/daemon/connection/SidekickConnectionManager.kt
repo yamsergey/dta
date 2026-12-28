@@ -206,7 +206,7 @@ class SidekickConnectionManager(
     suspend fun close(key: ConnectionKey) = lockFor(key).withLock {
         discard(key)
         entries.remove(key)?.let { entry ->
-            runCatching { entry.connection.close() }
+            runCatching { entry.connection.cut(ConnectionLostException(CLOSED_BY_DTA)) }
             runCatching { forwardOps.remove(key.serial, entry.port) }
         }
         Unit
@@ -216,7 +216,7 @@ class SidekickConnectionManager(
     suspend fun ended(key: ConnectionKey) = lockFor(key).withLock {
         discard(key)
         entries.remove(key)?.let { entry ->
-            runCatching { entry.connection.close() }
+            runCatching { entry.connection.cut(ConnectionLostException("the app's process ended")) }
             runCatching { forwardOps.remove(key.serial, entry.port) }
         }
         failures.remove(key)
@@ -232,7 +232,8 @@ class SidekickConnectionManager(
      */
     suspend fun paused(key: ConnectionKey, announce: Boolean = true) = lockFor(key).withLock {
         entries.remove(key)?.let { entry ->
-            runCatching { entry.connection.close() }
+            // A frozen app answers nothing: the caller asks whether it is paused and says that.
+            runCatching { entry.connection.cut(unanswered()) }
             runCatching { forwardOps.remove(key.serial, entry.port) }
         }
         failures.remove(key)
@@ -288,9 +289,14 @@ class SidekickConnectionManager(
 
     private suspend fun teardown(key: ConnectionKey, entry: Entry) {
         entries.remove(key)
-        runCatching { entry.connection.close() }
+        // The check of the link was not answered: what waits on it was not answered either (never "closed by DTA").
+        runCatching { entry.connection.cut(unanswered()) }
         runCatching { forwardOps.remove(key.serial, entry.port) }
     }
+
+    private fun unanswered() = RequestTimeoutException(
+        "the app did not answer a check of the connection — it may be stalled (a debugger breakpoint, a blocked or suspended process); let it run and retry",
+    )
 
     /** 079: an event that is not a state of a connection (`foreground`), in the same ordered stream as the states, so it never overtakes one. */
     fun publish(event: AppConnectionEvent) { changeFlow.tryEmit(event) }
@@ -305,6 +311,7 @@ class SidekickConnectionManager(
 
     private companion object {
         const val MAX_BACKOFF_MS = 60_000L
+        const val CLOSED_BY_DTA = "DTA closed its connection to the app before it answered; retry"
         const val PAUSED_REASON = "frozen by Android in the background"
     }
 

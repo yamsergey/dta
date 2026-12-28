@@ -45,6 +45,9 @@ class SidekickConnection private constructor(
     private val defaultRequestTimeout: Duration,
 ) : AppConnection {
 
+    /** Why DTA cut the link while it was open; what the requests in flight on it fail with. */
+    @Volatile private var cutBecause: Exception? = null
+
     override val hello: HelloResult get() = client.hello
     override val isOpen: Boolean get() = client.isOpen
 
@@ -63,9 +66,15 @@ class SidekickConnection private constructor(
                     "bring it to the foreground and retry",
             )
         } catch (e: RpcConnectionLostException) {
-            throw ConnectionLostException(e.message ?: "connection closed")
+            throw cutBecause ?: ConnectionLostException(e.message ?: "connection closed")
         }
         return RpcResult(result = reply.result, binaryPayloads = reply.binaries, degraded = reply.degraded)
+    }
+
+    override suspend fun cut(why: Exception) {
+        // A link already lost keeps its own reason.
+        if (client.isOpen) cutBecause = why
+        close()
     }
 
     override suspend fun close() {
