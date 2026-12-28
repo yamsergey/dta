@@ -553,7 +553,7 @@ class NetworkListModelTest {
     /** D-432 (observed beside it): the count of the run stays what it was, through a search and after it. */
     @Test
     fun `the run's count stays exact through a search and after it is cleared`() {
-        val api = FakeNetworkApi(newestFirst(199))
+        val api = FakeNetworkApi(newestFirst(199)).apply { countsRun = true }
         val m = model(api)
         m.refresh()
         m.startLive()
@@ -565,6 +565,39 @@ class NetworkListModelTest {
         assertEquals("209 requests", m.state.headline, "with the search on")
         m.setSearch("")
         assertEquals("209 requests", m.state.headline, "after it is cleared")
+    }
+
+    /** D-439 A: the sidecar opened before the app made its first request. */
+    @Test
+    fun `the run's count stays exact when the screen was opened on an empty run`() {
+        val api = FakeNetworkApi().apply { countsRun = true }
+        val m = model(api)
+        m.refresh()
+        m.startLive()
+        api.entries = newestFirst(250)
+        api.emit(*api.entries.reversed().toTypedArray())
+        assertEquals("250 requests", m.state.headline)
+        m.setSearch("status:200")
+        assertEquals("250 requests", m.state.headline, "with the search on")
+        m.setSearch("")
+        assertEquals("250 requests", m.state.headline, "after it is cleared")
+    }
+
+    /** D-439 B, C: parallel streams overflow the feed, which ends; what it did not bring is still counted. */
+    @Test
+    fun `the run's count stays exact after the feed ended and was opened again`() {
+        val api = FakeNetworkApi(newestFirst(199)).apply { countsRun = true }
+        val m = model(api)
+        m.refresh()
+        m.startLive()
+        // 301 requests the feed never brought.
+        api.entries = (500 downTo 200).map { http(it) } + api.entries
+        api.end("overflow")
+        assertEquals("500 requests", m.state.headline)
+        m.setSearch("status:200")
+        assertEquals("500 requests", m.state.headline, "with the search on")
+        m.setSearch("")
+        assertEquals("500 requests", m.state.headline, "after it is cleared")
     }
 
     /** D-432: a typed search says it is being made, as a chip does. */

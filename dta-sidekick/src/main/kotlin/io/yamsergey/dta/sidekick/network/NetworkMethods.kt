@@ -143,8 +143,10 @@ class NetworkMethods(
     /** What only the app knows, for whoever answers queries over its history (feature 011). */
     fun context(): HistoryContext = HistoryContext(store.runId, store.coverage(), captureStatus(), scriptDegradations() + if (store.isReading) listOf(io.yamsergey.dta.protocol.layout.DegradationCodes.NETWORK_HISTORY_LOADING) else emptyList())
 
+    private fun currentRunContext() = HistoryContext(store.runId, store.coverage().copy(runEntries = store.currentRunEntries()), captureStatus(), scriptDegradations())
+
     /** Feature 081: the answers over this run alone — what a phone's list asks — need no earlier run, so they do not wait for them. */
-    private val currentRunView = NetworkHistoryView.over(sources = { store.source(runOnly = true) }, context = { HistoryContext(store.runId, store.coverage(), captureStatus(), scriptDegradations()) }, bodyBytes = ::bodyBytes)
+    private val currentRunView = NetworkHistoryView.over(sources = { store.source(runOnly = true) }, context = ::currentRunContext, bodyBytes = ::bodyBytes)
 
     fun list(params: JsonObject?): NetworkPage {
         (params?.get("ids") as? JsonArray)?.let { ids ->
@@ -158,7 +160,7 @@ class NetworkMethods(
     /** 081 (D-432): [query] decided over the entries of [ids] alone: what a screen with a search on asks about new records. */
     private fun among(query: NetworkQuery, ids: List<String>): NetworkPage = NetworkHistoryView.over(
         sources = { ListEntrySource(store.latestOf(ids), store::get) },
-        context = { HistoryContext(store.runId, store.coverage(), captureStatus(), scriptDegradations()) },
+        context = ::currentRunContext,
         bodyBytes = ::bodyBytes,
     ).list(query.copy(before = null, limit = ids.size.coerceIn(1, NetworkQuery.MAX_LIMIT)))
 

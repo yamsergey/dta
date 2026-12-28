@@ -291,13 +291,13 @@ class NetworkListModel(
             val filtered = state.filtered
             state = state.copy(items = entries.distinctBy { it.id }.map(::item), hasMore = next != null, stored = page.coverage.stored.toLong(),
                 error = null, problem = problem, recorded = api.recorded, loaded = true, gone = gone(page.coverage),
-                run = if (filtered) before else runFrom(entries, next != null, page.coverage.stored), counting = filtered && before == null)
+                run = if (filtered) before else runFrom(entries, next != null, page.coverage), counting = filtered && before == null)
             answered = taken
             // The list first: the top bar's count of the whole run is a second read, of its first page alone.
             if (filtered) {
                 onChange()
                 val first = api.list(query(null, null))
-                state = state.copy(run = runFrom(first.entries, first.next != null, first.coverage.stored), counting = false)
+                state = state.copy(run = runFrom(first.entries, first.next != null, first.coverage), counting = false)
             }
         } catch (e: Exception) {
             state = state.copy(error = failure("read the list", e), problem = problem, recorded = api.recorded, loaded = true)
@@ -306,26 +306,30 @@ class NetworkListModel(
         onChange()
     }
 
-    /** The sequence numbers of the run's entries counted in [State.run] while it is exact; [exact] while the feed brought every later one. */
+    /** The sequence numbers of the run's entries counted in [State.run] while it is exact. */
     private val counted = java.util.BitSet()
     private var countedRun: String? = null
-    private var exact = false
 
     private fun seqOf(id: String): Int? = id.substringAfterLast(':').toIntOrNull()
 
     /**
-     * The run's count from a first page of it ([entries], [more] behind them). A run counted whole and followed since stays
-     * counted whole: a longer one's first page says only "200+" (D-432).
+     * The run's count beside a first page of it ([entries], [more] behind them): the app's own ([Coverage.runEntries]),
+     * so no search, lost feed or empty first page makes it a lower bound (D-439). Without it (an app that is not
+     * running) the page is all there is to count.
      */
-    private fun runFrom(entries: List<NetworkEntry>, more: Boolean, stored: Int): Run {
-        val before = state.run
-        val newest = entries.firstOrNull()?.runId
-        if (more && exact && before != null && !before.more && newest == countedRun && stored >= before.size && before.size >= entries.size) return before
+    private fun runFrom(entries: List<NetworkEntry>, more: Boolean, coverage: Coverage): Run {
+        val total = coverage.runEntries
+        val run = entries.firstOrNull()?.runId
+        val messages = entries.any { it is WsMessageEntry } || (run == countedRun && state.run?.messages == true)
         counted.clear()
-        entries.forEach { e -> seqOf(e.id)?.let(counted::set) }
-        countedRun = newest
-        exact = !more && feed != null
-        return Run(entries.size, more, entries.any { it is WsMessageEntry })
+        countedRun = run
+        if (total == null) {
+            entries.forEach { e -> seqOf(e.id)?.let(counted::set) }
+            return Run(entries.size, more, messages)
+        }
+        // The app's count holds everything up to the newest entry of this page.
+        entries.mapNotNull { seqOf(it.id) }.maxOrNull()?.let { counted.set(0, it + 1) }
+        return Run(total, false, messages)
     }
 
     /** The records of [records] not counted yet join a run that is counted whole. */
@@ -337,6 +341,7 @@ class NetworkListModel(
             val seq = seqOf(record.id) ?: continue
             if (record is LinkEntry || counted.get(seq) || (countedRun != null && record.runId != countedRun)) continue
             counted.set(seq)
+            if (countedRun == null) countedRun = record.runId
             new++
             if (record is WsMessageEntry) messages = true
         }
@@ -354,7 +359,7 @@ class NetworkListModel(
             val known = state.items.map { it.id }.toSet()
             val items = state.items + page.entries.filter { it.id !in known }.map(::item)
             // Read to the end with nothing filtering, the run is counted whole.
-            val run = if (!state.filtered && page.next == null) runFrom(items.map { it.entry }, false, page.coverage.stored) else state.run
+            val run = if (!state.filtered && page.next == null) runFrom(items.map { it.entry }, false, page.coverage) else state.run
             state = state.copy(items = items, hasMore = page.next != null, error = null, run = run)
         } catch (e: Exception) {
             state = state.copy(error = failure("read more", e))
@@ -401,15 +406,12 @@ class NetworkListModel(
     @Synchronized
     fun stopLive() {
         live = false
-        exact = false
         saved?.close()
         feed?.let { runCatching { it.close() } }
         feed = null
     }
 
     private fun openFeed() {
-        // What is written while no feed is open is not counted: the run's count is "at least" from the next read on.
-        exact = false
         feed?.let { runCatching { it.close() } }
         feed = null
         if (!live) return
@@ -489,6 +491,10 @@ class NetworkListModel(
             var changed = items.removeAll { it.id in asked && it.id !in matching }
             for (entry in kept) if (join(items, entry)) changed = true
             val coverage = pages.last().coverage
+            coverage.runEntries?.let { total ->
+                val run = Run(total, false, state.run?.messages == true)
+                if (run != state.run) { state = state.copy(run = run); changed = true }
+            }
             val gone = gone(coverage)
             if (changed || gone != state.gone || coverage.stored.toLong() != state.stored) {
                 state = state.copy(gone = gone)

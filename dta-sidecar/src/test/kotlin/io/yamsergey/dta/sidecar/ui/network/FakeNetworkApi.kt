@@ -23,6 +23,9 @@ class FakeNetworkApi(
     var stored: Int? = null,
 ) : NetworkApi {
     var evicted = 0
+    /** As a running app: its answers say how many entries its current run has. */
+    var countsRun = false
+    private fun runEntries() = if (countsRun) entries.size else null
     /** What a query line keeps; every entry without one. */
     var keeps: (NetworkEntry) -> Boolean = { true }
     var archivedOnly: Map<String, Int>? = null
@@ -51,7 +54,7 @@ class FakeNetworkApi(
         val page = matching.drop(start).take(query.limit)
         val more = start + page.size < matching.size
         return NetworkPage(page.map { it.summary() }, next = if (more) page.last().id else null,
-            coverage = Coverage(searched = entries.size, stored = stored ?: entries.size, persisted = true, evicted = evicted, archivedOnly = archivedOnly))
+            coverage = Coverage(searched = entries.size, stored = stored ?: entries.size, persisted = true, evicted = evicted, archivedOnly = archivedOnly, runEntries = runEntries()))
     }
 
     /** The ids each [among] was asked for. */
@@ -61,7 +64,7 @@ class FakeNetworkApi(
         failure?.let { throw it }
         amongCalls += ids
         val kept = entries.filter { it.id in ids }.let { asked -> if (query.q == null) asked else asked.filter(keeps) }
-        return NetworkPage(kept.map { it.summary() }, coverage = Coverage(searched = ids.size, stored = stored ?: entries.size, persisted = true))
+        return NetworkPage(kept.map { it.summary() }, coverage = Coverage(searched = ids.size, stored = stored ?: entries.size, persisted = true, runEntries = runEntries()))
     }
 
     private fun kindOf(e: NetworkEntry) = when (e) {

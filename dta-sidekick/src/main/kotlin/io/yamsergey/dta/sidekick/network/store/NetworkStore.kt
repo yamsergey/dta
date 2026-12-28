@@ -549,6 +549,9 @@ class NetworkStore(
             linesOf(file)?.let { (bytes, lines) -> lines[id]?.let { (from, length) -> decode(String(bytes, from.toInt(), length.toInt(), Charsets.UTF_8)) } }
         }
 
+    /** 081 (D-439): how many requests, connections and messages of this run are stored (links aside). */
+    fun currentRunEntries(): Int = if (persisted && !reading()) counted(runId, false) else synchronized(lock) { entries.values.count { it.runId == runId && it !is LinkEntry } }
+
     /** 081 (D-432): the stored entries among [ids], oldest first, as they are now; no run is walked for them. */
     fun latestOf(ids: List<String>): List<NetworkEntry> =
         latest(ids.filterNot { synchronized(lock) { isEvicted(it) } }).values.sortedWith(compareBy({ it.timeMs }, { idParts(it.id)?.second }))

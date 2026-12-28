@@ -293,6 +293,16 @@ class NetworkMethodsTest {
         assertEquals(6, page.coverage.stored, "the coverage is the history's")
     }
 
+    /** D-439: the count of the run is the app's own, whatever a page holds or a search matches. */
+    @Test
+    fun `an answer over the current run says how many entries the run has`() {
+        val ids = (1..7).map { recorder.httpStarted("okhttp3", "GET", "http://h/$it", emptyList(), initiator) }
+        val current = """"filter":{"kinds":["http"],"runs":"current"}"""
+        assertEquals(7, methods.list(params("""{$current,"limit":2}""")).coverage.runEntries)
+        assertEquals(7, methods.list(params("""{$current,"q":"nothing-like-it"}""")).coverage.runEntries, "with a search")
+        assertEquals(7, methods.list(params("""{$current,"ids":["${ids[0]}"]}""")).coverage.runEntries, "asked among ids")
+    }
+
     @Test
     fun `a page reaching the evicted boundary says history was evicted`() {
         val small = NetworkStore(StorageDir(File(dir, "small")), pid = 8, clock = { now++ }, bounds = StoreBounds(historyBytes = 20_000, segmentBytes = 500)).also { assertTrue(it.awaitLoaded()) } // each 800-byte body takes a 4 KB block

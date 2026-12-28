@@ -489,6 +489,11 @@ data class Coverage(
     val dropped: Int = 0,
     val persisted: Boolean,
     val runs: List<ProcessRun> = emptyList(),
+    /**
+     * D-439: how many requests, connections and messages of the current run are stored (links aside), counted by the app.
+     * Given by the answers over the current run alone, so a screen's count of the run is not worked out from pages.
+     */
+    val runEntries: Int? = null,
     /** e.g. `binary bodies (12)`. */
     val notSearched: List<String>? = null,
     val clearedAtMs: Long? = null,
