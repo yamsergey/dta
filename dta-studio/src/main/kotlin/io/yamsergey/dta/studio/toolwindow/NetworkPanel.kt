@@ -43,7 +43,6 @@ import io.yamsergey.dta.studio.ui.StatementMark
 import io.yamsergey.dta.studio.ui.ViewKey
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
@@ -324,7 +323,7 @@ class NetworkPanel(
         component.isOpaque = false
         component.border = JBUI.Borders.emptyRight(2)
     }
-    private var last = NetworkViewState()
+    @Volatile private var last = NetworkViewState()
 
     /** Feature 076: a change of "Keep on disk" that failed says why and that nothing changed. */
     private fun storageFailed(text: String) {
@@ -445,16 +444,12 @@ class NetworkPanel(
 
         scope.launch {
             // At most one repaint per 100 ms however fast entries arrive (SC-002): a StateFlow keeps only the latest.
-            network.state.collect { s ->
-                // The latest state, not the one collected: a click handled meanwhile must not be undone by an older selection.
+            followState(network.state, { last }, 100, onUi = { block -> withContext(Dispatchers.Main) { block() } }) { s ->
                 // One state that cannot be drawn must not end the loop: the tab would stop following (a label stale for good, D-153).
-                withContext(Dispatchers.Main) {
-                    try { show(network.state.value) } catch (e: Exception) {
-                        if (e is kotlinx.coroutines.CancellationException) throw e
-                        com.intellij.openapi.diagnostic.Logger.getInstance(NetworkPanel::class.java).warn("Network tab could not draw a state", e)
-                    }
+                try { show(s) } catch (e: Exception) {
+                    if (e is kotlinx.coroutines.CancellationException) throw e
+                    com.intellij.openapi.diagnostic.Logger.getInstance(NetworkPanel::class.java).warn("Network tab could not draw a state", e)
                 }
-                delay(100)
             }
         }
     }
