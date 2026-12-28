@@ -603,6 +603,8 @@ class NetworkStore(
                     stored -= removed
                     if (removed > 0) state = state.copy(archivedOnly = counted(state.archivedOnly, ack.hostId, removed))
                 }
+                // With its segment: a process killed in the middle of a long pass keeps what it counted.
+                saveState()
                 true
             }
             if (!gone) break

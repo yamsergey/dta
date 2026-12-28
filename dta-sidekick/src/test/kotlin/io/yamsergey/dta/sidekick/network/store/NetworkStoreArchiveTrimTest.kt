@@ -451,6 +451,25 @@ class NetworkStoreArchiveTrimTest {
     }
 
     @Test
+    fun `what a trim pass removed is in the state file after each segment, not only at its end`() {
+        val s = tiny()
+        repeat(10) { s.upsert(http(s)) }
+        s.flush()
+        s.setBudgetForTest(s.diskBytes() / 2)
+        assertTrue(ack(s, through = "100000:0").accepted)
+        // A process killed here has only the file.
+        val onDisk = mutableListOf<Pair<Int, Int>>()
+        s.betweenSegmentsForTest = {
+            val saved = dir.walkTopDown().first { it.name == "state.json" }.readText()
+            val counted = io.yamsergey.dta.protocol.rpc.DtaJson.decodeFromString(StoreState.serializer(), saved).archivedOnly.values.sum()
+            onDisk += counted to (10 - s.coverage().stored)
+        }
+        s.trimArchived()
+        assertTrue(onDisk.size > 1, "several segments were removed: $onDisk")
+        onDisk.forEach { (saved, removed) -> assertEquals(removed, saved, "removed and counted in the file: $onDisk") }
+    }
+
+    @Test
     fun `a body written before its entry says so still leaves with the entry`() {
         val later = ArrayDeque<Runnable>()
         val s = deferredStore(later)
