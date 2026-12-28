@@ -198,14 +198,16 @@ class EntryScreen(
         tab = i
         tabs.view.visibility = if (v.isMessage) View.GONE else View.VISIBLE
         tabs.set(tabNames(v), i)
-        val column = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; setPadding(0, ui.dp(4), 0, ui.dp(16)) }
         shown = null
+        if (v.isSocket && i == 2 && updateMessages(v)) return
+        val list = if (v.isSocket && i == 2) newMessageList().also { messageList = it } else null
+        val column = list?.column ?: LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; setPadding(0, ui.dp(4), 0, ui.dp(16)) }
         bodies.clear()
         when {
             v.isMessage -> messagePage(column, v)
             i == 0 -> overview(column, v)
             v.isSocket && i == 1 -> side(column, v.request)
-            v.isSocket -> messages(column, v)
+            list != null -> list.update(v, windowFor(v))
             i == 1 -> side(column, v.request)
             else -> v.response?.let { side(column, it) }
         }
@@ -348,45 +350,28 @@ class EntryScreen(
         taps.done()
     }
 
-    private fun messages(column: LinearLayout, v: EntryView) {
-        if (v.messages.isEmpty()) column.addView(ui.label("No messages yet.", 13f, ui.muted).apply { setPadding(ui.dp(16), ui.dp(8), ui.dp(16), ui.dp(8)) })
-        val w = windowFor(v)
-        v.noteFor(w.range)?.let { column.addView(ui.note(it), margins()) }
-        if (w.hiddenBefore == 0 && v.messagesBefore > 0) column.addView(ui.textButton("Earlier messages › (${v.messagesBefore} not loaded)") { taps.tap(later = false) }, margins())
-        if (w.hiddenBefore > 0) column.addView(ui.textButton("Earlier messages (${w.hiddenBefore})") { taps.tap(later = false) }, margins())
-        v.messages.slice(w.range).forEach { m ->
-            val expanded = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
-            fun openPayload() {
-                if (expanded.childCount == 0) {
-                    val b = bodyView(m.id, BodyPart.MESSAGE, m.body)
-                    expanded.addView(b.view, margins())
-                    b.load()
-                }
-                expanded.visibility = View.VISIBLE
-            }
-            val row = LinearLayout(context).apply {
-                orientation = LinearLayout.HORIZONTAL
-                setPadding(ui.dp(16), ui.dp(6), ui.dp(16), ui.dp(6))
-                isClickable = true
-                addView(ui.label(m.arrow, 14f, if (m.arrow == "↑") ui.accent else ui.socket, bold = true), LinearLayout.LayoutParams(ui.dp(24), ViewGroup.LayoutParams.WRAP_CONTENT))
-                addView(ui.label(m.preview, 12.5f, ui.text, mono = true, lines = 2), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-                addView(LinearLayout(context).apply {
-                    orientation = LinearLayout.VERTICAL
-                    addView(ui.label(m.time, 11f, ui.muted).apply { gravity = Gravity.END })
-                    addView(ui.label(m.size, 11f, ui.muted).apply { gravity = Gravity.END })
-                }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { leftMargin = ui.dp(8) })
-                setOnClickListener {
-                    if (expanded.visibility == View.VISIBLE) { expanded.visibility = View.GONE; openRows -= m.id }
-                    else { openRows += m.id; openPayload() }
-                }
-            }
-            row.tag = m.id
-            column.addView(row)
-            column.addView(expanded)
-            if (m.id in openRows) openPayload()
-        }
-        if (w.hiddenAfter > 0) column.addView(ui.textButton("Later messages (${w.hiddenAfter})") { taps.tap(later = true) }, margins())
-        if (w.hiddenAfter == 0 && v.messagesAfter > 0) column.addView(ui.textButton("Later messages › (${v.messagesAfter} not loaded)") { taps.tap(later = true) }, margins())
+    private var messageList: MessageList? = null
+
+    private fun newMessageList() = MessageList(
+        context, ui, openRows, ::margins, onPage = { later -> taps.tap(later = later) },
+        payload = { m -> bodyView(m.id, BodyPart.MESSAGE, m.body).also { it.load() }.view },
+        forget = { id -> bodies.remove("$id/${BodyPart.MESSAGE}") },
+    )
+
+    /** The Messages page already shown takes what [v] has, in place; false when it is not the page shown. */
+    private fun updateMessages(v: EntryView): Boolean {
+        val scroll = scroller?.takeIf { it.parent === body } ?: return false
+        val list = messageList?.takeIf { scroll.getChildAt(0) === it.column } ?: return false
+        val anchor = pending?.socket
+        val y = pending?.scrollY ?: 0
+        list.update(v, windowFor(v))
+        pending = null
+        scroll.layOutNow()
+        // The row that was on top stays there; a page asked for by a tap is shown from its start.
+        val row = anchor?.top?.let { list.column.findViewWithTag<View>(it) }
+        scroll.scrollTo(0, if (y == 0 || row == null) y else row.top + (anchor.offsetDp * context.resources.displayMetrics.density).toInt())
+        renderActions(v)
+        return true
     }
 
     private fun margins() = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(ui.dp(12), ui.dp(4), ui.dp(12), ui.dp(4)) }

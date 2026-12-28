@@ -391,8 +391,8 @@ class EntryModelTest {
         page.showEarlier()
         assertEquals("Showing all 80 the app kept, of 10300 messages.", kept.noteFor(page.range))
         // The screen's note is the drawn window's.
-        val screen = java.io.File("src/main/kotlin/io/yamsergey/dta/sidecar/ui/network/EntryScreen.kt").readText()
-        assertTrue("v.noteFor(w.range)" in screen)
+        val list = java.io.File("src/main/kotlin/io/yamsergey/dta/sidecar/ui/network/MessageList.kt").readText()
+        assertTrue("v.noteFor(window.range)" in list)
     }
 
     @Test
@@ -453,7 +453,7 @@ class EntryModelTest {
     @Test
     fun `the Messages tab offers the messages not loaded on both sides`() {
         val screen = java.io.File("src/main/kotlin/io/yamsergey/dta/sidecar/ui/network/EntryScreen.kt").readText()
-        assertTrue("Later messages › (${'$'}{v.messagesAfter} not loaded)" in screen)
+        assertTrue("Later messages › (${'$'}{v.messagesAfter} not loaded)" in java.io.File("src/main/kotlin/io/yamsergey/dta/sidecar/ui/network/MessageList.kt").readText())
         assertTrue(".wider(wider, later)" in screen)
         assertTrue(".reloaded(" in java.io.File("src/main/kotlin/io/yamsergey/dta/sidecar/ui/network/SocketPage.kt").readText())
     }

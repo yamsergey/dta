@@ -56,9 +56,10 @@ class TapQueueTest {
     @Test
     fun `every Earlier and Later button goes through the queue`() {
         val screen = File("src/main/kotlin/io/yamsergey/dta/sidecar/ui/network/EntryScreen.kt").readText()
-        val buttons = screen.lines().filter { "ui.textButton(\"Earlier messages" in it || "ui.textButton(\"Later messages" in it }
+        val buttons = File("src/main/kotlin/io/yamsergey/dta/sidecar/ui/network/MessageList.kt").readText().lines().filter { "ui.textButton(" in it }
         assertEquals(4, buttons.size)
-        buttons.forEach { assertTrue("taps.tap(" in it, it) }
+        buttons.forEach { assertTrue("onPage(" in it, it) }
+        assertTrue("onPage = { later -> taps.tap(later = later) }" in screen)
         assertTrue("taps.done()" in screen && "taps.clear()" in screen)
     }
 }
