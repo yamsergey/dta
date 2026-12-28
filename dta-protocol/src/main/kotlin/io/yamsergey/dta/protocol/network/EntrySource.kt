@@ -23,7 +23,35 @@ interface EntrySource : AutoCloseable {
     /** A socket's messages in first-record order. */
     fun messagesOf(connectionId: String): List<WsMessageEntry>
 
+    /**
+     * [limit] of a socket's messages: the first ones, those around the message [around], or the last ones for "end". A source
+     * over a large history reads only these.
+     */
+    fun messageWindow(connectionId: String, around: String?, limit: Int): MessageWindow {
+        val all = messagesOf(connectionId)
+        val start = MessageWindow.start(all.size, around, limit) { id -> all.indexOfFirst { it.id == id }.takeIf { it >= 0 } }
+        return MessageWindow(all.subList(start, start + minOf(limit, all.size - start)), start, all.size)
+    }
+
     override fun close() {}
+}
+
+/** A socket's [messages] from the [start]th (from 0) of [total], in first-record order. */
+class MessageWindow(val messages: List<WsMessageEntry>, val start: Int, val total: Int) {
+    companion object {
+        /** Where a window of [limit] of [total] starts; [position] is a message's place among them, null when it is none of them. */
+        inline fun start(total: Int, around: String?, limit: Int, position: (String) -> Int?): Int {
+            val take = minOf(limit, total)
+            return when (around) {
+                null -> 0
+                "end" -> total - take
+                else -> {
+                    val at = position(around) ?: throw io.yamsergey.dta.protocol.rpc.InvalidParamsException("around names no message of this connection ('end' or the id of one of its messages)")
+                    (at - take / 2).coerceIn(0, total - take)
+                }
+            }
+        }
+    }
 }
 
 /**

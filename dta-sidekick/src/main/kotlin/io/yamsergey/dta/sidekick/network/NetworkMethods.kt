@@ -136,13 +136,13 @@ class NetworkMethods(
     }
 
     /** The answers over the whole journal: the memory-only fallback, and the reference the host is checked against. */
-    private val view = NetworkHistoryView(entries = store::snapshot, byId = store::get, context = ::context, bodyBytes = ::bodyBytes)
+    private val view = NetworkHistoryView.over(sources = { store.source(runOnly = false) }, context = ::context, bodyBytes = ::bodyBytes)
 
     /** What only the app knows, for whoever answers queries over its history (feature 011). */
     fun context(): HistoryContext = HistoryContext(store.runId, store.coverage(), captureStatus(), scriptDegradations() + if (store.isReading) listOf(io.yamsergey.dta.protocol.layout.DegradationCodes.NETWORK_HISTORY_LOADING) else emptyList())
 
     /** Feature 081: the answers over this run alone — what a phone's list asks — need no earlier run, so they do not wait for them. */
-    private val currentRunView = NetworkHistoryView(entries = store::currentRunSnapshot, byId = store::get, context = { HistoryContext(store.runId, store.coverage(), captureStatus(), scriptDegradations()) }, bodyBytes = ::bodyBytes)
+    private val currentRunView = NetworkHistoryView.over(sources = { store.source(runOnly = true) }, context = { HistoryContext(store.runId, store.coverage(), captureStatus(), scriptDegradations()) }, bodyBytes = ::bodyBytes)
 
     fun list(params: JsonObject?): NetworkPage {
         val query = NetworkQuery.parse(params)
