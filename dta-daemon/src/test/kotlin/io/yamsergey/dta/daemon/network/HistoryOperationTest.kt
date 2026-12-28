@@ -158,6 +158,17 @@ class HistoryOperationTest {
         assertTrue("timeline before (newest entry 2026-12-28 15:03:22)." in said, said)
     }
 
+    /** DELTA12 (D-448): a daemon that never read the timeline has none to show, and says why: it is not stored here. */
+    @Test
+    fun `the timeline of a stopped app a daemon never read says it is not stored on this computer`() = runBlocking<Unit> {
+        val service = io.yamsergey.dta.daemon.timeline.TimelineService(
+            io.yamsergey.dta.daemon.timeline.Timeline("s1"), held = { null }, connect = { throw io.yamsergey.dta.daemon.connection.ConnectException("not running") }, running = { false },
+        )
+        val said = service.page(null, 10, null, emptySet(), emptySet()).notRead.orEmpty()
+        assertTrue("not stored on this computer" in said && "has read none" in said && "Start the app" in said, said)
+        assertTrue("only what this computer read" !in said, said)
+    }
+
     @Test
     fun `an older library is said, not shown as empty`() = runBlocking<Unit> {
         val app = FakeJournalApp().apply { reportsSize = false }

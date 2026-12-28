@@ -108,7 +108,7 @@ class TimelineService(
 
     /** [NOT_RUNNING] with the time of the newest entry of the app's this computer holds (D-438). */
     private fun notRunning(): String {
-        val newest = journal.kept().lastOrNull { it.source != io.yamsergey.dta.protocol.timeline.Sources.TIMELINE }?.wallMs ?: return NOT_RUNNING
+        val newest = journal.kept().lastOrNull { it.source != io.yamsergey.dta.protocol.timeline.Sources.TIMELINE }?.wallMs ?: return NONE_READ
         val at = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss").withZone(java.time.ZoneId.systemDefault()).format(java.time.Instant.ofEpochMilli(newest))
         return NOT_RUNNING.replaceFirst("timeline before.", "timeline before (newest entry $at).")
     }
@@ -146,6 +146,9 @@ class TimelineService(
     companion object {
         const val NOT_RUNNING = "the app is not running: this answer is only what this computer read of its timeline before. The timeline is kept in the app " +
             "while it runs; the history it recorded on the device was not read. Start the app and ask again, or read it with DTA on the device"
+        /** D-448: the timeline is held in this daemon's memory only; a daemon started after the app stopped has none of it. */
+        const val NONE_READ = "the app is not running, and this DTA daemon has read none of its timeline: timeline events are not stored on this computer, " +
+            "they are kept in the app while it runs, and the history it recorded on the device was not read. Start the app and ask again, or read it with DTA on the device"
         const val EVENT = "timeline.event"
         const val READ = "timeline_read"
         const val PAGE = 200
