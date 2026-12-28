@@ -22,9 +22,9 @@ internal class CutLine(context: Context, ui: Ui, private val onReadMore: (Any) -
         addView(action, LayoutParams(LayoutParams.WRAP_CONTENT, ui.dp(40)))
     }
 
-    fun bind(more: JsonViewModel.More) {
+    fun bind(more: JsonViewModel.More, words: String = more.before) {
         moreId = more.id
-        text.text = more.before
+        text.text = words
         action.visibility = if (more.action == null) View.GONE else View.VISIBLE
         action.text = more.action.orEmpty()
     }

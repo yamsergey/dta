@@ -270,7 +270,7 @@ class JsonViewModelTest {
     @Test
     fun `Tree and Formatted join a cut list's line to its action with a dot, next to each other`() {
         val line = java.io.File("src/main/kotlin/io/yamsergey/dta/sidecar/ui/json/CutLine.kt").takeIf { it.exists() }?.readText().orEmpty()
-        assertTrue("text.text = more.before" in line && "text.maxWidth" in line, "the line")
+        assertTrue("words: String = more.before" in line && "text.text = words" in line && "text.maxWidth" in line, "the line")
         assertTrue("CutLine(" in java.io.File("src/main/kotlin/io/yamsergey/dta/sidecar/ui/json/JsonTreeAdapter.kt").readText(), "Tree")
         assertTrue("CutLine(" in java.io.File("src/main/kotlin/io/yamsergey/dta/sidecar/ui/json/JsonView.kt").readText(), "Formatted")
     }

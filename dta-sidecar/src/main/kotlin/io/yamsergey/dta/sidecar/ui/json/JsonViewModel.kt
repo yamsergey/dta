@@ -47,9 +47,14 @@ class JsonViewModel(
      */
     class More(
         val at: List<String>, val text: String, val action: String?, val id: Any, val copyNote: String,
+        /** The list's path (`state.groups[220].entries`), said where the line stands away from the list; null: the line is at it. */
+        val name: String? = null,
     ) {
         /** What stands before the action in the Tree and Formatted, as the Graph's row reads: joined by "·". */
         val before: String get() = if (action == null) text else "$text ·"
+
+        /** The line above Formatted, away from the list's end: it says which list it is about. */
+        val above: String get() = if (name == null) before else "$name: $before"
     }
 
     /** The value as a tree; null when [text] is not an object or an array. */

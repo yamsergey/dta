@@ -200,7 +200,7 @@ class StateModel(
             cut.error != null -> cut.errorText to cut.errorAction
             else -> "${cut.read} shown · ${cut.moreText}" to cut.actionText
         }
-        return JsonViewModel.More(listOf(property) + cut.segments, text, action, MoreId(property, cut.segments), "${cut.label}: ${cut.read} of ${cut.total} read")
+        return JsonViewModel.More(listOf(property) + cut.segments, text, action, MoreId(property, cut.segments), "${cut.label}: ${cut.read} of ${cut.total} read", name = cut.label)
     }
 
     /** Reads the next page of the cut list [id] names (a row's [JsonViewModel.More.id]); what is read stays. */

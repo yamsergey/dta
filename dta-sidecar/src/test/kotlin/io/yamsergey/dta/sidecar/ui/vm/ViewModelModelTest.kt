@@ -344,6 +344,18 @@ class ViewModelModelTest {
         assertEquals(listOf("products: 200 of 450 read"), json.cutNotes(json.root!!))
     }
 
+    /**
+     * D-411: after one list was read to its end the line above Formatted spoke of the next cut one (a list that came with the
+     * page) with the same counts and no name, and read like a line that stayed.
+     */
+    @Test
+    fun `the line above Formatted names its list`() {
+        val m = state(cutApi()); m.load()
+        assertEquals("products: 200 shown · 250 more ·", m.state.json!!.mores.single().above)
+        val view = java.io.File("src/main/kotlin/io/yamsergey/dta/sidecar/ui/json/JsonView.kt").readText()
+        assertTrue("bind(m, m.above)" in view)
+    }
+
     @Test
     fun `reading on appends the next page until the list is whole`() {
         val m = state(cutApi()); m.load()
