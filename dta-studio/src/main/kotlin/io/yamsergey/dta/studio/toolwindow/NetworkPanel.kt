@@ -1109,12 +1109,13 @@ private fun completionShortcut(): String =
 /** What an export wrote, as `network.export` answered it. */
 internal fun exportStatement(o: JsonObject, unredacted: Boolean, path: String): String {
     fun n(k: String) = (o[k] as? JsonPrimitive)?.content ?: "0"
+    fun counted(k: String, one: String, many: String = one + "s") = "${n(k)} ${if (n(k) == "1") one else many}"
     val omitted = listOfNotNull(
         n("bodiesOmitted").takeIf { it != "0" }?.let { " $it ${if (it == "1") "body" else "bodies"} left out (the file says why)." },
-        n("recordsNotRead").takeIf { it != "0" }?.let { " $it records on the device were not read and are not in the file." },
+        n("recordsNotRead").takeIf { it != "0" }?.let { " ${counted("recordsNotRead", "record")} on the device ${if (it == "1") "was not read and is" else "were not read and are"} not in the file." },
         ((o["scope"] as? JsonObject)?.get("notRead") as? JsonPrimitive)?.content?.let { " In the file: $it." },
     ).joinToString("").ifEmpty { null }
-    return "Exported${if (unredacted) " with secrets" else " (secrets masked)"} ${n("entries")} entries, ${n("webSocketMessages")} WebSocket messages, ${n("bodies")} bodies" +
+    return "Exported${if (unredacted) " with secrets" else " (secrets masked)"} ${counted("entries", "entry", "entries")}, ${counted("webSocketMessages", "WebSocket message")}, ${counted("bodies", "body", "bodies")}" +
         // What was left out comes before the path: a collapsed balloon cuts a long path, not the statement.
         (omitted?.let { ".$it Saved to $path." } ?: " to $path.")
 }

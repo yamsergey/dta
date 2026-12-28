@@ -82,10 +82,10 @@ class Formatters(private val style: Style) {
             "The device keeps ${bytes(o.long("keepBytes") ?: 0)} and warns above ${bytes(o.long("warnBytes") ?: 0)}; it removes what this computer archived, oldest first, until the history fits."
         }
         "network.export" -> result.obj.let { o ->
-            "Exported ${o.long("entries")} entries, ${o.long("webSocketMessages")} WebSocket messages and ${o.long("bodies")} bodies to ${o.str("file")}" +
+            "Exported ${counted(o.long("entries"), "entry", "entries")}, ${counted(o.long("webSocketMessages"), "WebSocket message")} and ${counted(o.long("bodies"), "body", "bodies")} to ${o.str("file")}" +
                 (o.long("bodiesOmitted")?.takeIf { it > 0 }?.let { "; $it ${if (it == 1L) "body" else "bodies"} left out (the file says why)" } ?: "") +
-                (o.long("messagesNotExported")?.takeIf { it > 0 }?.let { "; $it messages not exported: their connection could not be read; list them with dta network list --kinds ws-message" } ?: "") + "." +
-                (o.long("recordsNotRead")?.takeIf { it > 0 }?.let { "\n$it records on the device were not read and are not in the file: the app stopped answering; export again once it runs." } ?: "") +
+                (o.long("messagesNotExported")?.takeIf { it > 0 }?.let { "; ${counted(it, "message")} not exported: ${if (it == 1L) "its" else "their"} connection could not be read; list ${if (it == 1L) "it" else "them"} with dta network list --kinds ws-message" } ?: "") + "." +
+                (o.long("recordsNotRead")?.takeIf { it > 0 }?.let { "\n${counted(it, "record")} on the device ${if (it == 1L) "was not read and is" else "were not read and are"} not in the file: the app stopped answering; export again once it runs." } ?: "") +
                 // Feature 071 (FR-004): what the export covered, as the list's caption says it.
                 (o["scope"]?.let { io.yamsergey.dta.protocol.rpc.DtaJson.decodeFromJsonElement(io.yamsergey.dta.protocol.network.HistoryScope.serializer(), it) }
                     ?.let { "\n" + io.yamsergey.dta.present.network.ScopeCaption.cli(io.yamsergey.dta.present.network.ScopeCaption.of(it, 0, filtered = false)) } ?: "") +
@@ -956,3 +956,6 @@ private fun JsonObject.arr(name: String): JsonArray = this[name] as? JsonArray ?
 private fun JsonObject.str(name: String): String? = (this[name] as? JsonPrimitive)?.takeIf { it !is JsonNull }?.content
 private fun JsonObject.long(name: String): Long? = (this[name] as? JsonPrimitive)?.longOrNull
 private fun JsonObject.bool(name: String, default: Boolean = false): Boolean = (this[name] as? JsonPrimitive)?.booleanOrNull ?: default
+
+/** "1 entry", "2 entries" (D-442). */
+private fun counted(n: Long?, one: String, many: String = one + "s"): String = "${n ?: 0} ${if (n == 1L) one else many}"

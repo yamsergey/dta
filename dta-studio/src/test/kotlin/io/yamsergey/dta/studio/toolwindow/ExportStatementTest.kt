@@ -34,4 +34,12 @@ class ExportStatementTest {
         assertEquals("Exported (secrets masked) 3 entries, 0 WebSocket messages, 2 bodies. 2900 records on the device were not read and are not in the file. Saved to /tmp/a.har.",
             exportStatement(o, false, "/tmp/a.har"))
     }
+
+    /** D-442: one of anything is said in the singular. */
+    @Test
+    fun `the statement says one of each in the singular`() {
+        val o = buildJsonObject { put("entries", 1); put("webSocketMessages", 1); put("bodies", 1); put("recordsNotRead", 1) }
+        assertEquals("Exported (secrets masked) 1 entry, 1 WebSocket message, 1 body. 1 record on the device was not read and is not in the file. Saved to /tmp/a.har.",
+            exportStatement(o, false, "/tmp/a.har"))
+    }
 }
