@@ -282,6 +282,27 @@ class HostIndexStoppedTest {
         assertTrue("this computer's copy" in answer && "was not read" in answer, answer)
     }
 
+    /** DELTA11: the daemon that followed the app still has its feed's subscription when the app is stopped. */
+    @Test
+    fun `a socket of a stopped app says the device was not read, also to the daemon that was following it`() = runBlocking<Unit> {
+        app.runId = "r1"
+        app.record(io.yamsergey.dta.protocol.network.WsConnectionEntry("r1:1", "r1", clock++, "okhttp3-ws", url = "wss://api.example.test/live", state = io.yamsergey.dta.protocol.network.WsState.OPEN))
+        record(2, "now")
+        app.processRuns = listOf(ProcessRun("r1", 2, startedAtMs = 1_000))
+        val host = host(HostStore(dir).also { stores += it })
+        host.list(NetworkQuery())
+        assertTrue(host.openFeed()?.subscription != null && host.feedLive, "following")
+        fun read(id: String) = runBlocking { DtaJson.encodeToString(io.yamsergey.dta.protocol.network.NetworkEntryDetail.serializer(), host.entry(id)) }
+        assertTrue("notRead" !in read("r1:1"), "running: all is read")
+        running = false
+        val answer = read("r1:1")
+        assertTrue("this computer's copy" in answer && "newest entry" in answer && "was not read" in answer, answer)
+        assertTrue("notRead" !in read("r1:2"), "an HTTP entry is whole, as a fresh daemon says")
+        running = true; paused = true
+        val frozen = read("r1:1")
+        assertTrue("the app is paused" in frozen, frozen)
+    }
+
     /** As a list: `--archive` with no run of a stopped app here has nothing to read on the device, and does not fail. */
     @Test
     fun `reading up before an export of a stopped app's archive does not fail`() = runBlocking<Unit> {

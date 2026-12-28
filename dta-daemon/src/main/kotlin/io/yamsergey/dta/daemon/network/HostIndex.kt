@@ -877,7 +877,15 @@ class HostIndex(
         if (feedSub != null) {
             val e = epoch
             val ctx = context
-            if (e != null && ctx != null && store.entry(e.id, id) != null) return liveView(e.id, ctx).entry(id)
+            val held = if (e != null && ctx != null) store.entry(e.id, id) else null
+            if (e != null && ctx != null && held != null) {
+                // DELTA11: the subscription outlives a stopped app, and a socket may have written more on the device than
+                // the copy has: for a socket alone, whether the app is still there is asked.
+                val gone = if (held !is io.yamsergey.dta.protocol.network.WsConnectionEntry) null else
+                    try { connection(); null } catch (x: kotlinx.coroutines.CancellationException) { throw x } catch (x: Exception) { x }
+                val stopped = gone?.let { stoppedAt(it) } ?: return liveView(e.id, ctx).entry(id)
+                return liveView(e.id, stopped.second).entry(id).copy(notRead = notReadSays(e.id, gone is io.yamsergey.dta.daemon.adb.AppPausedException))
+            }
         }
         store.findArchived(device.key, packageName, id)?.let { (archivedEpoch, _) ->
             if (epoch?.let { store.entry(it.id, id) } == null) return archiveView(listOf(archivedEpoch)).entry(id).copy(archived = mark(archivedEpoch))
