@@ -16,6 +16,7 @@ import kotlinx.serialization.json.put
 
 /** Canned answers for the ViewModel models: what the sidekick would say, no socket. */
 class FakeRuntimeApi(override var running: Boolean = true) : RuntimeApi {
+    override var silent = false
     var list = ViewModelList(emptyList())
     val parts = mutableMapOf<String, ViewModelPart>()
     val sets = mutableListOf<Triple<String, String, JsonElement>>()

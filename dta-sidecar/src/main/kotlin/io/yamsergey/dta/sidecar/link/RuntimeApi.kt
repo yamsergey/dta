@@ -16,6 +16,8 @@ import kotlinx.serialization.json.put
  */
 interface RuntimeApi {
     val running: Boolean
+    /** The app is alive and did not answer (it is not frozen by Android): it may be stalled. */
+    val silent: Boolean get() = false
 
     /** The live ViewModels with their properties in one line each (`runtime_viewmodels`, concise). */
     fun viewModels(): ViewModelList
@@ -30,8 +32,9 @@ interface RuntimeApi {
     fun setProperty(viewModel: String, path: String, value: JsonElement): DataWriteResult
 }
 
-class LinkRuntimeApi(private val call: (method: String, params: JsonObject?, timeoutMs: Long) -> RpcReply, private val isRunning: () -> Boolean) : RuntimeApi {
+class LinkRuntimeApi(private val call: (method: String, params: JsonObject?, timeoutMs: Long) -> RpcReply, private val isRunning: () -> Boolean, private val isSilent: () -> Boolean = { false }) : RuntimeApi {
     override val running: Boolean get() = isRunning()
+    override val silent: Boolean get() = isSilent()
 
     override fun viewModels(): ViewModelList =
         DtaJson.decodeFromJsonElement(ViewModelList.serializer(), call("runtime_viewmodels", buildJsonObject { put("form", "concise") }, CALL_MS).result)

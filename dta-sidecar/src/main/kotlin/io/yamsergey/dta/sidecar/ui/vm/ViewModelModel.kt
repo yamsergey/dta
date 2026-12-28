@@ -61,7 +61,7 @@ class ViewModelListModel(private val api: RuntimeApi, private val appLabel: Stri
     @Synchronized
     fun load() {
         if (!api.running) {
-            state = State(needsApp = "Open $appLabel to read its ViewModels.", loaded = true)
+            state = State(needsApp = needsApp(api, appLabel), loaded = true)
             onChange(); return
         }
         try {
@@ -153,7 +153,7 @@ class StateModel(
     @Synchronized
     fun load() {
         if (!api.running) {
-            state = State(needsApp = "Open $appLabel to read its ViewModels.", loaded = true)
+            state = State(needsApp = needsApp(api, appLabel), loaded = true)
             onChange(); return
         }
         try {
@@ -252,7 +252,7 @@ class StateModel(
     /** Sets the simple value at [path] ([text] is what the person typed); returns what changed. The state is read again. */
     @Synchronized
     fun set(path: String, text: String): String {
-        check(api.running) { "Open $appLabel to read its ViewModels." }
+        check(api.running) { needsApp(api, appLabel) }
         whyNotEditable(path)?.let { throw IllegalStateException(it) }
         val node = find(path)!!
         // Whether the field is declared nullable is not in the answer: null goes to the app as the plugin and the CLI send it.
@@ -268,3 +268,8 @@ class StateModel(
         return change
     }
 }
+
+/** Why nothing is read from an app that cannot answer now. */
+private fun needsApp(api: io.yamsergey.dta.sidecar.link.RuntimeApi, appLabel: String): String =
+    if (api.silent) "$appLabel did not answer (it may be stalled): its ViewModels are read when it answers again."
+    else "Open $appLabel to read its ViewModels."

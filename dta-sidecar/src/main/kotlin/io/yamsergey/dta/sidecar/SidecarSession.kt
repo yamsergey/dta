@@ -106,7 +106,7 @@ class SidecarSession private constructor(val context: Context) {
     }
 
     /** The running app's ViewModels; none to read while it is not running. */
-    val runtime: io.yamsergey.dta.sidecar.link.RuntimeApi = io.yamsergey.dta.sidecar.link.LinkRuntimeApi({ method, params, timeout -> link.call(method, params, timeout) }, { link.status.state == LinkState.RUNNING })
+    val runtime: io.yamsergey.dta.sidecar.link.RuntimeApi = io.yamsergey.dta.sidecar.link.LinkRuntimeApi({ method, params, timeout -> link.call(method, params, timeout) }, { link.status.state == LinkState.RUNNING }, { link.status.silent })
 
     val settings = io.yamsergey.dta.sidecar.settings.SidecarSettings.of(context)
 

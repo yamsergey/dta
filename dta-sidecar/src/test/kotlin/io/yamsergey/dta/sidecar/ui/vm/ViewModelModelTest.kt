@@ -90,6 +90,13 @@ class ViewModelModelTest {
     }
 
     @Test
+    fun `an app that did not answer is not asked to be opened`() {
+        val a = api(running = false); a.silent = true
+        val m = ViewModelListModel(a, "Weather"); m.load()
+        assertEquals("Weather did not answer (it may be stalled): its ViewModels are read when it answers again.", m.state.needsApp)
+    }
+
+    @Test
     fun `an empty answer and what could not be seen are stated`() {
         val a = api(); a.list = ViewModelList(emptyList(), listOf(DegradationMarker("runtime", "ViewModels cannot be found: no live objects")), note = "No ViewModels alive.")
         val m = ViewModelListModel(a, "Weather"); m.load()
