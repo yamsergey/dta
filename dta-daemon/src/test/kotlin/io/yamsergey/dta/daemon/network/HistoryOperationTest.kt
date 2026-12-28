@@ -84,6 +84,20 @@ class HistoryOperationTest {
         }
     }
 
+    /** A dial to a stalled app takes longer than the quick answer waits, which then said "reading" for ever (seen on the device). */
+    @Test
+    fun `the quick answer says a stall too, not that the history is being read`() = runBlocking<Unit> {
+        val host = HostIndex(store(), DeviceIdentity("dev1", "emulator-5554"), "io.example", clock = { now }) {
+            kotlinx.coroutines.delay(HostIndex.HISTORY_WAIT_MS + 300)
+            throw io.yamsergey.dta.daemon.connection.StalledAppException("the app did not answer at ws://x")
+        }
+        val first = assertNotNull(host.history().deviceUnknown)
+        assertTrue("has not answered yet" in first && "reading the app's history" !in first, first)
+        kotlinx.coroutines.delay(600)
+        val next = assertNotNull(host.history().deviceUnknown)
+        assertTrue("may be stalled" in next && "reading the app's history" !in next, next)
+    }
+
     @Test
     fun `the timeline's state of a stalled app does not ask to open it again`() = runBlocking<Unit> {
         fun said(error: Exception) = io.yamsergey.dta.daemon.timeline.TimelineService(

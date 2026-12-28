@@ -471,6 +471,10 @@ class HostIndex(
     }
 
     /** What is known without reading the journal: the device's last coverage and how far the catch-up is. */
+    /** What the last full [history] found of a stalled app, and whether one is dialling it now (D-412). */
+    @Volatile private var stallSaid: String? = null
+    @Volatile private var dialling = false
+
     private fun historyMeanwhile(): io.yamsergey.dta.protocol.network.HistorySummary {
         val c = context?.coverage
         val device = if (c != null) io.yamsergey.dta.protocol.network.DeviceHistory(
@@ -479,13 +483,19 @@ class HostIndex(
             overWarning = c.warnBytes != null && (c.deviceBytes ?: 0) > c.warnBytes!!, catchingUp = catchingUpNow.takeIf { it > 0 }, reading = c.deviceReading == true,
             feedLagMs = feedLag(),
         ) else null
-        return io.yamsergey.dta.protocol.network.HistorySummary(device, if (device == null) "this computer is reading the app's history" else null, archiveHistory())
+        val why = stallSaid
+            ?: if (dialling) "the app has not answered yet; if it is stalled, its part is read when it answers again"
+            else "this computer is reading the app's history"
+        return io.yamsergey.dta.protocol.network.HistorySummary(device.takeIf { stallSaid == null }, why.takeIf { device == null || stallSaid != null }, archiveHistory())
     }
 
     private suspend fun historyLocked(): io.yamsergey.dta.protocol.network.HistorySummary {
         var unknown: String? = null
         val deviceHistory = try {
-            sync(connection())
+            dialling = true
+            val app = try { connection() } finally { dialling = false }
+            stallSaid = null
+            sync(app)
             val c = context?.coverage
             if (c?.keepBytes == null || c.warnBytes == null) {
                 unknown = "this app's DTA library is older and does not report its history's size; update it"
@@ -519,6 +529,7 @@ class HostIndex(
                 e is io.yamsergey.dta.daemon.adb.AppPausedException -> said
                 else -> "the app is not running or cannot be reached ($said); start it to see its part"
             }
+            stallSaid = unknown.takeIf { e.isStall() }
             null
         }
         return io.yamsergey.dta.protocol.network.HistorySummary(deviceHistory, unknown, archiveHistory(),
