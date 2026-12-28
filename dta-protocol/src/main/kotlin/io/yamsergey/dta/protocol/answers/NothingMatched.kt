@@ -60,6 +60,19 @@ object NothingMatched {
     }
 
     /** The statement itself; null when the call named nothing. [where] says the scope searched (`in the app's current run`), [way] the way out. */
+    /** 081 (D-430): the list a note points to, with the call's archive options: without them it is the current run's, which a stopped app refuses. */
+    fun listKeeping(params: JsonObject, syntax: Syntax): String {
+        fun value(name: String) = (params[name] as? JsonPrimitive)?.content
+        val kept = value("archiveScope")?.let { syntax.flag("network.list", "archiveScope", it) }
+            ?: if (value("archive") == "true") syntax.flag("network.list", "archive", "true") else null
+        val op = syntax.op("network.list")
+        return when {
+            kept == null -> op
+            syntax.cli -> "${op.removeSuffix("`")} $kept`"
+            else -> "$op with $kept"
+        }
+    }
+
     fun note(params: JsonObject, redacted: Boolean, where: String?, way: String): String? {
         val given = asked(params, redacted)
         if (given.isEmpty()) return null

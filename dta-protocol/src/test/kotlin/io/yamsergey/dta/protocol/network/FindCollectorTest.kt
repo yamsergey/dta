@@ -36,6 +36,19 @@ class FindCollectorTest {
         assertNull(page["redaction"])
     }
 
+    /** D-430: the list the note points to keeps the archive options; without them a stopped app refuses it. */
+    @Test
+    fun `the nothing-matched note of an archive search points to a list of the archive`() {
+        val c = FindCollector()
+        c.take(FoundEvent("s1", FindState.DONE, scope = HistoryScope(true, 0)))
+        fun note(vararg params: Pair<String, kotlinx.serialization.json.JsonPrimitive>) =
+            c.nothingMatched(kotlinx.serialization.json.JsonObject(mapOf("q" to kotlinx.serialization.json.JsonPrimitive("x")) + params), io.yamsergey.dta.protocol.answers.Syntax.CLI)!!
+        val archive = note("archive" to kotlinx.serialization.json.JsonPrimitive(true))
+        assertTrue("`dta network list --archive` without the query" in archive, archive)
+        val part = note("archiveScope" to kotlinx.serialization.json.JsonPrimitive("all"))
+        assertTrue("`dta network list --archive-scope all` without the query" in part, part)
+    }
+
     @Test
     fun `a redaction with nothing masked still says it was applied`() {
         val json = DtaJson.encodeToJsonElement(RedactionInfo.serializer(), RedactionInfo()).jsonObject

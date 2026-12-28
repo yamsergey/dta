@@ -106,7 +106,7 @@ class FindCollector {
         // D-285 (072): the answer says whether values are redacted for this connection; then the query's words are not echoed.
         val redacted = final?.redaction?.applied == true
         return io.yamsergey.dta.protocol.answers.NothingMatched.note(
-            params, redacted, scope?.let { io.yamsergey.dta.protocol.answers.NothingMatched.scopeText(it.archive, it.explicit) }, "${syntax.op("network.list")} without the query lists every entry",
+            params, redacted, scope?.let { io.yamsergey.dta.protocol.answers.NothingMatched.scopeText(it.archive, it.explicit) }, "${io.yamsergey.dta.protocol.answers.NothingMatched.listKeeping(params, syntax)} without the query lists every entry",
         )
     }
 
