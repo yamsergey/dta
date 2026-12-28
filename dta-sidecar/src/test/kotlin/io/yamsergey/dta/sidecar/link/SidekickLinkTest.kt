@@ -173,6 +173,49 @@ class SidekickLinkTest {
         assertTrue(l.status.silent)
     }
 
+    /** A read started by a tap, in flight on its own thread until the link ends it. */
+    private fun inFlight(a: FakeApp, l: SidekickLink): Pair<Thread, () -> Throwable?> {
+        val asked = java.util.concurrent.CountDownLatch(1)
+        a.registry.register("page") { asked.countDown(); Thread.sleep(3_000); JsonPrimitive("late") }
+        var failed: Throwable? = null
+        val read = Thread { failed = runCatching { l.call("page", timeoutMs = 10_000) }.exceptionOrNull() }.apply { start() }
+        assertTrue(asked.await(2, java.util.concurrent.TimeUnit.SECONDS))
+        return read to { read.join(2_000); failed }
+    }
+
+    /** D-415: the check that finds a stalled app cuts the connection; the read in flight on it said "closed by this side". */
+    @Test
+    fun `a read ended because the app stalled under it says the app did not answer`() {
+        val a = app()
+        processes += pkg
+        val l = link(a.opener(), helloTimeoutMs = 300)
+        l.screenShown()
+        val (_, outcome) = inFlight(a, l)
+        a.mute = true
+        a.answers = false
+        repeat(12) { clock.advance(1_000) }
+        val said = outcome()
+        assertTrue(said is NotRunningException && said.message!!.startsWith("the app did not answer"), "$said")
+    }
+
+    /** D-415: and when another call's timeout is what cuts it. */
+    @Test
+    fun `a read cut by another call's timeout says what happened to the app`() {
+        for (stalled in listOf(true, false)) {
+            val a = app()
+            processes += pkg
+            val l = link(a.opener(), helloTimeoutMs = 300)
+            l.connect()
+            a.registry.register("hang") { Thread.sleep(3_000); JsonPrimitive("late") }
+            val (_, outcome) = inFlight(a, l)
+            if (stalled) a.answers = false
+            runCatching { l.call("hang", timeoutMs = 150) }
+            val said = outcome()
+            if (stalled) assertTrue(said is NotRunningException && said.message!!.startsWith("the app did not answer"), "$said")
+            else assertTrue(said is AppBusyException, "the app says hello, it is only slow: $said")
+        }
+    }
+
     /** A connection whose reader is busy says nothing for a while; a fresh hello shows the app is there, and nothing is cut. */
     @Test
     fun `a busy connection is not taken for a stalled app`() {

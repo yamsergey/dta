@@ -8,6 +8,7 @@ import io.yamsergey.dta.protocol.rpc.ErrorCodes
 import io.yamsergey.dta.protocol.rpc.Event
 import io.yamsergey.dta.protocol.rpc.HelloResult
 import io.yamsergey.dta.protocol.rpc.RpcClient
+import io.yamsergey.dta.protocol.rpc.RpcConnectionLostException
 import io.yamsergey.dta.protocol.rpc.RpcErrorException
 import io.yamsergey.dta.protocol.rpc.RpcReply
 import io.yamsergey.dta.protocol.rpc.RpcTimeoutException
@@ -114,6 +115,8 @@ class SidekickLink(
     private var retry: Cancellable? = null
     private var closed = false
     private var generation = 0
+    /** The connection the link cut itself, for silence: the reads still in flight on it end with it. */
+    private var cut: RpcClient? = null
     /** When the running app last answered a hello or a probe. */
     @Volatile private var answeredAt = 0L
     /** The one dial still waiting for its hello; see [Dial]. */
@@ -304,6 +307,10 @@ class SidekickLink(
             return c.call(method, params, timeoutMs)
         } catch (e: RpcTimeoutException) {
             afterTimeout(c, e.message ?: "no answer in time")
+        } catch (e: RpcConnectionLostException) {
+            // D-415: cut by the link because the app went silent. "Closed by this side" is not what happened to the read.
+            if (synchronized(state) { cut !== c }) throw e
+            answerFor("the connection was cut as silent")
         }
     }
 
@@ -314,6 +321,11 @@ class SidekickLink(
      */
     private fun afterTimeout(timedOut: RpcClient, reason: String): Nothing {
         drop(timedOut)
+        answerFor(reason)
+    }
+
+    /** What a read the app gave no answer to ends with: a look at the app now (after whatever look is running) says which. */
+    private fun answerFor(reason: String): Nothing {
         connect()
         if (status.state == LinkState.RUNNING) throw AppBusyException("$packageName is still running but did not answer in time ($reason); it may be reading its history after a start")
         throw NotRunningException(status)
@@ -326,6 +338,7 @@ class SidekickLink(
         synchronized(state) {
             if (client === dropped && !closed) {
                 client = null
+                cut = dropped
                 s = socket
                 socket = null
                 generation++
