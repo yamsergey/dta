@@ -22,6 +22,18 @@ class HeldRedraw {
         }
     }
 
+    /**
+     * A touch event as the page's frame dispatches it: [down] starts a touch, [end] (up or cancel) ends it; [dispatch] is
+     * the frame's own dispatch and says whether anything took the event.
+     */
+    fun touch(down: Boolean, end: Boolean, dispatch: () -> Boolean, post: (() -> Unit) -> Unit): Boolean {
+        if (down) down()
+        val handled = dispatch()
+        // Nothing took the "down": no "up" follows it here, the touch is over.
+        if (end || down && !handled) up(post)
+        return handled
+    }
+
     fun run(redraw: () -> Unit) {
         if (touching) waiting += redraw else redraw()
     }

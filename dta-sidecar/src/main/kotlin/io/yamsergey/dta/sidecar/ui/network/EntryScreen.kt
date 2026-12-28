@@ -50,10 +50,9 @@ class EntryScreen(
     private val held = HeldRedraw()
     private val body = object : FrameLayout(context) {
         override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
-            if (event.actionMasked == android.view.MotionEvent.ACTION_DOWN) held.down()
-            val handled = super.dispatchTouchEvent(event)
-            if (event.actionMasked == android.view.MotionEvent.ACTION_UP || event.actionMasked == android.view.MotionEvent.ACTION_CANCEL) held.up { post(it) }
-            return handled
+            val action = event.actionMasked
+            val end = action == android.view.MotionEvent.ACTION_UP || action == android.view.MotionEvent.ACTION_CANCEL
+            return held.touch(action == android.view.MotionEvent.ACTION_DOWN, end, { super.dispatchTouchEvent(event) }, { post(it) })
         }
     }
     private val actions = LinearLayout(context)
@@ -209,7 +208,6 @@ class EntryScreen(
             i == 1 -> side(column, v.request)
             else -> v.response?.let { side(column, it) }
         }
-        body.removeAllViews()
         val scroll = ScrollView(context).apply { addView(column) }
         scroller = scroll
         val anchor = pending?.socket?.takeIf { v.isSocket && i == 2 }
@@ -224,7 +222,13 @@ class EntryScreen(
             })
         }
         pending = null
-        body.addView(scroll, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        putPage(body.width, body.height, add = {
+            body.removeAllViews()
+            body.addView(scroll, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        }) { width, height ->
+            scroll.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY))
+            scroll.layout(0, 0, width, height)
+        }
         renderActions(v)
     }
 

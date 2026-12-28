@@ -45,6 +45,16 @@ class HeldRedrawTest {
         val screen = File("src/main/kotlin/io/yamsergey/dta/sidecar/ui/network/EntryScreen.kt").readText()
         assertTrue("held.run { if (loaded === v" in screen)
         assertTrue("held.run { taken(" in screen, "what a tap read is drawn once no finger is on the rows, too")
-        assertTrue("dispatchTouchEvent" in screen && "held.down()" in screen && "held.up {" in screen)
+        assertTrue("dispatchTouchEvent" in screen && "held.touch(" in screen)
+    }
+
+    /** A touch nothing took gets no "up": the redraws waited for it until the next touch, and the page stood still. */
+    @Test
+    fun `a touch that nothing takes holds no redraw`() {
+        val held = HeldRedraw()
+        var drawn = false
+        held.touch(down = true, end = false, dispatch = { false }, post = { it() })
+        held.run { drawn = true }
+        assertTrue(drawn)
     }
 }
