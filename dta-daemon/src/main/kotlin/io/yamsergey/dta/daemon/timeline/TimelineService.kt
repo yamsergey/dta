@@ -102,8 +102,15 @@ class TimelineService(
             journal.connectionLost()
             val gone = !runCatching { running() }.getOrDefault(true)
             if (gone) journal.processEnded()
-            notRead = NOT_RUNNING.takeIf { gone }
+            notRead = if (gone) notRunning() else null
         }
+    }
+
+    /** [NOT_RUNNING] with the time of the newest entry of the app's this computer holds (D-438). */
+    private fun notRunning(): String {
+        val newest = journal.kept().lastOrNull { it.source != io.yamsergey.dta.protocol.timeline.Sources.TIMELINE }?.wallMs ?: return NOT_RUNNING
+        val at = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss").withZone(java.time.ZoneId.systemDefault()).format(java.time.Instant.ofEpochMilli(newest))
+        return NOT_RUNNING.replaceFirst("timeline before.", "timeline before (newest entry $at).")
     }
 
     /** The app's sources, with the host's sampling of windows that are not the app's folded into `ui`. */
