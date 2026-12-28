@@ -125,9 +125,11 @@ class EntryScreen(
     private fun readAgain() {
         val v = loaded ?: return
         if (!view.isAttachedToWindow) return
+        // Read back (by a tap, or a kept window): read where the drawn messages are, or they are not in the answer.
+        val around = pageFor(v).readAround()
         session.worker.execute {
             // A read that failed leaves what is shown; the next one is tried.
-            val fresh = runCatching { EntryModel.again(session.network, v) }.getOrNull()
+            val fresh = runCatching { EntryModel.again(session.network, v, around = around) }.getOrNull()
             session.runOnMain {
                 if (!view.isAttachedToWindow) return@runOnMain
                 // A wider window came in meanwhile: this read is of what was; the reading goes on from the new one.

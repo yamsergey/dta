@@ -31,6 +31,10 @@ class SocketPage(view: EntryView, window: MessageWindow = MessageWindow(view.mes
 
     fun failed() { reading = false }
 
+    /** Where the periodic read is to be made: null for the latest, else the middle of what is drawn. */
+    fun readAround(): String? =
+        if (view.messagesAfter > 0 || window.hiddenAfter > 0) view.messages.getOrNull((window.range.first + window.range.last) / 2)?.id else null
+
     /**
      * The periodic read, begun when [base] was shown: false when it is not taken, because what it read over is no longer
      * shown or a tap's read, which replaces it, is running (D-400). Read back in history the same messages stay drawn; at

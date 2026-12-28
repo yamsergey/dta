@@ -29,9 +29,10 @@ class MessageWindow(private val total: Int, focus: Int?, private val size: Int =
      */
     fun reloaded(old: List<String>, new: List<String>, earlier: Boolean?): MessageWindow {
         // A message both reads have: the edge the read was made around.
-        val anchor = when (earlier) { true -> 0; false -> old.lastIndex; null -> old.size / 2 }
+        val anchor = when (earlier) { true -> 0; false -> old.lastIndex; null -> (range.first + range.last) / 2 }
         val at = new.indexOf(old.getOrNull(anchor))
-        if (at < 0 || range.isEmpty()) return MessageWindow(new.size, null)
+        // A read with none of them: its latest, as many as were drawn.
+        if (at < 0 || range.isEmpty()) return MessageWindow(new.size, null, maxOf(size, range.count()))
         val shift = at - anchor
         return MessageWindow(new.size, null).also {
             it.range = (range.first + shift).coerceIn(0, new.lastIndex)..(range.last + shift).coerceIn(0, new.lastIndex)

@@ -100,12 +100,12 @@ object EntryModel {
      */
     fun readsOn(before: EntryView?, now: EntryView): Boolean = stillGoing(now) || (now.isSocket && before != null && stillGoing(before))
 
-    /** [view] read again: a connection with its latest messages, as many as are loaded. */
-    fun again(api: NetworkApi, view: EntryView, zone: TimeZone = TimeZone.getDefault()): EntryView {
+    /** [view] read again: a connection with its latest messages, as many as are loaded; [around]: a message to read them around instead. */
+    fun again(api: NetworkApi, view: EntryView, zone: TimeZone = TimeZone.getDefault(), around: String? = null): EntryView {
         if (!view.isSocket) return load(api, view.entry.id, zone)
         // Read back in history (later ones not loaded): the same window again, around its middle, not the latest.
-        val around = view.messages.takeIf { view.messagesAfter > 0 }?.let { it[it.size / 2].id } ?: "end"
-        val detail = api.entry(view.entry.id, around, view.messages.size.coerceIn(MESSAGE_WINDOW, NetworkEntryDetail.MAX_MESSAGES))
+        val at = around ?: view.messages.takeIf { view.messagesAfter > 0 }?.let { it[it.size / 2].id } ?: "end"
+        val detail = api.entry(view.entry.id, at, view.messages.size.coerceIn(MESSAGE_WINDOW, NetworkEntryDetail.MAX_MESSAGES))
         return socket(detail.entry as WsConnectionEntry, detail, interventions(detail), zone)
     }
 

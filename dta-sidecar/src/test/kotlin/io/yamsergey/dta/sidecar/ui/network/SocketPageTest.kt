@@ -63,6 +63,23 @@ class SocketPageTest {
         assertTrue(page.reread(page.view, read(2900..2999, total = 3000)))
     }
 
+    /** A tap on a live socket leaves messages after the drawn ones: the next periodic read must not drop to the latest page. */
+    @Test
+    fun `read back after a tap, the periodic read is made where the drawn messages are`() {
+        val page = SocketPage(read(900..999, total = 1000))
+        assertEquals(null, page.readAround(), "at the latest")
+        page.step(later = false)
+        page.step(later = false)
+        page.wider(read(700..1099, total = 1200), later = false)
+        assertEquals("m850", page.drawn().first())
+        assertEquals("m924", page.readAround())
+        // Also a read that has none of them (the latest of a fast stream) does not cut what is drawn to one page.
+        assertTrue(page.reread(page.view, read(5600..5999, total = 6000)))
+        assertEquals(150, page.drawn().size)
+        val screen = java.io.File("src/main/kotlin/io/yamsergey/dta/sidecar/ui/network/EntryScreen.kt").readText()
+        assertTrue("around = pageFor(v).readAround()" in screen && "again(session.network, v, around = around)" in screen)
+    }
+
     /** The Android view has no JVM harness: its wiring is read from the source. */
     @Test
     fun `the screen's two reads go through the page`() {
