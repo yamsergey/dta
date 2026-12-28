@@ -10,6 +10,9 @@ import kotlin.time.Duration
 /** Connect-path failure with an actionable message (discovery contract §5). */
 open class ConnectException(message: String) : Exception(message)
 
+/** The message already says what is wrong (a stalled app, a foreign socket): no "is it built with DTA?" after it (D-404). */
+class DiagnosedConnectException(message: String) : ConnectException(message)
+
 /** Protocol versions differ; message names both and the remedy (SC-002). */
 class VersionIncompatibleException(message: String) : ConnectException(message)
 

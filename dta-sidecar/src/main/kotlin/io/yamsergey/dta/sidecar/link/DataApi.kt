@@ -24,6 +24,7 @@ interface DataApi {
 
     /** Read from files because Android froze the app, not because it stopped. */
     val paused: Boolean get() = false
+    val silent: Boolean get() = false
 
     fun list(): StoreList
 

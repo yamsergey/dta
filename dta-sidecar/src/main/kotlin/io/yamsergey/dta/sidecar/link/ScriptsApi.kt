@@ -24,6 +24,8 @@ interface ScriptsApi {
 
     /** The app is there and Android paused it: why the answers come from its files. */
     val paused: Boolean get() = false
+    /** Paused, and not by Android: the process is there and did not answer (D-404). */
+    val silent: Boolean get() = false
 
     /** The scripts in the order they run. */
     fun list(): List<ScriptInfo>

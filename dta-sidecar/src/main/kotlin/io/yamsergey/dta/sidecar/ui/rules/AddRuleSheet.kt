@@ -98,7 +98,7 @@ class AddRuleSheet(
 
     /** Says that the app is paused or not running while it is, with "Turn on" off meanwhile; true when it is away. */
     private fun showAway(): Boolean {
-        val note = rules.awayNote(session.link.status.state)
+        val note = rules.awayNote(session.link.status.state, session.link.status.silent)
         away.text = note.orEmpty()
         away.visibility = if (note == null) ViewGroup.GONE else ViewGroup.VISIBLE
         turnOnButton?.apply {

@@ -173,6 +173,11 @@ class SidekickConnectionTest {
             val m = e.message!!
             assertTrue("the app did not answer" in m, m)
             assertTrue("plain HTTP" !in m && "rebuild" !in m, m)
+            val said = io.yamsergey.dta.daemon.server.OperationDispatcher.unreachable("io.example", e)
+            assertTrue("built with DTA" !in said && said.startsWith("Cannot reach DTA inside io.example: the app did not answer"), said)
+            // With nothing to say more, it stays the right question.
+            val other = io.yamsergey.dta.daemon.server.OperationDispatcher.unreachable("io.example", ConnectException("cannot reach sidekick"))
+            assertTrue(other.endsWith("Is the app running and built with DTA?"), other)
         } finally {
             server.close()
             held.forEach { it.close() }

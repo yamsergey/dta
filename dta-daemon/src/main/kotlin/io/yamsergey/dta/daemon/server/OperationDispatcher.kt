@@ -1062,7 +1062,7 @@ class OperationDispatcher(
         )
         is ConnectException -> ClientException(
             ClientErrorCodes.NOT_AVAILABLE,
-            "Cannot reach DTA inside ${pkg ?: "the app"}: ${e.message}. Is the app running and built with DTA?",
+            unreachable(pkg, e),
             unavailable("connection", e.message ?: "unreachable"),
         )
         is ConnectionLostException, is RequestTimeoutException ->
@@ -1111,6 +1111,10 @@ class OperationDispatcher(
     }
 
     companion object {
+        internal fun unreachable(pkg: String?, e: io.yamsergey.dta.daemon.connection.ConnectException): String =
+            "Cannot reach DTA inside ${pkg ?: "the app"}: ${e.message}" +
+                if (e is io.yamsergey.dta.daemon.connection.DiagnosedConnectException) "" else ". Is the app running and built with DTA?"
+
         private fun spec(vararg keys: String, narrowing: String? = null, param: String? = null, field: String? = null, cursor: ((JsonObject, String, List<JsonElement>) -> String?)? = null) =
             io.yamsergey.dta.protocol.answers.AnswerFit.Spec(keys.toList(), narrowing, cursorParam = param, cursor = cursor, cursorField = field)
 

@@ -27,7 +27,7 @@ enum class LinkState { CONNECTING, RUNNING, PAUSED, NOT_RUNNING, INCOMPATIBLE }
 /** The state with what to say about it: [reason] when it is not running, [hello] when it is. */
 data class LinkStatus(
     val state: LinkState, val reason: String? = null, val hello: HelloResult? = null,
-    /** The process is there and nothing froze it, but it answered no hello in time (D-404). */
+    /** Paused, and not by Android: the process is there and nothing froze it, but it gave no answer (D-404). */
     val silent: Boolean = false,
 )
 
@@ -173,14 +173,15 @@ class SidekickLink(
             else publish(unanswered(e.message ?: "hello refused"))
         } catch (e: Throwable) {
             opened?.close?.invoke()
-            publish(unanswered(e.message ?: e.javaClass.simpleName, silent = e is RpcTimeoutException))
+            publish(unanswered(e.message ?: e.javaClass.simpleName))
         }
         afterAttempt()
     }
 
-    /** Nothing answered: paused, unless the process is gone by now. */
-    private fun unanswered(reason: String, silent: Boolean = false): LinkStatus =
-        if (packageName in processes.running()) LinkStatus(LinkState.PAUSED, reason, silent = silent)
+    /** Nothing answered: paused, unless the process is gone by now; silent unless Android froze it meanwhile. */
+    private fun unanswered(reason: String): LinkStatus =
+        if (processes.frozen(packageName)) LinkStatus(LinkState.PAUSED, "$packageName is frozen by Android")
+        else if (packageName in processes.running()) LinkStatus(LinkState.PAUSED, reason, silent = true)
         else LinkStatus(LinkState.NOT_RUNNING, "$packageName is not running")
 
     /**

@@ -202,6 +202,17 @@ class RulesModelTest {
     }
 
     @Test
+    fun `a stalled app is said not to have answered`() {
+        val model = RulesModel(api, note, pausedNote, "did not answer")
+        assertEquals("not answering", rulesAppState(LinkState.PAUSED, silent = true))
+        assertEquals("did not answer", model.awayNote(LinkState.PAUSED, silent = true))
+        assertEquals(true to "did not answer", model.shown(LinkState.PAUSED, silent = true))
+        api.recorded = true; api.paused = true; api.silent = true
+        model.refresh()
+        assertEquals("did not answer", model.state.note)
+    }
+
+    @Test
     fun `the Rules title says paused for a paused app`() {
         assertEquals("running", rulesAppState(LinkState.RUNNING))
         assertEquals("paused by Android", rulesAppState(LinkState.PAUSED))
@@ -238,7 +249,7 @@ class RulesModelTest {
     fun `a switch shows what the model holds until the app answered, as the title does`() {
         val screen = java.io.File("src/main/kotlin/io/yamsergey/dta/sidecar/ui/rules/RulesScreen.kt").readText()
         assertTrue("onChange { on -> set(row.enabled); change { rules.setEnabled(row.id, on) } }" in screen)
-        assertTrue("rules.shown(appState())" in screen)
+        assertTrue("rules.shown(appState(), session.link.status.silent)" in screen)
         val network = java.io.File("src/main/kotlin/io/yamsergey/dta/sidecar/ui/network/NetworkScreen.kt").readText()
         assertTrue("rulesScreen?.render()" in network.substringAfter("fun onStatus(").substringBefore("fun onBack"))
     }

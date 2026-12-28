@@ -77,6 +77,14 @@ class DataModelTest {
     }
 
     @Test
+    fun `an app that does not answer is not said to be paused by Android`() {
+        val a = api(recorded = true).also { it.paused = true; it.silent = true }
+        val m = DataListModel(a, "Weather")
+        m.load()
+        assertEquals("Weather did not answer (it may be stalled): shown from its files, changes need the app running.", m.state.note)
+    }
+
+    @Test
     fun `an app Android paused is said to be paused, not to be stopped`() {
         val a = api(recorded = true).also { it.paused = true }
         val m = DataListModel(a, "Weather"); m.load()

@@ -86,7 +86,7 @@ class SidekickConnection private constructor(
             // "0.10.0-SNAPSHOT (build 2026-…)" names the build; the remedy needs the version a dependency can say.
             val daemonVersion = selfVersion.substringBefore(" (build").trim()
             if (cause is RpcTimeoutException || cause is SocketTimeoutException) {
-                return ConnectException(
+                return DiagnosedConnectException(
                     "the app did not answer at $uri (${cause.message}) — it may be stalled (a debugger breakpoint, " +
                         "a blocked or suspended process); let it run and retry",
                 )
@@ -108,7 +108,7 @@ class SidekickConnection private constructor(
                             "or update it to $daemonVersion; then rebuild",
                     )
                 }
-                return ConnectException(
+                return DiagnosedConnectException(
                     "the app's DTA socket at $uri answers plain HTTP ($status) instead of the DTA channel, so it is not a " +
                         "dta-sidekick this daemon can talk to — check the app's dta-sidekick dependency and rebuild",
                 )

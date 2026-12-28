@@ -62,6 +62,7 @@ class SidecarSession private constructor(val context: Context) {
         private val current: ScriptsApi get() = if (link.status.state == LinkState.RUNNING) liveScripts else recordedScripts
         override val recorded: Boolean get() = current.recorded
         override val paused: Boolean get() = link.status.state == LinkState.PAUSED
+        override val silent: Boolean get() = link.status.silent
         override fun list(): List<ScriptInfo> = current.list()
         override fun source(id: String): String? = current.source(id)
         override fun set(name: String, source: String, origin: ScriptOrigin): ScriptInfo = current.set(name, source, origin)
@@ -95,6 +96,7 @@ class SidecarSession private constructor(val context: Context) {
         private val current: io.yamsergey.dta.sidecar.link.DataApi get() = if (link.status.state == LinkState.RUNNING) liveData else fileData
         override val recorded: Boolean get() = current.recorded
         override val paused: Boolean get() = link.status.state == LinkState.PAUSED
+        override val silent: Boolean get() = link.status.silent
         override fun list() = current.list()
         override fun readPrefs(store: String) = current.readPrefs(store)
         override fun setPref(store: String, key: String, value: String, type: io.yamsergey.dta.protocol.data.PrefType) = current.setPref(store, key, value, type)

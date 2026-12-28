@@ -67,7 +67,7 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
     private val savedRow = SavedRow(context, ui) { word -> session.worker.execute { model.toggleSaved(word) } }
 
     /** The app's rules (US3): the bar under the chips says how many are on, the Rules screen lists them. */
-    val rules = RulesModel(session.scripts, context.getString(R.string.dta_sidecar_note_not_running, session.appLabel), context.getString(R.string.dta_sidecar_rules_note_paused, session.appLabel), post = { task -> session.worker.execute(task) })
+    val rules = RulesModel(session.scripts, context.getString(R.string.dta_sidecar_note_not_running, session.appLabel), context.getString(R.string.dta_sidecar_rules_note_paused, session.appLabel), context.getString(R.string.dta_sidecar_rules_note_silent, session.appLabel), post = { task -> session.worker.execute(task) })
     private val rulesHost = FrameLayout(context)
     private var rulesScreen: RulesScreen? = null
     /** The Add rule sheet, when one was opened; it may be closed by now. */
@@ -270,7 +270,7 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
         val name = session.appLabel
         val text = when (status.state) {
             LinkState.NOT_RUNNING -> context.getString(R.string.dta_sidecar_note_not_running, name)
-            LinkState.PAUSED -> context.getString(R.string.dta_sidecar_note_paused, name)
+            LinkState.PAUSED -> context.getString(if (status.silent) R.string.dta_sidecar_note_silent else R.string.dta_sidecar_note_paused, name)
             LinkState.INCOMPATIBLE -> context.getString(R.string.dta_sidecar_note_incompatible, name, status.reason ?: "unknown")
             else -> null
         }

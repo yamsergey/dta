@@ -338,7 +338,7 @@ class MainActivity : Activity() {
                 else -> getString(R.string.dta_sidecar_state_running, "connected")
             }
             LinkState.NOT_RUNNING -> if (section == Section.DATA || section == Section.VIEWMODELS) "○ not running" + if (section == Section.DATA) " · ${dataCount.ifEmpty { "from files" }}" else "" else list?.total?.let { getString(R.string.dta_sidecar_state_not_running, it) } ?: getString(R.string.dta_sidecar_state_not_running_uncounted)
-            LinkState.PAUSED -> getString(R.string.dta_sidecar_state_paused)
+            LinkState.PAUSED -> getString(if (status.silent) R.string.dta_sidecar_state_silent else R.string.dta_sidecar_state_paused)
             LinkState.INCOMPATIBLE -> getString(R.string.dta_sidecar_state_incompatible)
         }
         bar.title(title, subtitleText)

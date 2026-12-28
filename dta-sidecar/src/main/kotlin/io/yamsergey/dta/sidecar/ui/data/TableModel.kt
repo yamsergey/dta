@@ -26,7 +26,7 @@ class TablesModel(private val api: DataApi, private val store: String, private v
         state = try {
             val tables = api.schema(store).objects.filter { it.type == "table" }.sortedBy { it.name }
                 .map { Table(it.name, it.rowCount?.let { n -> Units.count(n, "row") } ?: "") }
-            State(tables, loaded = true, note = if (api.recorded) recordedWhy(appLabel, api.paused) else null)
+            State(tables, loaded = true, note = if (api.recorded) recordedWhy(appLabel, api.paused, api.silent) else null)
         } catch (e: Exception) {
             state.copy(error = failure("read $store", e), loaded = true)
         }
@@ -116,7 +116,7 @@ class TableModel(
     }
 
     private fun reason(): String? = when {
-        api.recorded -> recordedWhy(appLabel, api.paused)
+        api.recorded -> recordedWhy(appLabel, api.paused, api.silent)
         obj?.columns?.any { it.primaryKey > 0 } != true -> "The table has no primary key: rows cannot be told apart, so they cannot be changed here."
         else -> null
     }

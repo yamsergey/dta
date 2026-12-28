@@ -175,11 +175,24 @@ class SidekickLinkTest {
         l.connect()
         val said = assertFailsWith<NotRunningException> { l.call("echo") }.message!!
         assertTrue(said.startsWith("the app did not answer (No WebSocket upgrade within 300 ms)"), said)
+        assertTrue(l.status.silent, "the screens say it did not answer")
         // Frozen by Android is another thing, and keeps its words.
         frozen = true
         l.connect()
         val paused = assertFailsWith<NotRunningException> { l.call("echo") }.message!!
         assertTrue("paused" in paused && "frozen by Android" in paused, paused)
+        assertTrue(!l.status.silent)
+    }
+
+    /** The Android views have no JVM harness: what they say for a stalled app is read from their sources. */
+    @Test
+    fun `the top bar and the banners have their own words for a stalled app`() {
+        val ui = "src/main/kotlin/io/yamsergey/dta/sidecar/ui/"
+        fun read(f: String) = java.io.File(f).readText()
+        assertTrue("status.silent" in read(ui + "MainActivity.kt") && "dta_sidecar_state_silent" in read(ui + "MainActivity.kt"), "top bar")
+        assertTrue("dta_sidecar_note_silent" in read(ui + "network/NetworkScreen.kt") && "dta_sidecar_rules_note_silent" in read(ui + "network/NetworkScreen.kt"), "banners")
+        assertTrue("link.status.silent" in read(ui + "rules/AddRuleSheet.kt"), "the rule form")
+        assertTrue("paused" !in Regex("dta_sidecar_[a-z_]*silent\">([^<]*)<").findAll(read("src/main/res/values/strings.xml")).joinToString { it.groupValues[1] })
     }
 
     @Test
@@ -189,6 +202,7 @@ class SidekickLinkTest {
         l.connect()
         assertEquals(LinkState.PAUSED, l.status.state)
         assertTrue(l.status.reason!!.contains("refused"))
+        assertTrue(l.status.silent, "nothing froze it")
     }
 
     @Test

@@ -85,8 +85,8 @@ class RulesScreen(
     fun render() {
         val s = rules.state
         val on = s.rows.count { it.enabled }
-        bar.title("Rules", "$on on · ${session.appLabel} ${rulesAppState(appState())}")
-        val (readOnly, said) = rules.shown(appState())
+        bar.title("Rules", "$on on · ${session.appLabel} ${rulesAppState(appState(), session.link.status.silent)}")
+        val (readOnly, said) = rules.shown(appState(), session.link.status.silent)
         note.text = said.orEmpty()
         note.visibility = if (said == null) View.GONE else View.VISIBLE
         degraded.text = s.degraded.joinToString("\n")
