@@ -10,6 +10,7 @@ import android.os.Build
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Toast
+import io.yamsergey.dta.sidecar.ui.layOutNow
 import io.yamsergey.dta.sidecar.SidecarSession
 import io.yamsergey.dta.sidecar.link.LinkState
 import io.yamsergey.dta.sidecar.ui.Ui
@@ -132,6 +133,7 @@ class RulesScreen(
             isEnabled = !readOnly
             alpha = if (readOnly) 0.5f else 1f
         })
+        view.layOutNow()
     }
 
     /** Runs a change off the main thread and states what the app refused. */
