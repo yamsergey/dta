@@ -149,6 +149,18 @@ class HostIndexStoppedTest {
         assertTrue(missing is io.yamsergey.dta.daemon.adb.HistoryUnreadException, "$missing")
     }
 
+    /** DELTA13 audit: an explicit archive scope of a paused app with nothing held says paused, not "not running". */
+    @Test
+    fun `an archive scope of a paused app with nothing held says it is paused`() = runBlocking<Unit> {
+        paused = true
+        val host = host(HostStore(dir).also { stores += it })
+        val scope = host.list(NetworkQuery(archiveScope = io.yamsergey.dta.protocol.network.ArchiveScope(all = true))).scope!!
+        assertTrue(scope.deviceNotRead)
+        assertTrue(scope.notRead.orEmpty().startsWith("the app is paused (frozen by the system)") && "was not read" in scope.notRead.orEmpty(), "${scope.notRead}")
+        paused = false; running = false
+        assertEquals(null, host.list(NetworkQuery(archiveScope = io.yamsergey.dta.protocol.network.ArchiveScope(all = true))).scope!!.notRead, "stopped: the words every client has")
+    }
+
     /** 079 US6, FR-008: a paused app answers from the copy as a stopped one does, but its run did not end. */
     @Test
     fun `a list and a search with the app paused answer from the copy and the run is not ended`() = runBlocking<Unit> {

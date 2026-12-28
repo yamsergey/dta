@@ -815,7 +815,8 @@ class HostIndex(
                 "What the app recorded on the device after this computer last read it was not read. " +
                 if (paused) "Open the app and ask again" else "Start the app and ask again, or read it with DTA on the device"
         }
-        return answer.copy(deviceNotRead = true, notRead = copy)
+        // With nothing held, a paused app is still said paused; a stopped one needs no words of its own.
+        return answer.copy(deviceNotRead = true, notRead = copy ?: if (paused) notReadSays(null, true) else null)
     }
 
     /**
