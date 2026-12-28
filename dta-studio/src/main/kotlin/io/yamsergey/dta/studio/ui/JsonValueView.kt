@@ -157,6 +157,7 @@ class JsonValueView(project: Project) : JPanel(BorderLayout()) {
     /** The rows of the Graph's first card, as they read. */
     internal val graphRows: List<String> get() = if (mode == Mode.GRAPH) graph?.rowTexts().orEmpty() else emptyList()
     internal val graphDrawnCutRow: String? get() = graph?.drawnCutRow()
+    internal fun graphCardWidthAt(path: String): Int? = graph?.cardWidth(path)
     internal val graphCardWidth: Int? get() = graph?.cardWidth()
     internal val graphCutRowInView: Boolean get() = graph?.cutRowInView() == true
     internal val graphViewOffset: Pair<Double, Double>? get() = graph?.viewOffset()

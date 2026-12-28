@@ -162,6 +162,8 @@ class BodyGraph(
 
     internal fun cardWidth(): Int? = graph.cards.firstOrNull()?.width
 
+    internal fun cardWidth(path: String): Int? = graph.cards.firstOrNull { it.path == path }?.width
+
     /** Whether the first card's cut row is wholly on the canvas. */
     internal fun cutRowInView(): Boolean = canvas.cutRect(graph.cards.first().path)?.let { java.awt.Rectangle(0, 0, canvas.width, canvas.height).contains(0, it.y, 1, it.height) } == true
 
@@ -176,8 +178,7 @@ class BodyGraph(
     internal fun cardPaths(): List<String> = graph.cards.map { it.path }
 
     internal fun press(text: String) {
-        val i = rowTexts().indexOf(text)
-        if (i >= 0) press(graph.cards.first().rows[i])
+        graph.cards.asSequence().flatMap { it.rows }.firstOrNull { (if (it.key.isEmpty()) it.text else "${it.key}: ${it.text}") == text }?.let(::press)
     }
 
     private fun press(row: GraphRow) {

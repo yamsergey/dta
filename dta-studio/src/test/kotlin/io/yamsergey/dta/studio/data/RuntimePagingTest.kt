@@ -17,6 +17,9 @@ class RuntimePagingTest : BasePlatformTestCase() {
     private var failNext: String? = null
     private var vmId = "67c4cd9"
 
+    /** A list inside a property, cut: `state.groups`. */
+    private var nested = false
+
     /** Set when the app's values change: every item read from then on carries it. */
     private var changed = ""
 
@@ -24,6 +27,14 @@ class RuntimePagingTest : BasePlatformTestCase() {
 
     private fun answer(op: String, params: JsonObject): JsonObject {
         calls += op to params
+        if (nested && op == "runtime.viewmodels") return Json.parseToJsonElement(
+            """{"viewModels":[{"id":"$vmId","className":"com.example.shop.CatalogViewModel","properties":[
+            {"path":"state","kind":"stateflow","type":"Shapes","value":{"groups":[${items(0, 200)}]},"editable":false,"name":"state",
+             "omitted":[{"kind":"items","count":50,"next":"200","part":"$vmId/state/groups","list":"groups"}]}]}]}""",
+        ).jsonObject
+        if (nested && op == "runtime.viewmodel") return Json.parseToJsonElement(
+            """{"part":"$vmId/state/groups","name":"groups","type":"ArrayList","kind":"field","short":"[250]","value":[${items(200, 250)}],"offset":200,"total":250}""",
+        ).jsonObject
         return Json.parseToJsonElement(
             when (op) {
                 "runtime.navigation" -> """{"hosts":[]}"""
@@ -145,6 +156,18 @@ class RuntimePagingTest : BasePlatformTestCase() {
         assertEquals("next page", width, p.valueView.graphCardWidth)
         p.valueView.pressGraphRow("400 of 500 read · Show next 100")
         assertEquals("all read", width, p.valueView.graphCardWidth)
+    }
+
+    /** D-402: a list inside the value, read to its end: its card stays as wide, so the cards beside it do not move. */
+    fun `test the graph's card of a list inside the value keeps its width once all is read`() {
+        nested = true
+        val p = panel()
+        p.valueView.select(JsonValueView.Mode.GRAPH)
+        if ("$.groups" !in p.valueView.graphCards) p.valueView.pressGraphRow(p.valueView.graphRows.first { it.startsWith("groups") })
+        val width = p.valueView.graphCardWidthAt("$.groups")
+        p.valueView.pressGraphRow("200 of 250 read · Show next 50")
+        assertEquals("one page was read", 1, calls.count { it.first == "runtime.viewmodel" })
+        assertEquals("all read", width, p.valueView.graphCardWidthAt("$.groups"))
     }
 
     private fun sized(view: java.awt.Component, width: Int, height: Int) {

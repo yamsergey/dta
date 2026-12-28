@@ -106,11 +106,8 @@ class PagedValue private constructor(private val property: PropertyInfo, initial
     /** The first cut list that still has items to read: what the Formatted view's aside speaks of. */
     private val aside: Cut? get() = cuts.firstOrNull()
 
-    /** The true size of each list or map of the value (by [Cut.segments]), also of the property's own list once it is read whole. */
-    fun totals(): List<Pair<List<String>, Int>> = buildList {
-        rootTotal?.let { add(emptyList<String>() to it) }
-        cuts.filter { it.segments.isNotEmpty() }.forEach { add(it.segments to it.total) }
-    }
+    /** The true size of each list or map of the value ever cut (by [Cut.segments]), also once it is read whole (D-402: its card stays as wide). */
+    fun totals(): List<Pair<List<String>, Int>> = sizes.map { (segments, size) -> segments to size.second }
 
     /** The plugin's summary of what is cut and read: `products: 500 items, 200 read` for each cut list, `products: 500 items` once all is read. */
     fun summaryLines(): List<String> = sizes.map { (segments, size) ->
