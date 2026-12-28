@@ -248,9 +248,12 @@ class DtaDaemon(
                 uri = URI("ws://127.0.0.1:$port/"),
                 expectedPackage = key.packageName,
                 requestTimeout = requestTimeout,
+                // D-414: the manager waits [requestTimeout]; the dial itself is kept.
+                helloTimeout = SidekickConnection.HELD,
                 clientVersion = selfVersion,
             )
         },
+        answerWithin = requestTimeout,
         probe = { connection ->
             runCatching { connection.request("ping", null, 2.seconds) }.isSuccess
         },

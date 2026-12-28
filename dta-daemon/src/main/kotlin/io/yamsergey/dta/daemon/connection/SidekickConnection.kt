@@ -30,6 +30,7 @@ import java.net.URI
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.seconds
 
 /**
@@ -134,6 +135,9 @@ class SidekickConnection private constructor(
             }
         }
 
+        /** As long as anyone's breakpoint. */
+        val HELD: Duration = 24.hours
+
         /** Dials, performs hello, verifies versions and package. Throws
          * [VersionIncompatibleException] / [ConnectException] with actionable
          * messages; never returns a half-open connection. A cancelled caller closes the socket under the
@@ -143,12 +147,14 @@ class SidekickConnection private constructor(
             expectedPackage: String? = null,
             clientVersion: String = "dev",
             requestTimeout: Duration = 10.seconds,
+            /** How long the upgrade and the hello are waited for; [HELD] for a dial its owner never abandons (D-414). */
+            helloTimeout: Duration = requestTimeout,
         ): SidekickConnection = suspendCancellableCoroutine { continuation ->
             val socket = Socket()
             continuation.invokeOnCancellation { runCatching { socket.close() } }
             Thread({
                 try {
-                    continuation.resume(dial(socket, uri, expectedPackage, clientVersion, requestTimeout))
+                    continuation.resume(dial(socket, uri, expectedPackage, clientVersion, requestTimeout, helloTimeout))
                 } catch (t: Throwable) {
                     // A cancelled caller closed the socket under the dial: the resume is ignored.
                     if (continuation.isActive) continuation.resumeWithException(t)
@@ -162,6 +168,7 @@ class SidekickConnection private constructor(
             expectedPackage: String?,
             clientVersion: String,
             requestTimeout: Duration,
+            helloTimeout: Duration,
         ): SidekickConnection {
             val flow = MutableSharedFlow<Event>(extraBufferCapacity = 256)
             var client: RpcClient? = null
@@ -172,7 +179,7 @@ class SidekickConnection private constructor(
                     client = RpcClient.start(
                         socket.getInputStream(), socket.getOutputStream(), "dta-daemon", clientVersion,
                         defaultTimeoutMs = requestTimeout.inWholeMilliseconds,
-                        helloTimeoutMs = requestTimeout.inWholeMilliseconds,
+                        helloTimeoutMs = helloTimeout.inWholeMilliseconds,
                         onEvent = { flow.tryEmit(it) },
                     )
                 } catch (e: RpcErrorException) {
