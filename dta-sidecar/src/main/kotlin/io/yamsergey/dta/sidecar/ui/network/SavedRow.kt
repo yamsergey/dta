@@ -49,6 +49,11 @@ class SavedRow(private val context: Context, private val ui: Ui, private val onT
         shown = signature
         flow.removeAllViews()
         state.chips.forEach { flow.addView(chip(it)) }
+        // As high as the chips now are, at once: a tap must not wait for the next frame (D-400).
+        if (flow.width > 0) {
+            flow.measure(View.MeasureSpec.makeMeasureSpec(flow.width, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+            flow.layout(flow.left, flow.top, flow.right, flow.top + flow.measuredHeight)
+        }
     }
 
     private fun chip(c: SavedChips.Chip): TextView {
