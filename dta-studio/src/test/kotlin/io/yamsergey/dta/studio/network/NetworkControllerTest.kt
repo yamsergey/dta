@@ -66,6 +66,31 @@ class NetworkControllerTest {
         assertEquals(3 to false, back.list.rows.size to back.saysNotRead())
     }
 
+    /** DELTA15: the app stopped under an open, empty list: the list is asked again and says the device was not read, with no new query. */
+    @Test
+    fun `an open list says the device was not read as soon as its app ends`() = runBlocking<Unit> {
+        daemon.ops.listed = { emptyList() }
+        session.start()
+        await { it.watching && !it.loading }
+        daemon.ops.listScope = daemon.ops.listScope!!.copy(entries = 0, deviceNotRead = true, notRead = "the app is not running: this answer is this computer's copy")
+        daemon.ops.appEventFlow.emit(io.yamsergey.dta.protocol.ops.AppConnectionEvent("emulator-5554", "com.example.shop", "ended"))
+        val ended = settled { it.saysNotRead() }
+        assertEquals(true, ended.saysNotRead(), "the statement, with no query change")
+        assertEquals(true to null, ended.watching to ended.error)
+    }
+
+    /** DELTA15: the same with nothing held, where the daemon refuses the list: said as not read, not as a failure or as no traffic. */
+    @Test
+    fun `an open list of an app that ends with nothing held says the history was not read`() = runBlocking<Unit> {
+        daemon.ops.listed = { emptyList() }
+        session.start()
+        await { it.watching && !it.loading }
+        daemon.ops.historyFailure = io.yamsergey.dta.daemon.adb.HistoryUnreadException("com.example.shop is not running on emulator-5554; the history it recorded on the device was not read")
+        daemon.ops.appEventFlow.emit(io.yamsergey.dta.protocol.ops.AppConnectionEvent("emulator-5554", "com.example.shop", "ended"))
+        val ended = settled { it.saysNotRead() || it.error != null }
+        assertEquals(true to null, ended.saysNotRead() to ended.error)
+    }
+
     @Test
     fun `loads the newest page, then follows live entries and updates in place`() = runBlocking<Unit> {
         session.start()

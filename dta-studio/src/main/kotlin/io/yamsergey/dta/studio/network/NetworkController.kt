@@ -115,6 +115,7 @@ class NetworkController(private val context: ContextController, private val scop
                 // follow the app, so the tab asks again (the rows stay; a different run still says restarted).
                 // 081 (D-426): an app never seen ending (the daemon or the IDE started after it) is asked again too when it comes.
                 if ((e.state == "connected" && (before == "ended" || before == "lost" || mutable.value.notRead)) || e.state == "resumed") appStarted(e.device, e.app)
+                if (e.state == "ended") appStopped(e.device, e.app)
             }
         }
     }
@@ -130,6 +131,31 @@ class NetworkController(private val context: ContextController, private val scop
             restartAsks.set(RESTART_ASKS)
         }
         requery()
+    }
+
+    /**
+     * DELTA15: the app ended under an open list, which says nothing of it by itself (no entry arrives): a list is asked for
+     * once more, only for what it says, so that the tab says the device's history was not read. Rows, scope and a search
+     * stay as they are.
+     */
+    private fun appStopped(device: String, app: String) {
+        val s = mutable.value
+        val client = context.client ?: return
+        if (s.device != device || s.app != app || s.archive != null) return
+        val held = source
+        scope.launch {
+            // Beside the tab's view: this asks for no rows and must not supersede the tab's own list.
+            val answer = runCatching { client.call("network.list", JsonObject(params(s) - "view")).result.jsonObject }
+            answer.exceptionOrNull()?.let { if (it is kotlinx.coroutines.CancellationException) throw it }
+            mutable.update {
+                // A newer query or app meanwhile has its own answer.
+                if (source !== held) it
+                else answer.fold(
+                    { page -> it.copy(statements = Statements.forNetworkList(page)) },
+                    { e -> if (!historyUnread(e)) it else if (it.list.rows.isEmpty()) it.unread() else it.copy(statements = listOf(Statements.deviceNotRead(null))) },
+                )
+            }
+        }
     }
 
     private data class Target(val device: String?, val app: String?, val hasDta: Boolean, val generation: Int, val client: DaemonClient?)
