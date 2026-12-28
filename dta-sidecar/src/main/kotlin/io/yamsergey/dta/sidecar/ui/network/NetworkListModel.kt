@@ -444,7 +444,8 @@ class NetworkListModel(
         fun entries(n: Int, adjective: String = "") = "$n $adjective${if (n == 1) "entry" else "entries"}"
         val evicted = coverage.evicted.takeIf { it > 0 }?.let { "${entries(it, "older ")} evicted" }
         val archived = coverage.archivedOnly?.values?.sum()?.takeIf { it > 0 }?.let { "${entries(it)} kept on your computer only" }
-        return listOfNotNull(evicted, archived).joinToString(" · ").ifEmpty { null }
+        val unread = coverage.notSearched?.firstOrNull { it.endsWith(io.yamsergey.dta.sidecar.link.RecordedNetworkApi.NOT_READ) }
+        return listOfNotNull(evicted, archived, unread).joinToString(" · ").ifEmpty { null }
     }
 
     private fun problemOf(line: String?): String? {

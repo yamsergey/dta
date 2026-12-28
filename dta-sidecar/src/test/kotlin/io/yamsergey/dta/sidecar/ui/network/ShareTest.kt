@@ -132,6 +132,23 @@ class ShareTest {
         assertEquals("1.0.2-test", log["creator"]!!.jsonObject["version"]!!.jsonPrimitive.content)
     }
 
+    /** D-409: a run's HAR is written as it is read, so its size does not have to fit in the process's memory. */
+    @Test
+    fun `the HAR's entries are on disk before the last one is read`() {
+        val a = api(post(1), post(2), post(3))
+        val onDisk = ArrayList<Long>()
+        val watched = object : io.yamsergey.dta.sidecar.link.NetworkApi by a {
+            override fun entry(id: String, around: String?, limit: Int?): NetworkEntryDetail {
+                onDisk += File(dir, "cache").listFiles().orEmpty().sumOf { it.length() }
+                return a.entry(id, around, limit)
+            }
+        }
+        val har = ShareModel(watched, settings(false), "1.0.2-test", File(dir, "cache"), utc).har()
+        assertTrue(onDisk.size == 3 && onDisk[0] == 0L && onDisk[1] > 0 && onDisk[2] > onDisk[1], "on disk before each entry: $onDisk")
+        assertEquals(listOf(har.file), File(dir, "cache").listFiles()!!.toList(), "nothing else is left")
+        assertEquals(3, Json.parseToJsonElement(har.file.readText()).jsonObject["log"]!!.jsonObject["entries"]!!.jsonArray.size)
+    }
+
     @Test
     fun `the HAR masks secrets by default and says it did`() {
         val a = api(post())

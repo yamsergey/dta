@@ -129,11 +129,12 @@ class ShareModel(
 
     @OptIn(ExperimentalEncodingApi::class)
     private fun harOfRun(): HarShare {
-        val listed = ArrayList<NetworkEntry>()
+        // D-409: the ids only; each entry and its bodies are read, written and let go.
+        val listed = ArrayList<Pair<Long, String>>()
         var cursor: String? = null
         do {
             val page = api.list(NetworkQuery(filter = NetworkFilter(kinds = listOf(EntryKind.HTTP, EntryKind.WS_CONNECTION), runs = io.yamsergey.dta.protocol.network.RunScope.CURRENT), limit = NetworkQuery.MAX_LIMIT, order = Order.OLDEST_FIRST, before = cursor))
-            listed += page.entries
+            page.entries.forEach { listed += it.timeMs to it.id }
             cursor = page.next
         } while (cursor != null)
 
@@ -168,14 +169,25 @@ class ShareModel(
             }
         }
 
-        val out = ArrayList<Pair<Long, JsonObject>>()
-        for (listedEntry in listed) {
-            val detail = runCatching { api.entry(listedEntry.id) }.getOrNull() ?: continue
+        dir.mkdirs()
+        dir.listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > DAY }?.forEach { it.delete() }
+        // The entries first, one at a time; what the file says before them (the masked places) is known only after.
+        val part = File(dir, "dta-${System.currentTimeMillis()}.har.part")
+        var written = 0
+        fun write(entry: JsonObject, to: java.io.Writer) {
+            if (written++ > 0) to.write(",")
+            to.write(DtaJson.encodeToString(JsonObject.serializer(), entry))
+            to.flush()
+        }
+        try {
+        part.bufferedWriter().use { to ->
+        for ((timeMs, id) in listed.sortedBy { it.first }) {
+            val detail = runCatching { api.entry(id) }.getOrNull() ?: continue
             when (val e = detail.entry) {
                 is HttpEntry -> {
                     val places = ArrayList<MaskedLocation>()
                     val shown = secured(e, places).also { note(places) }
-                    out += e.timeMs to Har.http(shown, content(e.id, BodyPart.REQUEST, e.requestBody, "entry ${e.id} request body"), content(e.id, BodyPart.RESPONSE, e.responseBody, "entry ${e.id} response body"))
+                    write(Har.http(shown, content(e.id, BodyPart.REQUEST, e.requestBody, "entry ${e.id} request body"), content(e.id, BodyPart.RESPONSE, e.responseBody, "entry ${e.id} response body")), to)
                 }
                 is WsConnectionEntry -> {
                     val places = ArrayList<MaskedLocation>()
@@ -183,18 +195,26 @@ class ShareModel(
                     note(places)
                     val carried: List<Pair<WsMessageEntry, Har.Content?>> = detail.messages.orEmpty().map { m -> m to content(m.id, BodyPart.MESSAGE, m.payload, "entry ${m.id} message") }
                     messages += carried.size
-                    out += e.timeMs to Har.webSocket(shown, carried)
+                    write(Har.webSocket(shown, carried), to)
                 }
                 else -> Unit
             }
         }
+        }
         val listedMasks = masked.values.take(MAX_MASKED)
-        val document = Har.document(out.sortedBy { it.first }.map { it.second }, version, Har.Redaction(mask, listedMasks, (masked.size - MAX_MASKED).coerceAtLeast(0), fingerprints = false))
-        dir.mkdirs()
-        dir.listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > DAY }?.forEach { it.delete() }
-        val file = File(dir, "dta-${System.currentTimeMillis()}.har")
-        file.writeText(DtaJson.encodeToString(JsonObject.serializer(), document))
-        return HarShare(file, out.size, messages, bodies, omitted, file.length(), masked.size, mask)
+        val document = Har.document(emptyList(), version, Har.Redaction(mask, listedMasks, (masked.size - MAX_MASKED).coerceAtLeast(0), fingerprints = false))
+        val frame = DtaJson.encodeToString(JsonObject.serializer(), document)
+        val at = frame.lastIndexOf(EMPTY_ENTRIES) + EMPTY_ENTRIES.length - 1
+        val file = File(dir, part.name.removeSuffix(".part"))
+        file.outputStream().use { to ->
+            to.write(frame.substring(0, at).toByteArray(Charsets.UTF_8))
+            part.inputStream().use { it.copyTo(to) }
+            to.write(frame.substring(at).toByteArray(Charsets.UTF_8))
+        }
+        return HarShare(file, written, messages, bodies, omitted, file.length(), masked.size, mask)
+        } finally {
+            part.delete()
+        }
     }
 
     private fun readAll(id: String, part: BodyPart, info: BodyInfo): ByteArray {
@@ -232,6 +252,7 @@ class ShareModel(
         fun harLine(size: HarSize?): String =
             listOfNotNull(size?.let { Units.count(it.requests, "request") }, size?.let { "bodies ${Units.bytes(it.bodies)}" }, "opens in browser DevTools").joinToString(" · ")
 
+        const val EMPTY_ENTRIES = "\"entries\":[]"
         const val MAX_MASKED = 10_000
         private const val PAGE = 256L * 1024
         private const val MAX_BODY = 8L * 1024 * 1024

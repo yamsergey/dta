@@ -1,5 +1,9 @@
 package io.yamsergey.dta.sidecar.link
 
+import io.yamsergey.dta.protocol.network.WsMessageEntry
+import io.yamsergey.dta.protocol.network.WsConnectionEntry
+import io.yamsergey.dta.protocol.network.ListEntrySource
+import io.yamsergey.dta.protocol.network.EntrySource
 import io.yamsergey.dta.protocol.network.BodyPart
 import io.yamsergey.dta.protocol.network.BodyRangeResult
 import io.yamsergey.dta.protocol.network.Coverage
@@ -16,6 +20,7 @@ import io.yamsergey.dta.protocol.network.NetworkFilterEval
 import io.yamsergey.dta.protocol.network.NetworkHistoryView
 import io.yamsergey.dta.protocol.network.NetworkPage
 import io.yamsergey.dta.protocol.network.NetworkQuery
+import io.yamsergey.dta.protocol.rpc.InvalidParamsException
 import io.yamsergey.dta.protocol.rpc.CapabilityStatus
 import io.yamsergey.dta.protocol.rpc.DtaJson
 import io.yamsergey.dta.protocol.rpc.Event
@@ -186,29 +191,72 @@ class LinkNetworkApi(
  * body files; nothing is written and the app is not woken.
  */
 class RecordedNetworkApi(private val run: () -> RecordedRun?) : NetworkApi {
-    override val recorded: Boolean get() = true
-
-    private fun view(recorded: RecordedRun?): NetworkHistoryView {
-        val entries = recorded?.all()?.first.orEmpty()
-        val byId = entries.associateBy { it.id }
-        return NetworkHistoryView(
-            entries = { entries },
-            byId = { byId[it] },
-            context = {
-                HistoryContext(
-                    runId = recorded?.currentRun(entries).orEmpty(),
-                    coverage = Coverage(searched = entries.size, stored = entries.size, earliestMs = entries.firstOrNull()?.timeMs, persisted = true,
-                        evicted = recorded?.evicted ?: 0, archivedOnly = recorded?.archivedOnly?.takeIf { it.isNotEmpty() }),
-                    capture = CapabilityStatus("network", CapabilityStatus.Status.AVAILABLE),
-                )
-            },
-            bodyBytes = { entry, part -> recorded?.bodyFile(entry.id, part)?.let { NetworkFilterEval.BodyBytes(it.readBytes(), false) } },
-        )
+    companion object {
+        /** Ends the statement of the older entries this view leaves unread. */
+        const val NOT_READ = "older entries not read here"
     }
 
-    override fun list(query: NetworkQuery): NetworkPage = view(run()).list(query)
+    override val recorded: Boolean get() = true
 
-    override fun entry(id: String, around: String?, limit: Int?): NetworkEntryDetail = view(run()).entry(id, around, limit ?: NetworkEntryDetail.MAX_MESSAGES)
+    /** The recorded files as the history view walks them: an entry is decoded when the answer reaches it (D-409). */
+    private class Files(private val recorded: RecordedRun?) : EntrySource {
+        private val connections = HashMap<String, NetworkEntry?>()
+
+        override fun byId(id: String): NetworkEntry? = connections[id] ?: recorded?.entry(id).also { if (it is WsConnectionEntry) connections[id] = it }
+
+        override fun walk(newestFirst: Boolean, links: Boolean, after: String?): Sequence<NetworkEntry>? =
+            if (recorded == null) emptySequence<NetworkEntry>().takeIf { after == null } else recorded.walk(newestFirst, links, after)
+
+        override fun count(links: Boolean): Int = recorded?.count(links) ?: 0
+
+        override fun first(links: Boolean): String? = recorded?.first(links)
+
+        override fun messagesOf(connectionId: String): List<WsMessageEntry> =
+            recorded?.messageIds(connectionId).orEmpty().mapNotNull { recorded?.entry(it) as? WsMessageEntry }
+    }
+
+    private fun view(recorded: RecordedRun?, source: () -> EntrySource = { Files(recorded) }): NetworkHistoryView = NetworkHistoryView.over(
+        sources = { source() },
+        context = {
+            HistoryContext(
+                runId = recorded?.currentRun().orEmpty(),
+                coverage = Coverage(searched = recorded?.count(true) ?: 0, stored = recorded?.stored ?: 0, earliestMs = recorded?.earliestMs(), persisted = true,
+                    evicted = recorded?.evicted ?: 0, archivedOnly = recorded?.archivedOnly?.takeIf { it.isNotEmpty() }),
+                capture = CapabilityStatus("network", CapabilityStatus.Status.AVAILABLE),
+            )
+        },
+        bodyBytes = { entry, part -> recorded?.bodyFile(entry.id, part)?.let { NetworkFilterEval.BodyBytes(it.readBytes(), false) } },
+    )
+
+    override fun list(query: NetworkQuery): NetworkPage {
+        val recorded = run()
+        val page = view(recorded).list(query)
+        // Constitution X: what the view does not read is said with the page.
+        val left = recorded?.notRead?.takeIf { it > 0 } ?: return page
+        return page.copy(coverage = page.coverage.copy(notSearched = listOf("$left $NOT_READ") + page.coverage.notSearched.orEmpty()))
+    }
+
+    /** A socket is answered over its window alone: a busy one has far more messages than a window shows. */
+    override fun entry(id: String, around: String?, limit: Int?): NetworkEntryDetail {
+        val recorded = run()
+        val most = limit ?: NetworkEntryDetail.MAX_MESSAGES
+        val socket = recorded?.entry(id) as? WsConnectionEntry ?: return view(recorded).entry(id, around, most)
+        if (most < 1) throw InvalidParamsException("limit is 1 or more (messages to list)")
+        val all = recorded.messageIds(id)
+        val take = minOf(most, NetworkEntryDetail.MAX_MESSAGES, all.size)
+        val start = when (around) {
+            null -> 0
+            "end" -> all.size - take
+            else -> {
+                val at = all.indexOf(around)
+                if (at < 0) throw InvalidParamsException("around names no message of $id ('end' or the id of one of its messages)")
+                (at - take / 2).coerceIn(0, all.size - take)
+            }
+        }
+        val window = all.subList(start, start + take).mapNotNull { recorded.entry(it) }
+        val detail = view(recorded) { ListEntrySource(listOf<NetworkEntry>(socket) + window) }.entry(id, null, most)
+        return detail.copy(messagesBefore = start.takeIf { it > 0 }, messagesTruncated = (all.size - start - take).takeIf { it > 0 })
+    }
 
     override fun bodyRange(id: String, part: BodyPart, offset: Long, length: Long): BodyChunk {
         val recorded = run()
@@ -224,7 +272,7 @@ class RecordedNetworkApi(private val run: () -> RecordedRun?) : NetworkApi {
             }
         }
         // A small body the entry's own preview holds whole.
-        val entry = recorded?.all()?.first?.firstOrNull { it.id == id }
+        val entry = recorded?.entry(id)
         val text = entry?.let { NetworkHistoryView.bodyOf(it, part)?.wholeText() }?.toByteArray(Charsets.UTF_8)
             ?: throw IllegalStateException("the body of $id is not stored on this device (evicted or never kept)")
         val n = (minOf(text.size.toLong(), offset + length) - offset).coerceAtLeast(0).toInt()
