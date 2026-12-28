@@ -27,6 +27,9 @@ internal class TreeListView(context: Context) : ListView(context) {
     private var downY = 0f
     private var kept: Boolean? = null
 
+    /** Lays the rows out as soon as they change: until the next frame a press finds none (D-400). */
+    fun settle() { if (isLaidOut) layoutChildren() }
+
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         if (event.actionMasked == MotionEvent.ACTION_DOWN) {
             downY = event.rawY

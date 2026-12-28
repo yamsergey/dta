@@ -34,6 +34,8 @@ class JsonView(
     private val actions = LinearLayout(context)
     private val modeBar = LinearLayout(context)
     private var tree: JsonTreeAdapter? = null
+    private var formatted: android.widget.TextView? = null
+    private val cut = CutLine(context, ui) { onReadMore(it) }
     private var graph: JsonGraphView? = null
     private val note = ui.label("", 12f, ui.muted)
 
@@ -63,13 +65,25 @@ class JsonView(
     fun update(next: JsonViewModel, reread: Boolean = false) {
         if (next === model) return
         if (reread) next.adoptReread(model) else next.adopt(model)
+        val modes = model.modes
         model = next
         val list = tree
-        if (model.mode == JsonMode.TREE && list != null) return list.update(next)
+        if (model.mode == JsonMode.TREE && list != null) {
+            list.update(next)
+            (stage.getChildAt(0) as? TreeListView)?.settle()
+            return
+        }
         graph?.takeIf { model.mode == JsonMode.GRAPH }?.let { return it.update(next) }
-        val y = scroll?.scrollY ?: 0
+        if (model.mode == JsonMode.FORMATTED && formatted != null && model.modes == modes) return reformat()
         show()
-        scroll?.let { s -> s.post { s.scrollTo(0, y) } }
+    }
+
+    /** Another read of a value shown formatted: the same views say it, so they stay under a finger and where it is scrolled (D-400). */
+    private fun reformat() {
+        formatted?.text = highlight(model.formatted)
+        val m = model.mores.firstOrNull()
+        cut.visibility = if (m == null) View.GONE else View.VISIBLE
+        if (m != null) cut.bind(m, m.above)
     }
 
     private fun show() {
@@ -80,13 +94,14 @@ class JsonView(
         note.visibility = View.GONE
         tree = null
         graph = null
+        formatted = null
         when (model.mode) {
             JsonMode.FORMATTED -> {
-                val text = ui.label(highlight(model.formatted), 12.5f, ui.text, mono = true).apply { setPadding(ui.dp(16), ui.dp(8), ui.dp(16), ui.dp(8)) }.apply { setTextIsSelectable(true) }
+                val text = ui.label("", 12.5f, ui.text, mono = true).apply { setPadding(ui.dp(16), ui.dp(8), ui.dp(16), ui.dp(8)) }.apply { setTextIsSelectable(true) }
                 // The cut is said above the text too: its line is at the list's end, far down.
-                model.mores.firstOrNull()?.let { m ->
-                    actions.addView(CutLine(context, ui, onReadMore).also { it.bind(m, m.above) }, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = ui.dp(16); gravity = android.view.Gravity.CENTER_VERTICAL })
-                }
+                actions.addView(cut, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = ui.dp(16); gravity = android.view.Gravity.CENTER_VERTICAL })
+                formatted = text
+                reformat()
                 if (fill) stage.addView(android.widget.ScrollView(context).apply { addView(text); scroll = this }) else stage.addView(text)
             }
             JsonMode.TREE -> {
