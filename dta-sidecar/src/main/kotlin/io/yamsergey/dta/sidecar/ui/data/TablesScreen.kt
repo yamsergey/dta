@@ -1,5 +1,7 @@
 package io.yamsergey.dta.sidecar.ui.data
 
+import io.yamsergey.dta.sidecar.ui.Redraw
+import io.yamsergey.dta.sidecar.ui.layOutNow
 import android.content.Context
 import android.view.ViewGroup
 import android.widget.LinearLayout
@@ -10,6 +12,7 @@ import io.yamsergey.dta.sidecar.ui.Ui
 /** The tables of one database with their row counts; a tap opens [TableScreen]. */
 class TablesScreen(private val context: Context, private val session: SidecarSession, store: String, private val open: (String) -> Unit) {
     private val ui = Ui(context)
+    private val redraw = Redraw { view.layOutNow() }
     private val model = TablesModel(session.data, store, session.appLabel)
     private val column = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
     val view = ScrollView(context).apply { addView(column) }
@@ -20,6 +23,10 @@ class TablesScreen(private val context: Context, private val session: SidecarSes
 
     private fun render() {
         val s = model.state
+        redraw.of(s.shape) { build(s) }
+    }
+
+    private fun build(s: TablesModel.State) {
         column.removeAllViews()
         s.note?.let { column.addView(ui.note(it), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(ui.dp(12), ui.dp(6), ui.dp(12), ui.dp(4)) }) }
         s.error?.let { column.addView(ui.label(it, 13f, ui.error).apply { setPadding(ui.dp(16), ui.dp(8), ui.dp(16), ui.dp(8)) }) }

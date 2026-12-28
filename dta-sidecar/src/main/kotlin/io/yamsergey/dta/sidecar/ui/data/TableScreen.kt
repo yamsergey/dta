@@ -1,5 +1,7 @@
 package io.yamsergey.dta.sidecar.ui.data
 
+import io.yamsergey.dta.sidecar.ui.Redraw
+import io.yamsergey.dta.sidecar.ui.layOutNow
 import android.content.Context
 import android.view.ViewGroup
 import android.widget.HorizontalScrollView
@@ -14,6 +16,7 @@ import io.yamsergey.dta.sidecar.ui.Ui
  */
 class TableScreen(private val context: Context, private val session: SidecarSession, store: String, table: String, private val widthDp: Int) {
     private val ui = Ui(context)
+    private val redraw = Redraw { view.layOutNow() }
     private val model = TableModel(session.data, store, table, session.appLabel)
     private val column = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
     val view = ScrollView(context).apply { addView(column) }
@@ -31,6 +34,10 @@ class TableScreen(private val context: Context, private val session: SidecarSess
 
     private fun render() {
         val s = model.state
+        redraw.of(s.shape) { build(s) }
+    }
+
+    private fun build(s: TableModel.State) {
         column.removeAllViews()
         column.addView(ui.label(s.count, 12f, ui.muted).apply { setPadding(ui.dp(16), ui.dp(8), ui.dp(16), ui.dp(4)) })
         s.error?.let { column.addView(ui.label(it, 13f, ui.error).apply { setPadding(ui.dp(16), ui.dp(4), ui.dp(16), ui.dp(4)) }) }

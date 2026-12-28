@@ -1,5 +1,7 @@
 package io.yamsergey.dta.sidecar.ui.data
 
+import io.yamsergey.dta.sidecar.ui.Redraw
+import io.yamsergey.dta.sidecar.ui.layOutNow
 import android.content.Context
 import android.view.Gravity
 import android.view.View
@@ -30,6 +32,7 @@ class DataScreen(private val context: Context, private val session: SidecarSessi
     private var openedStore: DataListModel.StoreRow? = null
     private var openedTable: String? = null
     private val ui = Ui(context)
+    private val redraw = Redraw { rootScroll.layOutNow() }
     private val model = DataListModel(session.data, session.appLabel)
     private val open = DetailStack<Level>(Frame.twoPane(widthDp))
     /** What is open: beside the store list when wide, else the one thing on screen (the list itself with nothing open). */
@@ -87,6 +90,11 @@ class DataScreen(private val context: Context, private val session: SidecarSessi
 
     private fun renderRoot() {
         val s = model.state
+        redraw.of(listOf(s.shape, open.selected)) { buildRoot(s) }
+        subtitleListener?.invoke(if (s.loaded) io.yamsergey.dta.present.Units.count(s.groups.sumOf { it.stores.size }, "store") else "")
+    }
+
+    private fun buildRoot(s: DataListModel.State) {
         root.removeAllViews()
         s.note?.let { root.addView(ui.note(it), margins()) }
         s.error?.let { root.addView(ui.label(it, 13f, ui.error).apply { setPadding(ui.dp(16), ui.dp(8), ui.dp(16), ui.dp(8)) }) }
@@ -101,7 +109,6 @@ class DataScreen(private val context: Context, private val session: SidecarSessi
             }
         }
         if (s.noStores) root.addView(ui.label(context.getString(R.string.dta_sidecar_computer_line), 13f, ui.muted).apply { setPadding(ui.dp(16), ui.dp(16), ui.dp(16), ui.dp(12)) })
-        subtitleListener?.invoke(if (s.loaded) io.yamsergey.dta.present.Units.count(s.groups.sumOf { it.stores.size }, "store") else "")
     }
 
     private fun storeRow(store: DataListModel.StoreRow): View = LinearLayout(context).apply {
