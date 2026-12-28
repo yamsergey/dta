@@ -414,7 +414,7 @@ class HostIndex(
             if (!sync(app)) return appAnswers(app, query)
             (if (needsBodies(query)) pending() else emptyList()).also { if (it.isEmpty()) snapshot = liveSnapshot() }
         }
-        if (noRun) return archived(query, ALL_ARCHIVE)
+        if (noRun) return archived(query, ALL_ARCHIVE).let { it.copy(scope = it.scope?.copy(deviceNotRead = true)) }
         // D-060: the app is not running: the copy answers, its last run said ended.
         stopped?.let { (epochId, ctx) ->
             val page = livePass(query, epochId, ctx, pass)
@@ -662,7 +662,7 @@ class HostIndex(
         }
         if (noRun) {
             val epochs = store.epochs(device.key, packageName, ALL_ARCHIVE)
-            return archivePass(query, epochs) { v -> v.search(query) }.copy(scope = explicitScope(ALL_ARCHIVE, epochs))
+            return archivePass(query, epochs) { v -> v.search(query) }.copy(scope = explicitScope(ALL_ARCHIVE, epochs).copy(deviceNotRead = true))
         }
         // D-060: the app is not running: the copy answers, its last run said ended.
         stopped?.let { (epochId, ctx) -> return livePass(query, epochId, ctx, pass).copy(scope = scopeOf(query, epochId, ctx, stopped = !pausedNow)) }

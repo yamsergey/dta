@@ -615,6 +615,8 @@ data class HistoryScope(
     val runAllIgnored: Boolean = false,
     /** D-079 (FR-004): the app's journal was not read yet, so its current run is not known (a fresh daemon's first answer). */
     val runNotKnownYet: Boolean = false,
+    /** The app is not running and this computer had read none of its current history: what it recorded on the device is not in this answer. */
+    val deviceNotRead: Boolean = false,
 )
 
 /** Result of `network_list`. */

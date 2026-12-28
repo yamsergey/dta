@@ -445,6 +445,8 @@ class Formatters(private val style: Style) {
         (graphs + bindings + listOfNotNull(o.str("note"))).joinToString("\n").ifEmpty { "No dependency-injection graph." }
     }
 
+    private fun deviceNotRead(o: JsonObject) = o.obj("scope")?.get("deviceNotRead")?.jsonPrimitive?.content == "true"
+
     private fun networkList(o: JsonObject): String = buildString {
         val entries = o.arr("entries")
         val archived = o.obj("archived")
@@ -456,7 +458,8 @@ class Formatters(private val style: Style) {
             appendLine(entryRow(e.obj, absolute = false) + mark)
             hitLines(o.obj("hits")?.get(e.obj.str("id") ?: "")).forEach { appendLine(it) }
         }
-        if (entries.isEmpty() && behind == null) appendLine("No entries.")
+        // With the device not read there may be any number of entries: the statement below says so instead.
+        if (entries.isEmpty() && behind == null) appendLine(if (deviceNotRead(o)) "No entries on this computer." else "No entries.")
         // Feature 069: rows shown and the scope's size (071); matches are not counted.
         val scope = o["scope"]?.let { io.yamsergey.dta.protocol.rpc.DtaJson.decodeFromJsonElement(io.yamsergey.dta.protocol.network.HistoryScope.serializer(), it) }
         if (scope == null) append(style.paint("${entries.size} shown · ${o.obj("coverage")?.long("searched") ?: entries.size} in the history", Token.INK_MUTED))
@@ -539,7 +542,7 @@ class Formatters(private val style: Style) {
             appendLine(style.paint(e.obj.str("id") ?: "", Token.INK_MUTED) + "  " + time)
             hitLines(e.obj["hits"]).forEach { appendLine(it) }
         }
-        if (entries.isEmpty()) appendLine("Not found.")
+        if (entries.isEmpty()) appendLine(if (deviceNotRead(o)) "Not found on this computer." else "Not found.")
         append(style.paint("${entries.size} with hits shown", Token.INK_MUTED))
         o.str("next")?.let { append(style.paint("  next page: --before $it", Token.INK_MUTED)) }
         savedLine(o)?.let { append("\n" + style.paint(it, Token.INK_MUTED)) }

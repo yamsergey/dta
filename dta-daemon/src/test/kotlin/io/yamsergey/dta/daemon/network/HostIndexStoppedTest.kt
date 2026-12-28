@@ -8,6 +8,9 @@ import io.yamsergey.dta.protocol.network.BodyPart
 import io.yamsergey.dta.protocol.network.Completeness
 import io.yamsergey.dta.protocol.network.HttpEntry
 import io.yamsergey.dta.protocol.network.HttpState
+import io.yamsergey.dta.protocol.network.NetworkPage
+import io.yamsergey.dta.protocol.network.SearchPage
+import io.yamsergey.dta.protocol.rpc.DtaJson
 import io.yamsergey.dta.protocol.network.NetworkQuery
 import io.yamsergey.dta.protocol.network.PatternStop
 import io.yamsergey.dta.protocol.network.ProcessRun
@@ -213,6 +216,17 @@ class HostIndexStoppedTest {
         assertEquals("all", found.scope!!.explicit)
         // Without the switch the app's current run is asked for, and the app is not running: that stays said.
         assertFailsWith<AppNotRunningException> { host.list(NetworkQuery()) }
+    }
+
+    /** A fresh daemon beside a stopped app has read none of its history: "No entries" alone would say there is none. */
+    @Test
+    fun `an empty archive of a stopped app says the device's history was not read`() = runBlocking<Unit> {
+        running = false
+        val host = host(HostStore(dir).also { stores += it })
+        val listed = DtaJson.encodeToString(NetworkPage.serializer(), host.list(NetworkQuery(archive = true)))
+        assertTrue("\"deviceNotRead\":true" in listed, listed)
+        val found = DtaJson.encodeToString(SearchPage.serializer(), host.search(NetworkQuery(archive = true, q = "token")))
+        assertTrue("\"deviceNotRead\":true" in found, found)
     }
 
     /**

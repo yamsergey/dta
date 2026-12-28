@@ -24,6 +24,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class StatementsTest {
@@ -366,5 +367,14 @@ class StatementsTest {
         assertEquals("answered by the script r1, delayed 20 ms", said("""{"scriptId":"r1","mocked":true,"delayMs":20}"""))
         assertEquals("dropped by the script r1", said("""{"scriptId":"r1","dropped":true}"""))
         assertEquals("script r1 changed nothing", said("""{"scriptId":"r1"}"""))
+    }
+
+    @Test
+    fun `an answer that did not read a stopped app's device says so, and how to read it`() {
+        val page = Json.parseToJsonElement("""{"entries":[],"coverage":{"searched":0},"scope":{"archive":false,"entries":0,"explicit":"all","deviceNotRead":true}}""").jsonObject
+        val s = Statements.forNetworkList(page).firstOrNull { it.code == "device-not-read" }
+        assertNotNull(s, "nothing says the device was not read")
+        assertTrue("not running" in s.sentence && "Start the app" in s.sentence, s.sentence)
+        assertTrue(Statements.forNetworkTab(listOf(s)).isNotEmpty(), "the Network tab shows it too")
     }
 }

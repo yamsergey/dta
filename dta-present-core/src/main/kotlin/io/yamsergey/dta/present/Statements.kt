@@ -131,10 +131,18 @@ object Statements {
     fun forSearch(page: io.yamsergey.dta.protocol.network.SearchPage): List<Statement> = buildList {
         page.degraded?.let { addAll(markers(io.yamsergey.dta.protocol.rpc.DtaJson.encodeToJsonElement(kotlinx.serialization.builtins.ListSerializer(io.yamsergey.dta.protocol.rpc.DegradationMarker.serializer()), it))) }
         page.notSearched?.forEach { add(Statement(StatementKind.DEGRADED, detail = "not searched: $it")) }
+        if (page.scope?.deviceNotRead == true) add(deviceNotRead())
     }
+
+    /** An answer made while the app is not running, by a computer that had read none of its current history. */
+    private fun deviceNotRead() = Statement(StatementKind.NOT_CAPTURED, word = "app not running", code = "device-not-read",
+        detail = "the app is not running: the history it recorded on the device was not read. Start the app and ask again, or read it with DTA on the device",
+        explanation = "The app is not running, so the history it recorded on the device was not read; this answer holds only what this computer has kept. " +
+            "Start the app and ask again, or read and share the recorded history with DTA on the device.")
 
     fun forNetworkList(page: JsonObject): List<Statement> = buildList {
         addAll(markers(page["degraded"]))
+        if (page.obj("scope")?.bool("deviceNotRead") == true) add(deviceNotRead())
         (page["archived"] as? JsonObject)?.takeIf { it.isNotEmpty() }?.let { marks ->
             val epochs = marks.values.mapNotNull { (it as? JsonObject)?.str("epoch") }.distinct().size
             add(Statement(StatementKind.NOT_CAPTURED, word = "archived", detail = "archived history: ${marks.size} entries shown from $epochs epochs",

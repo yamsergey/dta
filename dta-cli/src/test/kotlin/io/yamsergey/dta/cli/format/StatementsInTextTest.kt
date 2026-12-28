@@ -90,4 +90,13 @@ class StatementsInTextTest {
         val none = f.findEnd(Json.parseToJsonElement("""{"entries":[],"state":"done"}""") as kotlinx.serialization.json.JsonObject, 0)
         assertFalse("nothing matched" in none, none)
     }
+
+    @Test
+    fun `an empty list of a stopped app's archive does not say there are no entries`() {
+        for (op in listOf("network.list", "network.search")) {
+            val t = text(op, """{"entries":[],"coverage":{"searched":0},"scope":{"archive":false,"entries":0,"explicit":"all","deviceNotRead":true}}""")
+            assertTrue("No entries." !in t && "Not found." !in t, t)
+            assertTrue("was not read" in t && "Start the app" in t, t)
+        }
+    }
 }
