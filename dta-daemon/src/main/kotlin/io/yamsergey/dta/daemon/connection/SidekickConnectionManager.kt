@@ -67,7 +67,7 @@ class SidekickConnectionManager(
                 change(key, "paused", PAUSED_REASON)
                 throw io.yamsergey.dta.daemon.adb.AppPausedException(key.packageName)
             }
-            change(key, "lost", "the app's sidekick stopped answering on its channel")
+            change(key, "lost", STALLED_REASON)
         }
 
         val previous = failures[key]
@@ -135,7 +135,7 @@ class SidekickConnectionManager(
         if (probe(entry.connection)) return entry.connection
         teardown(key, entry)
         if (runCatching { frozen(key) }.getOrDefault(false)) change(key, "paused", PAUSED_REASON)
-        else change(key, "lost", "the app's sidekick stopped answering on its channel")
+        else change(key, "lost", STALLED_REASON)
         null
     }
 
@@ -237,6 +237,7 @@ class SidekickConnectionManager(
 
     private companion object {
         const val MAX_BACKOFF_MS = 60_000L
+        const val STALLED_REASON = "the app did not answer; it may be stalled"
         const val PAUSED_REASON = "frozen by Android in the background"
     }
 
