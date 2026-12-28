@@ -1,5 +1,6 @@
 package io.yamsergey.dta.sidecar.link
 
+import io.yamsergey.dta.protocol.network.EntryKind
 import io.yamsergey.dta.protocol.network.NetworkEntry
 import io.yamsergey.dta.sidekick.network.script.ScriptStore
 import io.yamsergey.dta.sidekick.network.script.StoredScript
@@ -73,7 +74,8 @@ class RecordedRun private constructor(
     fun entry(id: String): NetworkEntry? {
         index.position[id]?.let { return read(index.slots[it]) }
         if (index.left == 0 || reader == null) return null
-        val slot = socket?.second?.slot(id) ?: RecordedIndex.find(reader, id) ?: return null
+        // While a run is being read whole (its HAR), its entries are found without a pass for each.
+        val slot = RecordedIndex.cached(root, reader)?.slot(id) ?: socket?.second?.slot(id) ?: RecordedIndex.find(reader, id) ?: return null
         return read(slot)
     }
 
@@ -86,6 +88,7 @@ class RecordedRun private constructor(
     /** The ids of a socket's messages, oldest first. */
     fun messageIds(connectionId: String): List<String> {
         if (index.left == 0 || reader == null) return index.messages[connectionId].orEmpty()
+        RecordedIndex.cached(root, reader)?.takeIf { connectionId.substringBeforeLast(':') == it.runId }?.messageIds(connectionId)?.let { return it }
         val stamp = "$connectionId;" + RecordedIndex.stamp(root, reader)
         socket?.takeIf { it.first == stamp }?.let { return it.second.ids }
         return RecordedIndex.socket(reader, connectionId).also { socket = stamp to it }.ids
@@ -102,6 +105,23 @@ class RecordedRun private constructor(
     fun latestRunEntries(): Sequence<NetworkEntry> {
         val run = currentRun()
         return index.slots.asSequence().filter { it.id.substringBeforeLast(':') == run }.mapNotNull(::read)
+    }
+
+    /**
+     * Every entry of [currentRun] of [kinds], oldest first, past the newest [cap] too, each decoded as the walk reaches it
+     * and not kept. Returns how many could not be read (their files changed under the walk).
+     */
+    fun walkRun(kinds: Set<EntryKind>, each: (NetworkEntry) -> Unit): RunRead {
+        val reader = reader ?: return RunRead()
+        val run = RecordedIndex.run(root, reader, currentRun())
+        var unread = 0
+        for (i in 0 until run.size) {
+            val kind = when (run.kind(i)) { RecordedIndex.CONNECTION -> EntryKind.WS_CONNECTION; RecordedIndex.MESSAGE -> EntryKind.WS_MESSAGE; else -> EntryKind.HTTP }
+            if (kind !in kinds) continue
+            val e = read(run.slot(i))
+            if (e == null) unread++ else each(e)
+        }
+        return RunRead(unread, run.lost.size)
     }
 
     private fun read(slot: RecordedIndex.Slot): NetworkEntry? = reader?.recordAt(slot.segment, slot.offset, slot.length)?.also { decodedEntries++ }

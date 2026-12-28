@@ -42,6 +42,35 @@ internal class RecordedIndex private constructor(
     @Serializable
     private class Head(val id: String, val type: String = "", val connectionId: String? = null)
 
+    /**
+     * Every entry of one run, links aside, oldest first: its number and place each in arrays (some thirty bytes an entry),
+     * so a run of any size is walked whole while the index above keeps only the newest.
+     */
+    class Run(
+        val runId: String, private val segments: List<File>, private val seq: LongArray, private val at: LongArray,
+        private val where: LongArray, private val kind: ByteArray, private val socket: IntArray, private val sockets: List<String>,
+        val lost: List<Int>,
+    ) {
+        val size: Int get() = seq.size
+
+        fun kind(i: Int): Byte = kind[i]
+
+        fun slot(i: Int): Slot = Slot("$runId:${seq[i]}", runStart("$runId:0"), seq[i], segments[(where[i] shr 32).toInt()], at[i], where[i].toInt(), false,
+            sockets.getOrNull(socket[i]))
+
+        fun slot(id: String): Slot? {
+            if (id.substringBeforeLast(':') != runId) return null
+            val i = java.util.Arrays.binarySearch(seq, id.substringAfterLast(':').toLongOrNull() ?: return null)
+            return if (i < 0) null else slot(i)
+        }
+
+        /** The ids of a socket's messages, oldest first; null when the run has none of it. */
+        fun messageIds(connectionId: String): List<String>? {
+            val n = sockets.indexOf(connectionId).takeIf { it >= 0 } ?: return null
+            return (0 until size).filter { socket[it] == n }.map { "$runId:${seq[it]}" }
+        }
+    }
+
     val position: Map<String, Int> = HashMap<String, Int>(slots.size * 2).also { map -> slots.forEachIndexed { i, s -> map[s.id] = i } }
 
     val links: Int = slots.count { it.link }
@@ -55,6 +84,67 @@ internal class RecordedIndex private constructor(
         val EMPTY = RecordedIndex(emptyList(), 0, emptyList())
 
         private var last: Pair<String, RecordedIndex>? = null
+
+        const val HTTP: Byte = 0
+        const val CONNECTION: Byte = 1
+        const val MESSAGE: Byte = 2
+
+        private var lastRun: Pair<String, Run>? = null
+
+        /** The run last read whole, while the files have not changed since. */
+        @Synchronized
+        fun cached(root: File?, reader: JournalReader): Run? = lastRun?.let { (stamp, run) -> run.takeIf { stamp == "${run.runId};" + stamp(root, reader) } }
+
+        /** Every entry of [runId], in one pass over the files; kept while they do not change. */
+        @Synchronized
+        fun run(root: File?, reader: JournalReader, runId: String): Run {
+            val stamp = "$runId;" + stamp(root, reader)
+            lastRun?.takeIf { it.first == stamp }?.let { return it.second }
+            lastRun = null
+            return buildRun(reader, runId).also { lastRun = stamp to it }
+        }
+
+        private fun buildRun(reader: JournalReader, runId: String): Run {
+            val mine = "\"$runId:"
+            val segments = ArrayList<File>()
+            val sockets = ArrayList<String>()
+            val socketAt = HashMap<String, Int>()
+            var seq = LongArray(1024)
+            var at = LongArray(1024)
+            var where = LongArray(1024)
+            var kind = ByteArray(1024)
+            var socket = IntArray(1024)
+            var size = 0
+            val lost = reader.scan { segment, offset, length, text ->
+                if (mine !in text) return@scan
+                val head = head(text)?.takeIf { it.type != "link" && it.id.substringBeforeLast(':') == runId } ?: return@scan
+                val number = head.id.substringAfterLast(':').toLongOrNull() ?: return@scan
+                if (reader.gone(head.id)) return@scan
+                if (segments.lastOrNull() != segment) segments += segment
+                if (size == seq.size) {
+                    seq = seq.copyOf(size * 2); at = at.copyOf(size * 2); where = where.copyOf(size * 2)
+                    kind = kind.copyOf(size * 2); socket = socket.copyOf(size * 2)
+                }
+                seq[size] = number
+                at[size] = offset
+                where[size] = (segments.lastIndex.toLong() shl 32) or length.toLong()
+                kind[size] = when (head.type) { "ws-connection" -> CONNECTION; "ws-message" -> MESSAGE; else -> HTTP }
+                socket[size] = if (kind[size] != MESSAGE) -1 else head.connectionId?.let { c -> socketAt.getOrPut(c) { sockets += c; sockets.lastIndex } } ?: -1
+                size++
+            }
+            val order = latestByNumber(seq, size)
+            return Run(runId, segments, LongArray(order.size) { seq[order[it]] }, LongArray(order.size) { at[order[it]] }, LongArray(order.size) { where[order[it]] },
+                ByteArray(order.size) { kind[order[it]] }, IntArray(order.size) { socket[order[it]] }, sockets, lost)
+        }
+
+        /** The records' places by entry number, a later record after an earlier one of the same entry; the latest of each is kept. */
+        private fun latestByNumber(seq: LongArray, size: Int): IntArray {
+            var sorted = true
+            for (i in 1 until size) if (seq[i] <= seq[i - 1]) { sorted = false; break }
+            if (sorted) return IntArray(size) { it }
+            val byNumber = (0 until size).sortedWith(compareBy<Int> { seq[it] }.thenBy { it })
+            return byNumber.filterIndexed { i, r -> i == byNumber.lastIndex || seq[byNumber[i + 1]] != seq[r] }.toIntArray()
+        }
 
         /** Changes whenever the files do. */
         fun stamp(root: File?, reader: JournalReader): String {
@@ -103,13 +193,7 @@ internal class RecordedIndex private constructor(
                 where[size] = (segments.lastIndex.toLong() shl 32) or length.toLong()
                 size++
             }
-            // By number, a later record after an earlier one of the same message; the latest of each is kept.
-            var sorted = true
-            for (i in 1 until size) if (seq[i] <= seq[i - 1]) { sorted = false; break }
-            val order: IntArray = if (sorted) IntArray(size) { it } else {
-                val byNumber = (0 until size).sortedWith(compareBy<Int> { seq[it] }.thenBy { it })
-                byNumber.filterIndexed { i, r -> i == byNumber.lastIndex || seq[byNumber[i + 1]] != seq[r] }.toIntArray()
-            }
+            val order = latestByNumber(seq, size)
             return Socket(connectionId, segments, LongArray(order.size) { seq[order[it]] }, LongArray(order.size) { at[order[it]] }, LongArray(order.size) { where[order[it]] })
         }
 

@@ -4,6 +4,10 @@ import io.yamsergey.dta.protocol.network.WsMessageEntry
 import io.yamsergey.dta.protocol.network.WsConnectionEntry
 import io.yamsergey.dta.protocol.network.ListEntrySource
 import io.yamsergey.dta.protocol.network.EntrySource
+import io.yamsergey.dta.protocol.network.EntryKind
+import io.yamsergey.dta.protocol.network.NetworkFilter
+import io.yamsergey.dta.protocol.network.Order
+import io.yamsergey.dta.protocol.network.RunScope
 import io.yamsergey.dta.protocol.network.BodyPart
 import io.yamsergey.dta.protocol.network.BodyRangeResult
 import io.yamsergey.dta.protocol.network.Coverage
@@ -35,6 +39,9 @@ import java.util.concurrent.CopyOnWriteArrayList
 /** A piece of a stored body: [bytes] from [offset] of [totalBytes]. */
 class BodyChunk(val totalBytes: Long, val offset: Long, val bytes: ByteArray)
 
+/** What a walk of a run could not give: [unread] entries, and [lostFiles] journal files that vanished while it read. */
+class RunRead(val unread: Int = 0, val lostFiles: Int = 0)
+
 /** What a feed says to whoever listens. */
 interface FeedListener {
     fun onBatch(batch: FeedBatch)
@@ -50,6 +57,20 @@ interface NetworkApi {
     val recorded: Boolean
 
     fun list(query: NetworkQuery): NetworkPage
+
+    /**
+     * Every entry of the current run of [kinds], oldest first, each taken as it is reached and not kept: all of them,
+     * whatever a list shows.
+     */
+    fun walkRun(kinds: List<EntryKind>, each: (NetworkEntry) -> Unit): RunRead {
+        var cursor: String? = null
+        do {
+            val page = list(NetworkQuery(filter = NetworkFilter(kinds = kinds, runs = RunScope.CURRENT), limit = NetworkQuery.MAX_LIMIT, order = Order.OLDEST_FIRST, before = cursor))
+            page.entries.forEach(each)
+            cursor = page.next
+        } while (cursor != null)
+        return RunRead()
+    }
 
     /**
      * One entry. A connection lists up to [limit] of its messages (all it keeps, up to 1000, without): with [around] a window — the message of
@@ -75,6 +96,18 @@ class SwitchingNetworkApi(private val running: () -> Boolean, private val live: 
     override fun entry(id: String, around: String?, limit: Int?): NetworkEntryDetail = read { it.entry(id, around, limit) }
     override fun bodyRange(id: String, part: BodyPart, offset: Long, length: Long): BodyChunk = read { it.bodyRange(id, part, offset, length) }
     override fun openFeed(listener: FeedListener): AutoCloseable? = current.openFeed(listener)
+
+    /** A walk the app leaves half way is finished from the files, without what was given already. */
+    override fun walkRun(kinds: List<EntryKind>, each: (NetworkEntry) -> Unit): RunRead {
+        val asked = current
+        if (asked === files) return files.walkRun(kinds, each)
+        val given = HashSet<String>()
+        return try {
+            live.walkRun(kinds) { given += it.id; each(it) }
+        } catch (e: NotRunningException) {
+            files.walkRun(kinds) { if (it.id !in given) each(it) }
+        }
+    }
 
     private fun <T> read(ask: (NetworkApi) -> T): T {
         val asked = current
@@ -235,6 +268,9 @@ class RecordedNetworkApi(private val run: () -> RecordedRun?) : NetworkApi {
         val left = recorded?.notRead?.takeIf { it > 0 } ?: return page
         return page.copy(coverage = page.coverage.copy(notSearched = listOf("$left $NOT_READ") + page.coverage.notSearched.orEmpty()))
     }
+
+    /** From the files themselves: the list here reads the newest entries only. */
+    override fun walkRun(kinds: List<EntryKind>, each: (NetworkEntry) -> Unit): RunRead = run()?.walkRun(kinds.toSet(), each) ?: RunRead()
 
     /** A socket is answered over its window alone: a busy one has far more messages than a window shows. */
     override fun entry(id: String, around: String?, limit: Int?): NetworkEntryDetail {
