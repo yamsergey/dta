@@ -44,12 +44,21 @@ class FakeNetworkApi(
         onList()
         queries += query
         failure?.let { throw it }
-        val matching = if (query.q == null) entries else entries.filter(keeps)
+        val kept = if (query.q == null) entries else entries.filter(keeps)
+        val kinds = query.filter?.kinds
+        val matching = if (query.order == io.yamsergey.dta.protocol.network.Order.OLDEST_FIRST) kept.filter { e -> kinds == null || kindOf(e) in kinds }.sortedBy { it.timeMs } else kept
         val start = if (query.before == null) 0 else matching.indexOfFirst { it.id == query.before } + 1
         val page = matching.drop(start).take(query.limit)
         val more = start + page.size < matching.size
         return NetworkPage(page.map { it.summary() }, next = if (more) page.last().id else null,
             coverage = Coverage(searched = entries.size, stored = stored ?: entries.size, persisted = true, evicted = evicted, archivedOnly = archivedOnly))
+    }
+
+    private fun kindOf(e: NetworkEntry) = when (e) {
+        is io.yamsergey.dta.protocol.network.WsConnectionEntry -> io.yamsergey.dta.protocol.network.EntryKind.WS_CONNECTION
+        is io.yamsergey.dta.protocol.network.WsMessageEntry -> io.yamsergey.dta.protocol.network.EntryKind.WS_MESSAGE
+        is io.yamsergey.dta.protocol.network.HttpEntry -> io.yamsergey.dta.protocol.network.EntryKind.HTTP
+        else -> null
     }
 
     /** What each entry read asked for: id, around, limit. */
