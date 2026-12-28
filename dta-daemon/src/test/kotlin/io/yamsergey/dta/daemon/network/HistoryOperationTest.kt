@@ -128,6 +128,20 @@ class HistoryOperationTest {
         assertTrue("open the app again if it stopped" in said(io.yamsergey.dta.daemon.connection.ConnectException("not running")))
     }
 
+    /** "No events." of a stopped app reads as "nothing happened": the page says what was not read. */
+    @Test
+    fun `the timeline of a stopped app says what its answer leaves out`() = runBlocking<Unit> {
+        var running = false
+        val service = io.yamsergey.dta.daemon.timeline.TimelineService(
+            io.yamsergey.dta.daemon.timeline.Timeline("s1"), held = { null }, connect = { throw io.yamsergey.dta.daemon.connection.ConnectException("not running") }, running = { running },
+        )
+        suspend fun said() = service.page(null, 10, null, emptySet(), emptySet()).notRead.orEmpty()
+        val stopped = said()
+        assertTrue("the app is not running" in stopped && "was not read" in stopped && "Start the app" in stopped, stopped)
+        running = true
+        assertEquals("", said(), "a running app out of reach is told by its sources")
+    }
+
     @Test
     fun `an older library is said, not shown as empty`() = runBlocking<Unit> {
         val app = FakeJournalApp().apply { reportsSize = false }

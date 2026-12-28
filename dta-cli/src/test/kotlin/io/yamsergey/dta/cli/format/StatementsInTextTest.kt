@@ -126,4 +126,12 @@ class StatementsInTextTest {
         val socket = text("network.entry", """{"entry":{"type":"ws","id":"r:1","runId":"r","timeMs":1,"library":"okhttp3-ws","url":"wss://h/l","state":"open"},"notRead":"$copy"}""")
         assertTrue(copy in socket, socket)
     }
+
+    @Test
+    fun `the timeline and the sequence of a stopped app say so`() {
+        val events = text("timeline.events", """{"events":[],"next":"s:0","notRead":"$copy"}""")
+        assertTrue(copy in events && "No events on this computer." in events, events)
+        val sequence = text("timeline.sequence", """{"steps":[],"total":0,"lanes":[],"notRead":"$copy"}""")
+        assertTrue(copy in sequence && "Nothing recorded yet." !in sequence, sequence)
+    }
 }

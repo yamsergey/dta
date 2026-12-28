@@ -706,7 +706,7 @@ class DtaDaemon(
         )
         // Feature 079: the network steps on the page get their query, status, time and script from their entries, read once.
         val joined = io.yamsergey.dta.daemon.timeline.SequenceJoin.join(built, redact) { ids -> networkService(serial, pkg).entriesById(ids) }
-        return joined.page.copy(redaction = redaction?.let { it.copy(masked = it.masked + joined.masked) })
+        return joined.page.copy(redaction = redaction?.let { it.copy(masked = it.masked + joined.masked) }, notRead = recorded.notRead)
     }
 
     private class Recorded(
@@ -714,6 +714,7 @@ class DtaDaemon(
         val sockets: List<io.yamsergey.dta.protocol.network.NetworkEntry>,
         val sources: List<io.yamsergey.dta.protocol.timeline.SourceStatus>,
         val note: String?,
+        val notRead: String?,
     ) {
         /** The newest moment anything recorded tells of; a flow's boundary goes after it. */
         val newestMs: Long?
@@ -755,7 +756,7 @@ class DtaDaemon(
                 note = "socket messages could not be read: ${e.message ?: e.javaClass.simpleName}"
             }
         }
-        return Recorded(events, sockets, service.sources(), note)
+        return Recorded(events, sockets, service.sources(), note, service.notRead)
     }
 
     /** Feature 049: a flow starts after the newest row recorded; there must be an app to record it. */

@@ -83,19 +83,26 @@ class TimelineService(
         refresh()
         val at = if (since == END) journal.end() else since
         val page = journal.page(at, limit, sinceMs, sources, kinds, spans)
-        return page.copy(sources = sources(page.sources))
+        return page.copy(sources = sources(page.sources), notRead = notRead)
     }
+
+    /** Why the last [refresh] left the answer short of the app's history: it is not running; null while it runs. */
+    @Volatile var notRead: String? = null
+        private set
 
     /** Catches up with the app when it can be reached, so a read is current. */
     suspend fun refresh() {
         val app = held() ?: runCatching { connect() }.onFailure { stalled = it.isStall() }.getOrNull()
         if (app != null && app.isOpen) {
             wake.trySend(Unit)
+            notRead = null
             stalled = runCatching { catchUp(app) }.exceptionOrNull()?.isStall() == true
         } else {
             // Not reachable: if the process is gone, the reader learns it now, not on the next poll.
             journal.connectionLost()
-            if (!runCatching { running() }.getOrDefault(true)) journal.processEnded()
+            val gone = !runCatching { running() }.getOrDefault(true)
+            if (gone) journal.processEnded()
+            notRead = NOT_RUNNING.takeIf { gone }
         }
     }
 
@@ -130,6 +137,8 @@ class TimelineService(
         DtaJson.decodeFromJsonElement(TimelineRead.serializer(), app.request(READ, buildJsonObject { put("afterSeq", afterSeq); put("limit", PAGE) }))
 
     companion object {
+        const val NOT_RUNNING = "the app is not running: this answer is only what this computer read of its timeline before. The timeline is kept in the app " +
+            "while it runs; the history it recorded on the device was not read. Start the app and ask again, or read it with DTA on the device"
         const val EVENT = "timeline.event"
         const val READ = "timeline_read"
         const val PAGE = 200
