@@ -971,6 +971,8 @@ class HostIndex(
         val info = NetworkHistoryView.bodyOf(entry, part) ?: return null
         // 070 E13: a body its preview holds whole is in the record, not in a file.
         info.wholeText()?.let { return info to it.toByteArray(Charsets.UTF_8) }
+        // An empty body has no file: nothing of it is missing (DELTA12).
+        if (info.storedBytes == 0L) return info to ByteArray(0)
         val sha = store.bodyRef(epochId, id, part)?.sha256 ?: return null
         val bytes = store.openBody(sha)?.use { it.readBytes() } ?: return null
         info to bytes

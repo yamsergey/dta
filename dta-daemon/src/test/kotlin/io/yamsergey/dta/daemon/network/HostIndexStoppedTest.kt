@@ -85,6 +85,19 @@ class HostIndexStoppedTest {
         assertEquals(listOf("r2:1"), next.entries(setOf("r2:1")).keys.toList())
     }
 
+    /** DELTA12: an empty body is a fact of the exchange; this computer has all of it, with no file to read. */
+    @Test
+    fun `an empty body of a stopped app is served, not left out as not running`() = runBlocking<Unit> {
+        app.runId = "r2"
+        app.record(HttpEntry("r2:1", "r2", clock++, "okhttp3", method = "GET", url = "https://api.example.test/empty", state = HttpState.COMPLETE, status = 204,
+            responseBody = BodyInfo(BodyPart.RESPONSE, 0, completeness = Completeness.COMPLETE, contentType = "application/json")))
+        val host = host(HostStore(dir).also { stores += it })
+        host.list(NetworkQuery())
+        running = false
+        val body = host.storedBody("r2:1", BodyPart.RESPONSE)
+        assertEquals(0, body?.second?.size)
+    }
+
     /** 079 US6, FR-008: a paused app answers from the copy as a stopped one does, but its run did not end. */
     @Test
     fun `a list and a search with the app paused answer from the copy and the run is not ended`() = runBlocking<Unit> {
