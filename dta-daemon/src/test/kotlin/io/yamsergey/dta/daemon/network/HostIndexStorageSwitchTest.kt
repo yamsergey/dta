@@ -116,4 +116,35 @@ class HostIndexStorageSwitchTest {
             sw.store.close()
         }
     }
+
+    /** D-431: "This computer N entries" counts each record once, with the run's records both on disk and in the session. */
+    @Test
+    fun `this computer counts each record once after Keep on disk is turned off, also in a daemon started after that`() = runBlocking<Unit> {
+        val app = FakeJournalApp()
+        fun switch() = StorageSwitch.start(home, SessionKey.generate(), keepOnDisk = false, remover = DirRemover { it.deleteRecursively() })
+        val first = switch()
+        try {
+            val host = HostIndex(first.store, DeviceIdentity("dev1", "emulator-5554"), "io.example") { app }
+            first.on()
+            add(app, 1, 20)
+            host.list(NetworkQuery())
+            first.off()
+            add(app, 21, 5)
+            host.list(NetworkQuery())
+            assertEquals(25L, host.history().archive.entries, "the same daemon")
+        } finally {
+            first.store.close()
+        }
+        // The next daemon reads the device into a new session; history on disk stays readable beside it.
+        val next = switch()
+        try {
+            val host = HostIndex(next.store, DeviceIdentity("dev1", "emulator-5554"), "io.example") { app }
+            val whole = host.list(NetworkQuery(archive = true))
+            assertEquals(25, whole.entries.size, "each entry listed once: ${whole.entries.map { it.id }}")
+            assertEquals(25L, whole.scope!!.entries + (whole.scope!!.outside ?: 0L), "and counted once: ${whole.scope}")
+            assertEquals(25L, host.history().archive.entries, "a daemon started after")
+        } finally {
+            next.store.close()
+        }
+    }
 }

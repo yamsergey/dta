@@ -228,7 +228,11 @@ class HostIndex(
         val startedNow = current?.startedMs
         val previous = runsShown.firstOrNull { it.runId != ctx.runId && (startedNow == null || (it.startedMs ?: 0) <= startedNow) }
         val archived = store.epochs(device.key, packageName, io.yamsergey.dta.protocol.network.ArchiveScope(all = true))
-            .map { io.yamsergey.dta.protocol.network.ScopeEpoch(it.id, store.networkCount(it.id).toLong(), it.closedMs, it.reason) }
+            .let { epochs ->
+                // 081 (D-431): an epoch whose records a newer one holds too (Keep on disk turned) adds nothing to the count.
+                val own = if (epochs.isEmpty()) emptyMap() else store.entriesHeldOnce(device.key, packageName)
+                epochs.map { io.yamsergey.dta.protocol.network.ScopeEpoch(it.id, minOf(store.networkCount(it.id).toLong(), own[it.id] ?: Long.MAX_VALUE), it.closedMs, it.reason) }
+            }
         val all = (epochId?.let { store.networkCount(it) } ?: 0) + archived.sumOf { it.entries }
         return if (query.archive) {
             io.yamsergey.dta.protocol.network.HistoryScope(true, all, current, previous = previous, runs = runsShown.ifEmpty { null }, epochs = archived.asReversed().ifEmpty { null })
@@ -556,7 +560,8 @@ class HostIndex(
             .flatMap { it.apps }.filter { it.packageName == packageName }.flatMap { it.installations }
         val epochs = installations.flatMap { it.epochs }
         return io.yamsergey.dta.protocol.network.ArchiveHistory(
-            entries = epochs.sumOf { it.entries.toLong() },
+            // 081 (D-431): copies of one record in two epochs (Keep on disk turned) are one entry held.
+            entries = store.entriesHeldOnce(device.key, packageName).values.sum(),
             bytes = epochs.sumOf { it.bytes },
             earliestMs = epochs.minOfOrNull { it.openedMs },
             latestMs = epochs.maxOfOrNull { it.closedMs ?: clock() },

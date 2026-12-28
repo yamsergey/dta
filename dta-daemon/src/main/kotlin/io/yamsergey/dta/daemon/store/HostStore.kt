@@ -232,6 +232,31 @@ class HostStore(
         "SELECT run_id, entries, links, first_seq, first_ms FROM run WHERE epoch_id=? ORDER BY first_seq DESC", epochId,
     ) { RunCount(it.getString(1), it.getInt(2), it.getInt(3), it.getLong(4), it.getLong(5)) }
 
+    override fun entriesHeldOnce(deviceKey: String, packageName: String): Map<String, Long> = heldOnce(listOf(this), deviceKey, packageName)
+
+    @Synchronized
+    internal fun held(deviceKey: String, packageName: String): List<HeldEpoch> = query(
+        "SELECT e.id, e.journal_id, e.opened_ms, e.close_reason, e.entries FROM epoch e JOIN installation i ON e.installation_id=i.id WHERE i.device_key=? AND i.package=?",
+        deviceKey, packageName,
+    ) { HeldEpoch(this, it.getString(1), it.getString(2), it.getLong(3), it.getString(4)?.let(EpochCloseReason::valueOf), it.getInt(5)) }
+
+    /** The record numbers (of `run:number`) [epochId] holds of [runId] from first to last, read by its write order; null when none. */
+    @Synchronized
+    internal fun numbers(epochId: String, runId: String): LongRange? {
+        fun end(order: String) = query(
+            "SELECT CAST(substr(entry_id, length(?)+2) AS INTEGER) FROM entry WHERE epoch_id=? AND run_id=? ORDER BY seq $order LIMIT 1", runId, epochId, runId,
+        ) { it.getLong(1) }.firstOrNull()
+        return end("ASC")?.let { first -> first..end("DESC")!! }
+    }
+
+    /** How many of [runId]'s records in [epochId] have a number in [range]; kept while the range is the same. */
+    @Synchronized
+    internal fun countIn(epochId: String, runId: String, range: LongRange): Long = counted.getOrPut(Triple(epochId, runId, range)) {
+        query("SELECT count(*) FROM entry WHERE epoch_id=? AND run_id=? AND CAST(substr(entry_id, length(?)+2) AS INTEGER) BETWEEN ? AND ?", epochId, runId, runId, range.first, range.last) { it.getLong(1) }.first()
+    }
+
+    private val counted = java.util.concurrent.ConcurrentHashMap<Triple<String, String, LongRange>, Long>()
+
     /** Feature 071: entries of [epochId] that are network traffic (links are listed only when asked for). */
     @Synchronized
     override fun networkCount(epochId: String): Int = query("SELECT entries - links FROM epoch WHERE id=?", epochId) { it.getInt(1) }.firstOrNull() ?: 0
