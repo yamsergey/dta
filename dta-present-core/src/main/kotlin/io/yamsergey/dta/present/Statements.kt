@@ -124,7 +124,8 @@ object Statements {
 
     /** A `network.entry` result: the entry's statements plus redaction and degradation. */
     fun forEntryDetail(detail: JsonObject): List<Statement> =
-        (forEntry(detail.obj("entry") ?: JsonObject(emptyMap())) + redaction(detail["redaction"]) + markers(detail["degraded"])).ordered()
+        (forEntry(detail.obj("entry") ?: JsonObject(emptyMap())) + redaction(detail["redaction"]) + markers(detail["degraded"]) +
+            listOfNotNull((detail["notRead"] as? JsonPrimitive)?.content?.let(::deviceNotRead))).ordered()
 
     /** A `network.list` result as a whole: degradation, runs not searched, eviction. */
     /** Feature 040: what a search could not cover. */
@@ -142,7 +143,7 @@ object Statements {
      * An answer made while the app is not running or is paused: what it recorded on the device was not read. [says] is the
      * daemon's account of an answer from its copy; without it the computer had none of the current history.
      */
-    private fun deviceNotRead(says: String?): Statement {
+    fun deviceNotRead(says: String?): Statement {
         val paused = says?.startsWith("the app is paused") == true
         return Statement(StatementKind.NOT_CAPTURED, word = if (paused) "app paused" else "app not running", code = "device-not-read",
             detail = says ?: "the app is not running: the history it recorded on the device was not read. Start the app and ask again, or read it with DTA on the device",

@@ -504,9 +504,8 @@ class NetworkController(private val context: ContextController, private val scop
             if (e.final && e.state == io.yamsergey.dta.protocol.network.FindState.DONE && restarting != null && restartAsks.get() > 0 &&
                 !newer(next.scope?.run?.runId, restarting.runId)) return@update next
             if (e.final) {
-                val notSearched = JsonObject(listOfNotNull(e.notSearched?.let { "notSearched" to kotlinx.serialization.json.JsonArray(it.map(::JsonPrimitive)) }).toMap())
                 next = next.copy(find = e.state, findError = e.error, findHeld = false, searching = false, hits = next.hits.copy(more = false),
-                    searchStatements = Statements.forSearch(DtaJson.decodeFromJsonElement(SearchPage.serializer(), JsonObject(notSearched + ("entries" to kotlinx.serialization.json.JsonArray(emptyList()))))))
+                    searchStatements = finalStatements(e.notSearched, next.scope))
             }
             next
         }
@@ -1008,3 +1007,6 @@ class NetworkController(private val context: ContextController, private val scop
     }
 }
 
+/** What a finished search did not read: the fields it could not search. */
+internal fun finalStatements(notSearched: List<String>?, scope: io.yamsergey.dta.protocol.network.HistoryScope?): List<Statement> =
+    Statements.forSearch(SearchPage(emptyList(), notSearched = notSearched, scope = scope))

@@ -4,6 +4,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 class ExportStatementTest {
     private fun answer(omitted: Int) = buildJsonObject { put("entries", 3); put("webSocketMessages", 0); put("bodies", 2); put("bodiesOmitted", omitted) }
@@ -15,6 +16,16 @@ class ExportStatementTest {
         assertEquals("Exported with secrets 3 entries, 0 WebSocket messages, 2 bodies. 2 bodies left out (the file says why). Saved to /tmp/a.har.",
             exportStatement(answer(2), true, "/tmp/a.har"))
         assertEquals("Exported with secrets 3 entries, 0 WebSocket messages, 2 bodies to /tmp/a.har.", exportStatement(answer(0), true, "/tmp/a.har"))
+    }
+
+    @Test
+    fun `an export from the copy of a stopped app says the device was not read`() {
+        val o = buildJsonObject {
+            put("entries", 3); put("webSocketMessages", 0); put("bodies", 2)
+            put("scope", buildJsonObject { put("notRead", "the app is not running: this is the copy") })
+        }
+        val said = exportStatement(o, false, "/tmp/a.har")
+        assertTrue("the app is not running: this is the copy" in said, said)
     }
 
     @Test

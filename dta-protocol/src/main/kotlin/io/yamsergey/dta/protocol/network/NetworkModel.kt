@@ -680,6 +680,8 @@ data class NetworkEntryDetail(
     val archived: ArchivedMark? = null,
     /** Feature 041: ws-connection only — how the app's format rules for its URL read its messages (the daemon's). */
     val formatUse: List<FormatUse>? = null,
+    /** An entry answered from the copy of a stopped or paused app that may hold less than the device (a socket's messages): in words. */
+    val notRead: String? = null,
 ) {
     companion object {
         const val MAX_MESSAGES = 1000

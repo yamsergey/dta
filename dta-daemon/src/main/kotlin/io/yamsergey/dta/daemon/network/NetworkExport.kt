@@ -150,7 +150,7 @@ class NetworkExport(
                 done()
             }
 
-            val document = DtaJson.encodeToString(JsonObject.serializer(), Har.document(emptyList(), version, Har.Redaction(redacted, masked.values.take(MAX_MASKED).toList(), (masked.size - MAX_MASKED).coerceAtLeast(0)), note = behind?.let(::unreadNote)))
+            val document = DtaJson.encodeToString(JsonObject.serializer(), Har.document(emptyList(), version, Har.Redaction(redacted, masked.values.take(MAX_MASKED).toList(), (masked.size - MAX_MASKED).coerceAtLeast(0)), note = listOfNotNull(behind?.let(::unreadNote), scope?.notRead).joinToString(". ").ifEmpty { null }))
             val cut = document.indexOf("\"entries\":[]") + "\"entries\":[".length
             val written0 = files.write(output.path, "network.export", "har") { out ->
                 out.write(document.substring(0, cut).toByteArray(Charsets.UTF_8))

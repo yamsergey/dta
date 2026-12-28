@@ -112,4 +112,18 @@ class StatementsInTextTest {
         val t = text("network.list", """{"entries":[],"coverage":{"searched":0},"scope":{"archive":false,"entries":0,"deviceNotRead":true,"notRead":"the app is not running: this answer is this computer's copy (newest entry 2026-12-28 10:00:00). The rest was not read. Start the app and ask again"}}""")
         assertTrue("this computer's copy (newest entry 2026-12-28 10:00:00)" in t, t)
     }
+
+    private val copy = "the app is not running: this answer is this computer's copy. The rest was not read. Start the app and ask again"
+
+    @Test
+    fun `links, an export and a socket read from the copy of a stopped app say so`() {
+        val scope = """{"archive":false,"entries":0,"deviceNotRead":true,"notRead":"$copy"}"""
+        val links = text("links.list", """{"entries":[],"coverage":{"searched":0},"scope":$scope}""")
+        assertTrue(copy in links, links)
+        assertTrue("No links have reached the app." !in links, links)
+        val exported = text("network.export", """{"file":"/tmp/a.har","entries":1,"webSocketMessages":0,"bodies":0,"scope":$scope}""")
+        assertTrue(copy in exported, exported)
+        val socket = text("network.entry", """{"entry":{"type":"ws","id":"r:1","runId":"r","timeMs":1,"library":"okhttp3-ws","url":"wss://h/l","state":"open"},"notRead":"$copy"}""")
+        assertTrue(copy in socket, socket)
+    }
 }

@@ -126,6 +126,20 @@ class NetworkExportTest {
 
     /** NET-EXP-014 (071 FR-004): the export states the scope its list answered, what lies outside included. */
     @Test
+    fun `a file made from the copy of a stopped app says so inside it`() = runBlocking {
+        val scope = io.yamsergey.dta.protocol.network.HistoryScope(false, 1, deviceNotRead = true, notRead = "the app is not running: this is the copy")
+        val copied = NetworkExport(
+            page = { NetworkPage(listOf(get), coverage = Coverage(searched = 1, stored = 1, persisted = true), scope = scope) },
+            entry = { NetworkEntryDetail(get) },
+            body = { _, _, file -> file.writeBytes("{}".toByteArray()); null },
+            version = "0.10.0",
+        )
+        val out = File(Files.createTempDirectory("har").toFile(), "s.har")
+        copied.export(NetworkQuery(), out)
+        assertTrue("the app is not running: this is the copy" in out.readText())
+    }
+
+    @Test
     fun `the result states the scope the list answered`() = runBlocking {
         val scope = io.yamsergey.dta.protocol.network.HistoryScope(false, 7, io.yamsergey.dta.protocol.network.ScopeRun("r1", 7, 1_000), outside = 5)
         val scoped = NetworkExport(

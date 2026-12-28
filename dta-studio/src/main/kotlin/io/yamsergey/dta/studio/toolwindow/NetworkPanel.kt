@@ -1108,6 +1108,7 @@ internal fun exportStatement(o: JsonObject, unredacted: Boolean, path: String): 
     val omitted = listOfNotNull(
         n("bodiesOmitted").takeIf { it != "0" }?.let { " $it ${if (it == "1") "body" else "bodies"} left out (the file says why)." },
         n("recordsNotRead").takeIf { it != "0" }?.let { " $it records on the device were not read and are not in the file." },
+        ((o["scope"] as? JsonObject)?.get("notRead") as? JsonPrimitive)?.content?.let { " In the file: $it." },
     ).joinToString("").ifEmpty { null }
     return "Exported${if (unredacted) " with secrets" else " (secrets masked)"} ${n("entries")} entries, ${n("webSocketMessages")} WebSocket messages, ${n("bodies")} bodies" +
         // What was left out comes before the path: a collapsed balloon cuts a long path, not the statement.

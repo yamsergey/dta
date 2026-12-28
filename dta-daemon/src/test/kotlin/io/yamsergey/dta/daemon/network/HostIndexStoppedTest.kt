@@ -266,6 +266,22 @@ class HostIndexStoppedTest {
         assertTrue("the app is paused" in frozen && "this computer's copy" in frozen && "Open the app" in frozen, frozen)
     }
 
+    /** A socket still open when last read may have more messages on the device than the copy has. */
+    @Test
+    fun `a socket read from the copy of a stopped app says the device was not read`() = runBlocking<Unit> {
+        app.runId = "r1"
+        app.record(io.yamsergey.dta.protocol.network.WsConnectionEntry("r1:1", "r1", clock++, "okhttp3-ws", url = "wss://api.example.test/live", state = io.yamsergey.dta.protocol.network.WsState.OPEN))
+        record(2, "now")
+        app.processRuns = listOf(ProcessRun("r1", 2, startedAtMs = 1_000))
+        val host = host(HostStore(dir).also { stores += it })
+        host.list(NetworkQuery())
+        fun read() = runBlocking { DtaJson.encodeToString(io.yamsergey.dta.protocol.network.NetworkEntryDetail.serializer(), host.entry("r1:1")) }
+        assertTrue("notRead" !in read(), "running: all is read")
+        running = false
+        val answer = read()
+        assertTrue("this computer's copy" in answer && "was not read" in answer, answer)
+    }
+
     /** As a list: `--archive` with no run of a stopped app here has nothing to read on the device, and does not fail. */
     @Test
     fun `reading up before an export of a stopped app's archive does not fail`() = runBlocking<Unit> {

@@ -756,7 +756,10 @@ class HostIndex(
      * [scope] of an answer from the copy of an app that is stopped or paused: the device's history was not read, so what the app
      * recorded after this computer last read it may be missing, and the answer says so and how to read it.
      */
-    private fun copyOf(scope: io.yamsergey.dta.protocol.network.HistoryScope, epochId: String?, paused: Boolean): io.yamsergey.dta.protocol.network.HistoryScope {
+    private fun copyOf(scope: io.yamsergey.dta.protocol.network.HistoryScope, epochId: String?, paused: Boolean): io.yamsergey.dta.protocol.network.HistoryScope =
+        scope.copy(deviceNotRead = true, notRead = notReadSays(epochId, paused))
+
+    private fun notReadSays(epochId: String?, paused: Boolean): String {
         val state = if (paused) "the app is paused (frozen by the system)" else "the app is not running"
         val ask = if (paused) "Open the app and ask again" else "Start the app and ask again, or read it with DTA on the device"
         val newest = epochId?.let { store.timeSpan(it).second }
@@ -764,7 +767,7 @@ class HostIndex(
         val says = if (newest == null) "$state: the history it recorded on the device was not read. $ask" else
             "$state: this answer is this computer's copy (newest entry $newest). What the app recorded on the device after this computer last read it was not read" +
                 (behindNow.takeIf { it > 0 }?.let { " ($it records known unread)" } ?: "") + ". $ask"
-        return scope.copy(deviceNotRead = true, notRead = says)
+        return says
     }
 
     /**
@@ -905,7 +908,9 @@ class HostIndex(
                 if (gone != null) {
                     val (liveId, ctx) = stoppedAt(gone) ?: throw gone
                     if (liveId == null || store.entry(liveId, id) == null) throw gone
-                    return liveView(liveId, ctx).entry(id) to null
+                    // A socket may have written more on the device than the copy has: said, as for a list from the copy.
+                    val answer = liveView(liveId, ctx).entry(id)
+                    return (if (answer.entry is io.yamsergey.dta.protocol.network.WsConnectionEntry) answer.copy(notRead = notReadSays(liveId, gone is io.yamsergey.dta.daemon.adb.AppPausedException)) else answer) to null
                 }
             }
             // D-009: subscribed, a record the app wrote may still be on its way in a batch; the app answers for it.

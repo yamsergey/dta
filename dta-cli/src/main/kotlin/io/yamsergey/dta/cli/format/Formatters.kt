@@ -89,6 +89,7 @@ class Formatters(private val style: Style) {
                 // Feature 071 (FR-004): what the export covered, as the list's caption says it.
                 (o["scope"]?.let { io.yamsergey.dta.protocol.rpc.DtaJson.decodeFromJsonElement(io.yamsergey.dta.protocol.network.HistoryScope.serializer(), it) }
                     ?.let { "\n" + io.yamsergey.dta.present.network.ScopeCaption.cli(io.yamsergey.dta.present.network.ScopeCaption.of(it, 0, filtered = false)) } ?: "") +
+                (o.obj("scope")?.takeIf { deviceNotRead(o) }?.let { "\n" + style.mark(Statements.deviceNotRead(it["notRead"]?.jsonPrimitive?.content)) } ?: "") +
                 (savedLine(o)?.let { "\n" + it } ?: "")
         }
         "network.script.set", "network.script.status", "network.script.enable" -> scriptStatus(result.obj)
@@ -555,7 +556,9 @@ class Formatters(private val style: Style) {
 
     private fun linksList(o: JsonObject): String = buildString {
         val entries = o.arr("entries")
-        if (entries.isEmpty()) appendLine("No links have reached the app.")
+        val scope = o.obj("scope")?.takeIf { deviceNotRead(o) }
+        if (entries.isEmpty()) appendLine(if (scope != null) "No links on this computer." else "No links have reached the app.")
+        scope?.let { appendLine(style.mark(Statements.deviceNotRead(it["notRead"]?.jsonPrimitive?.content))) }
         val archived = o.obj("archived")
         entries.forEach { e ->
             val l = e.obj
@@ -794,7 +797,7 @@ class Formatters(private val style: Style) {
             appendLine("  " + style.paint(text, Token.INK_MUTED))
             messages.forEach { appendLine("  " + entryRow(it.obj, absolute = true, withPayload = true)) }
         }
-        statements.filter { it.kind == StatementKind.REDACTED || it.kind == StatementKind.DEGRADED }.forEach { appendLine(style.mark(it)) }
+        statements.filter { it.kind == StatementKind.REDACTED || it.kind == StatementKind.DEGRADED || it.code == "device-not-read" }.forEach { appendLine(style.mark(it)) }
     }.trimEnd()
 
     private fun StringBuilder.headers(title: String, list: JsonArray) {
