@@ -60,6 +60,9 @@ class JsonValueView(project: Project) : JPanel(BorderLayout()) {
     private var graph: io.yamsergey.dta.studio.network.BodyGraph? = null
     /** The graph's open cards and view, kept while it is built again for a page read on. */
     private var graphKept: io.yamsergey.dta.studio.network.BodyGraph.State? = null
+    /** What the graph of each value shown under a key looked like when another value took its place. */
+    private val graphStates = HashMap<String, io.yamsergey.dta.studio.network.BodyGraph.State>()
+    private var shownKey: String? = null
     /** The node chosen in Tree or Graph: the other one shows it too (as in Network). */
     private var selectedPath: String? = null
 
@@ -93,7 +96,11 @@ class JsonValueView(project: Project) : JPanel(BorderLayout()) {
         totals: List<Pair<List<String>, Int>>? = null,
         /** The places of the value that hold a function: Tree and Graph draw them as one, any other text as the string it is. */
         functions: List<List<String>> = emptyList(),
+        /** Names the value across reads (a ViewModel's property): its graph keeps open cards, zoom and position. */
+        key: String? = null,
     ) {
+        shownKey?.let { was -> (graph?.state() ?: graphKept)?.let { graphStates[was] = it } }
+        shownKey = key
         this.functions = functions
         this.totals = totals
         this.paged = paged
@@ -105,7 +112,7 @@ class JsonValueView(project: Project) : JPanel(BorderLayout()) {
         editing = false
         tree = null
         graph = null
-        graphKept = null
+        graphKept = key?.let(graphStates::get)
         selectedPath = null
         if (!structured) mode = Mode.FORMATTED
         rebuild()
@@ -153,6 +160,9 @@ class JsonValueView(project: Project) : JPanel(BorderLayout()) {
     internal val graphCardWidth: Int? get() = graph?.cardWidth()
     internal val graphCutRowInView: Boolean get() = graph?.cutRowInView() == true
     internal val graphViewOffset: Pair<Double, Double>? get() = graph?.viewOffset()
+    internal val graphView: Triple<Double, Double, Double>? get() = if (mode == Mode.GRAPH) graph?.view() else null
+    internal val graphCards: List<String> get() = if (mode == Mode.GRAPH) graph?.cardPaths().orEmpty() else emptyList()
+    internal fun zoomGraph(factor: Double) { graph?.zoom(factor) }
     /** Presses the first card's row that reads [text], as a click does. */
     internal fun pressGraphRow(text: String) { graph?.press(text) }
     internal fun expandTree() { tree?.expandAll(true) }

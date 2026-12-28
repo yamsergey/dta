@@ -276,6 +276,29 @@ class RuntimePagingTest : BasePlatformTestCase() {
         assertEquals(listOf("300 more · Show next 200"), p.valueView.moreRows)
     }
 
+    /** Round 66: after the app is reached again the tab is read again; the graph of the same property is where it was. */
+    fun `test a reload keeps the graph's open cards, zoom and position`() {
+        val p = panel()
+        p.valueView.select(JsonValueView.Mode.GRAPH)
+        sized(p.valueView, 900, 700)
+        val closed = p.valueView.graphCards.size
+        p.valueView.pressGraphRow(p.valueView.graphRows.first())
+        val cards = p.valueView.graphCards
+        assertTrue("$cards", cards.size != closed)
+        p.valueView.zoomGraph(0.5)
+        val at = p.valueView.graphView
+        p.load()
+        assertEquals(cards, p.valueView.graphCards)
+        assertEquals(at, p.valueView.graphView)
+        assertEquals("200 of 500 read · Show next 200", p.valueView.graphRows.last())
+        // Another property has its own; coming back, the first one is where it was left.
+        p.propsTable.setRowSelectionInterval(1, 1)
+        p.propsTable.setRowSelectionInterval(0, 0)
+        p.valueView.select(JsonValueView.Mode.GRAPH)
+        assertEquals(cards, p.valueView.graphCards)
+        assertEquals(at, p.valueView.graphView)
+    }
+
     fun `test a ViewModel that is gone after a reload is said so`() {
         val p = panel()
         vmId = "other"

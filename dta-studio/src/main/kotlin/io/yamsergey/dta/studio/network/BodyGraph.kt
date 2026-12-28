@@ -168,6 +168,13 @@ class BodyGraph(
     /** Where the graph stands on the canvas. */
     internal fun viewOffset(): Pair<Double, Double> = canvas.state().let { it.dx to it.dy }
 
+    /** Zoom and position. */
+    internal fun view(): Triple<Double, Double, Double> = canvas.state().let { Triple(it.scale, it.dx, it.dy) }
+
+    internal fun zoom(factor: Double) = canvas.zoomBy(factor, null)
+
+    internal fun cardPaths(): List<String> = graph.cards.map { it.path }
+
     internal fun press(text: String) {
         val i = rowTexts().indexOf(text)
         if (i >= 0) press(graph.cards.first().rows[i])

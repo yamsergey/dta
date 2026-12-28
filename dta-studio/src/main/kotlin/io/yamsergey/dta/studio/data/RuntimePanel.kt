@@ -623,10 +623,10 @@ class RuntimePanel(
         val i = propsTable.selectedRow
         if (i < 0 || i >= r.rows.size) return valueView.show(
             "All properties of ${vm.className.substringAfterLast('.')}", r.whole(), structured = true, totals = r.wholeTotals(), functions = r.wholeFunctions(),
-            paged = r.wholePaged(), onRead = { cut -> r.wholeCut(cut)?.let { (row, own) -> readMore(r, row, own) } },
+            paged = r.wholePaged(), onRead = { cut -> r.wholeCut(cut)?.let { (row, own) -> readMore(r, row, own) } }, key = "${vm.id}|",
         )
         val label = r.rows[i].label
-        valueView.show(r.header(i), r.pretty(i), r.structured(i), functions = r.functions(i), paged = r.paged(i), onRead = { cut -> readMore(r, i, cut) }, onApply = if (!r.rows[i].editable) null else { text ->
+        valueView.show(r.header(i), r.pretty(i), r.structured(i), functions = r.functions(i), paged = r.paged(i), onRead = { cut -> readMore(r, i, cut) }, key = "${vm.id}|$label", onApply = if (!r.rows[i].editable) null else { text ->
             runCatching { r.edit(i, text) }.fold(
                 { (op, params) -> write(op, JsonObject(params.mapValues { JsonPrimitive(it.value) })) { reloadViewModels(vm.id, label) } },
                 { valueView.refuse(it.message ?: "not JSON") },
