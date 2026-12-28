@@ -237,7 +237,6 @@ class SidekickConnectionManager(
 
     private companion object {
         const val MAX_BACKOFF_MS = 60_000L
-        const val STALLED_REASON = "the app did not answer; it may be stalled"
         const val PAUSED_REASON = "frozen by Android in the background"
     }
 

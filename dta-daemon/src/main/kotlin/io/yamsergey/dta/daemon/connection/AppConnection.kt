@@ -11,7 +11,13 @@ import kotlin.time.Duration
 open class ConnectException(message: String) : Exception(message)
 
 /** The message already says what is wrong (a stalled app, a foreign socket): no "is it built with DTA?" after it (D-404). */
-class DiagnosedConnectException(message: String) : ConnectException(message)
+open class DiagnosedConnectException(message: String) : ConnectException(message)
+
+/** The app runs and did not answer the dial: it may be stalled. Never worded as "start it" or "open it again" (D-412). */
+class StalledAppException(message: String) : DiagnosedConnectException(message)
+
+/** The app is there and did not answer: a dial that was never answered, or a request that timed out on a held link. */
+fun Throwable.isStall(): Boolean = this is StalledAppException || this is RequestTimeoutException
 
 /** Protocol versions differ; message names both and the remedy (SC-002). */
 class VersionIncompatibleException(message: String) : ConnectException(message)
@@ -49,3 +55,6 @@ interface AppConnection {
 
     suspend fun close()
 }
+
+/** What is said of an app that is there and does not answer. */
+const val STALLED_REASON = "the app did not answer; it may be stalled"

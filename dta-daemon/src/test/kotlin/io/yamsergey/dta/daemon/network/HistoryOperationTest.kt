@@ -72,6 +72,29 @@ class HistoryOperationTest {
     }
 
     @Test
+    fun `a stalled app is not said to be stopped, nor to be started`() = runBlocking<Unit> {
+        val s = store()
+        for (e in listOf(
+            io.yamsergey.dta.daemon.connection.StalledAppException("the app did not answer at ws://x (timeout) — it may be stalled"),
+            io.yamsergey.dta.daemon.connection.RequestTimeoutException("journal.read timed out"),
+        )) {
+            val said = assertNotNull(HostIndex(s, DeviceIdentity("dev1", "emulator-5554"), "io.example", clock = { now }) { throw e }.history().deviceUnknown)
+            assertTrue("did not answer" in said && "may be stalled" in said, said)
+            assertTrue("start it" !in said && "not running" !in said, said)
+        }
+    }
+
+    @Test
+    fun `the timeline's state of a stalled app does not ask to open it again`() = runBlocking<Unit> {
+        fun said(error: Exception) = io.yamsergey.dta.daemon.timeline.TimelineService(
+            io.yamsergey.dta.daemon.timeline.Timeline("s1"), held = { null }, connect = { throw error }, running = { true },
+        ).let { service -> runBlocking { service.refresh() }; service.sources().first().reason.orEmpty() }
+        val stalled = said(io.yamsergey.dta.daemon.connection.StalledAppException("the app did not answer"))
+        assertTrue("may be stalled" in stalled && "open the app" !in stalled, stalled)
+        assertTrue("open the app again if it stopped" in said(io.yamsergey.dta.daemon.connection.ConnectException("not running")))
+    }
+
+    @Test
     fun `an older library is said, not shown as empty`() = runBlocking<Unit> {
         val app = FakeJournalApp().apply { reportsSize = false }
         http(app, 1)

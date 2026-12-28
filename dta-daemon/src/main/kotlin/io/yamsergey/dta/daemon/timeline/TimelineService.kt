@@ -1,6 +1,7 @@
 package io.yamsergey.dta.daemon.timeline
 
 import io.yamsergey.dta.daemon.connection.AppConnection
+import io.yamsergey.dta.daemon.connection.isStall
 import io.yamsergey.dta.protocol.rpc.DtaJson
 import io.yamsergey.dta.daemon.ui.HostWindowWatch
 import io.yamsergey.dta.protocol.timeline.SourceStatus
@@ -37,6 +38,9 @@ class TimelineService(
     val windows: HostWindowWatch? = null,
 ) {
     private val catchUpLock = Mutex()
+    /** The last look for the app found it there and not answering (D-412). */
+    @Volatile
+    private var stalled = false
     /** A reader just connected to the app: the follower subscribes now instead of at its next look. */
     private val wake = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
     private val live = MutableSharedFlow<TimelineEvent>(extraBufferCapacity = 1_000)
@@ -84,10 +88,10 @@ class TimelineService(
 
     /** Catches up with the app when it can be reached, so a read is current. */
     suspend fun refresh() {
-        val app = held() ?: runCatching { connect() }.getOrNull()
+        val app = held() ?: runCatching { connect() }.onFailure { stalled = it.isStall() }.getOrNull()
         if (app != null && app.isOpen) {
             wake.trySend(Unit)
-            runCatching { catchUp(app) }
+            stalled = runCatching { catchUp(app) }.exceptionOrNull()?.isStall() == true
         } else {
             // Not reachable: if the process is gone, the reader learns it now, not on the next poll.
             journal.connectionLost()
@@ -104,7 +108,9 @@ class TimelineService(
         }
         val ui = app.firstOrNull { it.name == io.yamsergey.dta.protocol.timeline.Sources.UI }
         val merged = ui?.copy(detail = listOfNotNull(ui.detail, host).joinToString("; "))
-            ?: SourceStatus(io.yamsergey.dta.protocol.timeline.Sources.UI, if (windows == null) SourceState.OFF else SourceState.DEGRADED, "the app's own windows, toasts and element changes are not recorded: the app's journal is not connected; open the app again if it stopped", host)
+            ?: SourceStatus(io.yamsergey.dta.protocol.timeline.Sources.UI, if (windows == null) SourceState.OFF else SourceState.DEGRADED, "the app's own windows, toasts and element changes are not recorded: " + if (stalled) {
+                "${io.yamsergey.dta.daemon.connection.STALLED_REASON}; they are read when it answers again"
+            } else "the app's journal is not connected; open the app again if it stopped", host)
         return listOf(merged) + app.filter { it.name != merged.name }
     }
 

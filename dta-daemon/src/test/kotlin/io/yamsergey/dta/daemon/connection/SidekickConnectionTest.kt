@@ -172,6 +172,7 @@ class SidekickConnectionTest {
             }
             val m = e.message!!
             assertTrue("the app did not answer" in m, m)
+            assertTrue((e as Any) is io.yamsergey.dta.daemon.connection.StalledAppException, "a stall is told apart: $e")
             assertTrue("plain HTTP" !in m && "rebuild" !in m, m)
             val said = io.yamsergey.dta.daemon.server.OperationDispatcher.unreachable("io.example", e)
             assertTrue("built with DTA" !in said && said.startsWith("Cannot reach DTA inside io.example: the app did not answer"), said)

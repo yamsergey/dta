@@ -1,5 +1,6 @@
 package io.yamsergey.dta.daemon.network
 
+import io.yamsergey.dta.daemon.connection.isStall
 import io.yamsergey.dta.daemon.connection.AppConnection
 import io.yamsergey.dta.daemon.connection.ConnectionLostException
 import io.yamsergey.dta.daemon.connection.RequestTimeoutException
@@ -511,7 +512,13 @@ class HostIndex(
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
-            unknown = "the app is not running or cannot be reached (${e.message ?: e.javaClass.simpleName}); start it to see its part"
+            val said = e.message ?: e.javaClass.simpleName
+            unknown = when {
+                // D-412: a stalled or paused app runs, so it is not to be started.
+                e.isStall() -> "${io.yamsergey.dta.daemon.connection.STALLED_REASON} (a debugger breakpoint, a blocked or suspended process); its part is read when it answers again"
+                e is io.yamsergey.dta.daemon.adb.AppPausedException -> said
+                else -> "the app is not running or cannot be reached ($said); start it to see its part"
+            }
             null
         }
         return io.yamsergey.dta.protocol.network.HistorySummary(deviceHistory, unknown, archiveHistory(),
