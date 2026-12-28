@@ -106,4 +106,10 @@ class StatementsInTextTest {
         assertTrue("Not found." !in t, t)
         assertTrue("was not read" in t && "Start the app" in t, t)
     }
+
+    @Test
+    fun `an answer from the copy of a stopped app is shown with the daemon's account of it`() {
+        val t = text("network.list", """{"entries":[],"coverage":{"searched":0},"scope":{"archive":false,"entries":0,"deviceNotRead":true,"notRead":"the app is not running: this answer is this computer's copy (newest entry 2026-12-28 10:00:00). The rest was not read. Start the app and ask again"}}""")
+        assertTrue("this computer's copy (newest entry 2026-12-28 10:00:00)" in t, t)
+    }
 }

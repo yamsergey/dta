@@ -418,7 +418,7 @@ class HostIndex(
         // D-060: the app is not running: the copy answers, its last run said ended.
         stopped?.let { (epochId, ctx) ->
             val page = livePass(query, epochId, ctx, pass)
-            return page.copy(scope = scopeOf(query, epochId, ctx, stopped = !pausedNow), archived = if (query.archive) marks(page.entries.map { it.id }) else page.archived)
+            return page.copy(scope = copyOf(scopeOf(query, epochId, ctx, stopped = !pausedNow), epochId, pausedNow), archived = if (query.archive) marks(page.entries.map { it.id }) else page.archived)
         }
         // Copied outside the mutex: opening an entry does not wait for the bodies a search needs.
         copyAll(toCopy)
@@ -665,7 +665,7 @@ class HostIndex(
             return archivePass(query, epochs) { v -> v.search(query) }.copy(scope = explicitScope(ALL_ARCHIVE, epochs).copy(deviceNotRead = true))
         }
         // D-060: the app is not running: the copy answers, its last run said ended.
-        stopped?.let { (epochId, ctx) -> return livePass(query, epochId, ctx, pass).copy(scope = scopeOf(query, epochId, ctx, stopped = !pausedNow)) }
+        stopped?.let { (epochId, ctx) -> return livePass(query, epochId, ctx, pass).copy(scope = copyOf(scopeOf(query, epochId, ctx, stopped = !pausedNow), epochId, pausedNow)) }
         copyAll(toCopy)
         val (epochId, ctx) = at ?: mutex.withLock { epoch?.id to context!! }
         return livePass(query, epochId, ctx, pass).copy(scope = scopeOf(query, epochId, ctx))
@@ -694,7 +694,7 @@ class HostIndex(
         // D-060: the app is not running: the copy answers (nothing to copy from it), its last run said ended.
         if (stopped == null) copyAll(toCopy)
         val (epochId, ctx) = stopped ?: at ?: mutex.withLock { epoch?.id to context!! }
-        val scope = scopeOf(query, epochId, ctx, stopped = stopped != null && !pausedNow)
+        val scope = scopeOf(query, epochId, ctx, stopped = stopped != null && !pausedNow).let { if (stopped != null) copyOf(it, epochId, pausedNow) else it }
         return Pass(scope) { stop, onItem ->
             val view = if (query.archive) wholeView(epochId, ctx, stop) else liveView(epochId, ctx, runBound(epochId, ctx), stop)
             val archivedMarks = if (query.archive) store.epochs(device.key, packageName, io.yamsergey.dta.protocol.network.ArchiveScope(all = true)).associate { it.id to mark(it) } else emptyMap()
@@ -753,6 +753,21 @@ class HostIndex(
     }
 
     /**
+     * [scope] of an answer from the copy of an app that is stopped or paused: the device's history was not read, so what the app
+     * recorded after this computer last read it may be missing, and the answer says so and how to read it.
+     */
+    private fun copyOf(scope: io.yamsergey.dta.protocol.network.HistoryScope, epochId: String?, paused: Boolean): io.yamsergey.dta.protocol.network.HistoryScope {
+        val state = if (paused) "the app is paused (frozen by the system)" else "the app is not running"
+        val ask = if (paused) "Open the app and ask again" else "Start the app and ask again, or read it with DTA on the device"
+        val newest = epochId?.let { store.timeSpan(it).second }
+            ?.let { java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss").withZone(java.time.ZoneId.systemDefault()).format(java.time.Instant.ofEpochMilli(it)) }
+        val says = if (newest == null) "$state: the history it recorded on the device was not read. $ask" else
+            "$state: this answer is this computer's copy (newest entry $newest). What the app recorded on the device after this computer last read it was not read" +
+                (behindNow.takeIf { it > 0 }?.let { " ($it records known unread)" } ?: "") + ". $ask"
+        return scope.copy(deviceNotRead = true, notRead = says)
+    }
+
+    /**
      * D-060 (071 edge "The app is not running"): when [e] says the app is not running and this computer holds a copy of
      * its history, the live epoch and the context to answer from: the last run received is the current one.
      * Null: answer [e] as it is (nothing copied, or another reason, e.g. an app running without DTA).
@@ -794,7 +809,7 @@ class HostIndex(
                     throw e
                 } catch (e: Exception) {
                     // The archive, and what this computer kept of a stopped app, are exported with what is here.
-                    if (query.archiveScope == null && stoppedAt(e) == null) throw e
+                    if (query.archiveScope == null && stoppedAt(e) == null && !noRunToShow(query, e)) throw e
                     return behindNow.takeIf { it > 0 }
                 }
             }

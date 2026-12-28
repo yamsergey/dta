@@ -136,17 +136,23 @@ object Statements {
 
     /** What an answer's scope says it did not read. */
     fun forScope(scope: io.yamsergey.dta.protocol.network.HistoryScope?): List<Statement> =
-        if (scope?.deviceNotRead == true) listOf(deviceNotRead()) else emptyList()
+        if (scope?.deviceNotRead == true) listOf(deviceNotRead(scope.notRead)) else emptyList()
 
-    /** An answer made while the app is not running, by a computer that had read none of its current history. */
-    private fun deviceNotRead() = Statement(StatementKind.NOT_CAPTURED, word = "app not running", code = "device-not-read",
-        detail = "the app is not running: the history it recorded on the device was not read. Start the app and ask again, or read it with DTA on the device",
-        explanation = "The app is not running, so the history it recorded on the device was not read; this answer holds only what this computer has kept. " +
-            "Start the app and ask again, or read and share the recorded history with DTA on the device.")
+    /**
+     * An answer made while the app is not running or is paused: what it recorded on the device was not read. [says] is the
+     * daemon's account of an answer from its copy; without it the computer had none of the current history.
+     */
+    private fun deviceNotRead(says: String?): Statement {
+        val paused = says?.startsWith("the app is paused") == true
+        return Statement(StatementKind.NOT_CAPTURED, word = if (paused) "app paused" else "app not running", code = "device-not-read",
+            detail = says ?: "the app is not running: the history it recorded on the device was not read. Start the app and ask again, or read it with DTA on the device",
+            explanation = says ?: ("The app is not running, so the history it recorded on the device was not read; this answer holds only what this computer has kept. " +
+                "Start the app and ask again, or read and share the recorded history with DTA on the device."))
+    }
 
     fun forNetworkList(page: JsonObject): List<Statement> = buildList {
         addAll(markers(page["degraded"]))
-        if (page.obj("scope")?.bool("deviceNotRead") == true) add(deviceNotRead())
+        page.obj("scope")?.takeIf { it.bool("deviceNotRead") == true }?.let { add(deviceNotRead((it["notRead"] as? JsonPrimitive)?.content)) }
         (page["archived"] as? JsonObject)?.takeIf { it.isNotEmpty() }?.let { marks ->
             val epochs = marks.values.mapNotNull { (it as? JsonObject)?.str("epoch") }.distinct().size
             add(Statement(StatementKind.NOT_CAPTURED, word = "archived", detail = "archived history: ${marks.size} entries shown from $epochs epochs",

@@ -617,6 +617,8 @@ data class HistoryScope(
     val runNotKnownYet: Boolean = false,
     /** The app is not running and this computer had read none of its current history: what it recorded on the device is not in this answer. */
     val deviceNotRead: Boolean = false,
+    /** With [deviceNotRead], when the answer is this computer's copy of the app's history: that, in words, with what was not read. */
+    val notRead: String? = null,
 )
 
 /** Result of `network_list`. */

@@ -245,6 +245,37 @@ class HostIndexStoppedTest {
     }
 
     /**
+     * The app went on recording after this computer last read it, then stopped: the copy answers, and every answer says that it is
+     * the copy, that the newer history on the device was not read, and how to read it.
+     */
+    @Test
+    fun `answers from the copy of a stopped app say so and that the device's newer history was not read`() = runBlocking<Unit> {
+        val (_, host) = stopped()
+        val listed = DtaJson.encodeToString(NetworkPage.serializer(), host.list(NetworkQuery()))
+        val searched = DtaJson.encodeToString(SearchPage.serializer(), host.search(NetworkQuery(q = "token")))
+        val streamed = DtaJson.encodeToString(io.yamsergey.dta.protocol.network.HistoryScope.serializer(), host.find(NetworkQuery(q = "token"), null).scope)
+        val kept = DtaJson.encodeToString(NetworkPage.serializer(), host.list(NetworkQuery(archive = true)))
+        for (answer in listOf(listed, searched, streamed, kept)) {
+            assertTrue("\"deviceNotRead\":true" in answer, answer)
+            assertTrue("this computer's copy" in answer && "was not read" in answer && "Start the app" in answer, answer)
+        }
+        running = true
+        assertTrue("deviceNotRead" !in DtaJson.encodeToString(NetworkPage.serializer(), host.list(NetworkQuery())), "running again: all is read")
+        paused = true
+        val frozen = DtaJson.encodeToString(NetworkPage.serializer(), host.list(NetworkQuery()))
+        assertTrue("the app is paused" in frozen && "this computer's copy" in frozen && "Open the app" in frozen, frozen)
+    }
+
+    /** As a list: `--archive` with no run of a stopped app here has nothing to read on the device, and does not fail. */
+    @Test
+    fun `reading up before an export of a stopped app's archive does not fail`() = runBlocking<Unit> {
+        running = false
+        val host = host(HostStore(dir).also { stores += it })
+        val answered = runCatching { host.catchUp(NetworkQuery(archive = true)) }
+        assertEquals(null, answered.exceptionOrNull()?.message)
+    }
+
+    /**
      * D-310 (071 data-model: `ScopeRun.endedMs` is the time of the run's last record, on both sides): the value while the app is stopped is the one
      * the app gives after it starts again, also when the process died long after its last record; a run with no record has no end time.
      */
