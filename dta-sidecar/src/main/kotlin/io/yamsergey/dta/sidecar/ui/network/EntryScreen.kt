@@ -47,7 +47,15 @@ class EntryScreen(
     private var pending: Kept? = null
     private val bar = io.yamsergey.dta.sidecar.ui.kit.TopAppBar(ui)
     private val tabs = io.yamsergey.dta.sidecar.ui.kit.Tabs(ui) { showTab(it) }
-    private val body = FrameLayout(context)
+    private val held = HeldRedraw()
+    private val body = object : FrameLayout(context) {
+        override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
+            if (event.actionMasked == android.view.MotionEvent.ACTION_DOWN) held.down()
+            val handled = super.dispatchTouchEvent(event)
+            if (event.actionMasked == android.view.MotionEvent.ACTION_UP || event.actionMasked == android.view.MotionEvent.ACTION_CANCEL) held.up { post(it) }
+            return handled
+        }
+    }
     private val actions = LinearLayout(context)
     private var loaded: EntryView? = null
     var tab = 0
@@ -134,8 +142,8 @@ class EntryScreen(
                 if (!view.isAttachedToWindow) return@runOnMain
                 // A wider window came in meanwhile: this read is of what was; the reading goes on from the new one.
                 if (loaded !== v) return@runOnMain watch()
-                if (fresh != null && fresh.detail != v.detail) redraw(v, fresh)
-                watch(v)
+                // D-400: the rows are rebuilt once no finger is on them; what was tapped meanwhile is taken first.
+                held.run { if (loaded === v && fresh != null && fresh.detail != v.detail) redraw(v, fresh); watch(v) }
             }
         }
     }
@@ -320,16 +328,19 @@ class EntryScreen(
         session.worker.execute {
             val result = runCatching { EntryModel.more(session.network, v, later = later) }
             session.runOnMain {
-                result.onSuccess { wider ->
-                    // What is shown now: the open socket's read may have replaced [v] before the tap was taken.
-                    val shownNow = pageFor(loaded ?: v)
-                    shownNow.wider(wider, later)
-                    took(wider)
-                    showTab(tab)
-                    taps.done()
-                }.onFailure { page?.failed(); taps.clear(); fail(it.message ?: it.javaClass.simpleName) }
+                result.onSuccess { wider -> held.run { taken(v, wider, later) } }
+                    .onFailure { page?.failed(); taps.clear(); fail(it.message ?: it.javaClass.simpleName) }
             }
         }
+    }
+
+    private fun taken(v: EntryView, wider: EntryView, later: Boolean) {
+        // What is shown now: the open socket's read may have replaced [v] before the tap was taken.
+        val shownNow = pageFor(loaded ?: v)
+        shownNow.wider(wider, later)
+        took(wider)
+        showTab(tab)
+        taps.done()
     }
 
     private fun messages(column: LinearLayout, v: EntryView) {
