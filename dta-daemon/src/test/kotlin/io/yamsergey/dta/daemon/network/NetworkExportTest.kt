@@ -57,7 +57,7 @@ class NetworkExportTest {
         },
         entry = { id ->
             when (id) {
-                "r1:4" -> NetworkEntryDetail(socket, messages = listOf(m1, m2), messagesTruncated = 1)
+                "r1:4" -> NetworkEntryDetail(socket, messages = listOf(m1), messagesTruncated = 1) // as a connection lists only its first ones
                 "r1:1" -> NetworkEntryDetail(get.copy(responseHeaders = listOf(Header("Content-Type", "application/json"))))
                 else -> NetworkEntryDetail(listed.first { it.id == id })
             }
@@ -73,9 +73,9 @@ class NetworkExportTest {
         val result = export.export(NetworkQuery(), out)
         // 077 A1: the export is written by the one file writer, so it states size and sha256 like every other file target.
         val sha = java.security.MessageDigest.getInstance("SHA-256").digest(out.readBytes()).joinToString("") { "%02x".format(it) }
-        assertEquals(NetworkExportResult(out.path, entries = 4, webSocketMessages = 2, bodies = 4, bodiesOmitted = 1, messagesNotExported = 1, sizeBytes = out.length(), sha256 = sha), result)
+        assertEquals(NetworkExportResult(out.path, entries = 4, webSocketMessages = 2, bodies = 4, bodiesOmitted = 1, messagesNotExported = 0, sizeBytes = out.length(), sha256 = sha), result)
         assertEquals(listOf(Order.OLDEST_FIRST), queries.map { it.order }.distinct())
-        assertEquals(listOf(null, "2", "4"), queries.map { it.before })
+        assertEquals(listOf(null, "2", "4"), queries.map { it.before }.take(3))
 
         val entries = Json.parseToJsonElement(out.readText()).jsonObject["log"]!!.jsonObject["entries"]!!.jsonArray.map { it.jsonObject }
         assertEquals(listOf("http://h/a", "http://h/z", "http://h/u", "ws://h/ws"), entries.map { it["request"]!!.jsonObject["url"]!!.jsonPrimitive.content })
@@ -89,6 +89,16 @@ class NetworkExportTest {
         assertEquals(listOf("41", "41"), listOf(left["content"]!!.jsonObject["size"], left["bodySize"]).map { it!!.jsonPrimitive.content })
         assertEquals(null, left["content"]!!.jsonObject["text"])
         assertEquals(listOf("hi", "yo"), entries[3]["_webSocketMessages"]!!.jsonArray.map { it.jsonObject["data"]!!.jsonPrimitive.content })
+    }
+
+    /** D-418: the client waits as long as the export gets on; each entry and message written is said. */
+    @Test
+    fun `the export says each piece it has done`() = runBlocking {
+        var pieces = 0
+        kotlinx.coroutines.withContext(io.yamsergey.dta.daemon.server.RequestProgress { pieces++ }) {
+            export.export(NetworkQuery(), File(Files.createTempDirectory("har").toFile(), "s.har"))
+        }
+        assertTrue(pieces >= 6, "3 requests, 2 messages and a socket; said $pieces")
     }
 
     /** NET-EXP-014 (071 FR-004): the export states the scope its list answered, what lies outside included. */

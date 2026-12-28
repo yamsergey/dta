@@ -352,7 +352,15 @@ class DaemonServer(
                         captures.note(key)
                         val own = request.params?.let { JsonObject(it - io.yamsergey.dta.protocol.ops.RequestFields.AGENT_SESSION) }
                         val params = if (request.method == "network.list" || request.method == "network.search") withView(own) else own
-                        val selected = dispatcher.dispatch(request.method, params, hello?.client, key)
+                        var saidAt = 0L
+                        val selected = kotlinx.coroutines.withContext(RequestProgress {
+                            // D-418: at most one word a second; the client's patience is counted in many of them.
+                            val now = System.nanoTime()
+                            if (now - saidAt >= 1_000_000_000L) {
+                                saidAt = now
+                                send(Event(name = DaemonEvents.REQUEST_PROGRESS, seq = seq.incrementAndGet(), data = buildJsonObject { put("id", request.id) }))
+                            }
+                        }) { dispatcher.dispatch(request.method, params, hello?.client, key) }
                         respond(request.id, DtaJson.encodeToJsonElement(Selected.serializer(), selected))
                         if (request.method == "network.clear") {
                             val device = selected.selection?.device

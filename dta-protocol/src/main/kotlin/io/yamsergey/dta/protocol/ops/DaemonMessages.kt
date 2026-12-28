@@ -180,6 +180,8 @@ object DaemonEvents {
     /** An app's captured history was cleared, by any client: data `subscription`, `device`, `app`, `cleared` (ClearResult), `by` (client kind). */
     const val NETWORK_CLEARED = "network.cleared"
     const val APP_CONNECTION = "app.connection"
+    /** D-418: a long request is getting on: data `id` (the request). The client waits on while these arrive. */
+    const val REQUEST_PROGRESS = "request.progress"
     /** One timeline event (features 015/016): data `subscription`, `device`, `app`, `event` (TimelineEvent). */
     const val TIMELINE_EVENT = "timeline.event"
     /** Feature 057: the app's screen changed: data `subscription`, `device`, `app`, `at`, `reasons`. */

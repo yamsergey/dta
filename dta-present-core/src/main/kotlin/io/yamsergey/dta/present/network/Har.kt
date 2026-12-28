@@ -92,19 +92,27 @@ object Har {
         put("cache", JsonObject(emptyMap()))
         put("timings", timings(time))
         put("_resourceType", "websocket")
-        put("_webSocketMessages", buildJsonArray {
-            messages.forEach { (m, body) ->
-                add(buildJsonObject {
-                    put("type", if (m.direction == Direction.OUT) "send" else "receive")
-                    put("time", m.timeMs / 1000.0)
-                    put("opcode", if (m.opcode == MessageOpcode.TEXT) 1 else 2)
-                    put("data", body?.text ?: "")
-                    body?.comment?.let { put("_comment", it) }
-                })
-            }
-        })
+        put("_webSocketMessages", buildJsonArray { messages.forEach { (m, body) -> add(message(m, body)) } })
         (c.failure ?: c.closeReason?.let { "closed ${c.closeCode ?: ""} $it".trim() })?.let { put("_error", it) }
         put("_dta", dta(c.id, c.library, c.state.name.lowercase()))
+    }
+
+    /** One of a connection's `_webSocketMessages`. */
+    fun message(m: WsMessageEntry, body: Content?): JsonObject = buildJsonObject {
+        put("type", if (m.direction == Direction.OUT) "send" else "receive")
+        put("time", m.timeMs / 1000.0)
+        put("opcode", if (m.opcode == MessageOpcode.TEXT) 1 else 2)
+        put("data", body?.text ?: "")
+        body?.comment?.let { put("_comment", it) }
+    }
+
+    /**
+     * [c]'s entry cut where its messages go (D-419): the text before them and after them, so a file takes any number of
+     * [message]s one at a time, commas between them.
+     */
+    fun webSocketAround(c: WsConnectionEntry): Pair<String, String> {
+        val rest = JsonObject(webSocket(c, emptyList()) - "_webSocketMessages").toString()
+        return rest.dropLast(1) + ",\"_webSocketMessages\":[" to "]}"
     }
 
     /** Feature 072: whether the file is redacted, and what was masked (place, fingerprint, length); [more] were masked beyond the list. */

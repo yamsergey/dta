@@ -507,4 +507,20 @@ class CliTest {
             Thread.sleep(20)
         }
     }
+
+    /** D-418: a command that fails says so in one sentence, never with a stack trace. */
+    @Test
+    fun `a request the daemon does not answer is one sentence`() {
+        val said = java.io.ByteArrayOutputStream()
+        val cli = Cli(
+            runner = { _, _, _ -> kotlinx.coroutines.runBlocking { kotlinx.coroutines.withTimeout(1) { kotlinx.coroutines.delay(1_000) } }; 0 },
+            mcp = { 0 },
+            err = java.io.PrintStream(said),
+        )
+        val code = runCatching { cli.run(arrayOf("network", "export", "-o", "x.har")) }
+        assertTrue(code.isSuccess, "${code.exceptionOrNull()}")
+        assertTrue(code.getOrThrow() != 0)
+        val text = said.toString().trim()
+        assertTrue(text.lines().size == 1 && text.endsWith(".") && "Exception" !in text, text)
+    }
 }
