@@ -72,6 +72,23 @@ class NetworkStoreArchiveTrimTest {
         assertEquals(100L shl 20, s.settings().keepBytes, "a refused change changes nothing")
     }
 
+    /** The writer looks at trimming every 100 ms: a segment the computer read only part of was decoded whole each time. */
+    @Test
+    fun `a segment the computer has not read to its end is not read again and again`() {
+        val s = store(segmentBytes = 8_000)
+        s.setBudgetForTest(1_000)
+        repeat(200) { s.upsert(http(s)) }
+        s.flush()
+        val first = File(dir, "segments").listFiles()!!.sorted().first()
+        val index = first.name.substringAfter("seg-").substringBefore('.').toInt()
+        assertTrue(s.acceptAck(ArchiveAck(s.identity().journalId, "host", "$index:5", emptyList())).accepted)
+        Thread.sleep(300)
+        val before = s.linesReadForTest
+        Thread.sleep(600)
+        assertEquals(0, s.linesReadForTest - before, "lines read with nothing to remove")
+        assertTrue(first.exists(), "what was not archived stays")
+    }
+
     // ---- A3: the segment index -----------------------------------------------------------
 
     /** One record per segment (any record overflows a 1-byte segment), so segment k holds record k. */

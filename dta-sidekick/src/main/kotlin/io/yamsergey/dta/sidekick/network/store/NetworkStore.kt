@@ -741,19 +741,23 @@ class NetworkStore(
         for (file in candidates) {
             if (occupied() <= keep) break
             val index = segmentIndex(file) ?: continue
+            // Read before and found to go past what the computer read: nothing about it has changed, and the writer comes
+            // back here every 100 ms.
+            if (index == throughSegment && partlyRead == Triple(index, file.length(), throughLine)) break
             // A closed segment is never written again: it is read with no lock held.
             val records = ArrayList<NetworkEntry>()
             var lines = 0
             val read = runCatching {
                 file.forEachLine { line ->
                     lines++
+                    linesReadForTest++
                     if (line.isBlank()) return@forEachLine
                     runCatching { DtaJson.decodeFromString(EntryRecord.serializer(), line).entry }.getOrNull()?.let { records += it }
                 }
             }
             if (read.isFailure) break
             // The cursor's own segment only when the computer read all of it.
-            if (index == throughSegment && lines > throughLine) break
+            if (index == throughSegment && lines > throughLine) { partlyRead = Triple(index, file.length(), throughLine); break }
             val bodies = ArrayList<Pair<File, Long>>()
             val gone = synchronized(writeLock) {
                 // Cleared meanwhile: nothing of it is left to remove.
@@ -806,6 +810,9 @@ class NetworkStore(
             saveState()
         }
     }
+
+    /** The archive cursor's segment as last found only partly read by the computer: its number, length and the cursor's line. */
+    @Volatile private var partlyRead: Triple<Int, Long, Int>? = null
 
     /**
      * D-421: [removed] more counted for the computer [hostId]. It is put last, so the one that archives now keeps its own
