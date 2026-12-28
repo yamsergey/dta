@@ -547,10 +547,10 @@ class NetworkPanel(
         errorBanner.show(s.error?.let { io.yamsergey.dta.present.context.Banner(io.yamsergey.dta.present.StatementKind.FAILED, it) })
         newBar.text = if (s.list.newCount > 0) "${s.list.newCount} new ${if (model.order == ListOrder.NEWEST_FIRST) "above" else "below"} — G to follow" else ""
         newBar.isVisible = s.list.newCount > 0
-        empty.text = NetworkEmptyHint.of(
+        NetworkEmptyHint.show(empty, NetworkEmptyHint.of(
             hasApp = s.app != null, online = s.online, loading = s.loading, rowsEmpty = s.list.rows.isEmpty(),
             noSaved = s.saved.saved.isEmpty(), noFilter = s.applied.text.isBlank(), allKinds = s.kind == io.yamsergey.dta.present.network.KindChoice.ALL, notRead = s.notRead,
-        )
+        ))
         val target = JsonObject(listOfNotNull(s.device?.let { "device" to JsonPrimitive(it) }, s.app?.let { "app" to JsonPrimitive(it) }).toMap())
         val selectedRow = s.list.selectedId?.let(model::indexOf)
         // Reached by a link (025): bring the row into view; one the filters hide is still shown, saying so.

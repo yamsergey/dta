@@ -36,4 +36,16 @@ class NetworkEmptyHintTest {
         assertEquals(list, networkMarks(list, search))
         assertEquals(list, networkMarks(emptyList(), list), "a search alone still says it")
     }
+
+    /** D-441: at a narrow width the footer ends the hint with an ellipsis: the whole words are on hover, as the caption's are. */
+    @Test
+    fun `the whole hint is the label's tooltip, and no hint has none`() {
+        val label = javax.swing.JLabel()
+        val text = NetworkEmptyHint.of(hasApp = true, online = true, loading = false, rowsEmpty = true, noSaved = true, noFilter = true, allKinds = true, notRead = true)
+        NetworkEmptyHint.show(label, text)
+        assertEquals(text, label.text)
+        assertEquals(text, label.toolTipText)
+        NetworkEmptyHint.show(label, "")
+        assertEquals(null, label.toolTipText)
+    }
 }
