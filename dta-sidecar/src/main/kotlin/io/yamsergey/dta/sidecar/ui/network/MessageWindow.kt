@@ -13,6 +13,12 @@ class MessageWindow(private val total: Int, focus: Int?, private val size: Int =
     val hiddenBefore: Int get() = if (total == 0) 0 else range.first
     val hiddenAfter: Int get() = if (total == 0) 0 else total - 1 - range.last
 
+    /** How many messages are earlier than the drawn ones, of which [unread] are not loaded. */
+    fun earlier(unread: Int): Int = hiddenBefore + unread
+
+    /** How many are later than the drawn ones, of which [unread] are not loaded. */
+    fun later(unread: Int): Int = hiddenAfter + unread
+
     init {
         val take = minOf(size, total)
         val start = when {

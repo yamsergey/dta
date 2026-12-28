@@ -50,6 +50,15 @@ class SocketPageTest {
         assertEquals(150, page.drawn().size)
     }
 
+    /** "Earlier messages (26)" with thousands earlier: the count is of all of them, loaded or not. */
+    @Test
+    fun `the earlier and later buttons count every message before and after the drawn ones`() {
+        val page = SocketPage(read(900..999, total = 6000))
+        val window = page.window
+        assertEquals(950, window.earlier(page.view.messagesBefore), "50 loaded and not drawn, 900 not loaded")
+        assertEquals(5000, window.later(page.view.messagesAfter))
+    }
+
     @Test
     fun `with no tap reading, the periodic read is taken and the drawn count stays`() {
         val page = SocketPage(read(900..999, total = 1000))

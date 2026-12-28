@@ -55,8 +55,8 @@ internal class MessageList(
         note.text = said.orEmpty()
         note.shownIf(said != null)
         say(earlierUnread, "Earlier messages › (${v.messagesBefore} not loaded)", window.hiddenBefore == 0 && v.messagesBefore > 0)
-        say(earlier, "Earlier messages (${window.hiddenBefore})", window.hiddenBefore > 0)
-        say(later, "Later messages (${window.hiddenAfter})", window.hiddenAfter > 0)
+        say(earlier, "Earlier messages (${window.earlier(v.messagesBefore)})", window.hiddenBefore > 0)
+        say(later, "Later messages (${window.later(v.messagesAfter)})", window.hiddenAfter > 0)
         say(laterUnread, "Later messages › (${v.messagesAfter} not loaded)", window.hiddenAfter == 0 && v.messagesAfter > 0)
         val next = v.messages.slice(window.range)
         RowDiff.apply(ids, next.map { it.id }, remove = { at, id ->
