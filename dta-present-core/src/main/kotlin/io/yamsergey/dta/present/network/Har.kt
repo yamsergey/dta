@@ -26,6 +26,16 @@ object Har {
     fun leftOut(info: io.yamsergey.dta.protocol.network.BodyInfo, why: String) =
         Content(info.contentType, info.storedBytes.takeIf { it > 0 } ?: info.declaredBytes ?: 0, null, comment = why)
 
+    /**
+     * HAR's `bodySize`: what went over the wire, still encoded; [Content.size] is what the file holds, which masking and
+     * decoding change. A body kept in part has the size its sender declared.
+     */
+    private fun wireSize(info: io.yamsergey.dta.protocol.network.BodyInfo?, content: Content): Long {
+        if (info == null) return content.size
+        return if (info.completeness == io.yamsergey.dta.protocol.network.Completeness.COMPLETE) info.storedBytes
+        else maxOf(info.storedBytes, info.declaredBytes ?: 0)
+    }
+
     fun http(e: HttpEntry, request: Content?, response: Content?): JsonObject = buildJsonObject {
         put("startedDateTime", iso(e.timeMs))
         put("time", e.durationMs ?: 0)
@@ -45,7 +55,7 @@ object Har {
                 })
             }
             put("headersSize", -1)
-            put("bodySize", request?.size ?: 0)
+            put("bodySize", request?.let { wireSize(e.requestBody, it) } ?: 0)
         })
         put("response", buildJsonObject {
             put("status", e.status ?: 0)
@@ -56,7 +66,7 @@ object Har {
             put("content", content(response))
             put("redirectURL", e.responseHeaders?.firstOrNull { it.name.equals("Location", true) }?.value ?: "")
             put("headersSize", -1)
-            put("bodySize", response?.size ?: -1)
+            put("bodySize", response?.let { wireSize(e.responseBody, it) } ?: -1)
         })
         put("cache", JsonObject(emptyMap()))
         put("timings", timings(e.durationMs ?: 0))
