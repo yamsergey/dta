@@ -87,4 +87,63 @@ class SocketPageTest {
         assertTrue("page?.reread(old, fresh) != true" in screen)
         assertTrue(".step(later)" in screen && ".wider(wider, later)" in screen && "page?.failed()" in screen)
     }
+
+    /** A socket that goes on writing: its reads answer a window of what it has now, as the app does. */
+    private inner class Live(var total: Int) {
+        private val base = FakeNetworkApi(listOf<io.yamsergey.dta.protocol.network.NetworkEntry>(socket))
+        val api = object : io.yamsergey.dta.sidecar.link.NetworkApi by base {
+            override fun entry(id: String, around: String?, limit: Int?): NetworkEntryDetail {
+                val take = minOf(limit ?: 1000, 1000, total)
+                val start = if (around == "end" || around == null) total - take else (around.removePrefix("m").toInt() - take / 2).coerceIn(0, total - take)
+                return NetworkEntryDetail(socket.copy(messageCount = total), messages = (start until start + take).map(::message), messagesBefore = start, messagesTruncated = total - start - take)
+            }
+        }
+        val page = SocketPage(EntryModel.load(api, "r1:9", utc))
+        fun tap(later: Boolean) { if (page.step(later) == SocketPage.Step.READ) page.wider(EntryModel.more(api, page.view, utc, later), later) }
+        fun tick(arrived: Int) {
+            total += arrived
+            val base = page.view
+            assertTrue(page.reread(base, EntryModel.again(api, base, utc, page.readAround())))
+        }
+        val first get() = page.drawn().first().removePrefix("m").toInt()
+        val last get() = page.drawn().last().removePrefix("m").toInt()
+    }
+
+    /** D-410: on a live socket every "Earlier" moves a whole page back, to the oldest message. */
+    @Test
+    fun `Earlier always reaches older messages while the socket writes`() {
+        val live = Live(total = 3000)
+        var taps = 0
+        while (live.first > 0) {
+            val before = live.first
+            live.tap(later = false)
+            assertEquals(maxOf(0, before - 50), live.first, "tap ${++taps}")
+            live.tick(arrived = 23)
+            assertEquals(maxOf(0, before - 50), live.first, "the periodic read after tap $taps")
+            assertTrue(live.page.window.range.count() <= 400, "drawn ${live.page.window.range.count()}")
+        }
+    }
+
+    @Test
+    fun `Later brings the newest back, and then they are followed again`() {
+        val live = Live(total = 3000)
+        repeat(20) { live.tap(later = false); live.tick(arrived = 5) }
+        assertTrue(live.last < live.total - 1, "the newest were let go")
+        repeat(40) { live.tap(later = true) }
+        assertEquals(live.total - 1, live.last)
+        live.tick(arrived = 70)
+        assertEquals(live.total - 1, live.last, "followed again")
+    }
+
+    /** Going "Earlier" stops following even while the newest is still drawn: what was opened does not scroll away. */
+    @Test
+    fun `after Earlier the messages drawn do not give way to new ones`() {
+        val live = Live(total = 100)
+        live.tick(arrived = 200)
+        assertEquals(299, live.last, "followed while untouched")
+        live.tap(later = false)
+        val from = live.first
+        live.tick(arrived = 500)
+        assertEquals(from, live.first)
+    }
 }

@@ -34,7 +34,7 @@ class EntryKeptTest {
     /** FR-006: a socket's messages as they were drawn, a window from the middle of its history too, survive a size change. */
     @Test
     fun `a socket is built again with what it had read, not read anew at its latest`() {
-        assertTrue("class Socket(val view: EntryView, val range: IntRange, val open: Set<String>, val top: String?, val offsetDp: Float)" in entry)
+        assertTrue("class Socket(val view: EntryView, val range: IntRange, val open: Set<String>, val top: String?, val offsetDp: Float, val following: Boolean = true)" in entry)
         val load = entry.substringAfter("fun load(").substringBefore("private val again")
         assertTrue("restore?.socket" in load && load.indexOf("restore?.socket") < load.indexOf("EntryModel.load("), load)
         assertTrue("findViewWithTag" in entry && "row.tag = m.id" in entry)

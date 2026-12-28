@@ -3,6 +3,7 @@ package io.yamsergey.dta.sidecar.ui.network
 /**
  * The part of a socket's messages the Messages tab draws: a page around the message in [focus], or the latest page, grown a page at a time by
  * "Earlier" / "Later". A connection keeps up to 1000 messages and each row is several views, so drawing them all took seconds on a phone.
+ * At most [MOST] are drawn: going on one way lets the other end go, and a tap that way brings it back.
  * [total] and [focus] count from 0 in the chronological list.
  */
 class MessageWindow(private val total: Int, focus: Int?, private val size: Int = PAGE) {
@@ -43,11 +44,22 @@ class MessageWindow(private val total: Int, focus: Int?, private val size: Int =
     /** The window as it was kept, within this list. */
     fun at(kept: IntRange): MessageWindow = also { if (kept.first in 0 until total) range = kept.first..minOf(kept.last, total - 1) }
 
-    fun showEarlier() { range = maxOf(0, range.first - size) until range.last + 1 }
+    fun showEarlier() {
+        val from = maxOf(0, range.first - size)
+        range = from until minOf(range.last + 1, from + MOST)
+    }
 
-    fun showLater() { range = range.first until minOf(total, range.last + 1 + size) }
+    fun showLater() {
+        val to = minOf(total, range.last + 1 + size)
+        range = maxOf(range.first, to - MOST) until to
+    }
 
     companion object {
         const val PAGE = 50
+        /**
+         * Well under the 1000 a read answers: the periodic read, made around the drawn messages, then leaves loaded ones on
+         * both sides. Drawn close to 1000, each read halved what was left above and "Earlier" all but stopped (D-410).
+         */
+        const val MOST = 400
     }
 }
