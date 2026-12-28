@@ -292,6 +292,7 @@ class MainActivity : Activity() {
             screen.subtitleListener = { line -> layoutLine = line; renderTop(session.link.status, null) }
             layout = screen
             content.addView(screen.view)
+            screen.onStatus(session.link.status)
             screen.load(intent?.getStringExtra(EXTRA_CAPTURE)?.also { intent.removeExtra(EXTRA_CAPTURE) }, carried as? io.yamsergey.dta.sidecar.ui.layout.LayoutScreen.Kept)
         }
         renderTop(session.link.status, network?.model?.state)
@@ -323,12 +324,14 @@ class MainActivity : Activity() {
         network?.onStatus(status)
         data?.onStatus(status)
         viewModels?.onStatus(status)
+        layout?.onStatus(status)
     }
 
     private fun renderTop(status: LinkStatus, list: NetworkListModel.State?) {
         if (settingsOpen) return
         title = getString(R.string.dta_sidecar_top_title, session.appLabel, getString(section.title))
-        if (section == Section.LAYOUT) { subtitleText = layoutLine; bar.title(title, subtitleText); return }
+        // D-420: the capture line while the app answers; else what every tab says of the app.
+        if (section == Section.LAYOUT && status.state == LinkState.RUNNING) { subtitleText = layoutLine; bar.title(title, subtitleText); return }
         subtitleText = when (status.state) {
             LinkState.CONNECTING -> getString(R.string.dta_sidecar_state_connecting)
             // No number before it is known: the state alone until the first page is read.

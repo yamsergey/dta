@@ -18,7 +18,7 @@ class CaptureWaitTest {
         wait.begin()
         assertEquals(12_000L, delay)
         task!!.run()
-        assertEquals(listOf("Shop did not answer within 12 s, so nothing was captured."), said)
+        assertEquals(listOf("Shop did not answer within 12 s, so nothing was captured. It may be stalled: a debugger breakpoint, a blocked or suspended process."), said)
     }
 
     @Test

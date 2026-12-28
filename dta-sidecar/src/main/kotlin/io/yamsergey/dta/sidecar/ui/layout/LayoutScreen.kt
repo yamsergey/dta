@@ -80,7 +80,24 @@ class LayoutScreen(private val context: Context, private val session: SidecarSes
     /** The capture on screen, the one that failed included. */
     private var shownId: String? = null
 
-    val view: View get() = frame
+    /** The banner the other tabs have over an app that does not answer (D-420), over the capture or the way to one. */
+    private val note = ui.note("").apply { visibility = View.GONE }
+    private val column = LinearLayout(context).apply {
+        orientation = LinearLayout.VERTICAL
+        addView(note, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(ui.dp(12), ui.dp(4), ui.dp(12), ui.dp(6)) })
+        addView(frame, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+    }
+
+    val view: View get() = column
+
+    fun onStatus(status: io.yamsergey.dta.sidecar.link.LinkStatus) {
+        val id = when (status.state) {
+            io.yamsergey.dta.sidecar.link.LinkState.PAUSED -> if (status.silent) io.yamsergey.dta.sidecar.R.string.dta_sidecar_note_silent else io.yamsergey.dta.sidecar.R.string.dta_sidecar_note_paused
+            else -> null
+        }
+        note.text = id?.let { context.getString(it, session.appLabel) }.orEmpty()
+        note.visibility = if (id == null) View.GONE else View.VISIBLE
+    }
     var subtitleListener: ((String) -> Unit)? = null
 
     init {
