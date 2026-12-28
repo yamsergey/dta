@@ -136,8 +136,14 @@ object Statements {
     }
 
     /** What an answer's scope says it did not read. */
-    fun forScope(scope: io.yamsergey.dta.protocol.network.HistoryScope?): List<Statement> =
-        if (scope?.deviceNotRead == true) listOf(deviceNotRead(scope.notRead)) else emptyList()
+    fun forScope(scope: io.yamsergey.dta.protocol.network.HistoryScope?): List<Statement> = listOfNotNull(
+        if (scope?.deviceNotRead == true) deviceNotRead(scope.notRead) else null,
+        scope?.hostLagRecords?.takeIf { it > 0 }?.let(::hostLag),
+    )
+
+    /** This computer has not read all the device holds yet: the answer may lack entries. */
+    fun hostLag(records: Long) = Statement(StatementKind.PENDING, code = "host-lag", detail = "$records records not read from the device yet",
+        explanation = "This computer is still reading $records journal records from the device; ask again for the rest.")
 
     /**
      * An answer made while the app is not running or is paused: what it recorded on the device was not read. [says] is the
@@ -178,9 +184,7 @@ object Statements {
         if (coverage?.get("deviceReading")?.let { (it as? kotlinx.serialization.json.JsonPrimitive)?.content } == "true") {
             add(Statement(StatementKind.PENDING, code = "device-reading", detail = "the app is still reading its earlier history", explanation = "The app reads the history of its earlier runs in the background after it starts; until it is done the counts are not complete and new entries are not in the history yet. Ask again shortly."))
         }
-        coverage?.long("hostLagRecords")?.takeIf { it > 0 }?.let {
-            add(Statement(StatementKind.PENDING, code = "host-lag", detail = "$it records not read from the device yet", explanation = "This computer is still reading $it journal records from the device; ask again for the rest."))
-        }
+        coverage?.long("hostLagRecords")?.takeIf { it > 0 }?.let { add(hostLag(it)) }
         coverage?.long("bodiesPending")?.takeIf { it > 0 }?.let {
             add(Statement(StatementKind.PENDING, code = "bodies-copying", detail = "$it bodies not copied to this computer yet", explanation = "$it bodies are still on the device only; they are copied in the background."))
         }

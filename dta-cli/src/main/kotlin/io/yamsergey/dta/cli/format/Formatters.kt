@@ -454,7 +454,7 @@ class Formatters(private val style: Style) {
         val archived = o.obj("archived")
         // Empty only because this computer is behind: that comes first, not "No entries".
         val behind = o.obj("coverage")?.long("hostLagRecords")?.takeIf { it > 0 && entries.isEmpty() }
-        behind?.let { appendLine("Nothing to show yet: $it records not read from the device yet. Ask again shortly.") }
+        behind?.let { appendLine(nothingYet(it)) }
         entries.forEach { e ->
             val mark = archived?.obj(e.obj.str("id") ?: "")?.let { "  " + style.mark(Statements.forArchived(it)) }.orEmpty()
             appendLine(entryRow(e.obj, absolute = false) + mark)
@@ -471,6 +471,8 @@ class Formatters(private val style: Style) {
         savedLine(o)?.let { append("\n" + style.paint(it, Token.INK_MUTED)) }
         Statements.forNetworkList(o).filterNot { behind != null && it.code == "host-lag" }.forEach { append("\n" + style.mark(it)) }
     }
+
+    private fun nothingYet(records: Long) = "Nothing to show yet: $records records not read from the device yet. Ask again shortly."
 
     /** Feature 043: an answer says what the app's saved filters did to it. */
     private fun savedLine(o: JsonObject): String? {
@@ -526,7 +528,10 @@ class Formatters(private val style: Style) {
         val state = page.str("state")?.let { s -> io.yamsergey.dta.protocol.network.FindState.entries.firstOrNull { it.name.lowercase() == s } }
         val scope = page["scope"]?.let { io.yamsergey.dta.protocol.rpc.DtaJson.decodeFromJsonElement(io.yamsergey.dta.protocol.network.HistoryScope.serializer(), it) }
         val saved = page["saved"]?.let { io.yamsergey.dta.protocol.rpc.DtaJson.decodeFromJsonElement(io.yamsergey.dta.protocol.network.SavedFiltersApplied.serializer(), it) }
-        if (shown == 0 && state != io.yamsergey.dta.protocol.network.FindState.STOPPED) appendLine(if (scope?.deviceNotRead == true) "Not found on this computer." else "Not found.")
+        // As a list: empty only because this computer is behind comes first, not "Not found".
+        val behind = scope?.hostLagRecords?.takeIf { it > 0 && shown == 0 }
+        if (behind != null) appendLine(nothingYet(behind))
+        else if (shown == 0 && state != io.yamsergey.dta.protocol.network.FindState.STOPPED) appendLine(if (scope?.deviceNotRead == true) "Not found on this computer." else "Not found.")
         val caption = io.yamsergey.dta.present.network.ScopeCaption.of(scope, shown, filtered = true, state = state.takeIf { it != io.yamsergey.dta.protocol.network.FindState.LIMIT }, saved = saved, error = page.str("error"))
         append(style.paint(io.yamsergey.dta.present.network.ScopeCaption.cli(caption), Token.INK_MUTED))
         page.str("next")?.let { append(style.paint("  next page: --before $it", Token.INK_MUTED)) }
@@ -534,7 +539,7 @@ class Formatters(private val style: Style) {
         // 077 FR-010 (D-305): what the streamed search found nothing for, in the answer's own words.
         page.str("note")?.let { append("\n" + style.paint(it, Token.INK_MUTED)) }
         page.arr("notSearched").forEach { append("\n" + style.mark(io.yamsergey.dta.present.StatementKind.DEGRADED, "not searched: ${it.jsonContent}")) }
-        Statements.forScope(scope).forEach { append("\n" + style.mark(it)) }
+        Statements.forScope(scope).filterNot { behind != null && it.code == "host-lag" }.forEach { append("\n" + style.mark(it)) }
         Statements.forRedaction(page["redaction"]).forEach { append("\n" + style.mark(it)) }
     }
 

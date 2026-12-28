@@ -294,6 +294,17 @@ class HostIndexTest {
         assertTrue(app.requests.drop(requestsBefore).count { it == "network_journal" } <= 2, "only the new records were read: ${app.requests.drop(requestsBefore)}")
     }
 
+    /** DELTA12 (D-451): a search made while this computer catches up says so too, not only a list. */
+    @Test
+    fun `a search states the lag behind the device as a list does`() = runBlocking<Unit> {
+        val app = FakeJournalApp()
+        repeat(3_000) { http(app, it + 1) }
+        val host = index(app).apply { pageSize = 100; catchUpBudgetPages = 5 }
+        assertEquals(2_500L, host.find(NetworkQuery(q = "api"), null).scope.hostLagRecords)
+        repeat(10) { host.list(NetworkQuery(limit = 1)) }
+        assertEquals(null, host.find(NetworkQuery(q = "api"), null).scope.hostLagRecords, "no lag once caught up")
+    }
+
     @Test
     fun `the lag behind the device is stated while catching up`() = runBlocking<Unit> {
         val app = FakeJournalApp()

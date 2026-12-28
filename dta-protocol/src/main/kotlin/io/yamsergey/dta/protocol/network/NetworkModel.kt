@@ -624,6 +624,8 @@ data class HistoryScope(
     val deviceNotRead: Boolean = false,
     /** With [deviceNotRead], when the answer is this computer's copy of the app's history: that, in words, with what was not read. */
     val notRead: String? = null,
+    /** A search only (a list says it in its coverage): journal records of the device not read yet when it started. */
+    val hostLagRecords: Long? = null,
 )
 
 /** Result of `network_list`. */

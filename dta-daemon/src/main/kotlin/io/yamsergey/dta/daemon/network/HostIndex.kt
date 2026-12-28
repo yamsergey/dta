@@ -700,7 +700,9 @@ class HostIndex(
         // D-060: the app is not running: the copy answers (nothing to copy from it), its last run said ended.
         if (stopped == null) copyAll(toCopy)
         val (epochId, ctx) = stopped ?: at ?: mutex.withLock { epoch?.id to context!! }
-        val scope = scopeOf(query, epochId, ctx, stopped = stopped != null && !pausedNow).let { if (stopped != null) copyOf(it, epochId, pausedNow) else it }
+        val scope = scopeOf(query, epochId, ctx, stopped = stopped != null && !pausedNow).let {
+            if (stopped != null) copyOf(it, epochId, pausedNow) else it.copy(hostLagRecords = lag.takeIf { behind -> behind > 0 })
+        }
         return Pass(scope) { stop, onItem ->
             val view = if (query.archive) wholeView(epochId, ctx, stop) else liveView(epochId, ctx, runBound(epochId, ctx), stop)
             val archivedMarks = if (query.archive) store.epochs(device.key, packageName, io.yamsergey.dta.protocol.network.ArchiveScope(all = true)).associate { it.id to mark(it) } else emptyMap()

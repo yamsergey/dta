@@ -157,6 +157,20 @@ class CliTest {
         assertEquals(ExitCodes.NOT_AVAILABLE, code)
     }
 
+    /** D-451: a search made while this computer is still reading the device says the answer is not complete, as a list does. */
+    @Test
+    fun `a search behind the device says so in the words of a list`() {
+        fun page(found: Boolean) = kotlinx.serialization.json.Json.parseToJsonElement(
+            """{"state":"done","scope":{"archive":false,"entries":491,"hostLagRecords":290039}}""",
+        ) as kotlinx.serialization.json.JsonObject
+        val text = Formatters(Style.PLAIN).findEnd(page(true), shown = 2)
+        assertTrue("290039 records not read from the device yet" in text, text)
+        val none = Formatters(Style.PLAIN).findEnd(page(false), shown = 0)
+        assertTrue("Nothing to show yet: 290039 records not read from the device yet. Ask again shortly." in none, none)
+        assertTrue("Not found" !in none, none)
+        assertEquals(1, Regex("290039").findAll(none).count(), none)
+    }
+
     private fun dta(vararg args: String, cwd: File = File("/work")): Int {
         val runner = Runner(connect = { daemon.connect() }, existing = { existing?.invoke() }, awaitExit = { awaitExit(it) }, out = out, err = err, formatters = { Formatters(Style.PLAIN) })
         return Cli(runner = runner::run, mcp = { 0 }, out = out, err = err, cwd = cwd).run(arrayOf(*args))
