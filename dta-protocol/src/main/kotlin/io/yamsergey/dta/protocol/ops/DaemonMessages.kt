@@ -155,6 +155,8 @@ data class AppList(
     val apps: List<AppInfo>,
     /** 081: what is in front is DTA's on-device screen of the [foreground] app, which runs without the app's own process. */
     val foregroundSidecar: Boolean = false,
+    /** 081 (D-426): what is in front is the device's home screen, not an app anyone is working on. */
+    val foregroundHome: Boolean = false,
 )
 
 @Serializable

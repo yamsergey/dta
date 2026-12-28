@@ -99,6 +99,24 @@ class ContextControllerTest {
         assertEquals(io.yamsergey.dta.protocol.ops.AppRule.NAMED, app.appRule)
     }
 
+    /** D-427: the app shown is kept for the next IDE start; a stopped one is then chosen over the launcher. */
+    @Test
+    fun `the app with DTA shown last is kept and chosen after a restart`() = runBlocking<Unit> {
+        val kept = object : RememberedApp {
+            @Volatile override var app: String? = null
+        }
+        val first = ContextController(session.state, scope, kept).also { session.start() }
+        first.await { it.app == "com.example.shop" }
+        kotlinx.coroutines.withTimeoutOrNull(5_000) { while (kept.app == null) kotlinx.coroutines.delay(20) }
+        assertEquals("com.example.shop", kept.app, "the app shown is kept")
+        daemon.ops.appInfos = emptyList()
+        daemon.ops.foreground = "com.android.launcher3"
+        daemon.ops.foregroundHome = true
+        val again = ContextController(session.state, scope, kept)
+        val state = again.await { it.app != null }
+        assertEquals("com.example.shop", state.app)
+    }
+
     @Test
     fun `daemon problems reach the context`() = runBlocking<Unit> {
         val failing = DaemonSession(connect = { throw io.yamsergey.dta.client.DaemonStartException("did not start; see daemon.log") }, scope = scope)

@@ -8,7 +8,12 @@ import kotlinx.coroutines.CoroutineScope
 /** One project's context over the IDE's daemon connection (FR-001, FR-002). */
 @Service(Service.Level.PROJECT)
 class DtaProjectService(private val project: Project, scope: CoroutineScope) : Disposable {
-    val context = ContextController(DtaApplicationService.get().session.state, scope)
+    val context = ContextController(DtaApplicationService.get().session.state, scope, object : RememberedApp {
+        private val kept get() = com.intellij.ide.util.PropertiesComponent.getInstance(project)
+        override var app: String?
+            get() = kept.getValue("dta.lastApp")
+            set(value) = kept.setValue("dta.lastApp", value)
+    })
     val injection = io.yamsergey.dta.studio.inject.InjectionWatcher(project, context, scope, this)
     val network = io.yamsergey.dta.studio.network.NetworkController(context, scope)
     val layout = io.yamsergey.dta.studio.layout.LayoutController(context, scope, io.yamsergey.dta.studio.layout.LayoutSettings.get(project))

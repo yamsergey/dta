@@ -1078,7 +1078,9 @@ class DtaDaemon(
         return AppList(serial, foreground, withDta.map { i ->
             // A paused app says so by its state; an old connect error belongs to the app as it was.
             AppInfo(i.packageName, i.packageName == foreground, if (i.paused) null else connections.lastError(ConnectionKey(serial, i.packageName)), if (i.paused) AppInfo.PAUSED else AppInfo.RUNNING)
-        }, foregroundSidecar = sidecar)
+        }, foregroundSidecar = sidecar,
+            // 081 (D-426): asked only for an app without DTA in front; with DTA it is not a question.
+            foregroundHome = foreground != null && withDta.none { it.packageName == foreground } && foregroundDetector.isHome(serial, foreground))
     }
 
     fun isPaused(serial: String, pkg: String): Boolean =

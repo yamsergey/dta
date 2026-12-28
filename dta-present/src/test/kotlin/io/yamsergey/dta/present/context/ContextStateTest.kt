@@ -271,6 +271,46 @@ class ContextStateTest {
         assertEquals(other, state.app)
         assertEquals(Connection.CONNECTED, state.connection)
     }
+
+    private val launcher = AppList("emulator-5554", "com.android.launcher3", emptyList(), foregroundHome = true)
+
+    /** D-426: a daemon started again knows nothing of a stopped app; the plugin saw it with DTA. */
+    @Test
+    fun `a stopped app that had DTA stays chosen and is said not running, never without DTA`() {
+        for (chosen in listOf(emptyList(), listOf(ContextEvent.AppChosen("com.example.shop")))) {
+            val state = ready(*chosen.toTypedArray(), ContextEvent.DaemonFailed("gone", "Retry"), ContextEvent.DaemonConnected("x"), ContextEvent.Apps(launcher))
+            assertEquals("com.example.shop", state.app, "$chosen")
+            assertEquals(Connection.ENDED, state.connection, "$chosen")
+            assertEquals("com.example.shop is not running. Run it again to see it live.", state.banner!!.text, "$chosen")
+        }
+    }
+
+    /** D-427: after an IDE restart the app it showed last is chosen, though it is stopped and nothing lists it. */
+    @Test
+    fun `the remembered app is chosen when no app with DTA is in front`() {
+        val state = listOf(ContextEvent.DaemonConnected("x"), ContextEvent.Devices(listOf(pixel)), ContextEvent.Apps(launcher))
+            .fold(ContextState(rememberedApp = "com.example.shop")) { s, e -> s.reduce(e) }
+        assertEquals("com.example.shop", state.app)
+        assertEquals(Connection.ENDED, state.connection)
+        val followed = state.reduce(ContextEvent.Apps(AppList("emulator-5554", "com.example.other", listOf(AppInfo("com.example.other", true)))))
+        assertEquals("com.example.other", followed.app, "a running app with DTA in front is followed")
+    }
+
+    @Test
+    fun `the app running again is not said not running, and one running without DTA is said so`() {
+        val stopped = ready(ContextEvent.Apps(launcher))
+        val back = stopped.reduce(ContextEvent.Apps(shop))
+        assertEquals("com.example.shop" to Connection.UNKNOWN, back.app to back.connection)
+        val without = stopped.reduce(ContextEvent.Apps(AppList("emulator-5554", "com.example.shop", emptyList())))
+        assertEquals(Connection.NO_DTA, without.connection, "it is in front, so it runs, and no DTA answers in it")
+    }
+
+    @Test
+    fun `the app's DTA screen in front of a dead app is not an app without DTA`() {
+        val state = listOf(ContextEvent.DaemonConnected("x"), ContextEvent.Devices(listOf(pixel)), ContextEvent.Apps(AppList("emulator-5554", "com.example.shop", emptyList(), foregroundSidecar = true)))
+            .fold(ContextState()) { s, e -> s.reduce(e) }
+        assertEquals("com.example.shop" to Connection.ENDED, state.app to state.connection)
+    }
 }
 
 /** Feature 057 (US4): a system window in front does not switch the app away. */

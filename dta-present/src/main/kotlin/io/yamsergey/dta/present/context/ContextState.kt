@@ -86,6 +86,10 @@ data class ContextState(
     val inFront: String? = null,
     /** 079: the apps of the chosen device that Android paused, by package, as the last apps list and events told. */
     val appStates: Map<String, String> = emptyMap(),
+    /** 081 (D-427): the app with DTA the project showed last, kept by the IDE across its restarts. */
+    val rememberedApp: String? = null,
+    /** 081 (D-426): the apps seen with DTA, by device: a stopped one is not listed and is still an app with DTA. A daemon's end keeps them. */
+    val seenDta: Set<Pair<String, String>> = emptySet(),
 ) {
     /** The mark the app combo shows at the right of [pkg]: `paused`, or none. */
     fun appMark(pkg: String): String? = if (appStates[pkg] == "paused") "paused" else null
@@ -120,7 +124,8 @@ data class ContextState(
                 "resumed", "connected", "ended" -> appStates - e.app
                 else -> appStates
             }
-            val seen = copy(knownConnections = knownConnections + ((e.device to e.app) to e), appStates = marks)
+            val had = if (e.state == "connected") seenDta + (e.device to e.app) else seenDta
+            val seen = copy(knownConnections = knownConnections + ((e.device to e.app) to e), appStates = marks, seenDta = had)
             if (e.device != device || e.app != app) seen else seen.copy(connection = connectionOf(e.state), connectionReason = e.reason)
         }
         is ContextEvent.Injection -> copy(injection = event.outcome, injectionReason = event.reason, injectionSidecar = event.sidecar)
@@ -149,21 +154,33 @@ data class ContextState(
         val foreground = apps.foreground
         val front = foreground?.takeIf { it != app }
         val states = apps.apps.filter { it.state == AppInfo.PAUSED }.associate { it.packageName to AppInfo.PAUSED }
+        // 081 (D-426, D-427): an app seen with DTA, or the one the IDE showed last, is still one while it is stopped.
+        fun had(pkg: String) = pkg == rememberedApp || (apps.device to pkg) in seenDta
+        // Nothing is being worked on in front: no app, or the home screen. Another app without DTA there is followed, as before.
+        val idle = foreground == null || apps.foregroundHome
         val next = when {
             appRule == AppRule.NAMED && app != null -> copy(inFront = front)
             // Feature 057: an app with DTA stays chosen while something without DTA is in front of it.
             front != null && front !in withDta && app != null && app in withDta -> copy(inFront = front)
+            app != null && app != foreground && app !in withDta && idle && had(app) -> copy(inFront = front)
+            app == null && rememberedApp != null && idle && foreground != rememberedApp ->
+                switched(device, deviceRule, rememberedApp, AppRule.FOREGROUND).copy(inFront = foreground)
             foreground == app -> copy(appRule = foreground?.let { AppRule.FOREGROUND }, inFront = null)
             else -> switched(device, deviceRule, foreground, foreground?.let { AppRule.FOREGROUND }).copy(inFront = null)
         }
+        val chosen = next.app
         // D-210: an app the daemon has told a connection of is not "without DTA" while its new process (am start -S) is not listed yet.
-        val hasDta = next.app != null && (next.app in withDta || (next.device to next.app) in knownConnections)
+        val told = chosen != null && (chosen in withDta || (next.device to chosen) in knownConnections)
+        // Not listed and not told of: stopped. Its DTA screen in front says it has DTA; in front itself otherwise, it runs without.
+        val stopped = chosen != null && !told && ((apps.foregroundSidecar && chosen == foreground) || (chosen != foreground && had(chosen)))
         // 079: the list is the first word on an app Android froze before the plugin looked; a later list that has it running again clears it.
-        val listed = next.copy(appStates = states)
+        val listed = next.copy(appStates = states, seenDta = seenDta + withDta.map { apps.device to it })
         return when {
-            listed.app != null && !hasDta -> listed.copy(connection = Connection.NO_DTA, connectionReason = null)
-            listed.app != null && states.containsKey(listed.app) -> listed.copy(connection = Connection.PAUSED, connectionReason = PausedTexts.REASON)
-            listed.connection == Connection.NO_DTA || listed.connection == Connection.PAUSED -> listed.copy(connection = Connection.UNKNOWN, connectionReason = null)
+            chosen != null && !told && !stopped -> listed.copy(connection = Connection.NO_DTA, connectionReason = null)
+            stopped -> listed.copy(connection = Connection.ENDED, connectionReason = NOT_RUNNING)
+            chosen != null && states.containsKey(chosen) -> listed.copy(connection = Connection.PAUSED, connectionReason = PausedTexts.REASON)
+            listed.connection == Connection.NO_DTA || listed.connection == Connection.PAUSED || listed.connectionReason == NOT_RUNNING ->
+                listed.copy(connection = Connection.UNKNOWN, connectionReason = null)
             else -> listed
         }
     }
@@ -234,6 +251,7 @@ data class ContextState(
                 "The connection to $app was lost: ${connectionReason ?: "no reason given"}. DTA reconnects when the app answers again.",
             )
             connection == Connection.PAUSED -> Banner(StatementKind.PAUSED, PausedTexts.banner(app), short = PausedTexts.BANNER_SHORT)
+            connection == Connection.ENDED && connectionReason == NOT_RUNNING -> Banner(StatementKind.PROCESS_ENDED, "$app is not running. Run it again to see it live.")
             connection == Connection.ENDED -> Banner(StatementKind.PROCESS_ENDED, "$app ended. Run it again; traffic captured so far stays here.")
             else -> null
         }
@@ -246,6 +264,11 @@ data class ContextState(
         InjectionOutcome.NOT_RUN -> "The last build did not run the DTA init script, so it could not add DTA. Run the debug build from Android Studio, or add io.github.yamsergey:dta-sidekick to debugImplementation."
         InjectionOutcome.PROJECT_PROVIDED, InjectionOutcome.PROJECT_VERSION_DIFFERS, InjectionOutcome.INJECTED -> "The last debug build had DTA; run that build on this device."
         null -> "Run the app's debug build from Android Studio to add DTA, or add io.github.yamsergey:dta-sidekick to debugImplementation."
+    }
+
+    private companion object {
+        /** The reason of an app that is stopped and whose end nobody reported (a daemon or an IDE started after it). */
+        const val NOT_RUNNING = "not running"
     }
 
     private fun connectionOf(state: String) = when (state) {
