@@ -64,8 +64,10 @@ class NetworkExport(
                 omitted++
                 return Har.leftOut(info, "body not stored ($note)")
             }
-            // A message its entry already holds whole is not asked for again (D-419); a redacted one is read and redacted as a body.
-            if (part == BodyPart.MESSAGE && !redacted) info.wholeText()?.let { bodies++; return Har.Content(info.contentType, info.storedBytes, it) }
+            // A message its row already holds whole is not asked for again (D-418): that was a request to the app for each. In a
+            // redacted export the row is redacted as `network.list` shows it; a changed one no longer counts as whole, and one
+            // that says it masked is read and redacted as a body.
+            if (part == BodyPart.MESSAGE) info.wholeText()?.takeUnless { redacted && "[redacted" in it }?.let { bodies++; return Har.Content(info.contentType, info.storedBytes, it) }
             return try {
                 val file = File(work, "${id.replace(Regex("[^A-Za-z0-9]"), "_")}-${part.name}")
                 masks(body(id, part, file))

@@ -101,6 +101,29 @@ class NetworkExportTest {
         assertTrue(pieces >= 6, "3 requests, 2 messages and a socket; said $pieces")
     }
 
+    /**
+     * D-418: each message of a masked export (an agent's) was read as a body, one request to the app each, and a long run
+     * took hours. A row whose preview is the whole message, with nothing masked in it, is the message.
+     */
+    @Test
+    fun `a redacted export reads only the messages whose rows do not hold them as they may be written`() = runBlocking {
+        fun message(id: String, preview: String, stored: Int) = m1.copy(id = id, payload = BodyInfo(BodyPart.MESSAGE, stored.toLong(), completeness = Completeness.COMPLETE, preview = preview))
+        val whole = message("r1:5", "hi", 2)
+        val masked = message("r1:6", "[redacted len=9]", 16)
+        val read = mutableListOf<String>()
+        val redacting = NetworkExport(
+            page = { NetworkPage(listOf(whole, masked), coverage = Coverage(searched = 2, stored = 2, persisted = true)) },
+            entry = { NetworkEntryDetail(socket) },
+            body = { id, _, file -> read += id; file.writeBytes("read".toByteArray()); null },
+            version = "0.10.0",
+            redacted = true,
+        )
+        val out = File(Files.createTempDirectory("har").toFile(), "s.har")
+        redacting.export(NetworkQuery(redact = true), out)
+        assertEquals(listOf("r1:6"), read)
+        assertTrue("\"data\":\"hi\"" in out.readText())
+    }
+
     /** NET-EXP-014 (071 FR-004): the export states the scope its list answered, what lies outside included. */
     @Test
     fun `the result states the scope the list answered`() = runBlocking {
