@@ -14,6 +14,7 @@ import android.widget.Toast
 import io.yamsergey.dta.protocol.network.BodyPart
 import io.yamsergey.dta.sidecar.SidecarSession
 import io.yamsergey.dta.sidecar.ui.Ui
+import io.yamsergey.dta.sidecar.ui.layOutNow
 
 /**
  * An entry: title and subtitle, the tabs Overview · Request · Response (a socket: Overview · Handshake · Messages),
@@ -390,12 +391,15 @@ class EntryScreen(
 
     private fun margins() = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(ui.dp(12), ui.dp(4), ui.dp(12), ui.dp(4)) }
 
-    private fun renderActions(v: EntryView) {
+    /** The buttons stay while the entry is read again; each acts on what is shown when it is tapped. */
+    private val actionsDrawn = io.yamsergey.dta.sidecar.ui.Redraw { actions.layOutNow() }
+
+    private fun renderActions(v: EntryView) = actionsDrawn.of(v.entry.id) {
         actions.removeAllViews()
-        actions.addView(ui.button("Add rule", tonal = true, icon = io.yamsergey.dta.sidecar.R.drawable.dta_sidecar_ic_schedule) { onAddRule(v) })
+        actions.addView(ui.button("Add rule", tonal = true, icon = io.yamsergey.dta.sidecar.R.drawable.dta_sidecar_ic_schedule) { onAddRule(loaded ?: v) })
         actions.addView(View(context), LinearLayout.LayoutParams(0, 1, 1f))
-        actions.addView(ui.textButton("Share") { ShareSheet(context, session, v).show() }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = ui.dp(4) })
-        actions.addView(ui.textButton("Copy") { copy(v) })
+        actions.addView(ui.textButton("Share") { ShareSheet(context, session, loaded ?: v).show() }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = ui.dp(4) })
+        actions.addView(ui.textButton("Copy") { copy(loaded ?: v) })
     }
 
     private fun copy(v: EntryView) {
