@@ -36,6 +36,14 @@ class FindCollectorTest {
         assertNull(page["redaction"])
     }
 
+    /** D-451: behind the device nothing is known to be absent: no "nothing matched". */
+    @Test
+    fun `a search behind the device does not say nothing matched`() {
+        val c = FindCollector()
+        c.take(FoundEvent("s1", FindState.DONE, scope = HistoryScope(false, 0, hostLagRecords = 5)))
+        assertNull(c.nothingMatched(kotlinx.serialization.json.JsonObject(mapOf("q" to kotlinx.serialization.json.JsonPrimitive("x")))))
+    }
+
     /** D-430: the list the note points to keeps the archive options; without them a stopped app refuses it. */
     @Test
     fun `the nothing-matched note of an archive search points to a list of the archive`() {

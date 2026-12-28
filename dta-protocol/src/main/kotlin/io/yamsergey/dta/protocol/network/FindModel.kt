@@ -103,6 +103,8 @@ class FindCollector {
     /** D-267 (077 FR-002): a search that ended done with nothing found says so and what was searched (the call's [params], not the plumbing). */
     fun nothingMatched(params: kotlinx.serialization.json.JsonObject, syntax: io.yamsergey.dta.protocol.answers.Syntax = io.yamsergey.dta.protocol.answers.Syntax.MCP): String? {
         if (entries.isNotEmpty() || final?.state != FindState.DONE) return null
+        // D-451: with records of the device not read yet, nothing is known to be absent.
+        if (((final?.scope ?: scope)?.hostLagRecords ?: 0) > 0) return null
         // D-285 (072): the answer says whether values are redacted for this connection; then the query's words are not echoed.
         val redacted = final?.redaction?.applied == true
         return io.yamsergey.dta.protocol.answers.NothingMatched.note(

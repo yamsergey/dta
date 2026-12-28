@@ -726,6 +726,8 @@ class OperationDispatcher(
     private fun withNothingMatched(c: Call, page: JsonElement): JsonElement {
         val obj = page as? JsonObject ?: return page
         if ((obj["entries"] as? JsonArray)?.isEmpty() != true) return page
+        // D-451: with records of the device not read yet, nothing is known to be absent.
+        if ((obj["coverage"] as? JsonObject)?.containsKey("hostLagRecords") == true) return page
         val searched = ((obj["coverage"] as? JsonObject)?.get("searched") as? JsonPrimitive)?.content
         // D-291: the scope (the app's current run, or everything the archive keeps) and the way out are said the same to every connection.
         val scope = io.yamsergey.dta.protocol.answers.NothingMatched.scopeText(c.bool("archive"), c.string("archiveScope"))

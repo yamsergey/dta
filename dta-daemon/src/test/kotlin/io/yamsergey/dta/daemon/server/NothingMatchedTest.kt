@@ -29,6 +29,16 @@ class NothingMatchedTest {
         assertTrue("nothing matched" in note && "qa-no-such-url" in note, note)
     }
 
+    /** D-451: behind the device nothing is known to be absent: no "nothing matched". */
+    @Test
+    fun `an empty list behind the device does not say nothing matched`() {
+        val behind = object : FakeOperations() {
+            override suspend fun network(serial: String, pkg: String, query: io.yamsergey.dta.protocol.network.NetworkQuery) = super.network(serial, pkg, query).let { it.copy(coverage = it.coverage.copy(hostLagRecords = 5)) }
+        }
+        val a = runBlocking { OperationDispatcher(behind, Selector(behind::devices, behind::apps), agents = AgentSettings.inMemory(false)).dispatch("network.list", buildJsonObject { put("url", "x") }, ClientKind.MCP).result.jsonObject }
+        assertEquals(null, a["note"])
+    }
+
     @Test
     fun `a list without filters has no such statement`() {
         assertEquals(null, call("network.list", JsonObject(emptyMap()))["note"])
