@@ -46,6 +46,11 @@ class SidekickLinkTest {
         private val sockets = CopyOnWriteArrayList<Socket>()
         val sessions = CopyOnWriteArrayList<ServerSession>()
         @Volatile var answers = true
+        /** The open connections say nothing any more. */
+        @Volatile var mute = false
+        private val muted = java.util.Collections.synchronizedSet(HashSet<Any>())
+        private val openNow = CopyOnWriteArrayList<Any>()
+        fun muteOpenOnly() { mute = false; muted.addAll(openNow) }
 
         init {
             Thread({
@@ -56,10 +61,10 @@ class SidekickLinkTest {
                     Thread({
                         val delegate = ServerSessionConnectionListener(SessionIdentity("com.example.fixture", "9.9.9"), registry) { sessions += it }
                         WebSocketConnection(socket.getInputStream(), socket.getOutputStream(), object : WebSocketConnection.Listener {
-                            override fun onOpen(connection: WebSocketConnection) = delegate.onOpen(connection)
+                            override fun onOpen(connection: WebSocketConnection) { openNow.add(connection); delegate.onOpen(connection) }
                             override fun onText(connection: WebSocketConnection, text: String) {
                                 if ("\"hello\"" in text) hellos += text
-                                delegate.onText(connection, text)
+                                if (!mute && connection !in muted) delegate.onText(connection, text)
                             }
                         }).run()
                     }, "fake-app").apply { isDaemon = true; start() }
@@ -121,12 +126,49 @@ class SidekickLinkTest {
             clientVersion = "1.2.3",
             helloTimeoutMs = helloTimeoutMs,
             retryMs = 5_000,
+            probeTimeoutMs = 300,
+            now = { clock.now },
             onStatus = { seen += it.state },
             onMainThread = { onMain() },
         ).also { links += it }
 
     @AfterTest
     fun tearDown() { links.forEach { runCatching { it.close() } }; apps.forEach { runCatching { it.close() } } }
+
+    /** D-413: nothing asks an idle screen's app anything, so a stall was said only after a tap or a tab change. */
+    @Test
+    fun `a shown screen finds out by itself that the app stopped answering, within 30 s`() {
+        val a = app()
+        processes += pkg
+        val l = link(a.opener(), helloTimeoutMs = 300)
+        l.screenShown()
+        assertEquals(LinkState.RUNNING, l.status.state)
+        repeat(12) { clock.advance(1_000) }
+        assertEquals(LinkState.RUNNING, l.status.state, "an app that answers stays running")
+        assertEquals(1, a.hellos.size, "and is not dialled again")
+        a.mute = true
+        a.answers = false
+        var seconds = 0
+        while (l.status.state == LinkState.RUNNING && seconds < 30) { clock.advance(1_000); seconds++ }
+        assertEquals(LinkState.PAUSED, l.status.state, "said within $seconds s")
+        assertTrue(l.status.silent)
+    }
+
+    /** A connection whose reader is busy says nothing for a while; a fresh hello shows the app is there, and nothing is cut. */
+    @Test
+    fun `a busy connection is not taken for a stalled app`() {
+        val a = app()
+        processes += pkg
+        val l = link(a.opener(), helloTimeoutMs = 2_000)
+        l.screenShown()
+        val opened = a.hellos.size
+        // The fresh connection answers: only the open one is mute.
+        a.muteOpenOnly()
+        repeat(12) { clock.advance(1_000) }
+        assertEquals(LinkState.RUNNING, l.status.state)
+        assertEquals(opened + 1, a.hellos.size, "asked once more with a fresh hello")
+        assertEquals(listOf(LinkState.CONNECTING, LinkState.RUNNING), seen)
+    }
 
     @Test
     fun `no main process is notRunning and nothing is opened`() {

@@ -91,6 +91,9 @@ class SidekickLink(
     private val clientVersion: String,
     private val helloTimeoutMs: Long = HELLO_TIMEOUT_MS,
     private val retryMs: Long = RETRY_MS,
+    private val probeTimeoutMs: Long = PROBE_TIMEOUT_MS,
+    /** Milliseconds that only go forward. */
+    private val now: () -> Long = { System.nanoTime() / 1_000_000 },
     private val onStatus: (LinkStatus) -> Unit = {},
     private val onEvent: (Event) -> Unit = {},
     /** Whether the caller is the main thread: a call there would freeze the screen, so it is refused (found as an ANR on the device). */
@@ -108,6 +111,8 @@ class SidekickLink(
     private var retry: Cancellable? = null
     private var closed = false
     private var generation = 0
+    /** When the running app last answered a hello or a probe. */
+    @Volatile private var answeredAt = 0L
 
     /** A screen of the sidecar is in front: connect now, and keep trying while the app is not answering. */
     fun screenShown() {
@@ -137,6 +142,7 @@ class SidekickLink(
         val connected = status.state == LinkState.RUNNING && client?.isOpen == true
         val frozen = processes.frozen(packageName)
         if (connected && !frozen) {
+            probe()
             afterAttempt()
             return
         }
@@ -166,6 +172,7 @@ class SidekickLink(
                 onLost = { reason -> lost(mine, reason) },
             )
             synchronized(state) { client = c; socket = s }
+            answeredAt = now()
             publish(LinkStatus(LinkState.RUNNING, hello = c.hello))
         } catch (e: RpcErrorException) {
             opened?.close?.invoke()
@@ -176,6 +183,42 @@ class SidekickLink(
             publish(unanswered(e.message ?: e.javaClass.simpleName))
         }
         afterAttempt()
+    }
+
+    /**
+     * D-413: an idle screen asks the app nothing, so a stall would be said only after a tap. Every [PROBE_MS] the open
+     * connection is asked for anything at all (an app that does not know the method still answers). Silence is checked
+     * with a fresh hello before anything is cut: the connection's reader may only be busy with a long call.
+     */
+    private fun probe() {
+        if (!synchronized(state) { shown } || now() - answeredAt < PROBE_MS) return
+        val c = synchronized(state) { client } ?: return
+        try {
+            c.call(PROBE_METHOD, timeoutMs = probeTimeoutMs)
+        } catch (_: RpcTimeoutException) {
+            val silence = helloSilence()
+            if (silence != null) {
+                drop(c)
+                publish(unanswered(silence))
+            }
+        } catch (_: Exception) {
+            // An answer, if an error: it is there. A lost link says so itself.
+        }
+        answeredAt = now()
+    }
+
+    /** Why a connection of its own gets no hello; null when it does. The connection is closed again. */
+    private fun helloSilence(): String? {
+        var opened: LinkSocket? = null
+        return try {
+            val s = opener.open().also { opened = it }
+            RpcClient.start(s.input, s.output, CLIENT_NAME, clientVersion, helloTimeoutMs = helloTimeoutMs).close()
+            null
+        } catch (e: Throwable) {
+            e.message ?: e.javaClass.simpleName
+        } finally {
+            opened?.close?.invoke()
+        }
     }
 
     /** Nothing answered: paused, unless the process is gone by now; silent unless Android froze it meanwhile. */
@@ -289,6 +332,10 @@ class SidekickLink(
         const val RETRY_MS = 5_000L
         const val WATCH_MS = 1_000L
         const val LOST_LOOK_MS = 500L
+        /** How often a running app is asked whether it still answers, and how long it has. */
+        const val PROBE_MS = 10_000L
+        const val PROBE_TIMEOUT_MS = 5_000L
+        private const val PROBE_METHOD = "ping"
 
         /** The link of the running app's sidecar: its own socket, its own process list, the recorded run under the app's files. */
         fun create(context: Context, clientVersion: String, onStatus: (LinkStatus) -> Unit = {}, onEvent: (Event) -> Unit = {}): SidekickLink {
