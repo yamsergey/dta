@@ -89,3 +89,17 @@ class RecordedHarTest {
         assertEquals((0..9).map { "r2-1:$it" }, given)
     }
 }
+
+/** The rules' hit counts of a recorded run are of the whole run too. */
+class RecordedRunEntriesTest {
+    @TempDir
+    lateinit var dir: File
+
+    @Test
+    fun `the latest run's entries are all given, past what the list indexes`() {
+        val segments = File(dir, "segments").also { it.mkdirs() }
+        val entries = (0..29).map { HttpEntry("r2-1:$it", "r2-1", 1_700_000_000_000L + it, "okhttp3", method = "GET", url = "http://127.0.0.1:8090/n/$it", state = HttpState.COMPLETE, status = 200, durationMs = 1) }
+        File(segments, "seg-000000.jsonl").writeText(entries.joinToString("") { "{\"entry\":" + DtaJson.encodeToString(NetworkEntry.serializer(), it) + "}\n" })
+        assertEquals(entries.map { it.id }, RecordedRun.open(dir, cap = 8)!!.latestRunEntries().map { it.id }.toList())
+    }
+}

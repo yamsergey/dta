@@ -101,10 +101,11 @@ class RecordedRun private constructor(
     fun currentRun(): String =
         listOfNotNull(index.slots.lastOrNull()?.id?.substringBeforeLast(':'), notedRun).maxByOrNull { RecordedIndex.runStart("$it:0") }.orEmpty()
 
-    /** The entries of [currentRun], oldest first, each decoded as it is taken. */
+    /** The entries of [currentRun], links aside, oldest first, past the newest [cap] too; each decoded as it is taken. */
     fun latestRunEntries(): Sequence<NetworkEntry> {
-        val run = currentRun()
-        return index.slots.asSequence().filter { it.id.substringBeforeLast(':') == run }.mapNotNull(::read)
+        val reader = reader ?: return emptySequence()
+        val run = RecordedIndex.run(root, reader, currentRun())
+        return (0 until run.size).asSequence().mapNotNull { read(run.slot(it)) }
     }
 
     /**
