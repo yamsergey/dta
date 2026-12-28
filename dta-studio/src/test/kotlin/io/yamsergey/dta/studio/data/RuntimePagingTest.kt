@@ -32,6 +32,7 @@ class RuntimePagingTest : BasePlatformTestCase() {
             {"path":"state","kind":"stateflow","type":"Shapes","value":{"groups":[${items(0, 200)}]},"editable":false,"name":"state",
              "omitted":[{"kind":"items","count":50,"next":"200","part":"$vmId/state/groups","list":"groups"}]}]}]}""",
         ).jsonObject
+        if (nested && op == "runtime.viewmodel") failNext?.let { failNext = null; throw RuntimeException(it) }
         if (nested && op == "runtime.viewmodel") return Json.parseToJsonElement(
             """{"part":"$vmId/state/groups","name":"groups","type":"ArrayList","kind":"field","short":"[250]","value":[${items(200, 250)}],"offset":200,"total":250}""",
         ).jsonObject
@@ -201,6 +202,19 @@ class RuntimePagingTest : BasePlatformTestCase() {
         val at = p.valueView.graphViewOffset
         gate!!.complete(Unit)
         assertEquals(at, p.valueView.graphViewOffset)
+    }
+
+    /** D-401/D-403: on a graph opened narrow the card with the cut row is partly off to the right, and "Try again" with it. */
+    fun `test the graph pans sideways to keep a failed row and its action on a narrow canvas`() {
+        nested = true
+        val p = panel()
+        sized(p.valueView, 378, 700)
+        p.valueView.select(JsonValueView.Mode.GRAPH)
+        sized(p.valueView, 378, 700)
+        if ("$.groups" !in p.valueView.graphCards) p.valueView.pressGraphRow(p.valueView.graphRows.first { it.startsWith("groups") })
+        failNext = "the app did not answer in 10 s"
+        p.valueView.pressGraphRow("200 of 250 read · Show next 50")
+        assertTrue("the whole row is on the canvas: ${p.valueView.graphCutRow}", p.valueView.graphCutRowInView)
     }
 
     fun `test the graph of all properties counts a cut list by its real size`() {

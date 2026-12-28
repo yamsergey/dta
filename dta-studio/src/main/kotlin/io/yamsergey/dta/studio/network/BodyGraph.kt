@@ -164,8 +164,11 @@ class BodyGraph(
 
     internal fun cardWidth(path: String): Int? = graph.cards.firstOrNull { it.path == path }?.width
 
-    /** Whether the first card's cut row is wholly on the canvas. */
-    internal fun cutRowInView(): Boolean = canvas.cutRect(graph.cards.first().path)?.let { java.awt.Rectangle(0, 0, canvas.width, canvas.height).contains(0, it.y, 1, it.height) } == true
+    /** Whether the cut row last pressed (else the first card's) is wholly on the canvas. */
+    internal fun cutRowInView(): Boolean = canvas.cutRect(held ?: graph.cards.first().path)?.let { java.awt.Rectangle(0, 0, canvas.width, canvas.height).contains(it) } == true
+
+    /** The words of the cut row last pressed. */
+    internal fun heldCutRow(): String? = held?.let { graph.card(it) }?.rows?.firstOrNull { it.cut }?.text
 
     /** Where the graph stands on the canvas. */
     internal fun viewOffset(): Pair<Double, Double> = canvas.state().let { it.dx to it.dy }
@@ -255,9 +258,11 @@ class BodyGraph(
         fun keep(path: String) {
             if (width == 0 || height == 0) return
             val row = cutRect(path) ?: return
-            if (row.y + row.height > height) dy -= row.y + row.height - height
-            else if (row.y < 0) dy -= row.y
-            if (row.x >= width || row.x + row.width <= 0) dx -= row.x
+            val down = if (row.y + row.height > height) height - (row.y + row.height) else if (row.y < 0) -row.y else 0
+            // The whole row, its action at the end too (D-401); of a row wider than the canvas, the end with the action.
+            val right = if (row.x + row.width > width) width - (row.x + row.width) else if (row.x < 0 && row.width <= width) -row.x else 0
+            dx += right
+            dy += down
             repaint()
         }
 
