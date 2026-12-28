@@ -537,7 +537,7 @@ class NetworkPanel(
         if (s.hits != previous.hits) table.repaint()
         statements.removeAll()
         s.saved.problem?.let { statements.add(JBLabel(it).apply { foreground = DtaColors.text(io.yamsergey.dta.present.StatementKind.DEGRADED) }) }
-        (io.yamsergey.dta.present.Statements.forNetworkTab(s.statements) + s.searchStatements + listOfNotNull(
+        (networkMarks(s.statements, s.searchStatements) + listOfNotNull(
             if (s.list.paused) io.yamsergey.dta.present.Statement(io.yamsergey.dta.present.StatementKind.PENDING, word = "paused", detail = "paused: ${s.list.backlog} waiting; capture goes on") else null,
         )).forEach { statements.add(StatementMark(it)) }
         errorBanner.show(s.error?.let { io.yamsergey.dta.present.context.Banner(io.yamsergey.dta.present.StatementKind.FAILED, it) })
@@ -1114,3 +1114,8 @@ internal fun exportStatement(o: JsonObject, unredacted: Boolean, path: String): 
         // What was left out comes before the path: a collapsed balloon cuts a long path, not the statement.
         (omitted?.let { ".$it Saved to $path." } ?: " to $path.")
 }
+
+/** The marks over the list: what its page says, then what its search says. */
+internal fun networkMarks(list: List<io.yamsergey.dta.present.Statement>, search: List<io.yamsergey.dta.present.Statement>): List<io.yamsergey.dta.present.Statement> =
+    // 081 (D-429): the list and its search say the device was not read each for itself; it is one fact.
+    (io.yamsergey.dta.present.Statements.forNetworkTab(list) + search).distinctBy { if (it.code == "device-not-read") it.code else it }
