@@ -77,6 +77,9 @@ class NetworkService(
     }
 
     /** Feature 040: entries with search hits; the host copy searches (the app alone cannot). */
+    /** See [HostIndex.catchUp]; an app answered by itself has nothing to read first. */
+    suspend fun catchUp(query: NetworkQuery): Long? = host?.catchUp(query)
+
     suspend fun search(query: NetworkQuery, view: String? = null): io.yamsergey.dta.protocol.network.SearchPage =
         (if (view != null) host?.search(query, view) else host?.search(query)) ?: io.yamsergey.dta.protocol.network.SearchPage(
             emptyList(),

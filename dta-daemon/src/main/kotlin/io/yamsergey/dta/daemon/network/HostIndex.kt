@@ -762,6 +762,34 @@ class HostIndex(
 
     private val ALL_ARCHIVE = io.yamsergey.dta.protocol.network.ArchiveScope(all = true)
 
+    /**
+     * Before an export: reads what the device held when asked, however long it takes, a page per hold of the mutex so that
+     * others are answered between (each page said to whoever waits). Returns how many records stayed unread because the
+     * app stopped answering, or null.
+     */
+    suspend fun catchUp(query: NetworkQuery): Long? {
+        val progress = kotlin.coroutines.coroutineContext[io.yamsergey.dta.daemon.server.RequestProgress]
+        var pagesLeft: Long? = null
+        while (true) {
+            val behind = mutex.withLock {
+                try {
+                    if (sync(connection(), pages = 1)) lag else 0L
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    // The archive, and what this computer kept of a stopped app, are exported with what is here.
+                    if (query.archiveScope == null && stoppedAt(e) == null) throw e
+                    return behindNow.takeIf { it > 0 }
+                }
+            }
+            progress?.made?.invoke()
+            // What the app writes while this reads is not waited for: it would have no end on a busy app.
+            val left = pagesLeft ?: (behind / pageSize + 1)
+            if (behind == 0L || left == 0L) return null
+            pagesLeft = left - 1
+        }
+    }
+
     /** Catches up with the journal without answering anything (the copy worker's loop). */
     suspend fun refresh() = mutex.withLock { sync(connection()) }
 

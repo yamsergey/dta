@@ -37,6 +37,7 @@ class NetworkExport(
     /** D-179: the bodies are written here for a moment, under the DTA home; never java.io.tmpdir. */
     private val scratch: io.yamsergey.dta.client.DtaScratch = io.yamsergey.dta.client.DtaHome.resolve().scratch,
     private val files: io.yamsergey.dta.daemon.files.AnswerFile = io.yamsergey.dta.daemon.files.AnswerFile(),
+    private val catchUp: suspend (NetworkQuery) -> Long? = { null },
 ) {
     /**
      * D-418: the file is made piece by piece: each entry and each message is read, written to a file under the DTA home and
@@ -45,6 +46,8 @@ class NetworkExport(
     suspend fun export(query: NetworkQuery, output: File): NetworkExportResult {
         val progress = kotlin.coroutines.coroutineContext[RequestProgress]
         fun done() { progress?.made?.invoke() }
+        // A daemon that has just started is still reading the device's history: the file is made of all of it.
+        val behind = catchUp(query)
         var saved: io.yamsergey.dta.protocol.network.SavedFiltersApplied? = null
         var scope: io.yamsergey.dta.protocol.network.HistoryScope? = null
         var bodies = 0
@@ -147,7 +150,7 @@ class NetworkExport(
                 done()
             }
 
-            val document = DtaJson.encodeToString(JsonObject.serializer(), Har.document(emptyList(), version, Har.Redaction(redacted, masked.values.take(MAX_MASKED).toList(), (masked.size - MAX_MASKED).coerceAtLeast(0))))
+            val document = DtaJson.encodeToString(JsonObject.serializer(), Har.document(emptyList(), version, Har.Redaction(redacted, masked.values.take(MAX_MASKED).toList(), (masked.size - MAX_MASKED).coerceAtLeast(0)), note = behind?.let(::unreadNote)))
             val cut = document.indexOf("\"entries\":[]") + "\"entries\":[".length
             val written0 = files.write(output.path, "network.export", "har") { out ->
                 out.write(document.substring(0, cut).toByteArray(Charsets.UTF_8))
@@ -174,12 +177,15 @@ class NetworkExport(
                 }
                 out.write(document.substring(cut).toByteArray(Charsets.UTF_8))
             }
-            return NetworkExportResult(written0.path, sizeBytes = written0.sizeBytes, sha256 = written0.sha256, entries = pieces.size, webSocketMessages = messages, bodies = bodies, bodiesOmitted = omitted, messagesNotExported = notExported, saved = saved, scope = scope,
+            return NetworkExportResult(written0.path, sizeBytes = written0.sizeBytes, sha256 = written0.sha256, entries = pieces.size, webSocketMessages = messages, bodies = bodies, bodiesOmitted = omitted, messagesNotExported = notExported, recordsNotRead = behind, saved = saved, scope = scope,
                 redaction = if (redacted) io.yamsergey.dta.protocol.network.RedactionInfo(masked = masked.values.take(MAX_MASKED).toList()) else null)
         } finally {
             work.deleteRecursively()
         }
     }
+
+    private fun unreadNote(records: Long) =
+        "$records records the device holds were not read by this computer and are not in this file: the app stopped answering; export again once it runs"
 
     private fun encode(o: JsonObject): ByteArray = DtaJson.encodeToString(JsonObject.serializer(), o).toByteArray(Charsets.UTF_8)
 

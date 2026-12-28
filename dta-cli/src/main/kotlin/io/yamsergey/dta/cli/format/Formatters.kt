@@ -85,6 +85,7 @@ class Formatters(private val style: Style) {
             "Exported ${o.long("entries")} entries, ${o.long("webSocketMessages")} WebSocket messages and ${o.long("bodies")} bodies to ${o.str("file")}" +
                 (o.long("bodiesOmitted")?.takeIf { it > 0 }?.let { "; $it ${if (it == 1L) "body" else "bodies"} left out (the file says why)" } ?: "") +
                 (o.long("messagesNotExported")?.takeIf { it > 0 }?.let { "; $it messages not exported: their connection could not be read; list them with dta network list --kinds ws-message" } ?: "") + "." +
+                (o.long("recordsNotRead")?.takeIf { it > 0 }?.let { "\n$it records on the device were not read and are not in the file: the app stopped answering; export again once it runs." } ?: "") +
                 // Feature 071 (FR-004): what the export covered, as the list's caption says it.
                 (o["scope"]?.let { io.yamsergey.dta.protocol.rpc.DtaJson.decodeFromJsonElement(io.yamsergey.dta.protocol.network.HistoryScope.serializer(), it) }
                     ?.let { "\n" + io.yamsergey.dta.present.network.ScopeCaption.cli(io.yamsergey.dta.present.network.ScopeCaption.of(it, 0, filtered = false)) } ?: "") +

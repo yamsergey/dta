@@ -53,6 +53,12 @@ class StatementsInTextTest {
     }
 
     @Test
+    fun `an export that could not read the whole history says how much it lacks`() {
+        val t = text("network.export", """{"file":"/tmp/a.har","entries":100,"webSocketMessages":0,"bodies":0,"bodiesOmitted":0,"recordsNotRead":2900}""")
+        assertTrue("2900 records on the device were not read and are not in the file" in t, t)
+    }
+
+    @Test
     fun `an answer without a filter keeps its text, and a statement the text already has is not printed twice`() {
         val plain = text("network.list", """{"entries":[],"coverage":{"searched":0}}""")
         assertTrue("No entries." in plain && "nothing matched" !in plain, plain)

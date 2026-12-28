@@ -928,6 +928,7 @@ class OperationDispatcher(
             version = version,
             redacted = redact,
             scratch = scratch,
+            catchUp = { q -> ops.networkCatchUp(c.device, c.app, q) },
         ).export(query(params, redact), output)
     }
 

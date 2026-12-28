@@ -438,6 +438,9 @@ class DtaDaemon(
         return formats.annotate(pkg, page, fullTexts(service, pkg, page.entries.filterIsInstance<io.yamsergey.dta.protocol.network.WsMessageEntry>(), query.redact))
     }
 
+    /** Reads the device's history to this computer before an export; how many records could not be read, or null. */
+    suspend fun networkCatchUp(serial: String, pkg: String, query: NetworkQuery): Long? = networkService(serial, pkg).catchUp(query)
+
     /**
      * Feature 041: format rules read a message's whole text, not its cut preview. Redacted
      * answers keep the preview (the whole text is not redacted); only apps with rules pay.
