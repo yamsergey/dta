@@ -15,6 +15,7 @@ import io.yamsergey.dta.sidecar.link.LinkStatus
 import io.yamsergey.dta.sidecar.ui.DetailStack
 import io.yamsergey.dta.sidecar.ui.Frame
 import io.yamsergey.dta.sidecar.ui.Ui
+import io.yamsergey.dta.sidecar.ui.layOutNow
 import io.yamsergey.dta.sidecar.ui.kit.TwoPane
 
 /**
@@ -27,6 +28,7 @@ class ViewModelsScreen(private val context: Context, private val session: Sideca
 
     private var opened: ViewModelListModel.Item? = null
     private val ui = Ui(context)
+    private val redraw = io.yamsergey.dta.sidecar.ui.Redraw { list.layOutNow() }
     private val model = ViewModelListModel(session.runtime, session.appLabel)
     private val open = DetailStack<StateScreen>(Frame.twoPane(widthDp))
     /** The open ViewModel: beside the list when wide, else the one thing on screen (the list itself with nothing open). */
@@ -85,6 +87,11 @@ class ViewModelsScreen(private val context: Context, private val session: Sideca
 
     private fun render() {
         val s = model.state
+        redraw.of(listOf(s.shape, open.selected)) { build(s) }
+        subtitleListener?.invoke(if (s.loaded && s.needsApp == null) Units.count(s.groups.sumOf { it.items.size } + s.framework.size, "ViewModel") else "")
+    }
+
+    private fun build(s: ViewModelListModel.State) {
         column.removeAllViews()
         s.needsApp?.let { column.addView(ui.note(it), margins()) }
         s.error?.let { column.addView(ui.label(it, 13f, ui.error).apply { setPadding(ui.dp(16), ui.dp(8), ui.dp(16), ui.dp(8)) }) }
@@ -100,7 +107,6 @@ class ViewModelsScreen(private val context: Context, private val session: Sideca
             column.addView(ui.label(line, 14f, ui.accent, bold = true).apply { setPadding(ui.dp(16), ui.dp(16), ui.dp(16), ui.dp(8)); background = ui.pressable(0, 0); isClickable = true; setOnClickListener { model.toggleFramework() } })
             if (s.showFramework) s.frameworkGroups.forEach(::addGroup)
         }
-        subtitleListener?.invoke(if (s.loaded && s.needsApp == null) Units.count(s.groups.sumOf { it.items.size } + s.framework.size, "ViewModel") else "")
     }
 
     /** The owner screen's name over its ViewModels. */
