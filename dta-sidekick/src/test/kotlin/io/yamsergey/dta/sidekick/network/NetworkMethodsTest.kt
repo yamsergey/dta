@@ -281,6 +281,18 @@ class NetworkMethodsTest {
         assertEquals(listOf(id), methods.list(params("""{"filter":{"bodyContains":"needle"}}""")).entries.map { it.id })
     }
 
+    /** D-432: a live search asks about the new records alone; the run is not read for them. */
+    @Test
+    fun `a list asked among ids decides those entries only and reads no run for them`() {
+        val ids = (1..6).map { recorder.httpStarted("okhttp3", "GET", "http://h/${if (it % 2 == 0) "even" else "odd"}/$it", emptyList(), initiator) }
+        store.flush()
+        val read = store.linesReadForTest
+        val page = methods.list(params("""{"q":"url:even","filter":{"kinds":["http"]},"limit":200,"ids":["${ids[1]}","${ids[2]}","${ids[3]}","r1-9:99"]}"""))
+        assertEquals(listOf(ids[3], ids[1]), page.entries.map { it.id }, "newest first, of the ids asked")
+        assertEquals(read, store.linesReadForTest, "what memory holds is not read from the journal")
+        assertEquals(6, page.coverage.stored, "the coverage is the history's")
+    }
+
     @Test
     fun `a page reaching the evicted boundary says history was evicted`() {
         val small = NetworkStore(StorageDir(File(dir, "small")), pid = 8, clock = { now++ }, bounds = StoreBounds(historyBytes = 20_000, segmentBytes = 500)).also { assertTrue(it.awaitLoaded()) } // each 800-byte body takes a 4 KB block

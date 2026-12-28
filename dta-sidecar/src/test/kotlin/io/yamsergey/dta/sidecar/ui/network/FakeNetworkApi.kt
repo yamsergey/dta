@@ -54,6 +54,16 @@ class FakeNetworkApi(
             coverage = Coverage(searched = entries.size, stored = stored ?: entries.size, persisted = true, evicted = evicted, archivedOnly = archivedOnly))
     }
 
+    /** The ids each [among] was asked for. */
+    val amongCalls = mutableListOf<List<String>>()
+
+    override fun among(query: NetworkQuery, ids: List<String>): NetworkPage {
+        failure?.let { throw it }
+        amongCalls += ids
+        val kept = entries.filter { it.id in ids }.let { asked -> if (query.q == null) asked else asked.filter(keeps) }
+        return NetworkPage(kept.map { it.summary() }, coverage = Coverage(searched = ids.size, stored = stored ?: entries.size, persisted = true))
+    }
+
     private fun kindOf(e: NetworkEntry) = when (e) {
         is io.yamsergey.dta.protocol.network.WsConnectionEntry -> io.yamsergey.dta.protocol.network.EntryKind.WS_CONNECTION
         is io.yamsergey.dta.protocol.network.WsMessageEntry -> io.yamsergey.dta.protocol.network.EntryKind.WS_MESSAGE

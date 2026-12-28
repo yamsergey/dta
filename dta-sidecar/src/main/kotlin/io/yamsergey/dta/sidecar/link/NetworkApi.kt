@@ -29,6 +29,7 @@ import io.yamsergey.dta.protocol.rpc.CapabilityStatus
 import io.yamsergey.dta.protocol.rpc.DtaJson
 import io.yamsergey.dta.protocol.rpc.Event
 import io.yamsergey.dta.protocol.rpc.RpcReply
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -57,6 +58,9 @@ interface NetworkApi {
     val recorded: Boolean
 
     fun list(query: NetworkQuery): NetworkPage
+
+    /** [query]'s rows among the entries of [ids] only: what a live search asks per batch, so the run is not walked again (D-432). */
+    fun among(query: NetworkQuery, ids: List<String>): NetworkPage = list(query).let { page -> page.copy(entries = page.entries.filter { it.id in ids }) }
 
     /**
      * Every entry of the current run of [kinds], oldest first, each taken as it is reached and not kept: all of them,
@@ -93,6 +97,7 @@ class SwitchingNetworkApi(private val running: () -> Boolean, private val live: 
     private val current: NetworkApi get() = if (running()) live else files
     override val recorded: Boolean get() = current.recorded
     override fun list(query: NetworkQuery): NetworkPage = read { it.list(query) }
+    override fun among(query: NetworkQuery, ids: List<String>): NetworkPage = read { it.among(query, ids) }
     override fun entry(id: String, around: String?, limit: Int?): NetworkEntryDetail = read { it.entry(id, around, limit) }
     override fun bodyRange(id: String, part: BodyPart, offset: Long, length: Long): BodyChunk = read { it.bodyRange(id, part, offset, length) }
     override fun openFeed(listener: FeedListener): AutoCloseable? = current.openFeed(listener)
@@ -143,6 +148,9 @@ class LinkNetworkApi(
 
     override fun list(query: NetworkQuery): NetworkPage =
         DtaJson.decodeFromJsonElement(NetworkPage.serializer(), call("network_list", query.toJson(), CALL_MS).result)
+
+    override fun among(query: NetworkQuery, ids: List<String>): NetworkPage =
+        DtaJson.decodeFromJsonElement(NetworkPage.serializer(), call("network_list", JsonObject(query.toJson() + ("ids" to JsonArray(ids.map(::JsonPrimitive)))), CALL_MS).result)
 
     override fun entry(id: String, around: String?, limit: Int?): NetworkEntryDetail =
         DtaJson.decodeFromJsonElement(NetworkEntryDetail.serializer(), call("network_entry", buildJsonObject {

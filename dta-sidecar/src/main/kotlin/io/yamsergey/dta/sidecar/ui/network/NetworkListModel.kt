@@ -7,6 +7,7 @@ import io.yamsergey.dta.protocol.network.Coverage
 import io.yamsergey.dta.protocol.network.EntryKind as WireKind
 import io.yamsergey.dta.protocol.network.FeedBatch
 import io.yamsergey.dta.protocol.network.FeedEnded
+import io.yamsergey.dta.protocol.network.LinkEntry
 import io.yamsergey.dta.protocol.network.NetworkEntry
 import io.yamsergey.dta.protocol.network.NetworkFilter
 import io.yamsergey.dta.protocol.network.NetworkPage
@@ -181,6 +182,18 @@ class NetworkListModel(
         }
     }
 
+    /** A search typed, on the caller's thread: said at once, as [choose] is; the returned task applies it (not when a later one superseded it). */
+    fun typed(text: String): (current: Boolean) -> Unit {
+        asked.incrementAndGet()
+        onChange()
+        return { current ->
+            synchronized(this) {
+                taken++
+                if (current) setSearch(text)
+            }
+        }
+    }
+
     private var cursor: String? = null
     private var feed: AutoCloseable? = null
     private var live = false
@@ -236,6 +249,7 @@ class NetworkListModel(
         // A search that cannot be read asks nothing: the problem is stated and the list goes on under the last line.
         val problem = problemOf(line()) ?: return refresh()
         state = state.copy(problem = problem, error = null)
+        answered = taken
         onChange()
     }
 
@@ -257,6 +271,7 @@ class NetworkListModel(
 
     private fun read(keep: Int) {
         lastRefreshAt = clock()
+        pending.clear()
         saved?.let { it.loadIfNeeded(); state = state.copy(saved = it.view, savedError = it.error) }
         val problem = problemOf(line())
         if (problem == null) { applied = line(); appliedSearch = state.search }
@@ -276,12 +291,13 @@ class NetworkListModel(
             val filtered = state.filtered
             state = state.copy(items = entries.distinctBy { it.id }.map(::item), hasMore = next != null, stored = page.coverage.stored.toLong(),
                 error = null, problem = problem, recorded = api.recorded, loaded = true, gone = gone(page.coverage),
-                run = if (filtered) before else Run(entries.size, next != null, entries.any { it is WsMessageEntry }), counting = filtered && before == null)
+                run = if (filtered) before else runFrom(entries, next != null, page.coverage.stored), counting = filtered && before == null)
             answered = taken
             // The list first: the top bar's count of the whole run is a second read, of its first page alone.
             if (filtered) {
                 onChange()
-                state = state.copy(run = runOf(api.list(query(null, null))), counting = false)
+                val first = api.list(query(null, null))
+                state = state.copy(run = runFrom(first.entries, first.next != null, first.coverage.stored), counting = false)
             }
         } catch (e: Exception) {
             state = state.copy(error = failure("read the list", e), problem = problem, recorded = api.recorded, loaded = true)
@@ -290,7 +306,42 @@ class NetworkListModel(
         onChange()
     }
 
-    private fun runOf(first: NetworkPage) = Run(first.entries.size, first.next != null, first.entries.any { it is WsMessageEntry })
+    /** The sequence numbers of the run's entries counted in [State.run] while it is exact; [exact] while the feed brought every later one. */
+    private val counted = java.util.BitSet()
+    private var countedRun: String? = null
+    private var exact = false
+
+    private fun seqOf(id: String): Int? = id.substringAfterLast(':').toIntOrNull()
+
+    /**
+     * The run's count from a first page of it ([entries], [more] behind them). A run counted whole and followed since stays
+     * counted whole: a longer one's first page says only "200+" (D-432).
+     */
+    private fun runFrom(entries: List<NetworkEntry>, more: Boolean, stored: Int): Run {
+        val before = state.run
+        val newest = entries.firstOrNull()?.runId
+        if (more && exact && before != null && !before.more && newest == countedRun && stored >= before.size && before.size >= entries.size) return before
+        counted.clear()
+        entries.forEach { e -> seqOf(e.id)?.let(counted::set) }
+        countedRun = newest
+        exact = !more && feed != null
+        return Run(entries.size, more, entries.any { it is WsMessageEntry })
+    }
+
+    /** The records of [records] not counted yet join a run that is counted whole. */
+    private fun countNew(records: List<NetworkEntry>) {
+        val run = state.run?.takeUnless { it.more } ?: return
+        var new = 0
+        var messages = false
+        for (record in records) {
+            val seq = seqOf(record.id) ?: continue
+            if (record is LinkEntry || counted.get(seq) || (countedRun != null && record.runId != countedRun)) continue
+            counted.set(seq)
+            new++
+            if (record is WsMessageEntry) messages = true
+        }
+        if (new > 0) state = state.copy(run = Run(run.size + new, false, run.messages || messages))
+    }
 
     /** The next page after the last row; nothing is asked when there is no more. */
     @Synchronized
@@ -303,7 +354,7 @@ class NetworkListModel(
             val known = state.items.map { it.id }.toSet()
             val items = state.items + page.entries.filter { it.id !in known }.map(::item)
             // Read to the end with nothing filtering, the run is counted whole.
-            val run = if (!state.filtered && page.next == null) Run(items.size, false, items.any { it.isMessage }) else state.run
+            val run = if (!state.filtered && page.next == null) runFrom(items.map { it.entry }, false, page.coverage.stored) else state.run
             state = state.copy(items = items, hasMore = page.next != null, error = null, run = run)
         } catch (e: Exception) {
             state = state.copy(error = failure("read more", e))
@@ -350,12 +401,15 @@ class NetworkListModel(
     @Synchronized
     fun stopLive() {
         live = false
+        exact = false
         saved?.close()
         feed?.let { runCatching { it.close() } }
         feed = null
     }
 
     private fun openFeed() {
+        // What is written while no feed is open is not counted: the run's count is "at least" from the next read on.
+        exact = false
         feed?.let { runCatching { it.close() } }
         feed = null
         if (!live) return
@@ -371,45 +425,86 @@ class NetworkListModel(
         }
     }
 
-    /** Records the app wrote: unfiltered, they join the list here; with a search the sidekick is asked again, not guessed. */
+    /** Records the app wrote that a search has not been asked about yet (D-432). */
+    private val pending = LinkedHashSet<String>()
+
+    /** Records the app wrote: unfiltered, they join the list here; with a search the sidekick is asked about them, not guessed. */
     @Synchronized
     fun onFeed(records: List<NetworkEntry>) {
         if (records.isEmpty()) return
-        if (state.filtered) { refreshSoon(); return }
-        val items = state.items.toMutableList()
-        var changed = false
-        var new = 0
-        var messages = false
-        for (record in records) {
-            if (record.id.isEmpty()) continue
-            val shown = record.summary()
-            val at = items.indexOfFirst { it.id == record.id }
-            when {
-                at >= 0 -> { items[at] = item(shown); changed = true }
-                else -> {
-                    // Older than what is loaded: it comes with its page.
-                    val position = items.indexOfFirst { it.entry.timeMs < record.timeMs }
-                    if (position >= 0) { items.add(position, item(shown)); changed = true; new++ }
-                    else if (!state.hasMore) { items.add(item(shown)); changed = true; new++ }
-                    if (record is WsMessageEntry) messages = true
-                }
-            }
+        val shownRun = state.run
+        countNew(records)
+        if (state.filtered) {
+            records.forEach { if (it.id.isNotEmpty()) pending += it.id }
+            if (state.run != shownRun) onChange()
+            refreshSoon()
+            return
         }
+        val items = state.items.toMutableList()
+        var changed = state.run != shownRun
+        val added = records.count { r -> r.id.isNotEmpty() && state.items.none { it.id == r.id } }
+        for (record in records) if (record.id.isNotEmpty() && join(items, record.summary())) changed = true
         if (!changed) return
+        show(items, state.stored?.plus(added))
+    }
+
+    /** [entry]'s row replaces its old one, else stands at its place by time; older than what is loaded, it comes with its page. */
+    private fun join(items: MutableList<Item>, entry: NetworkEntry): Boolean {
+        val at = items.indexOfFirst { it.id == entry.id }
+        if (at >= 0) { items[at] = item(entry); return true }
+        val position = items.indexOfFirst { it.entry.timeMs < entry.timeMs }
+        when {
+            position >= 0 -> items.add(position, item(entry))
+            !state.hasMore -> items.add(item(entry))
+            else -> return false
+        }
+        return true
+    }
+
+    private fun show(items: MutableList<Item>, stored: Long?) {
         val dropped = items.size > MAX_ROWS
         while (items.size > MAX_ROWS) items.removeAt(items.size - 1)
-        val added = records.count { r -> r.id.isNotEmpty() && state.items.none { it.id == r.id } }
-        val run = state.run?.let { if (it.more) it else Run(it.size + new, false, it.messages || messages) }
-        state = state.copy(items = items, hasMore = state.hasMore || dropped, stored = state.stored?.plus(added), run = run)
+        state = state.copy(items = items, hasMore = state.hasMore || dropped, stored = stored)
         if (dropped) cursor = items.last().id
         onChange()
+    }
+
+    /**
+     * With a search on: the sidekick decides over the records written since it was last asked, so a search left open costs
+     * what the new traffic costs and not a walk of the run (D-432). The list is read again when that cannot be asked.
+     */
+    @Synchronized
+    private fun matchPending() {
+        val ids = pending.toList()
+        pending.clear()
+        if (!state.loaded || state.error != null || ids.size > MAX_ROWS) return reread()
+        if (ids.isEmpty()) return
+        lastRefreshAt = clock()
+        try {
+            val pages = ids.chunked(NetworkQuery.MAX_LIMIT).map { api.among(query(queryLine(), null).copy(limit = it.size), it) }
+            val kept = pages.flatMap { it.entries }
+            val matching = kept.mapTo(HashSet()) { it.id }
+            val asked = ids.toHashSet()
+            val items = state.items.toMutableList()
+            var changed = items.removeAll { it.id in asked && it.id !in matching }
+            for (entry in kept) if (join(items, entry)) changed = true
+            val coverage = pages.last().coverage
+            val gone = gone(coverage)
+            if (changed || gone != state.gone || coverage.stored.toLong() != state.stored) {
+                state = state.copy(gone = gone)
+                show(items, coverage.stored.toLong())
+            }
+        } catch (e: Exception) {
+            state = state.copy(error = failure("read the list", e))
+            onChange()
+        }
     }
 
     private var refreshQueued = false
     private var lastRefreshAt = 0L
 
     /**
-     * A live record with a search on: the list is read again, but one read at a time and not sooner than [REFRESH_GAP_MS] after the last. A busy
+     * A live record with a search on: the sidekick is asked, but one question at a time and not sooner than [REFRESH_GAP_MS] after the last. A busy
      * socket wrote ten records a second; a read per record filled the one worker's queue and every other call (an entry, the ViewModels) waited behind it.
      */
     private fun refreshSoon() {
@@ -419,7 +514,7 @@ class NetworkListModel(
         later(wait) {
             post {
                 synchronized(this) { refreshQueued = false }
-                if (synchronized(this) { live }) reread()
+                if (synchronized(this) { live }) matchPending()
             }
         }
     }

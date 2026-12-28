@@ -1,5 +1,7 @@
 package io.yamsergey.dta.sidekick.network
 
+import kotlinx.serialization.json.JsonArray
+import io.yamsergey.dta.protocol.network.ListEntrySource
 import io.yamsergey.dta.protocol.layout.DegradationCodes
 import io.yamsergey.dta.protocol.network.BodyCodec
 import io.yamsergey.dta.protocol.network.BodyInfo
@@ -145,10 +147,20 @@ class NetworkMethods(
     private val currentRunView = NetworkHistoryView.over(sources = { store.source(runOnly = true) }, context = { HistoryContext(store.runId, store.coverage(), captureStatus(), scriptDegradations()) }, bodyBytes = ::bodyBytes)
 
     fun list(params: JsonObject?): NetworkPage {
+        (params?.get("ids") as? JsonArray)?.let { ids ->
+            return among(NetworkQuery.parse(JsonObject(params - "ids")), ids.mapNotNull { (it as? JsonPrimitive)?.content })
+        }
         val query = NetworkQuery.parse(params)
         val thisRunOnly = !query.archive && query.archiveScope == null && query.resolved().first?.runs == io.yamsergey.dta.protocol.network.RunScope.CURRENT
         return (if (thisRunOnly) currentRunView else view).list(query)
     }
+
+    /** 081 (D-432): [query] decided over the entries of [ids] alone: what a screen with a search on asks about new records. */
+    private fun among(query: NetworkQuery, ids: List<String>): NetworkPage = NetworkHistoryView.over(
+        sources = { ListEntrySource(store.latestOf(ids), store::get) },
+        context = { HistoryContext(store.runId, store.coverage(), captureStatus(), scriptDegradations()) },
+        bodyBytes = ::bodyBytes,
+    ).list(query.copy(before = null, limit = ids.size.coerceIn(1, NetworkQuery.MAX_LIMIT)))
 
     fun entry(params: JsonObject?): NetworkEntryDetail {
         val id = (params?.get("id") as? JsonPrimitive)?.takeIf { it.isString }?.content

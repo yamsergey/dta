@@ -549,6 +549,10 @@ class NetworkStore(
             linesOf(file)?.let { (bytes, lines) -> lines[id]?.let { (from, length) -> decode(String(bytes, from.toInt(), length.toInt(), Charsets.UTF_8)) } }
         }
 
+    /** 081 (D-432): the stored entries among [ids], oldest first, as they are now; no run is walked for them. */
+    fun latestOf(ids: List<String>): List<NetworkEntry> =
+        latest(ids.filterNot { synchronized(lock) { isEvicted(it) } }).values.sortedWith(compareBy({ it.timeMs }, { idParts(it.id)?.second }))
+
     /** The latest state of each of [ids] that is stored: from memory, else each segment holding some read once, newest first. */
     private fun latest(ids: List<String>): Map<String, NetworkEntry> {
         val found = HashMap<String, NetworkEntry>()
