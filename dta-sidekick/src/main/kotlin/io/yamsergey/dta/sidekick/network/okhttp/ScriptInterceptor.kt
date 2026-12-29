@@ -160,11 +160,13 @@ internal class ScriptInterceptor(
             val records: List<InterventionRecord> = InterventionDiff.merge(asked, answered)
             if (records.isEmpty()) return
             noteHandshake(chain.call(), original, sent, records)
-            // A call can make several attempts (a redirect, a retry on a dead connection): the request script's wait was
-            // before the first, the response script's after the last; no other attempt was delayed by it.
+            // A call can make several attempts (a redirect, a retry on a dead connection). The request script's wait was
+            // before the first, and the app waited it for the first answer: attempts up to that one carry it (the ones that got
+            // none, and the one that did); later ones were not delayed by it. The response script's wait was after the last.
+            val answering = contexts.answering(chain.call())
             ids.forEachIndexed { i, id ->
                 val own = InterventionDiff.merge(
-                    if (i == 0) asked else InterventionDiff.withoutDelay(asked),
+                    if (i <= answering) asked else InterventionDiff.withoutDelay(asked),
                     // Only the last attempt got the answer the response script worked on.
                     if (i == ids.lastIndex) answered else emptyList(),
                 )

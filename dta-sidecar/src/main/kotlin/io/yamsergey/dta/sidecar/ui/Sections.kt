@@ -22,6 +22,16 @@ enum class Section(val screen: String, val title: Int, val icon: Int) {
 }
 
 /**
+ * What of a section's kept screen a shortcut or a notification action takes over: the Network list and the Layout capture,
+ * nothing that was opened over them.
+ */
+internal fun atTop(kept: Any?): Any? = when (kept) {
+    is io.yamsergey.dta.sidecar.ui.network.NetworkScreen.Kept -> kept.listOnly()
+    is io.yamsergey.dta.sidecar.ui.layout.LayoutScreen.Kept -> kept
+    else -> null
+}
+
+/**
  * The "Capture screen" shortcut asks for a capture, as the Capture button does (the app is not on screen then), once: not
  * again when the activity is made again, nor when its task is opened from Recents with the same intent.
  */

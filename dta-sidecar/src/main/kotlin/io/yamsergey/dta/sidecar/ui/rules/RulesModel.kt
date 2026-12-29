@@ -11,9 +11,9 @@ import io.yamsergey.dta.sidecar.link.LinkState
 import io.yamsergey.dta.sidecar.link.ScriptsApi
 
 /** How the Rules title says where the app is. */
-internal fun rulesAppState(state: LinkState): String = when (state) {
+internal fun rulesAppState(state: LinkState, silent: Boolean = false): String = when (state) {
     LinkState.RUNNING -> "running"
-    LinkState.PAUSED -> "paused by Android"
+    LinkState.PAUSED -> if (silent) "not answering" else "paused by Android"
     else -> "not running"
 }
 
@@ -28,6 +28,8 @@ class RulesModel(
     private val notRunningNote: String,
     /** The same for an app Android paused: it is there, it only does not answer. */
     private val pausedNote: String,
+    /** The same for an app that did not answer and that Android did not freeze (D-404). */
+    private val silentNote: String = pausedNote,
     /** Runs a task later on the thread that makes the model's calls (a pushed change arrives on the connection's reader thread). */
     private val post: (() -> Unit) -> Unit = { it() },
 ) {
@@ -85,13 +87,19 @@ class RulesModel(
         }
     }
 
-    private fun why(): String = if (api.paused) pausedNote else notRunningNote
+    private fun why(): String = if (api.silent) silentNote else if (api.paused) pausedNote else notRunningNote
 
     /** What a form that would change rules says while the app is in [state]: paused or not running; null otherwise. */
-    fun awayNote(state: LinkState): String? = when (state) {
-        LinkState.PAUSED -> pausedNote
+    fun awayNote(state: LinkState, silent: Boolean = false): String? = when (state) {
+        LinkState.PAUSED -> if (silent) silentNote else pausedNote
         LinkState.NOT_RUNNING -> notRunningNote
         else -> null
+    }
+
+    /** Whether the Rules screen takes changes, and what it says, with the app as [link] says it is now: the list may be older. */
+    fun shown(link: LinkState, silent: Boolean = false): Pair<Boolean, String?> {
+        val away = awayNote(link, silent)
+        return (state.readOnly || away != null) to (away ?: state.note)
     }
 
     private fun ruleOf(info: ScriptInfo): Rule? {

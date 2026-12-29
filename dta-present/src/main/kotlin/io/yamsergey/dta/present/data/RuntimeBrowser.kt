@@ -11,17 +11,18 @@ import kotlinx.serialization.json.JsonObject
  * Feature 028 US5: a ViewModel's properties and saved state as editable rows of the Runtime tab.
  * Feature 031: each row has a short preview for the table and a pretty text for the value viewer.
  */
-class PropertyRows(private val vm: ViewModelInfo) {
+class PropertyRows(val vm: ViewModelInfo) {
     data class Row(
         val label: String, val kind: String, val value: String, val editable: Boolean, val saved: Boolean, val path: String, val note: String?,
         val type: String = "", val json: JsonElement = Json.parseToJsonElement(value),
+        val functions: List<List<String>> = emptyList(),
     ) {
         /** Feature 033: a reference (repository, client) reads as an arrow to its class; any other value as its one-line summary (079). */
-        val preview: String get() = if (kind == "reference") "→ " + type else ValueSummary.of(json)
+        val preview: String get() = if (kind == "reference") "→ " + type else ValueSummary.of(json, functions = functions)
     }
 
-    val rows: List<Row> = vm.properties.map { Row(it.path, it.kind, (it.value ?: JsonNull).toString(), it.editable, false, it.path, it.note, it.type, it.value ?: JsonNull) } +
-        vm.savedState.orEmpty().map { Row("saved: ${it.path}", it.kind, (it.value ?: JsonNull).toString(), true, true, it.path, null, it.type, it.value ?: JsonNull) }
+    val rows: List<Row> = vm.properties.map { Row(it.path, it.kind, (it.value ?: JsonNull).toString(), it.editable, false, it.path, it.note, it.type, it.value ?: JsonNull, FunctionPlaces.of(it)) } +
+        vm.savedState.orEmpty().map { Row("saved: ${it.path}", it.kind, (it.value ?: JsonNull).toString(), true, true, it.path, null, it.type, it.value ?: JsonNull, FunctionPlaces.of(it)) }
 
     /** D-270: the paging of row [i] when a list or map in it was cut (the page read so far is merged into what is shown); null otherwise. */
     fun paged(i: Int): PagedValue? = pagedRows.getOrPut(i) { vm.properties.getOrNull(i)?.let { PagedValue.of(it) } }
@@ -41,6 +42,33 @@ class PropertyRows(private val vm: ViewModelInfo) {
         paged(i)?.totals()?.map { (segments, total) -> (listOf(vm.properties[i].path) + segments) to total }.orEmpty()
     }
 
+    /** The paging of [whole]: the cut lists of every property as they stand now; null when none is cut. */
+    fun wholePaged(): PagedValue? = PagedValue.combined(
+        JsonObject(vm.properties.indices.associate { vm.properties[it].path to json(it) }),
+        vm.properties.indices.mapNotNull { i -> paged(i)?.let { vm.properties[i].path to it } },
+    )
+
+    /** The row and the cut of its own paging that cut [index] of [wholePaged] is. */
+    fun wholeCut(index: Int): Pair<Int, Int>? {
+        var left = index
+        vm.properties.indices.forEach { i ->
+            val n = paged(i)?.cuts?.size ?: 0
+            if (left < n) return i to left
+            left -= n
+        }
+        return null
+    }
+
+    /** Where row [i]'s value holds a function, the pages read on included. */
+    fun functions(i: Int): List<List<String>> = paged(i)?.functions ?: rows[i].functions
+
+    /** [functions] of every row, at its place in [whole]. */
+    fun wholeFunctions(): List<List<String>> = rows.indices.flatMap { i ->
+        val r = rows[i]
+        val at = if (r.saved) listOf("savedState", r.path) else listOf(r.path)
+        functions(i).map { at + it }
+    }
+
     /** What row [i] shows: the value, with every page read on merged in. */
     fun json(i: Int): JsonElement = paged(i)?.value ?: rows[i].json
 
@@ -54,12 +82,13 @@ class PropertyRows(private val vm: ViewModelInfo) {
     fun summary(i: Int, room: Int, measure: (String) -> Int): String {
         val r = rows[i]
         if (r.kind == "reference") return ValueSummary.cut("→ " + r.type, room, measure)
-        return ValueSummary.of(json(i), room, measure, paged(i)?.rootSize)
+        val fields = paged(i)?.totals().orEmpty().mapNotNull { (segments, total) -> segments.singleOrNull()?.let { it to total } }.toMap()
+        return ValueSummary.of(json(i), room, measure, paged(i)?.rootSize, fields, functions(i))
     }
 
     /** The cell's tooltip: the value indented, its first [TOOLTIP_LINES] lines, then how many more are shown below. */
     fun tooltip(i: Int): String {
-        val lines = pretty(i).lines()
+        val lines = FunctionPlaces.unquoted(PRETTY.encodeToString(JsonElement.serializer(), FunctionPlaces.marked(json(i), functions(i)))).lines()
         return if (lines.size <= TOOLTIP_LINES) lines.joinToString("\n") else (lines.take(TOOLTIP_LINES) + "… ${lines.size - TOOLTIP_LINES} more lines — shown below").joinToString("\n")
     }
 

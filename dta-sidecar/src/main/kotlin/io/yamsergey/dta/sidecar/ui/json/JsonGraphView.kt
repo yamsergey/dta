@@ -19,16 +19,19 @@ import io.yamsergey.dta.sidecar.ui.Ui
 
 /**
  * The graph (feature 081, FR-020): a card per object or array, left to right, an arrow from a row to its nested card.
- * A tap on a row opens or closes the card below it, "+N more" shows all rows; one finger pans, two zoom. Drawn in
+ * A tap on a row opens or closes the card below it, "+N more" shows all rows, the last row of a cut list reads on; one finger pans, two zoom. Drawn in
  * density-independent units under one matrix; the layout comes from the shared [GraphLayout][io.yamsergey.dta.present.network.GraphLayout]
  * with this view's own text measure.
  */
 class JsonGraphView(
     context: Context,
     private val ui: Ui,
-    private val model: JsonViewModel,
+    model: JsonViewModel,
+    /** Reads on in a cut list ([JsonViewModel.More.id]). */
+    private val onReadMore: (Any) -> Unit,
     private val say: (String) -> Unit,
 ) : View(context) {
+    private var model = model
     private val density = context.resources.displayMetrics.density
     private val style = GraphStyle()
     private val text = GraphText.paint()
@@ -65,6 +68,13 @@ class JsonGraphView(
             return true
         }
     })
+
+    /** More of the same value was read: the cards are laid out again, the view stays where it is. */
+    fun update(next: JsonViewModel) {
+        model = next
+        laidOut = null
+        invalidate()
+    }
 
     /** The whole graph in view, as large as fits and never larger than 1:1. */
     fun fit() {
@@ -139,6 +149,7 @@ class JsonGraphView(
         val index = ((gy - card.y - style.titleHeight) / style.rowHeight).toInt()
         val row = card.rows.getOrNull(index) ?: return
         when {
+            row.cut -> { model.readsOn(row)?.let(onReadMore); return }
             row.more > 0 -> model.showAllRows(card.path)
             row.container -> model.toggleCard(row.path)
             else -> return
@@ -185,13 +196,13 @@ class JsonGraphView(
         canvas.drawText(ValueSummary.cut(c.title, room, widthOf), box.left + style.padding, box.top + style.titleHeight - 8f, text)
         c.rows.forEachIndexed { i, r ->
             val base = box.top + style.titleHeight + i * style.rowHeight + style.rowHeight - 6f
-            if (r.more > 0) {
+            if (r.more > 0 || r.cut) {
                 text.color = ui.accent
-                canvas.drawText(r.text, box.left + style.padding, base, text)
+                canvas.drawText(io.yamsergey.dta.present.network.GraphLayout.fitRow(r.text, r.tail, room, widthOf), box.left + style.padding, base, text)
                 return@forEachIndexed
             }
             val arrow = if (!r.container) "" else if (r.expanded) CardText.OPEN else CardText.CLOSED
-            val shown = CardText.row(r.key + ": ", r.text, arrow, room, widthOf)
+            val shown = CardText.row(if (r.key.isEmpty()) "" else r.key + ": ", r.text, arrow, room, widthOf)
             text.color = ui.key
             val keyText = shown.key
             canvas.drawText(keyText, box.left + style.padding, base, text)

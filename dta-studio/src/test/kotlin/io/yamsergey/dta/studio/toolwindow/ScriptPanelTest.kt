@@ -82,6 +82,20 @@ class ScriptPanelTest : BasePlatformTestCase() {
 
     private val source = (1..25).joinToString("\n") { "// line $it" }
 
+    /** D-416: why the list could not be read was one line cut with "…", with nothing to read it whole by. */
+    fun testAFailedListsStatementIsWrappedAndReadWholeOnHover() {
+        val why = "Cannot reach DTA inside io.yamsergey.dta.fixture.channel: the app did not answer at ws://127.0.0.1:51937/ (no answer within 10s) — it may be stalled or suspended"
+        daemon.ops.scriptListFails = why
+        val p = ScriptPanel(project, context, scope, showInNetwork = { shown += it }, refreshMs = 5_000)
+        runBlocking { session.start() }
+        until("device and app") { context.state.value.device != null && context.state.value.app != null }
+        p.show(context.state.value)
+        fun said() = all(p).filterIsInstance<JLabel>().firstOrNull { "Cannot reach" in it.text.orEmpty() }
+        until("said") { said() != null }
+        assertTrue("wraps to the width it has: ${said()!!.javaClass.simpleName}", said() is WrappedLabel)
+        assertTrue("tooltip: ${said()!!.toolTipText}", said()!!.toolTipText.orEmpty().contains("may be stalled or suspended"))
+    }
+
     fun testKeepsTodaysButtonsAndStatusLinesAndAddsChangesAndSource() {
         val p = panel(info(handlers = listOf(ScriptHandler.RESPONSE), invocations = 4, changes = 3,
             notApplied = listOf("not applied to ktor-client (CIO engine) traffic")), source = source)

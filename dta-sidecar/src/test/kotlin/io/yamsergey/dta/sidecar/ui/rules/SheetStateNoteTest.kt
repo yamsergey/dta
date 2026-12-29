@@ -17,7 +17,7 @@ class SheetStateNoteTest {
         assertTrue("sheet?.onStatus()" in status)
         assertTrue("showAway()" in body("fun show() {"))
         assertTrue("showAway()" in body("fun onStatus() {"))
-        assertTrue("rules.awayNote(session.link.status.state)" in body("private fun showAway(): Boolean {"))
+        assertTrue("rules.awayNote(session.link.status.state, session.link.status.silent)" in body("private fun showAway(): Boolean {"))
     }
 
     @Test

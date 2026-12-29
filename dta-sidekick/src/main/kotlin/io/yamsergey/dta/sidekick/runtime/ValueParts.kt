@@ -67,7 +67,11 @@ internal object ValueParts {
 
     private fun isScalar(v: Any?) = v == null || v is CharSequence || v is Number || v is Boolean || v is Char || v is Enum<*>
 
-    private fun typeName(v: Any?): String = if (v == null) "null" else v.javaClass.simpleName.ifEmpty { v.javaClass.name }
+    /** D-378: the mark of a property that is a function: the whole of it is no value of the app. Null for anything else. */
+    fun marks(v: Any?): List<List<String>>? = if (Values.isFunction(v)) listOf(emptyList()) else null
+
+    /** What every answer calls a value's type: a function is "function" by its kind, never the name of its class. */
+    fun typeName(v: Any?): String = if (v == null) "null" else if (Values.isFunction(v)) "function" else v.javaClass.simpleName.ifEmpty { v.javaClass.name }
 
     private fun oneLine(s: String, max: Int): String {
         val flat = s.replace('\n', ' ').replace('\r', ' ')
@@ -85,6 +89,7 @@ internal object ValueParts {
             v is Map<*, *> -> Short("Map (${v.size})", false)
             v.javaClass.isArray -> Short("${v.javaClass.componentType.simpleName}[] (${java.lang.reflect.Array.getLength(v)})", false)
             v is android.os.Bundle -> Short("Bundle (${v.size()})", false)
+            Values.isFunction(v) -> Short(Values.FUNCTION, false)
             Values.isReference(v) -> Short(typeName(v), false)
             else -> objectShort(v)
         }
@@ -109,7 +114,7 @@ internal object ValueParts {
             val shown = when {
                 inner == null -> "null"
                 isScalar(inner) -> { values = true; oneLine(inner.toString(), 30) }
-                inner is Collection<*> || inner is Map<*, *> || inner.javaClass.isArray -> short(inner).text
+                Values.isFunction(inner) || inner is Collection<*> || inner is Map<*, *> || inner.javaClass.isArray -> short(inner).text
                 else -> typeName(inner) + "{…}"
             }
             val piece = (if (i > 0) ", " else "") + f.name + "=" + shown
@@ -121,8 +126,10 @@ internal object ValueParts {
 
     private fun childFields(v: Any): List<java.lang.reflect.Field> {
         val name = v.javaClass.name
-        if (name.startsWith("java.") || name.startsWith("android.") || name.startsWith("kotlin.")) return emptyList()
-        return if (Values.copyMethod(v.javaClass) != null) Values.constructorFields(v) else Values.instanceFields(v.javaClass)
+        if (name.startsWith("java.") || name.startsWith("android.")) return emptyList()
+        // A Pair or Triple is a data class: its fields are parts, and can be set, like any data class's.
+        if (Values.copyMethod(v.javaClass) != null) return Values.constructorFields(v)
+        return if (name.startsWith("kotlin.")) emptyList() else Values.orderedFields(v)
     }
 
     /** Whether the value has more than its short form shows: a part opens it. */
@@ -147,6 +154,7 @@ internal object ValueParts {
         return PropertyInfo(
             path.joinToString("."), kind, typeName(unwrap(value)), null, editable, note,
             name = name, short = s.text, hasValues = s.hasValues, part = part(vmId, path).takeIf { openable(value) },
+            nonValues = marks(unwrap(value)),
         )
     }
 
@@ -208,35 +216,54 @@ internal object ValueParts {
      * [value] opened as part [part]: detailed. A text is a window of characters, a list, map or array a page, an object its
      * fields; [depth] levels of the value, the children each with their own part. [omitted] and [how] say what is left.
      */
-    fun open(value: Any?, part: String, name: String, depth: Int, offset: Int, limit: Int, kind: String = "field", editable: Boolean = false, note: String? = null): ViewModelPart {
+    fun open(
+        value: Any?, part: String, name: String, depth: Int, offset: Int, limit: Int, kind: String = "field", editable: Boolean = false, note: String? = null,
+        /** The paths below the ViewModel that can be set one by one ([Values.settableFields]) and where this part is among them. */
+        settable: Set<String> = emptySet(), at: String = name,
+        /** The person's form (plugin, sidecar): what is inside a page's items is cut as a property's first page is, not as an agent's look. */
+        detailed: Boolean = false,
+    ): ViewModelPart {
+        val bound = if (detailed) Bound(Values.ITEMS, Int.MAX_VALUE) else Bound(NESTED_ITEMS, NESTED_TEXT)
         val v = unwrap(value)
+        val editable = editable || at in settable
         val s = short(v)
         val type = typeName(v)
         if (v is CharSequence) return openText(v, part, name, type, kind, s, offset, limit, editable, note)
         if (isScalar(v)) return ViewModelPart(part, name, type, kind, s.text, s.hasValues, value = render(v, 0), editable = editable, note = note)
         val page = kids(v, offset, limit)
-            ?: return ViewModelPart(part, name, type, kind, s.text, s.hasValues, note = note ?: "nothing inside to open")
+            ?: return ViewModelPart(part, name, type, kind, s.text, s.hasValues, note = note ?: "nothing inside to open", nonValues = marks(v))
         val shown = page.items
         val children = shown.map { (childName, child) ->
             val childPart = "$part/${segment(childName)}"
-            val c = concise("", childName, page.kind, child, listOf(childName), false).let { it.copy(path = pathOf(part, childName), part = if (openable(child)) childPart else null) }
+            val c = concise("", childName, page.kind, child, listOf(childName), "$at.$childName" in settable).let { it.copy(path = pathOf(part, childName), part = if (openable(child)) childPart else null) }
             c
         }
         val levels = depth.coerceAtLeast(1)
         val inner = if (levels <= 1) null else levels - 1
+        // The lists and maps inside the page's values that show only their first items: each named, with where to read on.
+        val inside = mutableListOf<OmittedItem>()
+        // Where the value holds a function or a reference's class instead of a value of the app ([ViewModelPart.nonValues]).
+        val marks = mutableListOf<List<String>>()
+        fun value(at: String, n: String, c: Any?) = if (inner == null) {
+            if (Values.isReference(unwrap(c))) marks += listOf(at)
+            JsonPrimitive(short(c).text)
+        } else render(c, inner, bound, "$part/${segment(n)}", inside, listOf(at), marks)
         val json: JsonElement = when {
-            v is Map<*, *> || (page.kind == "field") || v is android.os.Bundle ->
-                JsonObject(shown.associate { (n, c) -> n to if (inner == null) JsonPrimitive(short(c).text) else render(c, inner) })
-            else -> JsonArray(shown.map { (_, c) -> if (inner == null) JsonPrimitive(short(c).text) else render(c, inner) })
+            v is Map<*, *> || (page.kind == "field") || v is android.os.Bundle -> JsonObject(shown.associate { (n, c) -> n to value(n, n, c) })
+            else -> JsonArray(shown.mapIndexed { i, (n, c) -> value("$i", n, c) })
         }
         val left = page.total - (offset + shown.size)
         val omitted = if (left > 0) listOf(OmittedItem.items(left, (offset + shown.size).toString())) else emptyList()
-        val how = if (left > 0) "next page: part=$part offset=${offset + shown.size} limit=$limit" else null
-        val nested = levels > 1 && shown.any { (_, c) -> nestedCut(c) }
+        val how = listOfNotNull(
+            "next page: part=$part offset=${offset + shown.size} limit=$limit".takeIf { left > 0 },
+            inside.takeIf { it.isNotEmpty() }?.let { io.yamsergey.dta.protocol.data.ViewModelHow.text(io.yamsergey.dta.protocol.ops.ClientKind.MCP, it) },
+        ).joinToString("; ").ifEmpty { null }
+        val nested = levels > 1 && shown.any { (_, c) -> nestedCut(c, bound) }
         return ViewModelPart(
             part, name, type, kind, s.text, s.hasValues, json, children,
-            offset = offset.takeIf { page.kind == "item" || it > 0 }, total = page.total, omitted = omitted, how = how, editable = editable,
-            note = note ?: "lists and maps nested in the value show their first $NESTED_ITEMS items and long texts their first $NESTED_TEXT characters; open a child's part for the rest".takeIf { nested },
+            offset = offset.takeIf { page.kind == "item" || it > 0 }, total = page.total, omitted = omitted + inside, how = how, editable = editable, nonValues = marks.takeIf { it.isNotEmpty() },
+            note = note ?: ("lists and maps nested in the value show their first ${bound.items} items" +
+                (if (bound.text < Int.MAX_VALUE) " and long texts their first ${bound.text} characters" else "") + "; open a child's part for the rest").takeIf { nested },
         )
     }
 
@@ -257,27 +284,38 @@ internal object ValueParts {
         )
     }
 
-    private fun nestedCut(v: Any?): Boolean {
+    /** What a level inside an opened value shows of a list or map and of a text. */
+    private class Bound(val items: Int, val text: Int)
+
+    private fun nestedCut(v: Any?, bound: Bound): Boolean {
         val x = unwrap(v)
-        return (x is Collection<*> && x.size > NESTED_ITEMS) || (x is Map<*, *> && x.size > NESTED_ITEMS) || (x is CharSequence && x.length > NESTED_TEXT)
+        return (x is Collection<*> && x.size > bound.items) || (x is Map<*, *> && x.size > bound.items) || (x is CharSequence && x.length > bound.text)
     }
 
-    /** [v] as JSON, [levels] more levels of containers; a deeper container is its short line. */
-    private fun render(v: Any?, levels: Int): JsonElement {
+    /** [v] as JSON, [levels] more levels of containers; a deeper container is its short line. [cuts] hears of each list or map cut ([part] is [v]'s). */
+    private fun render(v: Any?, levels: Int, bound: Bound = Bound(NESTED_ITEMS, NESTED_TEXT), part: String = "", cuts: MutableList<OmittedItem>? = null, at: List<String> = emptyList(), marks: MutableList<List<String>>? = null): JsonElement {
         val x = unwrap(v)
+        fun line(x: Any): JsonElement {
+            if (Values.isReference(x)) marks?.add(at)
+            return JsonPrimitive(short(x).text)
+        }
         return when {
             x == null -> JsonNull
-            x is CharSequence -> JsonPrimitive(if (x.length > NESTED_TEXT) x.substring(0, NESTED_TEXT) + "…" else x.toString())
+            x is CharSequence -> JsonPrimitive(if (x.length > bound.text) x.substring(0, bound.text) + "…" else x.toString())
             x is Boolean -> JsonPrimitive(x)
             x is Number -> JsonPrimitive(x)
             x is Enum<*> -> JsonPrimitive(x.name)
             x is Char -> JsonPrimitive(x.toString())
-            levels <= 0 -> JsonPrimitive(short(x).text)
+            levels <= 0 -> line(x)
             else -> {
-                val page = kids(x, 0, NESTED_ITEMS) ?: return JsonPrimitive(short(x).text)
+                val page = kids(x, 0, bound.items) ?: return line(x)
                 val inner = page.items
-                if (x is Map<*, *> || page.kind == "field" || x is android.os.Bundle) JsonObject(inner.associate { (n, c) -> n to render(c, levels - 1) })
-                else JsonArray(inner.map { (_, c) -> render(c, levels - 1) })
+                if (page.kind == "item" && page.total > inner.size) cuts?.add(
+                    OmittedItem(OmittedItem.ITEMS, count = page.total - inner.size, next = inner.size.toString(), part = part, list = split(part).drop(1).joinToString(".")),
+                )
+                fun child(i: String, n: String, c: Any?) = render(c, levels - 1, bound, "$part/${segment(n)}", cuts, at + i, marks)
+                if (x is Map<*, *> || page.kind == "field" || x is android.os.Bundle) JsonObject(inner.associate { (n, c) -> n to child(n, n, c) })
+                else JsonArray(inner.mapIndexed { i, (n, c) -> child("$i", n, c) })
             }
         }
     }

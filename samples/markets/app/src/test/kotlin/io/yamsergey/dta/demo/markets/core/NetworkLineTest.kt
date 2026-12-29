@@ -61,4 +61,9 @@ class NetworkLineTest {
     assertEquals("GET /0/public/OHLC?pair=XBTUSD · 503 · 4 ms", NetworkLine.request("GET", "/0/public/OHLC?pair=XBTUSD", "503", 4))
     assertEquals("GET /0/public/OHLC · timeout 10.0 s", NetworkLine.request("GET", "/0/public/OHLC", "timeout", 10_000, timeout = true))
   }
+
+  @Test fun `a stream that runs late says how far behind it is`() {
+    assertEquals("WebSocket · 8 msg/s · last 0.2 s ago · 2.0 s behind", NetworkLine.socket(8.0, 200, null, behindMs = 2_000).text)
+    assertEquals(NetLine.Tone.WARN, NetworkLine.socket(8.0, 200, null, behindMs = 2_000).tone)
+  }
 }

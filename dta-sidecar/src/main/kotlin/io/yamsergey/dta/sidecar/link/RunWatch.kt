@@ -10,7 +10,7 @@ class RunWatch(private val read: () -> Int?, private val write: (Int?) -> Unit) 
     private var last: Int? = null
     private var visible = false
 
-    /** True from the first answer of another run until the sidecar leaves the screen. */
+    /** True from the first answer of another run until the line is dismissed or the sidecar leaves the screen. */
     var changed = false
         private set
 
@@ -24,6 +24,11 @@ class RunWatch(private val read: () -> Int?, private val write: (Int?) -> Unit) 
         if (before != null && before != pid) changed = true
         last = pid
         if (visible) write(pid)
+    }
+
+    /** The person has read the line: it goes until another new run. */
+    fun dismiss() {
+        changed = false
     }
 
     fun onStop() {

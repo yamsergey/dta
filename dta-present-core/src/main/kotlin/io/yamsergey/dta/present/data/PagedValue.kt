@@ -36,7 +36,7 @@ class PagedValue private constructor(private val property: PropertyInfo, initial
         val errorText: String get() = "Not read: ${error.orEmpty().lineSequence().firstOrNull().orEmpty()}"
         val errorAction: String get() = "Try again"
         /** `products[3].tags`: the list as a path. */
-        val label: String get() = property + segments.joinToString("") { if (it.toIntOrNull() != null) "[$it]" else ".$it" }
+        val label: String get() = (property + segments.joinToString("") { if (it.toIntOrNull() != null) "[$it]" else ".$it" }).removePrefix(".")
     }
 
     /** What to ask the app for: `runtime.viewmodel part=<part> offset limit`. */
@@ -46,6 +46,15 @@ class PagedValue private constructor(private val property: PropertyInfo, initial
         private set
     var cuts: List<Cut> = cuts
         private set
+
+    /** Where [value] holds a function, the pages read on included. */
+    var functions: List<List<String>> = FunctionPlaces.of(property)
+        private set
+
+    /** Every list ever cut, by its place, with its true size: a list read to its end still has it to say. */
+    private val sizes = LinkedHashMap<List<String>, Pair<String, Int>>()
+    init { remember() }
+    private fun remember() { cuts.forEach { sizes[it.segments] = it.label to it.total } }
 
     /** The real size of the property's own list or map (its cut or, once all is read, what it grew to); null when the property is not one. */
     private var rootTotal: Int? = cuts.firstOrNull { it.segments.isEmpty() }?.total
@@ -75,6 +84,11 @@ class PagedValue private constructor(private val property: PropertyInfo, initial
         val count = when (page) { is JsonArray -> page.size; is JsonObject -> page.size; else -> 0 }
         if (count == 0) return failed(i, "the app returned no items at ${c.read}")
         value = merge(value, c.segments, page)
+        // The page's marks count from the page: in the whole list its items stand after those already read.
+        functions = functions + answer.nonValues.orEmpty().map { mark ->
+            val index = mark.firstOrNull()?.toIntOrNull()
+            c.segments + if (page is JsonArray && index != null) listOf("${index + c.read}") + mark.drop(1) else mark
+        }
         val total = answer.total ?: c.total
         val read = c.read + count
         if (c.segments.isEmpty()) rootTotal = total
@@ -84,24 +98,31 @@ class PagedValue private constructor(private val property: PropertyInfo, initial
                 read >= total -> null
                 else -> x.copy(total = total, read = read, loading = false, error = null)
             }
-        }
+        } + cutsOf(answer.omitted, c.property)
+        sizes[c.segments] = c.label to total
+        remember()
     }
 
     /** The first cut list that still has items to read: what the Formatted view's aside speaks of. */
     private val aside: Cut? get() = cuts.firstOrNull()
 
-    /** The true size of each list or map of the value (by [Cut.segments]), also of the property's own list once it is read whole. */
-    fun totals(): List<Pair<List<String>, Int>> = buildList {
-        rootTotal?.let { add(emptyList<String>() to it) }
-        cuts.filter { it.segments.isNotEmpty() }.forEach { add(it.segments to it.total) }
-    }
+    /** The true size of each list or map of the value ever cut (by [Cut.segments]), also once it is read whole (D-402: its card stays as wide). */
+    fun totals(): List<Pair<List<String>, Int>> = sizes.map { (segments, size) -> segments to size.second }
 
     /** The plugin's summary of what is cut and read: `products: 500 items, 200 read` for each cut list, `products: 500 items` once all is read. */
-    fun summaryLines(property: String): List<String> =
-        if (cuts.isEmpty()) listOfNotNull(rootTotal?.let { "$property: $it items" })
-        else cuts.map { "${it.label}: ${it.total} items, ${it.read} read" }
+    fun summaryLines(): List<String> = sizes.map { (segments, size) ->
+        val (label, total) = size
+        val cut = cuts.firstOrNull { it.segments == segments }
+        if (cut == null) "$label: $total items" else "$label: $total items, ${cut.read} read"
+    }
 
-    fun asideText(): String? = aside?.let { "${it.read} of ${it.total}" }
+    /**
+     * The name the aside gives [c]: its path wherever it could be taken for another list (a list inside the value, or one of
+     * several pending); null for the value's own list alone, which the header names.
+     */
+    fun asideName(c: Cut): String? = c.label.takeIf { cuts.size > 1 || c.segments.isNotEmpty() }
+
+    fun asideText(): String? = aside?.let { c -> listOfNotNull(asideName(c), "${c.read} of ${c.total}").joinToString(": ") }
     fun asideAction(): String? = aside?.actionText
 
     private fun merge(at: JsonElement, segments: List<String>, page: JsonElement): JsonElement {
@@ -122,14 +143,27 @@ class PagedValue private constructor(private val property: PropertyInfo, initial
     companion object {
         const val PAGE = 200
 
+        /** The lists [omitted] names with the part that reads on in each (a page's own rest names none). */
+        private fun cutsOf(omitted: List<OmittedItem>, property: String): List<Cut> =
+            omitted.filter { it.kind == OmittedItem.ITEMS && it.part != null }.mapNotNull { o ->
+                val read = o.next?.toIntOrNull() ?: return@mapNotNull null
+                // part = <vm id>/<property>/<inside…>
+                val parts = o.part!!.split('/').map { it.replace("%2F", "/").replace("%25", "%") }
+                Cut(parts.drop(2), o.part!!, read + (o.count ?: 0), read, property = property)
+            }
+
+        /**
+         * D-270: several properties shown as one value ([value], each property under its name): every list of [parts] not read
+         * to its end, at its place in that value, as it stands now. Read on through the property's own paging; null when none is cut.
+         */
+        fun combined(value: JsonElement, parts: List<Pair<String, PagedValue>>): PagedValue? {
+            val cuts = parts.flatMap { (name, p) -> p.cuts.map { it.copy(segments = listOf(name) + it.segments, property = "") } }
+            return if (cuts.isEmpty()) null else PagedValue(PropertyInfo("", "", "", value, false), value, cuts)
+        }
+
         /** The paging of [info]; null when nothing of it was cut. */
         fun of(info: PropertyInfo): PagedValue? {
-            val cuts = info.omitted.orEmpty().filter { it.kind == OmittedItem.ITEMS && it.part != null }.mapNotNull { o ->
-                val read = o.next?.toIntOrNull() ?: return@mapNotNull null
-                val parts = o.part!!.split('/').map { it.replace("%2F", "/").replace("%25", "%") }
-                // part = <vm id>/<property>/<inside…>
-                Cut(parts.drop(2), o.part!!, read + (o.count ?: 0), read, property = info.name ?: info.path)
-            }
+            val cuts = cutsOf(info.omitted.orEmpty(), info.name ?: info.path)
             if (cuts.isEmpty()) return null
             return PagedValue(info, info.value ?: JsonNull, cuts)
         }

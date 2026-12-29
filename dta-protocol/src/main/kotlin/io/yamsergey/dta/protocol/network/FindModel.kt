@@ -55,6 +55,10 @@ data class FoundEvent(
     val next: String? = null,
     val reason: StopReason? = null,
     val error: String? = null,
+    /** With [error]: the error code the same refusal has as a call's answer (`ErrorCodes`, `ClientErrorCodes`). */
+    val code: Int? = null,
+    /** With [error]: true when the app is there and did not answer, as a call's refusal says in `appStalled`. */
+    val appStalled: Boolean? = null,
     /** What the search could not read, for the entries it read (content, never time). */
     val notSearched: List<String>? = null,
     val scope: HistoryScope? = null,
@@ -101,10 +105,12 @@ class FindCollector {
     /** D-267 (077 FR-002): a search that ended done with nothing found says so and what was searched (the call's [params], not the plumbing). */
     fun nothingMatched(params: kotlinx.serialization.json.JsonObject, syntax: io.yamsergey.dta.protocol.answers.Syntax = io.yamsergey.dta.protocol.answers.Syntax.MCP): String? {
         if (entries.isNotEmpty() || final?.state != FindState.DONE) return null
+        // D-451: with records of the device not read yet, nothing is known to be absent.
+        if (((final?.scope ?: scope)?.hostLagRecords ?: 0) > 0) return null
         // D-285 (072): the answer says whether values are redacted for this connection; then the query's words are not echoed.
         val redacted = final?.redaction?.applied == true
         return io.yamsergey.dta.protocol.answers.NothingMatched.note(
-            params, redacted, scope?.let { io.yamsergey.dta.protocol.answers.NothingMatched.scopeText(it.archive, it.explicit) }, "${syntax.op("network.list")} without the query lists every entry",
+            params, redacted, scope?.let { io.yamsergey.dta.protocol.answers.NothingMatched.scopeText(it.archive, it.explicit) }, "${io.yamsergey.dta.protocol.answers.NothingMatched.listKeeping(params, syntax)} without the query lists every entry",
         )
     }
 

@@ -110,7 +110,7 @@ class DtaDaemon(
         val folder = java.io.File(dataDir, "store")
         if (storageSettings.keepOnDisk || !java.io.File(folder, "dta.db").isFile) return
         try {
-            earlyDisk = io.yamsergey.dta.daemon.store.HostStore(folder).also { old -> old.startedOver?.let(log) }
+            earlyDisk = io.yamsergey.dta.daemon.store.HostStore(folder, home = folder.parentFile).also { old -> old.startedOver?.let(log) }
         } catch (e: io.yamsergey.dta.daemon.store.NewerStoreException) {
             log("history on disk not read: ${e.message}")
         } catch (e: Exception) {
@@ -248,9 +248,12 @@ class DtaDaemon(
                 uri = URI("ws://127.0.0.1:$port/"),
                 expectedPackage = key.packageName,
                 requestTimeout = requestTimeout,
+                // D-414: the manager waits [requestTimeout]; the dial itself is kept.
+                helloTimeout = SidekickConnection.HELD,
                 clientVersion = selfVersion,
             )
         },
+        answerWithin = requestTimeout,
         probe = { connection ->
             runCatching { connection.request("ping", null, 2.seconds) }.isSuccess
         },
@@ -434,6 +437,9 @@ class DtaDaemon(
         val page = savedFilters.applied(pkg, query, { service.list(it) }, { p, saved -> p.copy(saved = saved) })
         return formats.annotate(pkg, page, fullTexts(service, pkg, page.entries.filterIsInstance<io.yamsergey.dta.protocol.network.WsMessageEntry>(), query.redact))
     }
+
+    /** Reads the device's history to this computer before an export; how many records could not be read, or null. */
+    suspend fun networkCatchUp(serial: String, pkg: String, query: NetworkQuery): Long? = networkService(serial, pkg).catchUp(query)
 
     /**
      * Feature 041: format rules read a message's whole text, not its cut preview. Redacted
@@ -700,7 +706,7 @@ class DtaDaemon(
         )
         // Feature 079: the network steps on the page get their query, status, time and script from their entries, read once.
         val joined = io.yamsergey.dta.daemon.timeline.SequenceJoin.join(built, redact) { ids -> networkService(serial, pkg).entriesById(ids) }
-        return joined.page.copy(redaction = redaction?.let { it.copy(masked = it.masked + joined.masked) })
+        return joined.page.copy(redaction = redaction?.let { it.copy(masked = it.masked + joined.masked) }, notRead = recorded.notRead)
     }
 
     private class Recorded(
@@ -708,6 +714,7 @@ class DtaDaemon(
         val sockets: List<io.yamsergey.dta.protocol.network.NetworkEntry>,
         val sources: List<io.yamsergey.dta.protocol.timeline.SourceStatus>,
         val note: String?,
+        val notRead: String?,
     ) {
         /** The newest moment anything recorded tells of; a flow's boundary goes after it. */
         val newestMs: Long?
@@ -749,7 +756,7 @@ class DtaDaemon(
                 note = "socket messages could not be read: ${e.message ?: e.javaClass.simpleName}"
             }
         }
-        return Recorded(events, sockets, service.sources(), note)
+        return Recorded(events, sockets, service.sources(), note, service.notRead)
     }
 
     /** Feature 049: a flow starts after the newest row recorded; there must be an app to record it. */
@@ -1071,7 +1078,9 @@ class DtaDaemon(
         return AppList(serial, foreground, withDta.map { i ->
             // A paused app says so by its state; an old connect error belongs to the app as it was.
             AppInfo(i.packageName, i.packageName == foreground, if (i.paused) null else connections.lastError(ConnectionKey(serial, i.packageName)), if (i.paused) AppInfo.PAUSED else AppInfo.RUNNING)
-        }, foregroundSidecar = sidecar)
+        }, foregroundSidecar = sidecar,
+            // 081 (D-426): asked only for an app without DTA in front; with DTA it is not a question.
+            foregroundHome = foreground != null && withDta.none { it.packageName == foreground } && foregroundDetector.isHome(serial, foreground))
     }
 
     fun isPaused(serial: String, pkg: String): Boolean =

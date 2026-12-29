@@ -14,6 +14,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import io.yamsergey.dta.sidecar.SidecarSession
 import io.yamsergey.dta.sidecar.ui.Ui
+import io.yamsergey.dta.sidecar.ui.kit.onEnter
 
 /**
  * Add rule (feature 081, FR-030, FR-030a): what the rule applies to, what it does, the ready values or a custom one,
@@ -30,7 +31,10 @@ class AddRuleSheet(
     restore: Kept? = null,
 ) {
     /** What a sheet built again (day and night, another window size) takes over. */
-    class Kept(val model: AddRuleModel, val from: String?, val customOpen: Boolean, val problem: String)
+    class Kept(val model: AddRuleModel, val from: String?, val customOpen: Boolean, val problem: String, val typingIn: Field? = null, val keyboard: Boolean = false)
+
+    /** The text field that had the focus. */
+    enum class Field { ADDRESS, CUSTOM, BODY }
 
     private val ui = Ui(context)
     private val dialog = io.yamsergey.dta.sidecar.ui.kit.SheetDialog(context)
@@ -40,6 +44,9 @@ class AddRuleSheet(
     private val away = ui.label("", 12.5f, ui.error)
     private var turnOnButton: TextView? = null
     private var customOpen = restore?.customOpen ?: false
+    private val typingIn = restore?.typingIn
+    private val keyboard = restore?.keyboard == true
+    private var valueField: EditText? = null
 
     fun show() {
         column.orientation = LinearLayout.VERTICAL
@@ -59,13 +66,20 @@ class AddRuleSheet(
         render()
         showAway()
         dialog.show()
+        when (typingIn) {
+            Field.ADDRESS -> addressField
+            Field.CUSTOM -> valueField
+            Field.BODY -> bodyField
+            null -> null
+        }?.let { dialog.keyboardFor(it, keyboard) }
     }
 
     /** Null once the sheet is closed. An address typed and not yet taken is taken now. */
     fun keep(): Kept? {
         if (!dialog.isShowing) return null
+        val typing = when { addressField?.hasFocus() == true -> Field.ADDRESS; valueField?.hasFocus() == true -> Field.CUSTOM; bodyField?.hasFocus() == true -> Field.BODY; else -> null }
         takeAddress()
-        return Kept(model, from, customOpen, problem.text.toString())
+        return Kept(model, from, customOpen, problem.text.toString(), typing, dialog.keyboardShown)
     }
 
     /** What is typed in the address field and not yet the model's. */
@@ -84,7 +98,7 @@ class AddRuleSheet(
 
     /** Says that the app is paused or not running while it is, with "Turn on" off meanwhile; true when it is away. */
     private fun showAway(): Boolean {
-        val note = rules.awayNote(session.link.status.state)
+        val note = rules.awayNote(session.link.status.state, session.link.status.silent)
         away.text = note.orEmpty()
         away.visibility = if (note == null) ViewGroup.GONE else ViewGroup.VISIBLE
         turnOnButton?.apply {
@@ -97,6 +111,8 @@ class AddRuleSheet(
     private fun label(text: String) = ui.label(text, 12f, ui.muted).apply { setPadding(0, ui.dp(12), 0, ui.dp(6)) }
 
     private fun render() {
+        // A chip's tap draws the sheet anew: the address being typed gets the focus back, or Enter would do nothing.
+        val typing = addressField?.takeIf { it.hasFocus() }?.let { it.selectionStart to it.selectionEnd }
         // The focus must not be in what is removed: the platform then searches a half removed tree and throws.
         addressField?.let { f -> f.onFocusChangeListener = null; takeAddress() }
         if (column.hasFocus()) column.requestFocus()
@@ -134,13 +150,18 @@ class AddRuleSheet(
                     }
                 })
                 setOnFocusChangeListener { _, focused -> if (!focused) commitAddress(text.toString()) }
-                setOnEditorActionListener { _, _, _ -> commitAddress(text.toString()); true }
+                // Enter does what "Turn on" does.
+                onEnter(enter) { enterTurnsOn() }
             }, ui.matchWidth())
         }
         column.addView(scopes, ui.matchWidth())
         renderScopes(scopes)
         column.addView(choices, ui.matchWidth())
         renderChoices(choices, scopes)
+        if (typing != null) addressField?.let { f ->
+            f.requestFocus()
+            f.setSelection(minOf(typing.first, f.length()), minOf(typing.second, f.length()))
+        }
     }
 
     /** What the rule does and for how long, and "Turn on"; drawn by itself when the address turns into a socket's. */
@@ -150,13 +171,14 @@ class AddRuleSheet(
         if (column.hasFocus()) this.column.requestFocus()
         column.removeAllViews()
         bodyField = null
+        valueField = null
         column.addView(label("Do"))
         column.addView(flow(model.actions.map { a -> ui.choice(a.label, a.kind == model.kind) { model.select(a.kind); customOpen = false; render() } }))
         val presets = model.presets()
         if (presets.isNotEmpty()) {
             column.addView(label(valueLabel()))
             val chips = presets.mapIndexed { i, p -> ui.choice(p.label, !customOpen && model.chosen == i) { customOpen = false; model.choose(i); render() } } +
-                ui.choice("Custom…", customOpen) { customOpen = true; render() }
+                ui.choice("Custom…", customOpen) { this.column.requestFocus(); customOpen = true; render() }
             column.addView(flow(chips))
             if (customOpen) column.addView(customField(), ui.matchWidth())
         }
@@ -211,6 +233,14 @@ class AddRuleSheet(
         else -> ""
     }
 
+    /** One per sheet: the field can be built anew between a press and its release. */
+    private val enter = io.yamsergey.dta.sidecar.ui.kit.EnterPresses()
+
+    private fun enterTurnsOn() {
+        addressField?.let { commitAddress(it.text.toString()) }
+        turnOn()
+    }
+
     private fun commitAddress(text: String) {
         if (text.trim() == model.address) return
         model.address = text.trim()
@@ -218,6 +248,7 @@ class AddRuleSheet(
     }
 
     private fun customField() = EditText(context).apply {
+        valueField = this
         hint = when (model.kind) { AddRuleModel.Kind.SLOW -> "KB per second"; AddRuleModel.Kind.ERROR -> "Status, 100 to 599"; else -> "Seconds" }
         setHintTextColor(ui.muted)
         setTextColor(ui.text)
@@ -265,7 +296,7 @@ class AddRuleSheet(
         if (showAway()) return
         if (addressField?.isAttachedToWindow == true) takeAddress()
         val rule = model.rule()
-        if (rule == null) { problem.text = if (model.address.isNullOrBlank() || model.targets.isEmpty()) "Give the address the rule is for." else "Choose a value."; problem.visibility = ViewGroup.VISIBLE; return }
+        if (rule == null) { problem.text = model.missing(); problem.visibility = ViewGroup.VISIBLE; return }
         problem.text = ""
         session.worker.execute {
             var degraded = emptyList<String>()

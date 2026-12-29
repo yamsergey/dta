@@ -53,6 +53,12 @@ class StatementsInTextTest {
     }
 
     @Test
+    fun `an export that could not read the whole history says how much it lacks`() {
+        val t = text("network.export", """{"file":"/tmp/a.har","entries":100,"webSocketMessages":0,"bodies":0,"bodiesOmitted":0,"recordsNotRead":2900}""")
+        assertTrue("2900 records on the device were not read and are not in the file" in t, t)
+    }
+
+    @Test
     fun `an answer without a filter keeps its text, and a statement the text already has is not printed twice`() {
         val plain = text("network.list", """{"entries":[],"coverage":{"searched":0}}""")
         assertTrue("No entries." in plain && "nothing matched" !in plain, plain)
@@ -83,5 +89,49 @@ class StatementsInTextTest {
         assertEquals(1, Regex(Regex.escape(note)).findAll(end).count(), end)
         val none = f.findEnd(Json.parseToJsonElement("""{"entries":[],"state":"done"}""") as kotlinx.serialization.json.JsonObject, 0)
         assertFalse("nothing matched" in none, none)
+    }
+
+    @Test
+    fun `an empty list of a stopped app's archive does not say there are no entries`() {
+        for (op in listOf("network.list", "network.search")) {
+            val t = text(op, """{"entries":[],"coverage":{"searched":0},"scope":{"archive":false,"entries":0,"explicit":"all","deviceNotRead":true}}""")
+            assertTrue("No entries." !in t && "Not found." !in t, t)
+            assertTrue("was not read" in t && "Start the app" in t, t)
+        }
+    }
+
+    @Test
+    fun `a streamed search of a stopped app says the device was not read, as the list does`() {
+        val t = f.findEnd(Json.parseToJsonElement("""{"entries":[],"state":"done","scope":{"archive":false,"entries":0,"explicit":"all","deviceNotRead":true}}""") as kotlinx.serialization.json.JsonObject, 0)
+        assertTrue("Not found." !in t, t)
+        assertTrue("was not read" in t && "Start the app" in t, t)
+    }
+
+    @Test
+    fun `an answer from the copy of a stopped app is shown with the daemon's account of it`() {
+        val t = text("network.list", """{"entries":[],"coverage":{"searched":0},"scope":{"archive":false,"entries":0,"deviceNotRead":true,"notRead":"the app is not running: this answer is this computer's copy (newest entry 2026-12-28 10:00:00). The rest was not read. Start the app and ask again"}}""")
+        assertTrue("this computer's copy (newest entry 2026-12-28 10:00:00)" in t, t)
+    }
+
+    private val copy = "the app is not running: this answer is this computer's copy. The rest was not read. Start the app and ask again"
+
+    @Test
+    fun `links, an export and a socket read from the copy of a stopped app say so`() {
+        val scope = """{"archive":false,"entries":0,"deviceNotRead":true,"notRead":"$copy"}"""
+        val links = text("links.list", """{"entries":[],"coverage":{"searched":0},"scope":$scope}""")
+        assertTrue(copy in links, links)
+        assertTrue("No links have reached the app." !in links, links)
+        val exported = text("network.export", """{"file":"/tmp/a.har","entries":1,"webSocketMessages":0,"bodies":0,"scope":$scope}""")
+        assertTrue(copy in exported, exported)
+        val socket = text("network.entry", """{"entry":{"type":"ws","id":"r:1","runId":"r","timeMs":1,"library":"okhttp3-ws","url":"wss://h/l","state":"open"},"notRead":"$copy"}""")
+        assertTrue(copy in socket, socket)
+    }
+
+    @Test
+    fun `the timeline and the sequence of a stopped app say so`() {
+        val events = text("timeline.events", """{"events":[],"next":"s:0","notRead":"$copy"}""")
+        assertTrue(copy in events && "No events on this computer." in events, events)
+        val sequence = text("timeline.sequence", """{"steps":[],"total":0,"lanes":[],"notRead":"$copy"}""")
+        assertTrue(copy in sequence && "Nothing recorded yet." !in sequence, sequence)
     }
 }

@@ -82,12 +82,14 @@ class Formatters(private val style: Style) {
             "The device keeps ${bytes(o.long("keepBytes") ?: 0)} and warns above ${bytes(o.long("warnBytes") ?: 0)}; it removes what this computer archived, oldest first, until the history fits."
         }
         "network.export" -> result.obj.let { o ->
-            "Exported ${o.long("entries")} entries, ${o.long("webSocketMessages")} WebSocket messages and ${o.long("bodies")} bodies to ${o.str("file")}" +
-                (o.long("bodiesOmitted")?.takeIf { it > 0 }?.let { "; $it bodies left out (the file says why)" } ?: "") +
-                (o.long("messagesNotExported")?.takeIf { it > 0 }?.let { "; $it messages beyond a connection's first 1000 not exported" } ?: "") + "." +
+            "Exported ${counted(o.long("entries"), "entry", "entries")}, ${counted(o.long("webSocketMessages"), "WebSocket message")} and ${counted(o.long("bodies"), "body", "bodies")} to ${o.str("file")}" +
+                (o.long("bodiesOmitted")?.takeIf { it > 0 }?.let { "; $it ${if (it == 1L) "body" else "bodies"} left out (the file says why)" } ?: "") +
+                (o.long("messagesNotExported")?.takeIf { it > 0 }?.let { "; ${counted(it, "message")} not exported: ${if (it == 1L) "its" else "their"} connection could not be read; list ${if (it == 1L) "it" else "them"} with dta network list --kinds ws-message" } ?: "") + "." +
+                (o.long("recordsNotRead")?.takeIf { it > 0 }?.let { "\n${counted(it, "record")} on the device ${if (it == 1L) "was not read and is" else "were not read and are"} not in the file: the app stopped answering; export again once it runs." } ?: "") +
                 // Feature 071 (FR-004): what the export covered, as the list's caption says it.
                 (o["scope"]?.let { io.yamsergey.dta.protocol.rpc.DtaJson.decodeFromJsonElement(io.yamsergey.dta.protocol.network.HistoryScope.serializer(), it) }
                     ?.let { "\n" + io.yamsergey.dta.present.network.ScopeCaption.cli(io.yamsergey.dta.present.network.ScopeCaption.of(it, 0, filtered = false)) } ?: "") +
+                (o.obj("scope")?.takeIf { deviceNotRead(o) }?.let { "\n" + style.mark(Statements.deviceNotRead(it["notRead"]?.jsonPrimitive?.content)) } ?: "") +
                 (savedLine(o)?.let { "\n" + it } ?: "")
         }
         "network.script.set", "network.script.status", "network.script.enable" -> scriptStatus(result.obj)
@@ -215,12 +217,13 @@ class Formatters(private val style: Style) {
         // 077: one line per event (compact), or the whole range in a file, in place of the events.
         val lines = page.lines ?: page.events.map { timelineLine(it, byId::get) }
         val written = page.file?.let { listOf("Wrote ${page.file!!.items ?: 0} events (${bytes(it.sizeBytes)}) to ${it.path}  sha256 ${it.sha256}") }
-        val body = written ?: lines.ifEmpty { listOf("No events.") }
+        val body = written ?: lines.ifEmpty { listOf(if (page.notRead != null) "No events on this computer." else "No events.") }
+        val unread = listOfNotNull(page.notRead?.let { style.mark(Statements.deviceNotRead(it)) })
         val omitted = page.gapsOmitted.map { g -> style.mark(StatementKind.DEGRADED, "${g.count} pause gaps left out (${g.cause} on ${g.gapSource})") } +
             listOfNotNull(page.how?.let { style.paint(it, Token.INK_MUTED) })
         val more = if (page.more) listOf(style.paint("more: --since ${page.next}", Token.INK_MUTED)) else emptyList()
         val saved = listOfNotNull(io.yamsergey.dta.present.timeline.TimelineSavedText.notice(page.saved)?.let { style.mark(StatementKind.DEGRADED, it) })
-        return (off + body + omitted + more + saved + style.paint("next: ${page.next}", Token.INK_MUTED)).joinToString("\n")
+        return (off + body + unread + omitted + more + saved + style.paint("next: ${page.next}", Token.INK_MUTED)).joinToString("\n")
     }
 
     /** Feature 065: which of Network's saved filters a `timeline watch` applies (said at its start and on a change). */
@@ -444,18 +447,21 @@ class Formatters(private val style: Style) {
         (graphs + bindings + listOfNotNull(o.str("note"))).joinToString("\n").ifEmpty { "No dependency-injection graph." }
     }
 
+    private fun deviceNotRead(o: JsonObject) = o.obj("scope")?.get("deviceNotRead")?.jsonPrimitive?.content == "true"
+
     private fun networkList(o: JsonObject): String = buildString {
         val entries = o.arr("entries")
         val archived = o.obj("archived")
         // Empty only because this computer is behind: that comes first, not "No entries".
         val behind = o.obj("coverage")?.long("hostLagRecords")?.takeIf { it > 0 && entries.isEmpty() }
-        behind?.let { appendLine("Nothing to show yet: $it records not read from the device yet. Ask again shortly.") }
+        behind?.let { appendLine(nothingYet(it)) }
         entries.forEach { e ->
             val mark = archived?.obj(e.obj.str("id") ?: "")?.let { "  " + style.mark(Statements.forArchived(it)) }.orEmpty()
             appendLine(entryRow(e.obj, absolute = false) + mark)
             hitLines(o.obj("hits")?.get(e.obj.str("id") ?: "")).forEach { appendLine(it) }
         }
-        if (entries.isEmpty() && behind == null) appendLine("No entries.")
+        // With the device not read there may be any number of entries: the statement below says so instead.
+        if (entries.isEmpty() && behind == null) appendLine(if (deviceNotRead(o)) "No entries on this computer." else "No entries.")
         // Feature 069: rows shown and the scope's size (071); matches are not counted.
         val scope = o["scope"]?.let { io.yamsergey.dta.protocol.rpc.DtaJson.decodeFromJsonElement(io.yamsergey.dta.protocol.network.HistoryScope.serializer(), it) }
         if (scope == null) append(style.paint("${entries.size} shown · ${o.obj("coverage")?.long("searched") ?: entries.size} in the history", Token.INK_MUTED))
@@ -465,6 +471,8 @@ class Formatters(private val style: Style) {
         savedLine(o)?.let { append("\n" + style.paint(it, Token.INK_MUTED)) }
         Statements.forNetworkList(o).filterNot { behind != null && it.code == "host-lag" }.forEach { append("\n" + style.mark(it)) }
     }
+
+    private fun nothingYet(records: Long) = "Nothing to show yet: $records records not read from the device yet. Ask again shortly."
 
     /** Feature 043: an answer says what the app's saved filters did to it. */
     private fun savedLine(o: JsonObject): String? {
@@ -520,7 +528,10 @@ class Formatters(private val style: Style) {
         val state = page.str("state")?.let { s -> io.yamsergey.dta.protocol.network.FindState.entries.firstOrNull { it.name.lowercase() == s } }
         val scope = page["scope"]?.let { io.yamsergey.dta.protocol.rpc.DtaJson.decodeFromJsonElement(io.yamsergey.dta.protocol.network.HistoryScope.serializer(), it) }
         val saved = page["saved"]?.let { io.yamsergey.dta.protocol.rpc.DtaJson.decodeFromJsonElement(io.yamsergey.dta.protocol.network.SavedFiltersApplied.serializer(), it) }
-        if (shown == 0 && state != io.yamsergey.dta.protocol.network.FindState.STOPPED) appendLine("Not found.")
+        // As a list: empty only because this computer is behind comes first, not "Not found".
+        val behind = scope?.hostLagRecords?.takeIf { it > 0 && shown == 0 }
+        if (behind != null) appendLine(nothingYet(behind))
+        else if (shown == 0 && state != io.yamsergey.dta.protocol.network.FindState.STOPPED) appendLine(if (scope?.deviceNotRead == true) "Not found on this computer." else "Not found.")
         val caption = io.yamsergey.dta.present.network.ScopeCaption.of(scope, shown, filtered = true, state = state.takeIf { it != io.yamsergey.dta.protocol.network.FindState.LIMIT }, saved = saved, error = page.str("error"))
         append(style.paint(io.yamsergey.dta.present.network.ScopeCaption.cli(caption), Token.INK_MUTED))
         page.str("next")?.let { append(style.paint("  next page: --before $it", Token.INK_MUTED)) }
@@ -528,6 +539,7 @@ class Formatters(private val style: Style) {
         // 077 FR-010 (D-305): what the streamed search found nothing for, in the answer's own words.
         page.str("note")?.let { append("\n" + style.paint(it, Token.INK_MUTED)) }
         page.arr("notSearched").forEach { append("\n" + style.mark(io.yamsergey.dta.present.StatementKind.DEGRADED, "not searched: ${it.jsonContent}")) }
+        Statements.forScope(scope).filterNot { behind != null && it.code == "host-lag" }.forEach { append("\n" + style.mark(it)) }
         Statements.forRedaction(page["redaction"]).forEach { append("\n" + style.mark(it)) }
     }
 
@@ -538,7 +550,7 @@ class Formatters(private val style: Style) {
             appendLine(style.paint(e.obj.str("id") ?: "", Token.INK_MUTED) + "  " + time)
             hitLines(e.obj["hits"]).forEach { appendLine(it) }
         }
-        if (entries.isEmpty()) appendLine("Not found.")
+        if (entries.isEmpty()) appendLine(if (deviceNotRead(o)) "Not found on this computer." else "Not found.")
         append(style.paint("${entries.size} with hits shown", Token.INK_MUTED))
         o.str("next")?.let { append(style.paint("  next page: --before $it", Token.INK_MUTED)) }
         savedLine(o)?.let { append("\n" + style.paint(it, Token.INK_MUTED)) }
@@ -550,7 +562,9 @@ class Formatters(private val style: Style) {
 
     private fun linksList(o: JsonObject): String = buildString {
         val entries = o.arr("entries")
-        if (entries.isEmpty()) appendLine("No links have reached the app.")
+        val scope = o.obj("scope")?.takeIf { deviceNotRead(o) }
+        if (entries.isEmpty()) appendLine(if (scope != null) "No links on this computer." else "No links have reached the app.")
+        scope?.let { appendLine(style.mark(Statements.deviceNotRead(it["notRead"]?.jsonPrimitive?.content))) }
         val archived = o.obj("archived")
         entries.forEach { e ->
             val l = e.obj
@@ -710,7 +724,7 @@ class Formatters(private val style: Style) {
         val a = o.obj("archive") ?: JsonObject(emptyMap())
         val since = a.long("earliestMs")?.let { "since ${time(it)}" }
         val hostOnly = o.long("hostOnly")?.takeIf { it > 0 }?.let { "$it kept here only" }
-        append(label.format("This computer") + listOfNotNull("${a.long("entries") ?: 0} entries", bytes(a.long("bytes") ?: 0), since, hostOnly).joinToString(" · "))
+        append(label.format("This computer") + listOfNotNull("${a.long("entries") ?: 0} entries", bytes(a.long("bytes") ?: 0) + " of bodies", since, hostOnly).joinToString(" · "))
         // Feature 071: an archive made anew by its format's rule says so, with why.
         a.str("startedOver")?.let { append("\n" + label.format("") + style.mark(StatementKind.NOT_CAPTURED, "archive started over: $it")) }
         a.arr("installations").forEach { i ->
@@ -722,7 +736,7 @@ class Formatters(private val style: Style) {
                 val closed = ep.long("closedMs")
                 val state = if (closed == null) style.paint("live", Token.ACCENT) else closeReason(ep.str("reason"))
                 val delete = if (closed == null) "" else "  " + style.paint("delete: dta archive delete --epoch ${ep.str("id")}", Token.INK_MUTED)
-                append("\n    ${time(ep.long("openedMs"))} → ${closed?.let { time(it) } ?: "now"}  $state  ${ep.long("entries")} entries  ${bytes(ep.long("bytes") ?: 0)}$delete")
+                append("\n    ${time(ep.long("openedMs"))} → ${closed?.let { time(it) } ?: "now"}  $state  ${ep.long("entries")} entries  ${bytes(ep.long("bytes") ?: 0)} of bodies$delete")
             }
         }
     }
@@ -789,7 +803,7 @@ class Formatters(private val style: Style) {
             appendLine("  " + style.paint(text, Token.INK_MUTED))
             messages.forEach { appendLine("  " + entryRow(it.obj, absolute = true, withPayload = true)) }
         }
-        statements.filter { it.kind == StatementKind.REDACTED || it.kind == StatementKind.DEGRADED }.forEach { appendLine(style.mark(it)) }
+        statements.filter { it.kind == StatementKind.REDACTED || it.kind == StatementKind.DEGRADED || it.code == "device-not-read" }.forEach { appendLine(style.mark(it)) }
     }.trimEnd()
 
     private fun StringBuilder.headers(title: String, list: JsonArray) {
@@ -811,7 +825,8 @@ class Formatters(private val style: Style) {
         // Completeness and binary are on the header line; the rest follow it.
         Statements.forBody(o).filter { it.kind != StatementKind.INCOMPLETE && it.kind != StatementKind.BINARY }.forEach { appendLine(style.mark(it)) }
         o.str("file")?.let { appendLine("Wrote ${bytes(o.long("bytes") ?: 0)} to $it  sha256 ${o.str("sha256")}") }
-        o.str("text")?.let { append(it) }
+        o.str("text")?.let { appendLine(it) }
+        o.str("notRead")?.let { append(style.mark(Statements.deviceNotRead(it))) }
     }.trimEnd()
 
     /** One script of the list: id, name, origin, on or off, what it did in this run, and what keeps it from applying. */
@@ -947,3 +962,6 @@ private fun JsonObject.arr(name: String): JsonArray = this[name] as? JsonArray ?
 private fun JsonObject.str(name: String): String? = (this[name] as? JsonPrimitive)?.takeIf { it !is JsonNull }?.content
 private fun JsonObject.long(name: String): Long? = (this[name] as? JsonPrimitive)?.longOrNull
 private fun JsonObject.bool(name: String, default: Boolean = false): Boolean = (this[name] as? JsonPrimitive)?.booleanOrNull ?: default
+
+/** "1 entry", "2 entries" (D-442). */
+private fun counted(n: Long?, one: String, many: String = one + "s"): String = "${n ?: 0} ${if (n == 1L) one else many}"

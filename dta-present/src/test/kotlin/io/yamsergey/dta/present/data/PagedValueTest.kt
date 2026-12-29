@@ -36,6 +36,16 @@ class PagedValueTest {
         ViewModelPart(part, "products", "ArrayList", "field", "[500]", value = items(from, to), offset = from, total = total)
 
     @Test
+    fun `a list cut inside a page is offered too`() {
+        val p = PagedValue.of(products())!!
+        val inner = OmittedItem(OmittedItem.ITEMS, count = 10, next = "20", part = "67c4cd9/products/201/tags", list = "products.201.tags")
+        p.begin(0); p.applied(0, page(200, 400).copy(omitted = listOf(OmittedItem.items(100, "400"), inner)))
+        assertEquals(listOf(emptyList(), listOf("201", "tags")), p.cuts.map { it.segments })
+        assertEquals(30, p.cuts[1].total)
+        assertEquals("products[201].tags", p.cuts[1].label)
+    }
+
+    @Test
     fun `a property that was not cut has no paging`() {
         assertNull(PagedValue.of(PropertyInfo("selected", "stateflow", "String", JsonPrimitive("a"), false)))
     }
@@ -232,5 +242,52 @@ class PagedValueTest {
         rows.paged(0)!!.begin(0); rows.paged(0)!!.applied(0, page(400, 500))
         assertEquals(listOf(emptyList<String>() to 500), rows.paged(0)!!.totals())
         assertEquals(500, Json.parseToJsonElement(rows.whole()).jsonObject["products"]!!.jsonArray.size)
+    }
+
+    @Test
+    fun `the one line of a state says the real size of a list cut inside it`() {
+        val info = PropertyInfo(
+            "state", "stateflow", "Shapes",
+            buildJsonObject { put("title", "t"); put("groups", JsonArray(List(200) { JsonPrimitive(it) })) }, false, name = "state",
+            omitted = listOf(OmittedItem(OmittedItem.ITEMS, count = 50, next = "200", part = "vm/state/groups", list = "state.groups")),
+        )
+        val rows = PropertyRows(ViewModelInfo("vm", "app.VM", properties = listOf(info)))
+        assertEquals("{2} title \"t\" · groups [250]", rows.summary(0, 1000) { it.length })
+    }
+
+    @Test
+    fun `several properties read as one value name each cut by its place in it`() {
+        val p = PagedValue.of(products())!!
+        val whole = JsonObject(mapOf("products" to p.value, "title" to JsonPrimitive("t")))
+        val all = PagedValue.combined(whole, listOf("products" to p))!!
+        assertEquals(listOf(listOf("products")), all.cuts.map { it.segments })
+        assertEquals("products: 200 of 500", all.asideText())
+        assertEquals("products", all.asideName(all.cuts[0]))
+        // The property's own list alone needs no name.
+        assertEquals("200 of 500", p.asideText())
+        p.begin(0)
+        assertTrue(PagedValue.combined(whole, listOf("products" to p))!!.cuts[0].loading)
+        assertNull(PagedValue.combined(whole, emptyList()))
+    }
+
+    // Wherever more than one list can still be pending, the aside names the one it reads on.
+    @Test
+    fun `the aside names a list inside the value, and the root list once another is pending`() {
+        val p = PagedValue.of(products())!!
+        val inner = OmittedItem(OmittedItem.ITEMS, count = 10, next = "20", part = "67c4cd9/products/201/tags", list = "products.201.tags")
+        p.begin(0); p.applied(0, page(200, 400).copy(omitted = listOf(OmittedItem.items(100, "400"), inner)))
+        assertEquals("products: 400 of 500", p.asideText())
+        p.begin(0); p.applied(0, page(400, 500))
+        assertEquals("products[201].tags: 20 of 30", p.asideText())
+        val all = PagedValue.combined(JsonObject(mapOf("products" to p.value)), listOf("products" to p))!!
+        assertEquals("products[201].tags: 20 of 30", all.asideText())
+    }
+
+    @Test
+    fun `a page read on keeps its functions at their places in the whole list`() {
+        val p = PagedValue.of(products().copy(nonValues = listOf(listOf("1", "onPick"))))!!
+        p.begin(0)
+        p.applied(0, page(200, 400).copy(nonValues = listOf(listOf("3", "onPick"))))
+        assertEquals(listOf(listOf("1", "onPick"), listOf("203", "onPick")), p.functions)
     }
 }

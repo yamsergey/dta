@@ -38,6 +38,7 @@ class StaleNotificationTest {
             override fun unbind() {}
         }, onDied = { died += it }) { main }
         keep.onStart()
+        keep.answered()
         deaths.single()()
         assertEquals(listOf(100), died)
         val session = File("src/main/kotlin/io/yamsergey/dta/sidecar/SidecarSession.kt").readText()

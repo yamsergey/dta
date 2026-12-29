@@ -14,11 +14,18 @@ import java.awt.event.MouseEvent
 
 /**
  * Feature 079 (E2): the columns of a Data table. After each load the widths are those of [ColumnWidths] (content up to a cap,
- * the widest column takes the rest of the window); a table nobody dragged follows its window when it grows. The person's widths
+ * the widest column takes the rest of the window); a table nobody dragged follows its window, wider or narrower. The person's widths
  * (a drag, a double-click on a border, "Fit all columns" in the header menu) are kept for the session per [key] (store and table)
  * and put back after the next page, an edit or opening the table again. The table never shrinks columns to fit: it scrolls sideways.
  */
-class TableWidths(private val table: MonoTable, private val rows: () -> List<List<String>>) {
+class TableWidths(
+    private val table: MonoTable,
+    /** The column that takes what is left of the window and no more (ColumnWidths.fit's rest). */
+    private val rest: Int? = null,
+    /** The column that gives way in a narrow window (ColumnWidths.fit's yields). */
+    private val yields: Int? = null,
+    private val rows: () -> List<List<String>>,
+) {
     /** Widths the person set. Computed widths are not kept: they follow the content. */
     private class Kept(val headers: List<String>, var widths: List<Int>)
 
@@ -30,6 +37,18 @@ class TableWidths(private val table: MonoTable, private val rows: () -> List<Lis
     init {
         table.autoResizeMode = JTable.AUTO_RESIZE_OFF
         table.onLayout = { refit() }
+        // D-406: a table wider than its window is not laid out again when the window narrows: the window's own width is watched.
+        val narrowed = javax.swing.event.ChangeListener { refit() }
+        var watched: JViewport? = null
+        fun watch() {
+            val port = table.parent as? JViewport
+            if (port === watched) return
+            watched?.removeChangeListener(narrowed)
+            watched = port
+            port?.addChangeListener(narrowed)
+        }
+        table.addHierarchyListener { if (it.changeFlags and java.awt.event.HierarchyEvent.PARENT_CHANGED.toLong() != 0L) watch() }
+        watch()
         val header = table.tableHeader
         header.componentPopupMenu = JPopupMenu().apply { add(JMenuItem("Fit all columns").apply { addActionListener { fitAll() } }) }
         // The mockup's hover on a border: how to resize it and where Fit all columns is. Elsewhere in the header: no tip.
@@ -61,7 +80,7 @@ class TableWidths(private val table: MonoTable, private val rows: () -> List<Lis
     private fun headers() = (0 until table.columnCount).map { table.getColumnName(it) }
     private fun viewport(): Int = (table.parent as? JViewport)?.width ?: 0
 
-    private fun fit() { set(ColumnWidths.fit(headers(), rows(), { cellWidth(table, 0, it) }, min(), cap(), viewport(), header = { headerWidth(table, it) })) }
+    private fun fit() { set(ColumnWidths.fit(headers(), rows(), { cellWidth(table, 0, it) }, min(), cap(), viewport(), header = { headerWidth(table, it) }, rest = rest, yields = yields)) }
 
     private fun set(widths: List<Int>) {
         if (widths.size != table.columnCount) return
@@ -76,7 +95,7 @@ class TableWidths(private val table: MonoTable, private val rows: () -> List<Lis
         kept[k] = Kept(headers(), (0 until table.columnCount).map { table.columnModel.getColumn(it).width })
     }
 
-    /** A table nobody dragged follows its window: fitted again when the window is another width. */
+    /** A table nobody dragged follows its window: fitted again when the window is another width (its layout or the window says so). */
     private fun refit() {
         if (key == null || kept.containsKey(key) || viewport() == viewportAtFit) return
         fit()

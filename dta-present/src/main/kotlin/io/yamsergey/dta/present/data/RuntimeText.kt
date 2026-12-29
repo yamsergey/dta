@@ -1,6 +1,8 @@
 package io.yamsergey.dta.present.data
 
 import io.yamsergey.dta.present.Units
+import io.yamsergey.dta.present.network.DataTrees
+import kotlinx.serialization.json.JsonElement
 import io.yamsergey.dta.protocol.data.FunctionList
 import io.yamsergey.dta.protocol.data.DiReport
 import io.yamsergey.dta.protocol.data.MemoryState
@@ -56,44 +58,70 @@ object RuntimeText {
             if (i > 0) append("\n\n")
             append("${vm.className.substringAfterLast('.')}  ${vm.id}")
             vm.owner?.let { append("  ($it)") }
+            val name = vm.className.substringAfterLast('.')
             vm.properties.forEachIndexed { index, p ->
-                append("\n  ${if (p.editable) "✎" else " "} ${p.path}  ${p.kind}  ${shown(p)}")
+                // What the tab has read of it, not the first answer's page (D-303).
+                val paged = if (forPlugin) pagedOf(vm.id, index) ?: PagedValue.of(p) else null
+                append("\n  ${if (p.editable) "✎" else " "} ${p.path}  ${p.kind}  ${if (forPlugin) shortened(p, paged, name) else shown(p)}")
                 // D-270: a list shown with its first page only says how many it has left and how to read on.
                 // The plugin says counts in its words; how to read on is for agents (D-300).
                 if (forPlugin) {
-                    // What the tab has read of it, not the first answer's page (D-303).
-                    (pagedOf(vm.id, index) ?: PagedValue.of(p))?.summaryLines(p.path)?.forEach { append("\n    $it") }
+                    paged?.summaryLines()?.forEach { append("\n    $it") }
+                    p.note?.substringAfter("shown cut (", "")?.substringBefore("):")?.takeIf { it.isNotEmpty() }?.let { append("\n    ${p.path}: $it") }
                 } else p.omitted?.forEach { o -> append("\n    ${o.count} more items of ${o.list}: ${p.how}") }
             }
             vm.savedState?.let { saved ->
                 append("\n  saved state")
-                saved.forEach { p -> append("\n  ✎ ${p.path}  ${shown(p)}") }
+                saved.forEach { p -> append("\n  ✎ ${p.path}  ${if (forPlugin) shortened(p, null, name) else shown(p)}") }
             }
         }
         l.completeness.forEach { append("\nDegraded: ${it.reason}") }
     }
 
+    /**
+     * The plugin's section summary holds many ViewModels: a value's JSON up to [SUMMARY_VALUE] characters; a longer one as its
+     * fields and counts in that room, saying how long it is and where the whole of it reads.
+     */
+    private fun shortened(p: PropertyInfo, paged: PagedValue?, vm: String): String {
+        val value = paged?.value ?: p.value ?: return shown(p)
+        val functions = paged?.functions ?: FunctionPlaces.of(p)
+        val json = plain(value, functions)
+        if (json.length <= SUMMARY_VALUE) return json
+        val fields = paged?.totals().orEmpty().mapNotNull { (segments, total) -> segments.singleOrNull()?.let { it to total } }.toMap()
+        return ValueSummary.of(value, SUMMARY_VALUE, { it.length }, paged?.rootSize, fields, functions) +
+            "\n    shortened from ${json.length} characters: open ${p.path} of $vm to see it"
+    }
+
+    private const val SUMMARY_VALUE = 2000
+
+    /** The JSON as printed: a function (at a place of [functions]) stands without quotes. */
+    private fun plain(value: JsonElement, functions: List<List<String>>): String = FunctionPlaces.unquoted(FunctionPlaces.marked(value, functions).toString())
+
     /** A property's value: the whole JSON (detailed), or its one line and the part that opens it (concise, 077). */
     private fun shown(p: PropertyInfo): String = when {
-        p.value != null -> p.value.toString()
+        p.value != null -> plain(p.value!!, FunctionPlaces.of(p))
         else -> (p.short ?: "") + (p.part?.let { "  [part $it]" } ?: "")
     }
 
     /** Feature 077: an opened ViewModel part: its line, its children each with the part that opens it, what is left. */
     fun viewModelPart(p: ViewModelPart): String = buildString {
-        append(p.part).append("  ").append(p.short)
+        // The line follows the kind, as the value under it does: an opened text is quoted here too. A function has no value here.
+        val string = p.children.isEmpty() && (p.value as? JsonPrimitive)?.isString == true && emptyList<String>() !in p.nonValues.orEmpty()
+        append(p.part).append("  ").append(if (string) JsonPrimitive(p.short).toString() else p.short)
         val offset = p.offset
         if (p.total != null && offset != null) {
-            val shownCount = if (p.children.isNotEmpty()) p.children.size else (p.value as? JsonPrimitive)?.content?.length ?: 0
-            val unit = if (p.children.isEmpty() && p.value is JsonPrimitive) "characters" else "items"
+            val text = p.children.isEmpty() && p.value is JsonPrimitive
+            // A text's window is counted on the app's text, as its total is: what is printed may be a mask of another length.
+            val shownCount = if (text) p.total!! - offset - p.omitted.sumOf { it.count ?: 0 } else p.children.size
+            val unit = if (text) "characters" else "items"
             append("  $unit $offset..${offset + shownCount - 1} of ${p.total}")
         }
         p.className?.let { append("\n  class $it") }
         p.key?.let { append("\n  key $it") }
         p.owner?.let { append("\n  owner $it") }
-        if (p.children.isEmpty() && p.value != null) append("\n").append(p.value.toString())
+        if (p.children.isEmpty() && p.value != null) append("\n").append(plain(p.value!!, p.nonValues.orEmpty()))
         p.children.forEach { c ->
-            append("\n  ${if (c.editable) "✎ " else ""}${c.name ?: c.path}  ${c.short ?: c.value?.toString() ?: ""}")
+            append("\n  ${if (c.editable) "✎ " else ""}${c.name ?: c.path}  ${c.short ?: c.value?.let { plain(it, FunctionPlaces.of(c)) } ?: ""}")
             c.part?.let { append("  [part $it]") }
         }
         p.note?.let { append("\n").append(it) }

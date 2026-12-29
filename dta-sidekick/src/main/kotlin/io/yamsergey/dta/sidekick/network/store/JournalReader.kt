@@ -74,6 +74,58 @@ class JournalReader internal constructor(
         return Page(records, next, end, lost)
     }
 
+    /**
+     * Every finished line in write order with where it stands, one at a time: a reader that keeps an index never holds the
+     * history. A last line without its newline is left out; returns the segments that vanished while they were read.
+     */
+    fun scan(onLine: (segment: File, offset: Long, length: Int, text: String) -> Unit): List<Int> {
+        val lost = ArrayList<Int>()
+        val line = java.io.ByteArrayOutputStream()
+        val buffer = ByteArray(64 * 1024)
+        for (file in segmentFiles()) {
+            try {
+                line.reset()
+                var start = 0L
+                var at = 0L
+                file.inputStream().use { input ->
+                    while (true) {
+                        val n = input.read(buffer)
+                        if (n < 0) break
+                        var from = 0
+                        for (i in 0 until n) {
+                            if (buffer[i] != '\n'.code.toByte()) continue
+                            line.write(buffer, from, i - from)
+                            if (line.size() > 0) onLine(file, start, line.size(), line.toString("UTF-8"))
+                            line.reset()
+                            from = i + 1
+                            start = at + i + 1
+                        }
+                        line.write(buffer, from, n - from)
+                        at += n
+                    }
+                }
+            } catch (_: IOException) {
+                indexOf(file)?.let { lost += it }
+            }
+        }
+        return lost
+    }
+
+    /** The record [scan] gave at [offset] of [segment]; null when the segment is gone or the line cannot be read. */
+    fun recordAt(segment: File, offset: Long, length: Int): NetworkEntry? = try {
+        val bytes = ByteArray(length)
+        RandomAccessFile(segment, "r").use { f ->
+            f.seek(offset)
+            f.readFully(bytes)
+        }
+        runCatching { DtaJson.decodeFromString(EntryRecord.serializer(), String(bytes, Charsets.UTF_8)).entry }.getOrNull()
+    } catch (_: IOException) {
+        null
+    }
+
+    /** Whether the state file says [id] was evicted. */
+    fun gone(id: String): Boolean = isEvicted(id)
+
     /** How many lines follow [cursor]. */
     fun linesAfter(cursor: String, files: List<File> = segmentFiles()): Int {
         val (atSegment, atLine) = parseCursor(cursor)
@@ -120,13 +172,14 @@ class JournalReader internal constructor(
                 val n = if (colon < 0) null else id.substring(colon + 1).toLongOrNull()
                 n != null && (watermark[id.substring(0, colon)] ?: -1L) >= n
             }
-            return Opened(state?.journalId, JournalReader(segments, evicted), state?.evicted ?: 0, state?.archivedOnly.orEmpty())
+            return Opened(state?.journalId, JournalReader(segments, evicted), state?.evicted ?: 0, state?.archivedOnly.orEmpty(), state?.latestRun)
         }
     }
 
     /**
      * A reader with what its state file names: the journal id (null when there is no state file), the entries [evicted]
-     * by the size limit and those removed after a computer archived them ([archivedOnly], by that computer's id).
+     * by the size limit and those removed after a computer archived them ([archivedOnly], by that computer's id), and the
+     * process run that wrote to it last ([latestRun]), which may have recorded nothing.
      */
-    class Opened(val journalId: String?, val reader: JournalReader, val evicted: Int = 0, val archivedOnly: Map<String, Int> = emptyMap())
+    class Opened(val journalId: String?, val reader: JournalReader, val evicted: Int = 0, val archivedOnly: Map<String, Int> = emptyMap(), val latestRun: String? = null)
 }

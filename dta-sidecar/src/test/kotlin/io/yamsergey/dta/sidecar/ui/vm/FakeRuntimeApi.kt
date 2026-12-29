@@ -16,6 +16,7 @@ import kotlinx.serialization.json.put
 
 /** Canned answers for the ViewModel models: what the sidekick would say, no socket. */
 class FakeRuntimeApi(override var running: Boolean = true) : RuntimeApi {
+    override var silent = false
     var list = ViewModelList(emptyList())
     val parts = mutableMapOf<String, ViewModelPart>()
     val sets = mutableListOf<Triple<String, String, JsonElement>>()
@@ -24,6 +25,8 @@ class FakeRuntimeApi(override var running: Boolean = true) : RuntimeApi {
 
     override fun viewModels(): ViewModelList { failure?.let { throw it }; return list }
     override fun viewModel(id: String): ViewModelPart { failure?.let { throw it }; reads++; return parts.getValue(id) }
+    val pages = mutableMapOf<Pair<String, Int>, ViewModelPart>()
+    override fun page(part: String, offset: Int, limit: Int): ViewModelPart { failure?.let { throw it }; return pages.getValue(part to offset) }
     override fun setProperty(viewModel: String, path: String, value: JsonElement): DataWriteResult {
         failure?.let { throw it }
         sets += Triple(viewModel, path, value)
@@ -44,7 +47,7 @@ class FakeRuntimeApi(override var running: Boolean = true) : RuntimeApi {
 
         fun placesPart(id: String = "vm1", editable: Boolean = true) = ViewModelPart(
             part = id, name = "PlacesViewModel", type = "PlacesViewModel", kind = "viewmodel", short = "PlacesViewModel (1 properties)",
-            children = listOf(PropertyInfo("state", "stateflow", "PlacesState", placesState(), editable, null, name = "state", short = "PlacesState")),
+            children = listOf(PropertyInfo("state", "stateflow", "PlacesState", placesState(), editable, null, name = "state", short = "PlacesState", settable = listOf("state.query", "state.searching", "state.error"))),
             className = "io.example.PlacesViewModel", owner = "back stack entry places",
         )
     }

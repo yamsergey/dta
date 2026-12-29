@@ -15,6 +15,7 @@ import com.intellij.util.ui.JBUI
 import io.yamsergey.dta.present.Units
 import io.yamsergey.dta.present.data.DiBrowser
 import io.yamsergey.dta.protocol.data.DiReport
+import io.yamsergey.dta.studio.ui.FitLabel
 import io.yamsergey.dta.studio.ui.adaptiveSplitter
 import java.awt.BorderLayout
 import java.awt.CardLayout
@@ -45,7 +46,8 @@ class DiView : JPanel(BorderLayout()) {
     private val root = DefaultMutableTreeNode()
     private val model = DefaultTreeModel(root)
     val tree = Tree(model)
-    val header = JBLabel(" ").apply { setCopyable(true) }
+    /** One line, cut with "…" when short of room: the mode switch beside it stays whole; the tooltip names it all. */
+    val header = FitLabel().apply { show(" ") }
     private val modes = JPanel(FlowLayout(FlowLayout.RIGHT, 0, 0))
     private val cards = CardLayout()
     private val detail = JPanel(cards)
@@ -197,8 +199,9 @@ class DiView : JPanel(BorderLayout()) {
     private fun render() {
         val id = selectedId
         val n = id?.let(di::node)
-        header.text = n?.let { listOfNotNull(it.title, it.binding.name.takeIf { x -> x != it.title }, it.binding.qualifier?.let { q -> "@$q" }, it.state).joinToString(" · ") } ?: " "
-        header.toolTipText = n?.let { listOfNotNull(it.binding.type, it.binding.runtimeType?.let { r -> "instance: $r" }, "graph: ${it.graph} (${it.framework})").joinToString("<br>", "<html>", "</html>") }
+        val title = n?.let { listOfNotNull(it.title, it.binding.name.takeIf { x -> x != it.title }, it.binding.qualifier?.let { q -> "@$q" }, it.state).joinToString(" · ") } ?: " "
+        header.show(title)
+        header.toolTipText = n?.let { listOfNotNull(title, it.binding.type, it.binding.runtimeType?.let { r -> "instance: $r" }, "graph: ${it.graph} (${it.framework})").joinToString("<br>", "<html>", "</html>") }
         dependsOn.clear(); usedBy.clear()
         if (id != null) { di.dependsOn(id).forEach(dependsOn::addElement); di.usedBy(id).forEach(usedBy::addElement) }
         // An empty list says why (D-104): "None known" where the framework hides the link, not a bare "None".

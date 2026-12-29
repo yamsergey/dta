@@ -25,6 +25,17 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 
+/** 081 (D-427): where the project keeps the app with DTA it showed last, so a stopped one can be shown after an IDE restart. */
+interface RememberedApp {
+    var app: String?
+
+    companion object {
+        val NONE = object : RememberedApp {
+            override var app: String? = null
+        }
+    }
+}
+
 /**
  * One project's context (FR-001, FR-002): the daemon session's state, the device and app, and
  * the app's connection as `apps.watch` reports it. Devices and apps are asked for when the
@@ -34,8 +45,9 @@ import kotlinx.serialization.json.put
 class ContextController(
     private val session: StateFlow<DaemonSession.State>,
     private val scope: CoroutineScope,
+    private val remembered: RememberedApp = RememberedApp.NONE,
 ) {
-    private val mutable = MutableStateFlow(ContextState())
+    private val mutable = MutableStateFlow(ContextState(rememberedApp = remembered.app))
     val state: StateFlow<ContextState> = mutable.asStateFlow()
 
     /** The connected client, for the views' operations. */
@@ -77,6 +89,7 @@ class ContextController(
     fun apply(event: ContextEvent) {
         val before = mutable.value
         mutable.update { it.reduce(event) }
+        mutable.value.let { s -> s.app?.takeIf { (s.device to it) in s.seenDta && remembered.app != it }?.let { remembered.app = it } }
         if (mutable.value.device != before.device) followDevice()
     }
 

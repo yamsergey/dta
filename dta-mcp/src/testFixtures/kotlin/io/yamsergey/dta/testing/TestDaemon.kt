@@ -68,7 +68,8 @@ class CannedOperations(var deviceList: List<DeviceInfo> = listOf(DeviceInfo("emu
     @Volatile var appInfos: List<AppInfo> = listOf(AppInfo("com.example.shop", true))
     /** The package in front (D-143: tests move it; the plugin reads it again on a `foreground` event). */
     @Volatile var foreground: String? = "com.example.shop"
-    override fun apps(serial: String) = AppList(serial, foreground, appInfos)
+    @Volatile var foregroundHome = false
+    override fun apps(serial: String) = AppList(serial, foreground, appInfos, foregroundHome = foregroundHome)
     val appEventFlow = MutableSharedFlow<io.yamsergey.dta.protocol.ops.AppConnectionEvent>(extraBufferCapacity = 100)
     override fun appEvents(serial: String?): Flow<io.yamsergey.dta.protocol.ops.AppConnectionEvent> = appEventFlow
     override suspend fun capabilityReport(serial: String, pkg: String) = IdentityReport(1, "0.1.0", pkg, emptyList())
@@ -96,15 +97,17 @@ class CannedOperations(var deviceList: List<DeviceInfo> = listOf(DeviceInfo("emu
     var listHits: (NetworkQuery, List<io.yamsergey.dta.protocol.network.NetworkEntry>) -> Map<String, List<io.yamsergey.dta.protocol.network.SearchHit>>? = { _, _ -> null }
     /** Feature 071: the scope a list page states (null: none, as before 071). */
     @Volatile var listScope: io.yamsergey.dta.protocol.network.HistoryScope? = io.yamsergey.dta.protocol.network.HistoryScope(archive = false, entries = 3, run = io.yamsergey.dta.protocol.network.ScopeRun("r1-1", 3, startedMs = 1_700_000_000_000), outside = 120)
+    /** Every history read fails with this, as of an app the daemon cannot answer for. */
+    @Volatile var historyFailure: Exception? = null
     override suspend fun network(serial: String, pkg: String, query: NetworkQuery) =
-        listed(query).let { NetworkPage(it.sortedByDescending { e -> e.timeMs }, next = listNext(query), coverage = Coverage(searched = 3, stored = 3, persisted = true), hits = listHits(query, it), scope = listScope?.copy(archive = query.archive)) }.also { queries += pkg to query }
+        listed(query.also { historyFailure?.let { throw it } }).let { NetworkPage(it.sortedByDescending { e -> e.timeMs }, next = listNext(query), coverage = Coverage(searched = 3, stored = 3, persisted = true), hits = listHits(query, it), scope = listScope?.copy(archive = query.archive)) }.also { queries += pkg to query }
     /** Feature 040: network.search calls, and the hits they answer with. */
     val searches = java.util.concurrent.CopyOnWriteArrayList<NetworkQuery>()
     var searchHits: List<io.yamsergey.dta.protocol.network.EntryHits> = emptyList()
     /** A search page per query, in place of [searchHits] (paging tests). */
     var searchPage: ((NetworkQuery) -> io.yamsergey.dta.protocol.network.SearchPage)? = null
     override suspend fun networkSearch(serial: String, pkg: String, query: NetworkQuery) =
-        (searchPage?.invoke(query) ?: io.yamsergey.dta.protocol.network.SearchPage(searchHits)).also { searches += query }
+        (historyFailure?.let { throw it } ?: searchPage?.invoke(query) ?: io.yamsergey.dta.protocol.network.SearchPage(searchHits)).also { searches += query }
     /** network.entry calls: id and whether redaction was asked (D-099). */
     val entryCalls = java.util.concurrent.CopyOnWriteArrayList<Pair<String, Boolean>>()
     override suspend fun networkEntry(serial: String, pkg: String, id: String, redact: Boolean) = NetworkEntryDetail(entries.first { it.id == id }).also { entryCalls += id to redact }
@@ -161,6 +164,7 @@ class CannedOperations(var deviceList: List<DeviceInfo> = listOf(DeviceInfo("emu
         send: suspend (List<io.yamsergey.dta.protocol.network.FoundItem>) -> Unit,
     ): io.yamsergey.dta.daemon.DtaDaemon.FindResult {
         finds += query
+        historyFailure?.let { throw it }
         val scope = findScope.copy(archive = query.archive)
         // By default the rows a list of [query] gives here, newest first, with the hits a search gives here (the old answers, streamed).
         val walk = findWalk?.invoke(query, limit) ?: { _, onItem ->
@@ -193,7 +197,10 @@ class CannedOperations(var deviceList: List<DeviceInfo> = listOf(DeviceInfo("emu
         scriptSetCalls = scriptSetCalls + Triple(name, origin.name, id)
         return info
     }
-    override suspend fun networkScriptList(serial: String, pkg: String) = ScriptList(scripts, scripts.map { it.id })
+    /** When set, `network.script.list` fails with it. */
+    @Volatile var scriptListFails: String? = null
+    override suspend fun networkScriptList(serial: String, pkg: String) =
+        scriptListFails?.let { throw io.yamsergey.dta.protocol.rpc.InvalidParamsException(it) } ?: ScriptList(scripts, scripts.map { it.id })
     override suspend fun networkScriptStatus(serial: String, pkg: String, id: String) =
         (scripts.firstOrNull { it.id == id } ?: throw io.yamsergey.dta.protocol.rpc.InvalidParamsException("no network script with id '$id'")).copy(source = scriptSources[id] ?: "")
     override suspend fun networkScriptEnable(serial: String, pkg: String, id: String, on: Boolean): ScriptInfo {

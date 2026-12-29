@@ -25,9 +25,22 @@ class TableModelTest {
 
     @Test
     fun `the tables of a database with their row counts`() {
-        val m = TablesModel(api(), "db:weather.db"); m.load()
+        val m = TablesModel(api(), "db:weather.db", "Weather"); m.load()
         assertEquals(listOf("forecast_cache", "log", "saved_places"), m.state.tables.map { it.name }, "tables only, by name")
         assertEquals(listOf("1 row", "0 rows", "2 rows"), m.state.tables.map { it.subtitle })
+    }
+
+    @Test
+    fun `the tables of an app that is not running say why nothing changes`() {
+        val a = api()
+        val live = TablesModel(a, "db:weather.db", "Weather").also { it.load() }
+        assertEquals(null, live.state.note)
+        a.recorded = true
+        live.load()
+        assertEquals(recordedWhy("Weather", paused = false), live.state.note)
+        a.paused = true
+        live.load()
+        assertEquals(recordedWhy("Weather", paused = true), live.state.note)
     }
 
     @Test

@@ -54,7 +54,12 @@ data class EntryView(
     /** Messages of the connection the app has that are not loaded, before and after the ones listed. */
     val messagesBefore: Int = 0,
     val messagesAfter: Int = 0,
-)
+    /** The connection's messages, loaded or not. */
+    val messagesTotal: Int = 0,
+) {
+    /** The note over the list when the rows drawn are [shown] of [messages]: it counts what is on screen. */
+    fun noteFor(shown: IntRange): String? = EntryModel.messagesNote(messagesTotal, messages.size, messagesBefore, messagesAfter, shown)
+}
 
 /** Reads an entry through `network_entry` into what the screen shows (feature 081, US1). */
 object EntryModel {
@@ -67,7 +72,7 @@ object EntryModel {
         } catch (e: Exception) {
             throw EntryUnreadable("Couldn't read this request: ${e.message ?: e.javaClass.simpleName}")
         }
-        val interventions = detail.entry.interventions.map { r -> (r.scriptName ?: r.scriptId) + ": " + (r.description ?: r.changed.joinToString(", ") { it.name.lowercase() }.ifEmpty { "ran" }) }
+        val interventions = interventions(detail)
         return when (val e = detail.entry) {
             is HttpEntry -> http(e, detail, interventions, zone)
             is WsConnectionEntry -> socket(e, detail, interventions, zone)
@@ -77,6 +82,11 @@ object EntryModel {
         }
     }
 
+    /** What rules and scripts did to the entry, as this read of it has them. */
+    private fun interventions(detail: NetworkEntryDetail) = detail.entry.interventions.map { r ->
+        (r.scriptName ?: r.scriptId) + ": " + (r.description ?: r.changed.joinToString(", ") { it.name.lowercase() }.ifEmpty { "ran" })
+    }
+
     /** A socket not closed yet, or a request with no answer yet: what is on screen goes out of date. */
     fun stillGoing(view: EntryView): Boolean = when (val e = view.entry) {
         is WsConnectionEntry -> e.state == WsState.CONNECTING || e.state == WsState.OPEN
@@ -84,23 +94,31 @@ object EntryModel {
         else -> false
     }
 
-    /** [view] read again: a connection with its latest messages, as many as are loaded. */
-    fun again(api: NetworkApi, view: EntryView, zone: TimeZone = TimeZone.getDefault()): EntryView {
+    /**
+     * Whether an open screen reads again after a read that showed [now] over [before]: while the entry is still going, and once
+     * more for a connection that read saw close (what a rule did may arrive with the close or after it).
+     */
+    fun readsOn(before: EntryView?, now: EntryView): Boolean = stillGoing(now) || (now.isSocket && before != null && stillGoing(before))
+
+    /** [view] read again: a connection with its latest messages, as many as are loaded; [around]: a message to read them around instead. */
+    fun again(api: NetworkApi, view: EntryView, zone: TimeZone = TimeZone.getDefault(), around: String? = null): EntryView {
         if (!view.isSocket) return load(api, view.entry.id, zone)
-        val detail = api.entry(view.entry.id, "end", view.messages.size.coerceIn(MESSAGE_WINDOW, NetworkEntryDetail.MAX_MESSAGES))
-        return socket(detail.entry as WsConnectionEntry, detail, view.interventions, zone)
+        // Read back in history (later ones not loaded): the same window again, around its middle, not the latest.
+        val at = around ?: view.messages.takeIf { view.messagesAfter > 0 }?.let { it[it.size / 2].id } ?: "end"
+        val detail = api.entry(view.entry.id, at, view.messages.size.coerceIn(MESSAGE_WINDOW, NetworkEntryDetail.MAX_MESSAGES))
+        return socket(detail.entry as WsConnectionEntry, detail, interventions(detail), zone)
     }
 
-    /** The same connection with a wider window: around its first loaded message, twice as many as it has now plus a page (the app answers up to 1000). */
-    fun more(api: NetworkApi, view: EntryView, zone: TimeZone = TimeZone.getDefault()): EntryView {
-        val first = view.messages.firstOrNull() ?: return view
+    /** The same connection with a wider window: around its first loaded message ([later]: its last), twice as many as it has now plus a page (the app answers up to 1000). */
+    fun more(api: NetworkApi, view: EntryView, zone: TimeZone = TimeZone.getDefault(), later: Boolean = false): EntryView {
+        val anchor = (if (later) view.messages.lastOrNull() else view.messages.firstOrNull()) ?: return view
         val limit = minOf(NetworkEntryDetail.MAX_MESSAGES, 2 * (view.messages.size + MESSAGE_WINDOW))
         val wider = try {
-            api.entry(view.entry.id, first.id, limit)
+            api.entry(view.entry.id, anchor.id, limit)
         } catch (e: Exception) {
             throw EntryUnreadable("Couldn't read more messages: ${e.message ?: e.javaClass.simpleName}")
         }
-        return socket(wider.entry as WsConnectionEntry, wider, view.interventions, zone)
+        return socket(wider.entry as WsConnectionEntry, wider, interventions(wider), zone)
     }
 
     /** A socket message: direction, time, size and format (the app's rules for its URL), and where it came from. */
@@ -141,7 +159,7 @@ object EntryModel {
             add(Row("Started", Clock.dateTime(e.timeMs, zone)))
             e.requestBody?.let { add(Row("Request body", describe(it))) }
             e.responseBody?.let { add(Row("Response body", describe(it))) }
-            e.failure?.let { add(Row("Failure", it)) }
+            e.failure?.let { add(Row("Failure", io.yamsergey.dta.present.FailureText.readable(it))) }
         }
         val sub = listOfNotNull(e.status?.toString() ?: e.state.name.lowercase(), e.durationMs?.let(Units::millis), e.responseBody?.let { Units.bytes(it.storedBytes) }, NetworkListModel.libraryName(e.library)).joinToString(" · ")
         return EntryView(
@@ -153,37 +171,44 @@ object EntryModel {
     }
 
     private fun socket(e: WsConnectionEntry, detail: NetworkEntryDetail, interventions: List<String>, zone: TimeZone): EntryView {
-        val rows = buildList {
-            add(Row("URL", e.url))
-            add(Row("State", e.state.name.lowercase().replace('_', ' ')))
-            e.openedAtMs?.let { add(Row("Opened", Clock.dateTime(it, zone))) }
-            e.closedAtMs?.let { add(Row("Closed", Clock.dateTime(it, zone))) }
-            e.closeCode?.let { add(Row("Close code", listOfNotNull(it.toString(), e.closeReason?.takeIf { r -> r.isNotBlank() }).joinToString(" "))) }
-            add(Row("Messages", e.messageCount.toString()))
-            add(Row("Library", NetworkListModel.libraryName(e.library)))
-            e.failure?.let { add(Row("Failure", it)) }
-        }
         val messages = detail.messages.orEmpty().map { m ->
             MessageRow(m.id, Clock.time(m.timeMs, zone), if (m.direction == Direction.OUT) "↑" else "↓",
                 m.payload.preview?.lineSequence()?.joinToString(" ") { it.trim() }?.take(200) ?: "binary", Units.bytes(m.payload.storedBytes), m.payload, m)
         }
         val before = detail.messagesBefore ?: 0
         val after = detail.messagesTruncated ?: 0
-        // One count, the connection's own; what the app stored may be fewer.
+        // One count for the header, the Overview and the note: the connection's counter, which a live socket's answer can be past.
         val total = maxOf(e.messageCount, messages.size + before + after)
-        val note = when {
-            before > 0 && after > 0 -> "Showing ${messages.size} of $total messages around the one you opened."
-            before > 0 -> "Showing the last ${messages.size} of $total messages."
-            after > 0 -> "Showing the first ${messages.size} of $total messages."
-            messages.size < total -> "Showing all ${messages.size} the app kept, of $total messages."
-            else -> null
+        val rows = buildList {
+            add(Row("URL", e.url))
+            add(Row("State", e.state.name.lowercase().replace('_', ' ')))
+            e.openedAtMs?.let { add(Row("Opened", Clock.dateTime(it, zone))) }
+            e.closedAtMs?.let { add(Row("Closed", Clock.dateTime(it, zone))) }
+            e.closeCode?.let { add(Row("Close code", listOfNotNull(it.toString(), e.closeReason?.takeIf { r -> r.isNotBlank() }).joinToString(" "))) }
+            add(Row("Messages", total.toString()))
+            add(Row("Library", NetworkListModel.libraryName(e.library)))
+            e.failure?.let { add(Row("Failure", io.yamsergey.dta.present.FailureText.readable(it))) }
         }
         return EntryView(
             entry = e, detail = detail, title = "WS " + e.url.substringAfter("://"), subtitle = "${e.state.name.lowercase()} · $total messages", isSocket = true,
-            messagesBefore = before, messagesAfter = after,
+            messagesBefore = before, messagesAfter = after, messagesTotal = total,
             overview = rows, interventions = interventions,
-            request = Side(e.handshakeHeaders.orEmpty().map { Row(it.name, it.value) }, null, null), response = null, messages = messages, messagesNote = note,
+            request = Side(e.handshakeHeaders.orEmpty().map { Row(it.name, it.value) }, null, null), response = null, messages = messages, messagesNote = messagesNote(total, messages.size, before, after, messages.indices),
         )
+    }
+
+    /** How much of a connection's [total] messages is on screen: [shown] of the [loaded] ones, with [before] and [after] not loaded. */
+    fun messagesNote(total: Int, loaded: Int, before: Int, after: Int, shown: IntRange): String? {
+        val count = shown.count()
+        val earlier = before + if (count == 0) 0 else shown.first
+        val later = after + if (count == 0) 0 else loaded - 1 - shown.last
+        return when {
+            earlier > 0 && later > 0 -> "Showing $count of $total messages: $earlier earlier, $later later."
+            earlier > 0 -> "Showing the last $count of $total messages."
+            later > 0 -> "Showing the first $count of $total messages."
+            count < total -> "Showing all $count the app kept, of $total messages."
+            else -> null
+        }
     }
 
     private fun describe(info: BodyInfo): String = listOfNotNull(info.contentType, Units.bytes(info.storedBytes), info.encoding?.takeIf { it != "identity" }).joinToString(" · ")

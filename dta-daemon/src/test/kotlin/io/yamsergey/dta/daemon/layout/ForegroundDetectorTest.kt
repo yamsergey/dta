@@ -35,4 +35,17 @@ class ForegroundDetectorTest {
         assertNull(ForegroundDetector.parseForegroundPackage("mCurrentFocus=null"))
         assertNull(ForegroundDetector.parseForegroundPackage("garbage without focus line"))
     }
+
+    /** D-426: the home screen in front is told from an app in front, by what answers the home key. */
+    @Test
+    fun `tells the home screen from an app`() {
+        val asked = mutableListOf<List<String>>()
+        val detector = ForegroundDetector { args ->
+            asked += args
+            io.yamsergey.dta.daemon.adb.AdbExec.Result(0, "priority=0 preferredOrder=0 match=0x108000 specificIndex=-1 isDefault=true\ncom.google.android.apps.nexuslauncher/.NexusLauncherActivity\n", "")
+        }
+        assertTrue(detector.isHome("s", "com.google.android.apps.nexuslauncher"))
+        assertFalse(detector.isHome("s", "com.example.app"))
+        assertEquals(1, asked.size, "the home app is asked once, not at every apps list")
+    }
 }

@@ -12,6 +12,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.io.TempDir
 import java.io.File
+import kotlin.test.assertNotEquals
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -91,6 +92,47 @@ class HostIndexAckTest {
         assertEquals(4L, coverage.hostOnly)
         assertEquals(3, coverage.archivedByOther)
         assertEquals(6, host.list(NetworkQuery()).entries.size, "every entry is still listed")
+    }
+
+    /** D-421: a session's history goes with its daemon; what that daemon archived was not another computer's. */
+    @Test
+    fun `every DTA run of this computer is one computer to the device`() {
+        val first = HostStore(java.io.File(dir, "session"), home = dir).also { stores += it }
+        val firstId = first.hostId
+        first.close()
+        java.io.File(dir, "session").deleteRecursively()
+        val s = HostStore(java.io.File(dir, "session"), home = dir).also { stores += it }
+        assertEquals(firstId, s.hostId, "a new session is not a new computer: the device counts what it removed by this id")
+    }
+
+    @Test
+    fun `entries an earlier DTA run archived and this one does not hold are said to be an earlier run's`() = runBlocking<Unit> {
+        val app = FakeJournalApp()
+        repeat(6) { http(app, it + 1) }
+        val s = store()
+        val host = index(app, s)
+        host.list(NetworkQuery())
+        app.entriesOverride = 2
+        app.archivedOnly = mapOf(s.hostId to 10, "another" to 3)
+        val coverage = host.list(NetworkQuery()).coverage
+        assertEquals(4L, coverage.hostOnly)
+        assertEquals(6, coverage.archivedByEarlierRun, "4 of the 10 are held here and are said as such, once")
+        assertEquals(3, coverage.archivedByOther)
+    }
+
+    @Test
+    fun `entries held here are not also said to be elsewhere, whoever the device counted them for`() = runBlocking<Unit> {
+        val app = FakeJournalApp()
+        repeat(6) { http(app, it + 1) }
+        val s = store()
+        val host = index(app, s)
+        host.list(NetworkQuery())
+        app.entriesOverride = 2
+        app.archivedOnly = mapOf("other" to 7)
+        val coverage = host.list(NetworkQuery()).coverage
+        assertEquals(4L, coverage.hostOnly)
+        assertEquals(3, coverage.archivedByOther, "4 of the 7 are on this computer")
+        assertNull(coverage.archivedByEarlierRun)
     }
 
     @Test

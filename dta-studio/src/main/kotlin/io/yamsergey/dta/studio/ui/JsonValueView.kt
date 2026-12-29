@@ -48,6 +48,7 @@ class JsonValueView(project: Project) : JPanel(BorderLayout()) {
     private val asideRow = JPanel()
     private var paged: io.yamsergey.dta.present.data.PagedValue? = null
     private var totals: List<Pair<List<String>, Int>>? = null
+    private var functions: List<List<String>> = emptyList()
     private var onRead: (Int) -> Unit = {}
 
     private var text = ""
@@ -57,6 +58,11 @@ class JsonValueView(project: Project) : JPanel(BorderLayout()) {
     private var editing = false
     private var tree: BodyTree? = null
     private var graph: io.yamsergey.dta.studio.network.BodyGraph? = null
+    /** The graph's open cards and view, kept while it is built again for a page read on. */
+    private var graphKept: io.yamsergey.dta.studio.network.BodyGraph.State? = null
+    /** What the graph of each value shown under a key looked like when another value took its place. */
+    private val graphStates = HashMap<String, io.yamsergey.dta.studio.network.BodyGraph.State>()
+    private var shownKey: String? = null
     /** The node chosen in Tree or Graph: the other one shows it too (as in Network). */
     private var selectedPath: String? = null
 
@@ -88,7 +94,14 @@ class JsonValueView(project: Project) : JPanel(BorderLayout()) {
         paged: io.yamsergey.dta.present.data.PagedValue? = null, onRead: (Int) -> Unit = {},
         /** D-300: the app's true size of each cut list (by its place in the value), shown as its count; default: the paged value's. */
         totals: List<Pair<List<String>, Int>>? = null,
+        /** The places of the value that hold a function: Tree and Graph draw them as one, any other text as the string it is. */
+        functions: List<List<String>> = emptyList(),
+        /** Names the value across reads (a ViewModel's property): its graph keeps open cards, zoom and position. */
+        key: String? = null,
     ) {
+        shownKey?.let { was -> (graph?.state() ?: graphKept)?.let { graphStates[was] = it } }
+        shownKey = key
+        this.functions = functions
         this.totals = totals
         this.paged = paged
         this.onRead = onRead
@@ -99,6 +112,7 @@ class JsonValueView(project: Project) : JPanel(BorderLayout()) {
         editing = false
         tree = null
         graph = null
+        graphKept = key?.let(graphStates::get)
         selectedPath = null
         if (!structured) mode = Mode.FORMATTED
         rebuild()
@@ -108,10 +122,20 @@ class JsonValueView(project: Project) : JPanel(BorderLayout()) {
      * D-270: the same value with a page read on (or a read begun or failed): the text and header follow, the tree keeps
      * its open nodes and selection.
      */
-    fun refresh(header: String, pretty: String) {
+    fun refresh(
+        header: String, pretty: String,
+        /** A value put together from several (all properties) is made anew at each step of a read: its cuts and totals. */
+        paged: io.yamsergey.dta.present.data.PagedValue? = this.paged, totals: List<Pair<List<String>, Int>>? = this.totals,
+        functions: List<List<String>> = this.functions,
+    ) {
         title.text = header
-        if (pretty == text) {
+        this.functions = functions
+        val same = paged === this.paged
+        this.paged = paged
+        this.totals = totals
+        if (pretty == text && same) {
             tree?.refreshMore()
+            graph?.refreshCuts()
             renderAside()
             return
         }
@@ -119,16 +143,34 @@ class JsonValueView(project: Project) : JPanel(BorderLayout()) {
         val open = tree?.expandedPaths()
         val scrolled = tree?.scrollY()
         tree = null
+        graph?.let { graphKept = it.state() }
         graph = null
         render()
         open?.let { tree?.expandPaths(it) }
         // The rebuilt tree is laid out later: the position is set now and again once it has its size.
-        scrolled?.let { y -> tree?.scrollTo(y); javax.swing.SwingUtilities.invokeLater { tree?.scrollTo(y) } }
+        scrolled?.let { y -> tree?.scrollTo(y); javax.swing.SwingUtilities.invokeLater { tree?.scrollTo(y); tree?.revealPending() } }
     }
 
     /** What the Formatted aside says ("200 of 500 · Show next 200"); empty when nothing is cut. */
     internal val asideLine: String get() = asideTexts().let { (a, b) -> if (a == null) "" else listOfNotNull(a, b).joinToString(" · ") }
 
+    /** The rows of the Graph's first card, as they read. */
+    internal val graphRows: List<String> get() = if (mode == Mode.GRAPH) graph?.rowTexts().orEmpty() else emptyList()
+    internal val graphDrawnCutRow: String? get() = graph?.drawnCutRow()
+    internal fun graphCardWidthAt(path: String): Int? = graph?.cardWidth(path)
+    internal val graphCardWidth: Int? get() = graph?.cardWidth()
+    internal val graphCutRowInView: Boolean get() = graph?.cutRowInView() == true
+    internal val graphCutRow: String? get() = graph?.heldCutRow()
+    internal val graphViewOffset: Pair<Double, Double>? get() = graph?.viewOffset()
+    internal val graphView: Triple<Double, Double, Double>? get() = if (mode == Mode.GRAPH) graph?.view() else null
+    internal val graphCards: List<String> get() = if (mode == Mode.GRAPH) graph?.cardPaths().orEmpty() else emptyList()
+    internal fun zoomGraph(factor: Double) { graph?.zoom(factor) }
+    /** Presses the first card's row that reads [text], as a click does. */
+    internal fun pressGraphRow(text: String) { graph?.press(text) }
+    internal fun expandTree() { tree?.expandAll(true) }
+    internal fun showMoreRowAtBottom() { tree?.showMoreRowAtBottom() }
+    /** How many px of the tree's last "more" row are out of view. */
+    internal fun moreRowClippedPx(): Int = tree?.moreRowClippedPx() ?: 0
     internal val treeScrollY: Int get() = tree?.scrollY() ?: 0
     internal fun scrollTreeTo(y: Int) { tree?.scrollTo(y) }
 
@@ -158,7 +200,17 @@ class JsonValueView(project: Project) : JPanel(BorderLayout()) {
     internal val treeViewWidth: Int get() = tree?.viewWidth() ?: 0
 
     /** The text the viewer shows (Formatted). */
-    internal val shownText: String get() = text
+    internal val shownText: String get() = display().first
+
+    /** Formatted as it reads, and where its functions stand: a function unquoted (D-378). Edit and Copy keep [text], which is JSON. */
+    private fun display(): Pair<String, List<IntRange>> {
+        val asItIs = text to emptyList<IntRange>()
+        if (functions.isEmpty()) return asItIs
+        val value = runCatching { kotlinx.serialization.json.Json.parseToJsonElement(text) }.getOrNull() ?: return asItIs
+        val marked = io.yamsergey.dta.present.data.FunctionPlaces.marked(value, functions).toString()
+        val printed = io.yamsergey.dta.present.network.PrettyJson.format(marked) ?: marked
+        return io.yamsergey.dta.present.data.FunctionPlaces.unquoted(printed) to io.yamsergey.dta.present.data.FunctionPlaces.spans(printed)
+    }
 
     /** What the tree's "more" rows read, in order. */
     internal val moreRows: List<String> get() = if (mode == Mode.TREE) tree?.moreRows.orEmpty() else emptyList()
@@ -169,12 +221,13 @@ class JsonValueView(project: Project) : JPanel(BorderLayout()) {
     }
 
     private fun asideTexts(): Pair<String?, String?> {
-        val c = paged?.cuts?.firstOrNull()
+        val p = paged
+        val c = p?.cuts?.firstOrNull()
         if (c == null || mode != Mode.FORMATTED || editing) return null to null
         return when {
-            c.loading -> c.loadingText to null
+            c.loading -> listOfNotNull(p.asideName(c), c.loadingText).joinToString(": ") to null
             c.error != null -> c.errorText to c.errorAction
-            else -> "${c.read} of ${c.total}" to c.actionText
+            else -> p.asideText() to c.actionText
         }
     }
 
@@ -250,7 +303,8 @@ class JsonValueView(project: Project) : JPanel(BorderLayout()) {
             setContent(editor)
         } else when (mode) {
             Mode.FORMATTED -> {
-                editor.show(text, "json")
+                val (shown, plain) = display()
+                editor.show(shown, "json", plain = plain)
                 actions.add(ActionLink("Copy") { CopyPasteManager.getInstance().setContents(StringSelection(text)) })
                 if (structured) {
                     actions.add(ActionLink("Expand all") { editor.foldAll(false) })
@@ -259,7 +313,7 @@ class JsonValueView(project: Project) : JPanel(BorderLayout()) {
                 setContent(editor)
             }
             Mode.TREE -> {
-                val t = tree ?: DataTrees.json(text)?.let { root -> BodyTree(root, paged, onRead, totals ?: paged?.totals().orEmpty()) { selectedPath = it } }?.also { tree = it }
+                val t = tree ?: DataTrees.json(text, functions)?.let { root -> BodyTree(root, paged, onRead, totals ?: paged?.totals().orEmpty()) { selectedPath = it } }?.also { tree = it }
                 if (t == null) { mode = Mode.FORMATTED; return render() }
                 selectedPath?.let(t::select)
                 actions.add(ActionLink("Expand all") { t.expandAll(true) })
@@ -268,7 +322,8 @@ class JsonValueView(project: Project) : JPanel(BorderLayout()) {
                 setContent(t)
             }
             Mode.GRAPH -> {
-                val g = graph ?: DataTrees.json(text)?.let { root -> io.yamsergey.dta.studio.network.BodyGraph(root) { selectedPath = it } }?.also { graph = it }
+                val g = graph ?: DataTrees.json(text, functions)?.let { root -> io.yamsergey.dta.studio.network.BodyGraph(root, paged, onRead, totals ?: paged?.totals().orEmpty()) { selectedPath = it } }
+                    ?.also { g -> graph = g; graphKept?.let(g::restore); graphKept = null }
                 if (g == null) { mode = Mode.FORMATTED; return render() }
                 selectedPath?.let(g::select)
                 setContent(g)
@@ -362,7 +417,9 @@ private class HeaderLayout(private val title: javax.swing.JComponent, private va
         else java.awt.Dimension(JBUI.scale(40), titleHeight(w) + m.height)
     }
 
-    override fun minimumLayoutSize(parent: java.awt.Container) = java.awt.Dimension(JBUI.scale(40), preferredLayoutSize(parent).height)
+    // The mode switch is never cut: the header asks for its width (a split too narrow for it stacks).
+    override fun minimumLayoutSize(parent: java.awt.Container) =
+        java.awt.Dimension(maxOf(JBUI.scale(40), modes.preferredSize.width + parent.insets.left + parent.insets.right), preferredLayoutSize(parent).height)
 
     override fun layoutContainer(parent: java.awt.Container) {
         val x = parent.insets.left

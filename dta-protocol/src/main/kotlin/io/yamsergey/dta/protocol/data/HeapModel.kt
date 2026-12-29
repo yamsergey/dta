@@ -169,6 +169,8 @@ data class HeapField(
     val how: String? = null,
     /** 078: of a map's element, its key: an app value like [value] (value, or reference, and length). */
     val key: HeapField? = null,
+    /** D-378: the places inside [value] (names and indexes; empty: the whole of it) that hold no value of the app (a function, a reference by its class): never masked. */
+    val nonValues: List<List<String>>? = null,
 )
 
 @Serializable

@@ -57,7 +57,7 @@ class NetworkExportTest {
         },
         entry = { id ->
             when (id) {
-                "r1:4" -> NetworkEntryDetail(socket, messages = listOf(m1, m2), messagesTruncated = 1)
+                "r1:4" -> NetworkEntryDetail(socket, messages = listOf(m1), messagesTruncated = 1) // as a connection lists only its first ones
                 "r1:1" -> NetworkEntryDetail(get.copy(responseHeaders = listOf(Header("Content-Type", "application/json"))))
                 else -> NetworkEntryDetail(listed.first { it.id == id })
             }
@@ -73,9 +73,9 @@ class NetworkExportTest {
         val result = export.export(NetworkQuery(), out)
         // 077 A1: the export is written by the one file writer, so it states size and sha256 like every other file target.
         val sha = java.security.MessageDigest.getInstance("SHA-256").digest(out.readBytes()).joinToString("") { "%02x".format(it) }
-        assertEquals(NetworkExportResult(out.path, entries = 4, webSocketMessages = 2, bodies = 4, bodiesOmitted = 1, messagesNotExported = 1, sizeBytes = out.length(), sha256 = sha), result)
+        assertEquals(NetworkExportResult(out.path, entries = 4, webSocketMessages = 2, bodies = 4, bodiesOmitted = 1, messagesNotExported = 0, sizeBytes = out.length(), sha256 = sha), result)
         assertEquals(listOf(Order.OLDEST_FIRST), queries.map { it.order }.distinct())
-        assertEquals(listOf(null, "2", "4"), queries.map { it.before })
+        assertEquals(listOf(null, "2", "4"), queries.map { it.before }.take(3))
 
         val entries = Json.parseToJsonElement(out.readText()).jsonObject["log"]!!.jsonObject["entries"]!!.jsonArray.map { it.jsonObject }
         assertEquals(listOf("http://h/a", "http://h/z", "http://h/u", "ws://h/ws"), entries.map { it["request"]!!.jsonObject["url"]!!.jsonPrimitive.content })
@@ -84,10 +84,76 @@ class NetworkExportTest {
         assertEquals("{}", first["content"]!!.jsonObject["text"]!!.jsonPrimitive.content)
         assertEquals("AQID", entries[1]["response"]!!.jsonObject["content"]!!.jsonObject["text"]!!.jsonPrimitive.content)
         assertTrue("not-read" in entries[2]["response"]!!.jsonObject["content"]!!.jsonObject["comment"]!!.jsonPrimitive.content)
+        // A body left out keeps the size it has; only its text is missing, and the comment says why.
+        val left = entries[2]["response"]!!.jsonObject
+        assertEquals(listOf("41", "41"), listOf(left["content"]!!.jsonObject["size"], left["bodySize"]).map { it!!.jsonPrimitive.content })
+        assertEquals(null, left["content"]!!.jsonObject["text"])
         assertEquals(listOf("hi", "yo"), entries[3]["_webSocketMessages"]!!.jsonArray.map { it.jsonObject["data"]!!.jsonPrimitive.content })
     }
 
+    /** D-418: the client waits as long as the export gets on; each entry and message written is said. */
+    @Test
+    fun `the export says each piece it has done`() = runBlocking {
+        var pieces = 0
+        kotlinx.coroutines.withContext(io.yamsergey.dta.daemon.server.RequestProgress { pieces++ }) {
+            export.export(NetworkQuery(), File(Files.createTempDirectory("har").toFile(), "s.har"))
+        }
+        assertTrue(pieces >= 6, "3 requests, 2 messages and a socket; said $pieces")
+    }
+
+    /**
+     * D-418: each message of a masked export (an agent's) was read as a body, one request to the app each, and a long run
+     * took hours. A row whose preview is the whole message, with nothing masked in it, is the message.
+     */
+    @Test
+    fun `a redacted export reads only the messages whose rows do not hold them as they may be written`() = runBlocking {
+        fun message(id: String, preview: String, stored: Int) = m1.copy(id = id, payload = BodyInfo(BodyPart.MESSAGE, stored.toLong(), completeness = Completeness.COMPLETE, preview = preview))
+        val whole = message("r1:5", "hi", 2)
+        val masked = message("r1:6", "[redacted len=9]", 16)
+        val read = mutableListOf<String>()
+        val redacting = NetworkExport(
+            page = { NetworkPage(listOf(whole, masked), coverage = Coverage(searched = 2, stored = 2, persisted = true)) },
+            entry = { NetworkEntryDetail(socket) },
+            body = { id, _, file -> read += id; file.writeBytes("read".toByteArray()); null },
+            version = "0.10.0",
+            redacted = true,
+        )
+        val out = File(Files.createTempDirectory("har").toFile(), "s.har")
+        redacting.export(NetworkQuery(redact = true), out)
+        assertEquals(listOf("r1:6"), read)
+        assertTrue("\"data\":\"hi\"" in out.readText())
+    }
+
     /** NET-EXP-014 (071 FR-004): the export states the scope its list answered, what lies outside included. */
+    @Test
+    fun `a file made from the copy of a stopped app says so inside it`() = runBlocking {
+        val scope = io.yamsergey.dta.protocol.network.HistoryScope(false, 1, deviceNotRead = true, notRead = "the app is not running: this is the copy")
+        val copied = NetworkExport(
+            page = { NetworkPage(listOf(get), coverage = Coverage(searched = 1, stored = 1, persisted = true), scope = scope) },
+            entry = { NetworkEntryDetail(get) },
+            body = { _, _, file -> file.writeBytes("{}".toByteArray()); null },
+            version = "0.10.0",
+        )
+        val out = File(Files.createTempDirectory("har").toFile(), "s.har")
+        copied.export(NetworkQuery(), out)
+        assertTrue("the app is not running: this is the copy" in out.readText())
+    }
+
+    /** A file with no entry from a stopped app this computer has no copy of would read as "the app made no request". */
+    @Test
+    fun `an empty file of a stopped app says inside it that the recorded history was not read`() = runBlocking {
+        val scope = io.yamsergey.dta.protocol.network.HistoryScope(false, 0, deviceNotRead = true)
+        val empty = NetworkExport(
+            page = { NetworkPage(emptyList(), coverage = Coverage(searched = 0, stored = 0, persisted = true), scope = scope) },
+            entry = { error("no entry") },
+            body = { _, _, _ -> error("no body") },
+            version = "0.10.0",
+        )
+        val out = File(Files.createTempDirectory("har").toFile(), "s.har")
+        empty.export(NetworkQuery(), out)
+        assertTrue("was not read" in out.readText(), out.readText())
+    }
+
     @Test
     fun `the result states the scope the list answered`() = runBlocking {
         val scope = io.yamsergey.dta.protocol.network.HistoryScope(false, 7, io.yamsergey.dta.protocol.network.ScopeRun("r1", 7, 1_000), outside = 5)

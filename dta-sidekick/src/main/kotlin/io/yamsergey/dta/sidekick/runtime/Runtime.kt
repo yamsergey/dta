@@ -255,7 +255,7 @@ internal class Runtime(private val context: Context) {
                 val key = rest.first()
                 if (key !in keys) throw InvalidParamsException("no saved-state key '$key' in ${vm.javaClass.simpleName} (it has ${keys.joinToString()})")
                 val value = ValueParts.resolve(Reflect.call(handle, "get", key), rest.drop(1))
-                return ValueParts.open(value, part, rest.last(), depth, offset, window(value, limit), kind = "savedstate", editable = rest.size == 1)
+                return ValueParts.open(value, part, rest.last(), depth, offset, window(value, limit), kind = "savedstate", editable = rest.size == 1, detailed = detailed)
             }
             throw InvalidParamsException("${vm.javaClass.simpleName} has no property '$first' (it has ${all.joinToString { it.name }}${if (handle != null) ", savedState" else ""}); open $vmId for its properties")
         }
@@ -264,8 +264,12 @@ internal class Runtime(private val context: Context) {
         if (holder == null && Values.isReference(v)) throw InvalidParamsException("${prop.name} is a reference to an object the ViewModel uses (${v!!.javaClass.name}): DTA shows it by its class; runtime.heap.instances reads such an object")
         val kind = holder?.first ?: "field"
         val value = ValueParts.resolve(v, rest)
-        val editable = rest.isEmpty() && (if (holder != null) Values.isA(v.javaClass, MUTABLE[kind]!!) else !Modifier.isFinal(prop.field.modifiers))
-        return ValueParts.open(value, part, rest.lastOrNull() ?: prop.name, depth, offset, window(value, limit), kind = if (rest.isEmpty()) kind else "field", editable = editable)
+        val writable = (if (holder != null) Values.isA(v.javaClass, MUTABLE[kind]!!) else !Modifier.isFinal(prop.field.modifiers)) &&
+            Values.takesNewValue(if (holder != null) holder.second else v)
+        val settable = settable(if (holder != null) holder.second else v, prop.name, writable).orEmpty().toSet()
+        val at = names.drop(1).joinToString(".")
+        return ValueParts.open(value, part, rest.lastOrNull() ?: prop.name, depth, offset, window(value, limit), kind = if (rest.isEmpty()) kind else "field",
+            editable = rest.isEmpty() && writable, settable = settable, at = at, detailed = detailed)
     }
 
     /** A text opens in windows of characters, anything else in pages of items. */
@@ -344,7 +348,7 @@ internal class Runtime(private val context: Context) {
     }
 
     /** [conciseFor] is the ViewModel's id for the concise form (a line and a part per property, no value), null for the detailed one. */
-    private fun properties(vm: Any, conciseFor: String? = null, vmId: String = id(vm)): Pair<List<PropertyInfo>, List<PropertyInfo>?> {
+    internal fun properties(vm: Any, conciseFor: String? = null, vmId: String = id(vm)): Pair<List<PropertyInfo>, List<PropertyInfo>?> {
         var saved: List<PropertyInfo>? = null
         val list = props(vm).mapNotNull { p ->
             val v = p.value
@@ -353,6 +357,7 @@ internal class Runtime(private val context: Context) {
             if (holder != null) {
                 val (kind, inner) = holder
                 val mutable = Values.isA(v.javaClass, MUTABLE[kind]!!)
+                val whole = mutable && Values.takesNewValue(inner)
                 // A value shown cut cannot be set whole (it would write the cut copy back): fields inside it by path still can.
                 val rendered = Values.renderCut(inner)
                 val json = rendered.json
@@ -363,14 +368,16 @@ internal class Runtime(private val context: Context) {
                     cut -> ValueParts.cutNote(p.name, rendered)
                     else -> null
                 }
-                if (conciseFor != null) ValueParts.concise(conciseFor, p.name, kind, inner, editable = mutable && !cut, note = note).copy(type = inner?.javaClass?.simpleName ?: "null")
-                else PropertyInfo(p.name, kind, inner?.javaClass?.simpleName ?: "null", json, mutable && !cut, note, name = p.name, omitted = omitted.takeIf { it.isNotEmpty() }, how = how)
+                if (conciseFor != null) ValueParts.concise(conciseFor, p.name, kind, inner, editable = whole && !cut, note = note).copy(type = ValueParts.typeName(inner))
+                else PropertyInfo(p.name, kind, ValueParts.typeName(inner), json, whole && !cut, note, name = p.name, omitted = omitted.takeIf { it.isNotEmpty() }, how = how,
+                    settable = settable(inner, p.name, mutable), nonValues = rendered.nonValues.takeIf { it.isNotEmpty() })
             } else if (Values.isReference(v)) {
+                val function = Values.isFunction(v)
                 PropertyInfo(
-                    p.name, "reference", v!!.javaClass.simpleName.ifEmpty { v.javaClass.name },
-                    kotlinx.serialization.json.JsonPrimitive(v.javaClass.name).takeIf { conciseFor == null }, false,
-                    "a reference to an object the ViewModel uses (a repository, client, context): shown by its class, not serialized", name = p.name,
-                    short = v.javaClass.name.takeIf { conciseFor != null },
+                    p.name, "reference", if (function) "function" else v!!.javaClass.simpleName.ifEmpty { v.javaClass.name },
+                    kotlinx.serialization.json.JsonPrimitive(if (function) Values.FUNCTION else v!!.javaClass.name).takeIf { conciseFor == null }, false,
+                    if (function) "a function: there is no value to show" else "a reference to an object the ViewModel uses (a repository, client, context): shown by its class, not serialized", name = p.name,
+                    short = (if (function) Values.FUNCTION else v!!.javaClass.name).takeIf { conciseFor != null },
                 )
             } else {
                 val simple = v == null || v is Number || v is String || v is Boolean || v is Enum<*> || (Values.copyMethod(v.javaClass) != null)
@@ -379,18 +386,23 @@ internal class Runtime(private val context: Context) {
                 val (omitted, how) = ValueParts.cutStatement(vmId, listOf(p.name), rendered.lists)
                 val editable = !Modifier.isFinal(p.field.modifiers) && simple && !rendered.cut
                 if (conciseFor != null) ValueParts.concise(conciseFor, p.name, "field", v, editable = editable, note = ValueParts.cutNote(p.name, rendered)).copy(type = p.field.type.simpleName)
-                else PropertyInfo(p.name, "field", p.field.type.simpleName, json, editable, ValueParts.cutNote(p.name, rendered), name = p.name, omitted = omitted.takeIf { it.isNotEmpty() }, how = how)
+                else PropertyInfo(p.name, "field", p.field.type.simpleName, json, editable, ValueParts.cutNote(p.name, rendered), name = p.name, omitted = omitted.takeIf { it.isNotEmpty() }, how = how,
+                    settable = settable(v, p.name, !Modifier.isFinal(p.field.modifiers)), nonValues = rendered.nonValues.takeIf { it.isNotEmpty() })
             }
         }
         if (saved == null) handleOf(vm)?.let { saved = savedState(it, conciseFor) }
         return list to saved
     }
 
+    /** What inside [value] can be set by path when its property takes a new value ([writable]). */
+    private fun settable(value: Any?, name: String, writable: Boolean): List<String>? =
+        if (!writable) null else runCatching { Values.settableFields(value, name) }.getOrNull()?.takeIf { it.isNotEmpty() }
+
     private fun savedState(handle: Any, conciseFor: String? = null): List<PropertyInfo> = runCatching {
         (Reflect.call(handle, "keys") as Set<*>).map { k ->
             val v = Reflect.call(handle, "get", k)
             if (conciseFor != null) ValueParts.concise(conciseFor, k.toString(), "savedstate", v, path = listOf("savedState", k.toString()), editable = true).copy(path = k.toString())
-            else PropertyInfo(k.toString(), "savedstate", v?.javaClass?.simpleName ?: "null", Values.render(v), true, name = k.toString())
+            else PropertyInfo(k.toString(), "savedstate", ValueParts.typeName(v), Values.render(v), true, name = k.toString(), nonValues = ValueParts.marks(v))
         }
     }.getOrDefault(emptyList())
 

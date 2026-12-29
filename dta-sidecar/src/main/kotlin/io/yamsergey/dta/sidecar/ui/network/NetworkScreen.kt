@@ -13,6 +13,7 @@ import android.text.style.AbsoluteSizeSpan
 import android.text.style.ForegroundColorSpan
 import android.text.style.TypefaceSpan
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
@@ -44,7 +45,12 @@ import io.yamsergey.dta.sidecar.ui.rules.RulesScreen
  */
 class NetworkScreen(private val context: Context, private val session: SidecarSession, widthDp: Int, restore: Kept? = null) {
     /** What a screen built again takes over: the query, the chips, the open detail with its tab, and whether the Rules screen was open. */
-    class Kept(val search: String, val chips: Set<NetworkListModel.Chip>, val pages: List<NetworkListModel.Item>, val tab: Int, val rules: Boolean, val sheet: AddRuleSheet.Kept?, val entry: EntryScreen.Kept?, val list: NetworkListModel.Listing)
+    class Kept(val search: String, val chips: Set<NetworkListModel.Chip>, val pages: List<NetworkListModel.Item>, val tab: Int, val rules: Boolean, val sheet: AddRuleSheet.Kept?, val entry: EntryScreen.Kept?, val list: NetworkListModel.Listing,
+        /** The rule the open "Remove?" question is about. */
+        val removing: RulesModel.Row? = null) {
+        /** The list as it was, without the Rules screen, an entry or a sheet over it. */
+        fun listOnly() = Kept(search, chips, pages, 0, false, null, null, list)
+    }
 
     private val ui = Ui(context)
     private val main = Handler(Looper.getMainLooper())
@@ -61,14 +67,14 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
     private val savedRow = SavedRow(context, ui) { word -> session.worker.execute { model.toggleSaved(word) } }
 
     /** The app's rules (US3): the bar under the chips says how many are on, the Rules screen lists them. */
-    val rules = RulesModel(session.scripts, context.getString(R.string.dta_sidecar_note_not_running, session.appLabel), context.getString(R.string.dta_sidecar_rules_note_paused, session.appLabel), post = { task -> session.worker.execute(task) })
+    val rules = RulesModel(session.scripts, context.getString(R.string.dta_sidecar_note_not_running, session.appLabel), context.getString(R.string.dta_sidecar_rules_note_paused, session.appLabel), context.getString(R.string.dta_sidecar_rules_note_silent, session.appLabel), post = { task -> session.worker.execute(task) })
     private val rulesHost = FrameLayout(context)
     private var rulesScreen: RulesScreen? = null
     /** The Add rule sheet, when one was opened; it may be closed by now. */
     private var sheet: AddRuleSheet? = null
 
     val view: View
-    private val list = ListView(context)
+    private val list = LiveListView(context)
 
     // Live rows arrive above a list the person has scrolled: the row on top stays where it is and the new ones are counted in a pill.
     private var shownIds: List<String> = emptyList()
@@ -84,6 +90,8 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
         setOnClickListener { list.setSelection(0); newRows = 0; visibility = View.GONE }
     }
 
+    /** The list stays as drawn while a finger is on it: longer than the pressed state the platform runs the click after. */
+    private val touch = TouchHold(android.view.ViewConfiguration.getPressedStateDuration() + 100L, { delay, task -> main.postDelayed(task, delay) }) { renderGate.request() }
     private val adapter = Rows()
     private val search = EditText(context)
     private val chips = LinearLayout(context)
@@ -156,7 +164,14 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
         list.apply {
             adapter = this@NetworkScreen.adapter
             divider = null
-            setOnItemClickListener { _, _, position, _ -> open(snapshot.getOrNull(position)?.id) }
+            setOnItemClickListener { _, _, position, _ -> open(snapshot.getOrNull(position)) }
+            setOnTouchListener { _, event ->
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> touch.down()
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> touch.up()
+                }
+                false
+            }
             setOnScrollListener(object : AbsListView.OnScrollListener {
                 override fun onScrollStateChanged(v: AbsListView?, s: Int) {}
                 override fun onScroll(v: AbsListView?, first: Int, visible: Int, total: Int) {
@@ -198,10 +213,11 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
             show(page, it.tab, it.entry)
         }
         if (restore?.rules == true) openRules()
+        restore?.removing?.let { rulesScreen?.ask(it) }
         restore?.sheet?.let { showAddRule(it.model, it.from, it) }
     }
 
-    fun keep() = Kept(search.text.toString(), model.state.chips, history.all, detail?.tab ?: 0, rulesScreen != null, sheet?.keep(), detail?.keep(), model.listing())
+    fun keep() = Kept(search.text.toString(), model.state.chips, history.all, detail?.tab ?: 0, rulesScreen != null, sheet?.keep(), detail?.keep(), model.listing(), rulesScreen?.asking())
 
     private fun margins() = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(ui.dp(16), ui.dp(4), ui.dp(16), ui.dp(8)) }
 
@@ -237,6 +253,8 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
     fun onStatus(status: LinkStatus) {
         renderNote(status)
         if (status.state != LinkState.CONNECTING) sheet?.onStatus()
+        // At once, on this thread: the worker that reads the rules again may be waiting for the app.
+        rulesScreen?.render()
         onShown(status)
     }
 
@@ -252,7 +270,7 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
         val name = session.appLabel
         val text = when (status.state) {
             LinkState.NOT_RUNNING -> context.getString(R.string.dta_sidecar_note_not_running, name)
-            LinkState.PAUSED -> context.getString(R.string.dta_sidecar_note_paused, name)
+            LinkState.PAUSED -> context.getString(if (status.silent) R.string.dta_sidecar_note_silent else R.string.dta_sidecar_note_paused, name)
             LinkState.INCOMPATIBLE -> context.getString(R.string.dta_sidecar_note_incompatible, name, status.reason ?: "unknown")
             else -> null
         }
@@ -263,7 +281,10 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
     private fun searchChanged(text: String) {
         pendingSearch?.let(main::removeCallbacks)
         val mine = ++searchGeneration
-        val task = Runnable { session.worker.execute { if (mine == searchGeneration) model.setSearch(text) } }
+        val task = Runnable {
+            val apply = model.typed(text)
+            session.worker.execute { apply(mine == searchGeneration) }
+        }
         pendingSearch = task
         main.postDelayed(task, 300)
     }
@@ -273,22 +294,34 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
         if (chipsShown == model.state.chips && chips.childCount > 0) return
         chipsShown = model.state.chips
         chips.removeAllViews()
-        val all = ui.chip(context.getString(R.string.dta_sidecar_chip_all), model.state.chips.isEmpty()) { session.worker.execute { model.state.chips.forEach { model.toggle(it) } } }
+        val all = ui.chip(context.getString(R.string.dta_sidecar_chip_all), model.state.chips.isEmpty()) { model.state.chips.forEach(::choose) }
         chips.addView(all, chipParams())
         NetworkListModel.Chip.entries.forEach { chip ->
-            chips.addView(ui.chip(chip.label, chip in model.state.chips) { session.worker.execute { model.toggle(chip) } }, chipParams())
+            chips.addView(ui.chip(chip.label, chip in model.state.chips) { choose(chip) }, chipParams())
         }
+    }
+
+    private fun choose(chip: NetworkListModel.Chip) {
+        val apply = model.choose(chip)
+        session.worker.execute { apply() }
     }
 
     private fun chipParams() = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ui.chipHeight).apply { rightMargin = ui.dp(8) }
 
+    /** The rows say something else now (new data, another one selected); [list.settle] lays them out before a finger can land. */
+    private fun redrawRows(settle: Boolean = true) {
+        adapter.notifyDataSetChanged()
+        if (settle) list.settle()
+    }
+
     private fun drawList(items: List<NetworkListModel.Item>) {
+        if (!touch.admit()) return
         val ids = items.map { it.id }
         val first = list.firstVisiblePosition
         val anchorId = if (first > 0) shownIds.getOrNull(first) else null
         val top = if (list.childCount > 0) list.getChildAt(0).top else 0
         snapshot.publish(items)
-        adapter.notifyDataSetChanged()
+        redrawRows(settle = false)
         if (anchorId != null) {
             val kept = LiveAnchor.keep(shownIds, ids, anchorId)
             if (kept != null) { list.setSelectionFromTop(kept.index, top); newRows += kept.added } else { list.setSelection(0); newRows = 0 }
@@ -296,6 +329,8 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
         shownIds = ids
         newPill.text = "$newRows new ↑"
         newPill.visibility = if (newRows > 0) View.VISIBLE else View.GONE
+        // Once the row on top is where it belongs (and its newcomers are counted).
+        list.settle()
     }
 
     private fun render() {
@@ -303,7 +338,7 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
         renderChips()
         savedRow.render(s.saved)
         drawList(s.items)
-        count.text = if (s.loaded) s.count else "Reading…"
+        count.text = model.countLine
         val trouble = s.problem ?: s.error ?: s.savedError
         problem.text = trouble ?: ""
         problem.visibility = if (trouble != null) View.VISIBLE else View.GONE
@@ -326,26 +361,26 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
             FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
     }
 
-    private fun open(id: String?) {
-        id ?: return
-        selected = id
-        adapter.notifyDataSetChanged()
-        val item = model.state.items.firstOrNull { it.id == id } ?: return
+    /** [item] is the row as drawn: a busy socket may have pushed it out of the model meanwhile. */
+    private fun open(item: NetworkListModel.Item?) {
+        item ?: return
+        selected = item.id
+        redrawRows()
         history.open(item)
         show(item)
     }
 
     /** A message's "Connection ›": the connection's own detail, found in the list or read from the app. */
     private fun openConnection(id: String) {
-        model.state.items.firstOrNull { it.id == id }?.let { selected = id; adapter.notifyDataSetChanged(); history.push(it); show(it); return }
+        model.state.items.firstOrNull { it.id == id }?.let { selected = id; redrawRows(); history.push(it); show(it); return }
         session.worker.execute {
             val entry = runCatching { session.network.entry(id, null, 1).entry }.getOrNull() ?: return@execute
-            main.post { val item = model.itemFor(entry); selected = id; adapter.notifyDataSetChanged(); history.push(item); show(item) }
+            main.post { val item = model.itemFor(entry); selected = id; redrawRows(); history.push(item); show(item) }
         }
     }
 
     private fun show(item: NetworkListModel.Item, tab: Int = 0, kept: EntryScreen.Kept? = null) {
-        val screen = EntryScreen(context, session, item, twoPane, { model.state.headline.orEmpty() }, onAddRule = ::addRuleFor, onClose = { stepBack() }, onOpenConnection = ::openConnection)
+        val screen = EntryScreen(context, session, item, twoPane, onAddRule = ::addRuleFor, onClose = { stepBack() }, onOpenConnection = ::openConnection)
         detail = screen
         detailHost.removeAllViews()
         detailHost.addView(screen.view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
@@ -405,8 +440,9 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
         sheet = AddRuleSheet(context, session, rules, model, from, onDone = { rulesScreen?.render() }, restore = kept).also { it.show() }
     }
 
-    /** The screen goes away: after [keep], its sheet goes with it. */
+    /** The screen goes away: after [keep], its sheet and question go with it. */
     fun closeSheet() {
+        rulesScreen?.closeQuestion()
         sheet?.dismiss()
         sheet = null
     }
@@ -416,7 +452,7 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
         val previous = history.back()
         if (previous == null) { closeDetail(); return }
         selected = previous.id
-        adapter.notifyDataSetChanged()
+        redrawRows()
         show(previous)
     }
 
@@ -428,7 +464,7 @@ class NetworkScreen(private val context: Context, private val session: SidecarSe
         showPlaceholder()
         if (!twoPane) { detailHost.visibility = View.GONE; if (rulesHost.visibility != View.VISIBLE) session.onPushed?.invoke(false) }
         cover()
-        adapter.notifyDataSetChanged()
+        redrawRows()
     }
 
     /**
@@ -577,4 +613,12 @@ class RowView(context: Context, private val ui: Ui) : LinearLayout(context) {
         if (q >= 0) s.setSpan(ForegroundColorSpan(ui.string), q, full.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         return s
     }
+}
+
+/**
+ * A ListView that lays its rows out as soon as they are changed. Between `notifyDataSetChanged` and the next frame's
+ * layout it ignores a press (no click follows), which a busy socket hit several times a minute.
+ */
+private class LiveListView(context: Context) : ListView(context) {
+    fun settle() { if (isLaidOut) layoutChildren() }
 }

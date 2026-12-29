@@ -61,4 +61,18 @@ class RunWatchTest {
         assertFalse(next.changed)
         assertEquals(200, mark)
     }
+
+    @Test
+    fun `the line can be dismissed, and another new run says it again`() {
+        val w = watch()
+        w.onStart()
+        w.onRunning(100)
+        w.onRunning(200)
+        w.dismiss()
+        assertFalse(w.changed)
+        w.onRunning(200)
+        assertFalse(w.changed, "the same run stays dismissed")
+        w.onRunning(300)
+        assertTrue(w.changed)
+    }
 }

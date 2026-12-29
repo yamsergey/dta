@@ -102,4 +102,20 @@ class HarTest {
         assertEquals("0.10.0", log.o("creator").s("version"))
         assertEquals(1, log["entries"]!!.jsonArray.size)
     }
+
+    /** `bodySize` is what went over the wire, not the length of the text the file holds (masked, or decoded). */
+    @Test
+    fun `bodySize is the wire size, whatever the text of the body in the file`() {
+        val e = post.copy(
+            requestBody = BodyInfo(BodyPart.REQUEST, 70, contentType = "application/json", completeness = Completeness.COMPLETE),
+            responseBody = BodyInfo(BodyPart.RESPONSE, 30, encoding = "gzip", completeness = Completeness.COMPLETE),
+        )
+        val har = Har.http(e, Har.Content("application/json", 102, "masked text"), Har.Content("application/json", 500, "decoded text"))
+        assertEquals("70", har.o("request").s("bodySize"))
+        assertEquals("30", har.o("response").s("bodySize"))
+        assertEquals("500", har.o("response").o("content").s("size"), "the content is as long as the file holds it")
+        // Kept in part: what the sender declared, not what was stored.
+        val cut = post.copy(requestBody = BodyInfo(BodyPart.REQUEST, 10, declaredBytes = 90, completeness = Completeness.TRUNCATED, completenessReason = "limit"))
+        assertEquals("90", Har.http(cut, Har.Content(null, 10, "x"), null).o("request").s("bodySize"))
+    }
 }

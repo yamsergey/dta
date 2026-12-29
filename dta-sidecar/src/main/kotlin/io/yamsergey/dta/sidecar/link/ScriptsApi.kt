@@ -24,6 +24,8 @@ interface ScriptsApi {
 
     /** The app is there and Android paused it: why the answers come from its files. */
     val paused: Boolean get() = false
+    /** Paused, and not by Android: the process is there and did not answer (D-404). */
+    val silent: Boolean get() = false
 
     /** The scripts in the order they run. */
     fun list(): List<ScriptInfo>
@@ -81,19 +83,31 @@ class LinkScriptsApi(
  * The app's stored scripts, read-only: nothing is written and the app is not woken. Their hits are counted from the recorded
  * requests and messages of the latest run (the counters themselves live in the app's process); errors and runs are not known (0).
  */
-class RecordedScriptsApi(private val stored: () -> List<StoredScript>, private val entries: () -> List<NetworkEntry> = { emptyList() }) : ScriptsApi {
+class RecordedScriptsApi(
+    private val stored: () -> List<StoredScript>,
+    /** The recorded entries, taken one at a time and not kept (D-409). */
+    private val entries: () -> Sequence<NetworkEntry> = { emptySequence() },
+    /** The latest run; it may have recorded nothing. Null: the run of the last entry. */
+    private val currentRun: () -> String? = { null },
+) : ScriptsApi {
     override val recorded: Boolean get() = true
 
     override fun list(): List<ScriptInfo> {
         val scripts = stored()
         if (scripts.isEmpty()) return emptyList()
-        val recorded = entries()
-        val run = recorded.lastOrNull()?.runId
-        val latest = recorded.filter { it.runId == run }
+        val run = currentRun() ?: entries().lastOrNull()?.runId.orEmpty()
+        // As the app counts them: one for each handler that changed something.
+        val counts = HashMap<String, Long>()
+        val since = scripts.associate { it.id to it.installedAtMs }
+        for (entry in entries()) {
+            if (entry.runId != run) continue
+            for (i in entry.interventions) {
+                val installed = since[i.scriptId] ?: continue
+                if (i.error == null && entry.timeMs >= installed) counts[i.scriptId] = (counts[i.scriptId] ?: 0L) + i.handlers.size
+            }
+        }
         return scripts.map { s ->
-            // As the app counts them: one for each handler that changed something.
-            val hits = latest.filter { it.timeMs >= s.installedAtMs }.flatMap { it.interventions }
-                .filter { it.scriptId == s.id && it.error == null }.sumOf { it.handlers.size.toLong() }
+            val hits = counts[s.id] ?: 0L
             ScriptInfo(id = s.id, name = s.name, origin = s.origin, enabled = s.enabled, installedAtMs = s.installedAtMs, persisted = true, changes = hits)
         }
     }

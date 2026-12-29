@@ -30,6 +30,7 @@ class FakeDataApi(override var recorded: Boolean = false) : DataApi {
     var failure: Exception? = null
     var prefsAccess = Access.LIVE
     override var paused = false
+    override var silent = false
 
     override fun list(): StoreList { failure?.let { throw it }; return stores }
     override fun readPrefs(store: String): PrefsContent { failure?.let { throw it }; return PrefsContent(store, prefs[store].orEmpty(), if (recorded) Access.FILE else prefsAccess, "") }

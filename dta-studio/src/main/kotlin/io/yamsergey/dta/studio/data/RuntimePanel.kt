@@ -78,6 +78,7 @@ class RuntimePanel(
 
     /** The one statement line above the content: about the section shown, reset whenever another is chosen (075). */
     internal val statusLine: String get() = status.value
+    internal val statusTooltip: String? get() = status.label.toolTipText
     private val status = StatusLine()
     private var counts = RuntimeCounts()
     private var section: Section? = null
@@ -125,6 +126,11 @@ class RuntimePanel(
         listOf(30, 12, 58).forEachIndexed { i, w -> columnModel.getColumn(i).preferredWidth = w * 10 }
         // Feature 079 (D2): the value cell is a summary of the value as wide as its column; the tooltip is the pretty value.
         columnModel.getColumn(2).cellRenderer = ValueCell()
+        // D-405: a name cut to its column is read whole on hover, not the table's hint.
+        columnModel.getColumn(0).cellRenderer = object : javax.swing.table.DefaultTableCellRenderer() {
+            override fun getTableCellRendererComponent(table: javax.swing.JTable, value: Any?, isSelected: Boolean, hasFocus: Boolean, row: Int, column: Int): java.awt.Component =
+                super.getTableCellRendererComponent(table, value, isSelected, hasFocus, row, column).also { toolTipText = value?.toString() }
+        }
     }
     /** Feature 079 (D2): the Value column's cell: the row's summary cut to the column, the pretty value (40 lines) on hover. */
     private inner class ValueCell : javax.swing.table.DefaultTableCellRenderer() {
@@ -140,8 +146,8 @@ class RuntimePanel(
         }
     }
 
-    /** Feature 079: Property and Kind fit their words, the value column takes the rest of the window (the mockup's widths). */
-    private val propsWidths = io.yamsergey.dta.studio.ui.TableWidths(propsTable) {
+    /** Feature 079: Property and Kind fit their words, the value column takes the rest of the window (the mockup's widths); narrow, Property gives way. */
+    private val propsWidths = io.yamsergey.dta.studio.ui.TableWidths(propsTable, rest = 2, yields = 0) {
         (0 until minOf(propsTable.rowCount, io.yamsergey.dta.present.data.ColumnWidths.MAX_ROWS)).map { r -> (0 until propsTable.columnCount).map { c -> propsTable.getValueAt(r, c).toString().replace('\n', ' ') } }
     }
 
@@ -204,6 +210,18 @@ class RuntimePanel(
     private fun stripAction(a: RuntimeAction, icon: javax.swing.Icon, enabled: () -> Boolean = { true }, run: () -> Unit) =
         StripAction(icon, { RuntimeCaptions.label(section, a) }, enabled, run)
 
+    /** The split gives the table less height (the viewer's Graph asks for more): the chosen row is scrolled back into view. */
+    private fun keepSelectionShown(scroll: JBScrollPane) {
+        var height = 0
+        scroll.viewport.addChangeListener {
+            val now = scroll.viewport.height
+            if (now == height) return@addChangeListener
+            height = now
+            val row = propsTable.selectedRow
+            if (row >= 0 && now > 0) propsTable.scrollRectToVisible(java.awt.Rectangle(propsTable.visibleRect.x, row * propsTable.rowHeight, 1, propsTable.rowHeight))
+        }
+    }
+
     /** The strip's tooltips now, in order (what the tests and the screen reader see). */
     val stripTexts: List<String> get() = RuntimeCaptions.strip(section).map { it.second }
 
@@ -246,7 +264,7 @@ class RuntimePanel(
             add(JBScrollPane(text), BorderLayout.CENTER)
         }, TEXT)
         propsTable.toolTipText = "Select a property to see its value. ✎ values: double-click or Edit (JSON: \"text\", 3, true, null, {…})."
-        right.add(adaptiveSplitter("dta.runtime.vm.split", 0.4f, JBScrollPane(propsTable), valueView), PROPS)
+        right.add(adaptiveSplitter("dta.runtime.vm.split", 0.4f, JBScrollPane(propsTable).also(::keepSelectionShown), valueView), PROPS)
         right.add(JBScrollPane(activitiesTable), ACTIVITIES_CARD)
         right.add(threadsView, THREADS)
         right.add(diView, DI)
@@ -420,7 +438,9 @@ class RuntimePanel(
             // D-296: the ViewModel and property chosen stay chosen when the ViewModel is still there. Taken from what is chosen now, at every
             // read (a settling reload shows several times: each keeps what the one before selected again).
             val chosen = ((tree.lastSelectedPathComponent as? DefaultMutableTreeNode)?.userObject as? Item)?.vm
-            val kept = chosen?.takeIf { currentVm != null && rows != null }?.let { Kept(it, rows, propsTable.selectedRow.takeIf { r -> r >= 0 }?.let { r -> rows?.rows?.getOrNull(r)?.label }) }
+            val kept = chosen?.takeIf { currentVm != null && rows != null }?.let { Kept(it, propsTable.selectedRow.takeIf { r -> r >= 0 }?.let { r -> rows?.rows?.getOrNull(r)?.label }) }
+            // The app's current values win: nothing read on before this read is shown over it.
+            if (vms.isSuccess) pagedByVm.clear()
             // A section opened between two reads of a settling app stays chosen, with what it shows.
             val opened = section.takeIf { item == null }
             root.removeAllChildren()
@@ -462,7 +482,7 @@ class RuntimePanel(
             } else if (kept != null && again != null) {
                 val node = root.depthFirstEnumeration().toList().map { it as DefaultMutableTreeNode }.first { (it.userObject as? Item)?.vm?.id == again.id }
                 tree.selectionPath = javax.swing.tree.TreePath(node.path)
-                kept.rows?.let { old -> showViewModel(again, kept.row, adopt = old) }
+                showViewModel(again, kept.row)
             } else if (reopenDi) {
                 selectSection(Section.DI)
             } else if (keep != null) {
@@ -547,11 +567,26 @@ class RuntimePanel(
             val result = attempt { decode(ViewModelList.serializer(), call("runtime.viewmodels", EMPTY_PARAMS)) }
             ui.invoke(Runnable {
                 result.fold({ l ->
+                    newer(l)
                     updateCounts(counts.copy(viewModels = l.viewModels.size))
                     if (l.viewModels.isEmpty()) nothing(RuntimeCaptions.noViewModels, Section.VIEWMODELS)
                     else { text(RuntimeText.viewModels(l, forPlugin = true) { vmId, i -> pagedByVm[vmId]?.paged(i) }, emptyList()); status.text = RuntimeCaptions.viewModels(l.viewModels.size, l.viewModels.mapNotNull { it.owner }.distinct().size, now()) }
                 }, { nothing(it.message ?: it.javaClass.simpleName, Section.VIEWMODELS) })
             })
+        }
+    }
+
+    /**
+     * [l] is newer than the list's rows: each ViewModel chosen from the list from now on shows what [l] holds. Pages stay
+     * while a ViewModel's values are the ones they were read on; once the app's differ, they go.
+     */
+    private fun newer(l: ViewModelList) {
+        val now = l.viewModels.associateBy { it.id }
+        pagedByVm.entries.removeAll { (id, read) -> now[id]?.let { it != read.vm } == true }
+        root.depthFirstEnumeration().toList().map { it as DefaultMutableTreeNode }.forEach { node ->
+            val item = node.userObject as? Item ?: return@forEach
+            val fresh = item.vm?.let { now[it.id] } ?: return@forEach
+            node.userObject = item.copy(vm = fresh)
         }
     }
 
@@ -565,14 +600,15 @@ class RuntimePanel(
     private fun back() = write("runtime.back", JsonObject(currentHost?.let { mapOf("host" to JsonPrimitive(it.id)) } ?: emptyMap())) { load(keep = Section.NAVIGATION) }
 
     /** The ViewModel (and its rows, with the pages read) chosen when a read of the app began. */
-    private class Kept(val vm: ViewModelInfo, val rows: PropertyRows?, val row: String?)
+    private class Kept(val vm: ViewModelInfo, val row: String?)
 
     /** What was read of each ViewModel's cut lists, for the section's summary (D-303). */
     private val pagedByVm = HashMap<String, PropertyRows>()
 
-    private fun showViewModel(vm: ViewModelInfo, select: String? = null, adopt: PropertyRows? = null) {
+    private fun showViewModel(vm: ViewModelInfo, select: String? = null) {
         currentVm = vm
-        rows = PropertyRows(vm).also { fresh -> adopt?.let(fresh::adopt); pagedByVm[vm.id] = fresh }
+        // Pages read of this ViewModel stay, also when the person looked at something else and chose it again.
+        rows = PropertyRows(vm).also { fresh -> pagedByVm[vm.id]?.let(fresh::adopt); pagedByVm[vm.id] = fresh }
         propsModel.fireTableDataChanged()
         propsWidths.apply("vm|${vm.id}")
         val row = rows!!.rows.indexOfFirst { it.label == select }
@@ -586,9 +622,12 @@ class RuntimePanel(
         val r = rows ?: return
         val vm = currentVm ?: return
         val i = propsTable.selectedRow
-        if (i < 0 || i >= r.rows.size) return valueView.show("All properties of ${vm.className.substringAfterLast('.')}", r.whole(), structured = true, totals = r.wholeTotals())
+        if (i < 0 || i >= r.rows.size) return valueView.show(
+            "All properties of ${vm.className.substringAfterLast('.')}", r.whole(), structured = true, totals = r.wholeTotals(), functions = r.wholeFunctions(),
+            paged = r.wholePaged(), onRead = { cut -> r.wholeCut(cut)?.let { (row, own) -> readMore(r, row, own) } }, key = "${vm.id}|",
+        )
         val label = r.rows[i].label
-        valueView.show(r.header(i), r.pretty(i), r.structured(i), paged = r.paged(i), onRead = { cut -> readMore(r, i, cut) }, onApply = if (!r.rows[i].editable) null else { text ->
+        valueView.show(r.header(i), r.pretty(i), r.structured(i), functions = r.functions(i), paged = r.paged(i), onRead = { cut -> readMore(r, i, cut) }, key = "${vm.id}|$label", onApply = if (!r.rows[i].editable) null else { text ->
             runCatching { r.edit(i, text) }.fold(
                 { (op, params) -> write(op, JsonObject(params.mapValues { JsonPrimitive(it.value) })) { reloadViewModels(vm.id, label) } },
                 { valueView.refuse(it.message ?: "not JSON") },
@@ -601,10 +640,12 @@ class RuntimePanel(
         val paged = r.paged(i) ?: return
         val segments = paged.cuts.getOrNull(cutIndex)?.segments ?: return
         val request = paged.begin(cutIndex)
-        showing(paged)?.let { valueView.refresh(r.header(i), r.pretty(i)) }
+        refreshRead(paged)
         scope.launch {
             val params = JsonObject(mapOf(
                 "part" to JsonPrimitive(request.part), "offset" to JsonPrimitive(request.offset), "limit" to JsonPrimitive(request.limit), "depth" to JsonPrimitive(PAGE_DEPTH),
+                // As the listing's first page: whole inside its items, a long list there named to be read on.
+                "form" to JsonPrimitive("detailed"),
             ))
             val result = attempt { kotlinx.coroutines.withTimeout(READ_TIMEOUT_MS) { decode(ViewModelPart.serializer(), call("runtime.viewmodel", params)) } }
             ui.invoke(Runnable {
@@ -617,18 +658,35 @@ class RuntimePanel(
                     },
                 )
                 // The panel may have read its ViewModels again meanwhile: the view follows the rows it shows now.
-                rows?.let { now -> val row = propsTable.selectedRow; if (row >= 0 && now.paged(row) === paged) valueView.refresh(now.header(row), now.pretty(row)) }
+                refreshRead(paged)
             })
         }
     }
 
-    /** Unit when [paged] is the value the viewer shows now (the person may have chosen another meanwhile, or the panel read again). */
-    private fun showing(paged: io.yamsergey.dta.present.data.PagedValue): Unit? = rows?.let { r -> propsTable.selectedRow.takeIf { it >= 0 && r.paged(it) === paged } }?.let { Unit }
+    /**
+     * Shows where a read of [paged] stands, when the viewer shows it now: the chosen property's, or all properties (the
+     * person may have chosen another meanwhile, or the panel read again).
+     */
+    private fun refreshRead(paged: io.yamsergey.dta.present.data.PagedValue) {
+        val r = rows ?: return
+        val vm = currentVm ?: return
+        val row = propsTable.selectedRow
+        if (row >= 0) { if (r.paged(row) === paged) valueView.refresh(r.header(row), r.pretty(row), functions = r.functions(row)) }
+        else if (r.rows.indices.any { r.paged(it) === paged }) {
+            valueView.refresh("All properties of ${vm.className.substringAfterLast('.')}", r.whole(), r.wholePaged(), r.wholeTotals(), r.wholeFunctions())
+        }
+    }
 
     private fun reloadViewModels(selectId: String?, selectRow: String? = null) {
         scope.launch {
             val list = attempt { decode(ViewModelList.serializer(), call("runtime.viewmodels", EMPTY_PARAMS)) }.getOrNull()
-            ui.invoke(Runnable { list?.viewModels?.firstOrNull { it.id == selectId }?.let { v -> val s = status.text; showViewModel(v, selectRow); status.text = s } })
+            // After a write: the app's values, not the pages read before it (a write may change more than the ViewModel written).
+            ui.invoke(Runnable {
+                if (list == null) return@Runnable
+                pagedByVm.clear()
+                newer(list)
+                list.viewModels.firstOrNull { it.id == selectId }?.let { v -> val s = status.text; showViewModel(v, selectRow); status.text = s }
+            })
         }
     }
 

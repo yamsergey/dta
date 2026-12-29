@@ -10,11 +10,19 @@ import android.os.Build
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Toast
+import io.yamsergey.dta.sidecar.ui.layOutNow
 import io.yamsergey.dta.sidecar.SidecarSession
 import io.yamsergey.dta.sidecar.link.LinkState
 import io.yamsergey.dta.sidecar.ui.Ui
 import io.yamsergey.dta.sidecar.ui.kit.M3Switch
 import io.yamsergey.dta.sidecar.ui.kit.fab
+
+/**
+ * What of the rows needs their views built again: everything a row shows or does but its hit count, which ends its detail
+ * line and is put into the row in place. Built again under a finger, a row loses the press.
+ */
+internal fun rulesShape(rows: List<RulesModel.Row>, readOnly: Boolean): List<Any> =
+    listOf<Any>(readOnly) + rows.map { listOf(it.id, it.title, it.detail.substringBeforeLast(" · "), it.enabled, it.isScript, it.degraded) }
 
 /**
  * The Rules screen (feature 081, US3): every rule of the app with its switch and hit count, "Turn all off", and "New
@@ -38,6 +46,9 @@ class RulesScreen(
     private val degraded = ui.label("", 12.5f, ui.warn)
     private val empty = ui.label("No rules yet. Add one from a request (Add rule), or with New rule.", 14f, ui.muted)
     private val actions = LinearLayout(context)
+    /** The [rulesShape] of the rows on screen, and each row's detail line, by rule id. */
+    private var drawn: List<Any>? = null
+    private val details = HashMap<String, android.widget.TextView>()
 
     val view: View = FrameLayout(context).apply {
         setBackgroundColor(ui.color(io.yamsergey.dta.sidecar.R.color.dta_sidecar_background))
@@ -75,14 +86,22 @@ class RulesScreen(
     fun render() {
         val s = rules.state
         val on = s.rows.count { it.enabled }
-        bar.title("Rules", "$on on · ${session.appLabel} ${rulesAppState(appState())}")
-        note.text = s.note.orEmpty()
-        note.visibility = if (s.note == null) View.GONE else View.VISIBLE
+        bar.title("Rules", "$on on · ${session.appLabel} ${rulesAppState(appState(), session.link.status.silent)}")
+        val (readOnly, said) = rules.shown(appState(), session.link.status.silent)
+        note.text = said.orEmpty()
+        note.visibility = if (said == null) View.GONE else View.VISIBLE
         degraded.text = s.degraded.joinToString("\n")
         degraded.visibility = if (s.degraded.isEmpty()) View.GONE else View.VISIBLE
         problem.text = s.error.orEmpty()
         problem.visibility = if (s.error == null) View.GONE else View.VISIBLE
         empty.visibility = if (s.loaded && s.rows.isEmpty()) View.VISIBLE else View.GONE
+        val shape = rulesShape(s.rows, readOnly)
+        if (shape == drawn) {
+            s.rows.forEach { details[it.id]?.text = it.detail }
+            return
+        }
+        drawn = shape
+        details.clear()
         list.removeAllViews()
         s.rows.forEach { row ->
             list.addView(LinearLayout(context).apply {
@@ -94,25 +113,27 @@ class RulesScreen(
                 addView(LinearLayout(context).apply {
                     orientation = LinearLayout.VERTICAL
                     addView(ui.label(row.title, 16f, if (row.enabled) ui.text else ui.muted))
-                    addView(ui.label(row.detail, 14f, ui.muted, lines = 2))
+                    addView(ui.label(row.detail, 14f, ui.muted, lines = 2).also { details[row.id] = it })
                     if (row.degraded.isNotEmpty()) addView(ui.label(row.degraded.joinToString("\n"), 12.5f, ui.warn))
                 }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
                 addView(M3Switch(context, ui).apply {
                     set(row.enabled)
-                    isEnabled = !s.readOnly
-                    alpha = if (s.readOnly) 0.5f else 1f
+                    isEnabled = !readOnly
+                    alpha = if (readOnly) 0.5f else 1f
                     contentDescription = row.title
-                    onChange { on -> change { rules.setEnabled(row.id, on) } }
+                    // Back to what is held: it moves when the app has made the change, together with the count in the title.
+                    onChange { on -> set(row.enabled); change { rules.setEnabled(row.id, on) } }
                 })
-                if (!row.isScript) setOnLongClickListener { confirmRemove(row); true }
+                if (!row.isScript) setOnLongClickListener { confirmRemove(rules.state.rows.firstOrNull { it.id == row.id } ?: row); true }
             })
             list.addView(ui.divider())
         }
         actions.removeAllViews()
         if (s.rows.any { it.enabled && !it.isScript }) actions.addView(ui.button("Turn all off", tonal = true) { change { rules.turnAllOff() } }.apply {
-            isEnabled = !s.readOnly
-            alpha = if (s.readOnly) 0.5f else 1f
+            isEnabled = !readOnly
+            alpha = if (readOnly) 0.5f else 1f
         })
+        view.layOutNow()
     }
 
     /** Runs a change off the main thread and states what the app refused. */
@@ -128,8 +149,22 @@ class RulesScreen(
 
     private fun confirmRemove(row: RulesModel.Row) {
         if (rules.state.readOnly) { Toast.makeText(context, rules.state.note, Toast.LENGTH_LONG).show(); return }
-        AlertDialog.Builder(context).setTitle("Remove ${row.title}?").setMessage(row.detail)
+        ask(row)
+    }
+
+    private var question: Pair<RulesModel.Row, AlertDialog>? = null
+
+    /** The "Remove?" question, also the one a screen before this one had open. */
+    fun ask(row: RulesModel.Row) {
+        val dialog = AlertDialog.Builder(context).setTitle("Remove ${row.title}?").setMessage(row.detail)
             .setPositiveButton("Remove") { _, _ -> change { rules.remove(row.id) } }
             .setNegativeButton("Keep", null).show()
+        io.yamsergey.dta.sidecar.ui.kit.OpenDialogs.add(dialog)
+        question = row to dialog
     }
+
+    /** The rule asked about while the question is open. */
+    fun asking(): RulesModel.Row? = question?.takeIf { it.second.isShowing }?.first
+
+    fun closeQuestion() { question?.second?.dismiss() }
 }

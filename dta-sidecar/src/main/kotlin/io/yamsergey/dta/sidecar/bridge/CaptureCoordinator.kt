@@ -87,15 +87,14 @@ class CaptureCoordinator(
     }
 
     /**
-     * Capture what is shown now (the notification action): the id, or why not. With another screen in front the reason is
-     * stored, so Layout states it; a capture that failed otherwise stores nothing.
+     * Capture what is shown now (the notification action): the id, or why not. A reason is stored too, so Layout states it.
      */
     fun captureNow(): CaptureNowResult {
         val seen = front()
         seen.absent?.let { return CaptureNowResult(store.save(clock(), null, null, null, it), it) }
         val c = try { capturer() } catch (e: Exception) { Captured(null, null, null, "The capture failed: ${e.message ?: e.javaClass.simpleName}") }
-        if (c.error != null && c.treeJson == null) return CaptureNowResult(null, c.error)
-        return CaptureNowResult(store.save(clock(), c.activity, c.treeJson, c.png, c.error, seen.over), null)
+        val id = store.save(clock(), c.activity, c.treeJson, c.png, c.error, seen.over)
+        return CaptureNowResult(id, c.error.takeIf { c.treeJson == null })
     }
 }
 

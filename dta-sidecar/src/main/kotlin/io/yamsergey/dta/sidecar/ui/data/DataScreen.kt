@@ -1,5 +1,7 @@
 package io.yamsergey.dta.sidecar.ui.data
 
+import io.yamsergey.dta.sidecar.ui.Redraw
+import io.yamsergey.dta.sidecar.ui.layOutNow
 import android.content.Context
 import android.view.Gravity
 import android.view.View
@@ -25,11 +27,12 @@ import io.yamsergey.dta.sidecar.ui.kit.TwoPane
  */
 class DataScreen(private val context: Context, private val session: SidecarSession, private val widthDp: Int, restore: Kept? = null) {
     /** What a screen built again takes over: the open store and, in a database, the open table. */
-    class Kept(val store: DataListModel.StoreRow?, val table: String?)
+    class Kept(val store: DataListModel.StoreRow?, val table: String?, val sheet: Any? = null)
 
     private var openedStore: DataListModel.StoreRow? = null
     private var openedTable: String? = null
     private val ui = Ui(context)
+    private val redraw = Redraw { rootScroll.layOutNow() }
     private val model = DataListModel(session.data, session.appLabel)
     private val open = DetailStack<Level>(Frame.twoPane(widthDp))
     /** What is open: beside the store list when wide, else the one thing on screen (the list itself with nothing open). */
@@ -38,7 +41,7 @@ class DataScreen(private val context: Context, private val session: SidecarSessi
     private val rootScroll = ScrollView(context).apply { addView(root) }
 
     /** One level under the list: its view and how to read it again. */
-    private class Level(val view: View, val reload: () -> Unit)
+    private class Level(val view: View, val reload: () -> Unit, val keep: () -> Any? = { null }, val close: () -> Unit = {}, val reopen: (Any) -> Unit = {})
 
     val view: View = if (open.twoPane) TwoPane.of(context, ui, rootScroll, frame) else frame
 
@@ -53,10 +56,14 @@ class DataScreen(private val context: Context, private val session: SidecarSessi
             val table = restore.table
             open(it)
             if (table != null) openTable(it.id, table)
+            restore.sheet?.let { sheet -> open.current?.reopen?.invoke(sheet) }
         }
     }
 
-    fun keep() = Kept(openedStore, openedTable)
+    fun keep() = Kept(openedStore, openedTable, open.current?.keep?.invoke())
+
+    /** A screen built in this one's place opens the sheets again ([keep]). */
+    fun closeSheets() { open.current?.close?.invoke() }
 
     fun onShown(status: LinkStatus) {
         if (status.state == LinkState.CONNECTING) return
@@ -83,6 +90,11 @@ class DataScreen(private val context: Context, private val session: SidecarSessi
 
     private fun renderRoot() {
         val s = model.state
+        redraw.of(listOf(s.shape, open.selected)) { buildRoot(s) }
+        subtitleListener?.invoke(if (s.loaded) io.yamsergey.dta.present.Units.count(s.groups.sumOf { it.stores.size }, "store") else "")
+    }
+
+    private fun buildRoot(s: DataListModel.State) {
         root.removeAllViews()
         s.note?.let { root.addView(ui.note(it), margins()) }
         s.error?.let { root.addView(ui.label(it, 13f, ui.error).apply { setPadding(ui.dp(16), ui.dp(8), ui.dp(16), ui.dp(8)) }) }
@@ -97,7 +109,6 @@ class DataScreen(private val context: Context, private val session: SidecarSessi
             }
         }
         if (s.noStores) root.addView(ui.label(context.getString(R.string.dta_sidecar_computer_line), 13f, ui.muted).apply { setPadding(ui.dp(16), ui.dp(16), ui.dp(16), ui.dp(12)) })
-        subtitleListener?.invoke(if (s.loaded) io.yamsergey.dta.present.Units.count(s.groups.sumOf { it.stores.size }, "store") else "")
     }
 
     private fun storeRow(store: DataListModel.StoreRow): View = LinearLayout(context).apply {
@@ -121,12 +132,13 @@ class DataScreen(private val context: Context, private val session: SidecarSessi
             DataListModel.Opens.KEYS -> {
                 val keys = KeyValueScreen(context, session, store.id)
                 keys.load()
-                level(store.id, store.name, keys.view) { keys.load() }
+                @Suppress("UNCHECKED_CAST")
+                level(store.id, store.name, Level(keys.view, { keys.load() }, keys::keep, keys::close, { keys.reopen(it as Pair<String, EditValueSheet.Typed>) }))
             }
             DataListModel.Opens.TABLES -> {
                 val tables = TablesScreen(context, session, store.id) { table -> openTable(store.id, table) }
                 tables.load()
-                level(store.id, store.name, tables.view) { tables.load() }
+                level(store.id, store.name, Level(tables.view, { tables.load() }))
             }
             DataListModel.Opens.NOTHING -> {}
         }
@@ -136,11 +148,12 @@ class DataScreen(private val context: Context, private val session: SidecarSessi
         openedTable = table
         val rows = TableScreen(context, session, store, table, widthDp)
         rows.load()
-        level(null, table, rows.view) { rows.load() }
+        level(null, table, Level(rows.view, { rows.load() }, rows::keep, rows::close, { rows.reopen(it as RowSheet.Kept) }))
     }
 
     /** Opens [content] from the list's row [store], or one level under what is open (null). */
-    private fun level(store: String?, title: String, content: View, reload: () -> Unit) {
+    private fun level(store: String?, title: String, of: Level) {
+        val content = of.view
         val head = when {
             !open.twoPane -> TopAppBar(ui).also { it.title(title); it.onBack { onBack() } }.view
             store != null -> PaneHeader(ui, title).view
@@ -151,7 +164,7 @@ class DataScreen(private val context: Context, private val session: SidecarSessi
             addView(head, ui.matchWidth())
             addView(content, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         }
-        val level = Level(screen, reload)
+        val level = Level(screen, of.reload, of.keep, of.close, of.reopen)
         if (store != null) open.open(store, level) else open.push(level)
         show()
         if (open.twoPane) renderRoot()

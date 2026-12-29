@@ -117,7 +117,8 @@ class NetworkHistoryView private constructor(
         // Feature 053, D-034: where the body filters (text and patterns) matched, next to the words' hits.
         val hits = withPatternHits(wordHits, eval, page.map { it.id })
         val coverage = ctx.coverage.copy(searched = src.count(links), notSearched = notSearched(eval, search))
-        val earliest = src.first(links)
+        // Asked for only when something was evicted: a source may have to read for it.
+        val earliest = if (coverage.evicted > 0) src.first(links) else null
         NetworkPage(
             entries = page.map { it.withSocketUrl(src).summary() },
             matches = page.mapNotNull { e -> locations[e.id]?.let { e.id to it } }.toMap().ifEmpty { null },
@@ -286,23 +287,13 @@ class NetworkHistoryView private constructor(
         if (entry !is WsConnectionEntry) {
             return@use NetworkEntryDetail(entry = entry.withSocketUrl(src), degraded = degradations(ctx, listOf(entry)))
         }
-        val all = src.messagesOf(id).map { it.copy(url = it.url ?: entry.url) }
-        val take = minOf(limit, NetworkEntryDetail.MAX_MESSAGES, all.size)
-        val start = when (around) {
-            null -> 0
-            "end" -> all.size - take
-            else -> {
-                val at = all.indexOfFirst { it.id == around }
-                if (at < 0) throw InvalidParamsException("around names no message of $id ('end' or the id of one of its messages)")
-                (at - take / 2).coerceIn(0, all.size - take)
-            }
-        }
-        val messages = all.subList(start, start + take)
+        val window = src.messageWindow(id, around, minOf(limit, NetworkEntryDetail.MAX_MESSAGES))
+        val messages = window.messages.map { it.copy(url = it.url ?: entry.url) }
         NetworkEntryDetail(
             entry = entry,
             messages = messages,
-            messagesTruncated = (all.size - start - take).takeIf { it > 0 },
-            messagesBefore = start.takeIf { it > 0 },
+            messagesTruncated = (window.total - window.start - messages.size).takeIf { it > 0 },
+            messagesBefore = window.start.takeIf { it > 0 },
             degraded = degradations(ctx, listOf(entry) + messages),
         )
     }
@@ -338,7 +329,8 @@ class NetworkHistoryView private constructor(
     /** Eviction (FR-026) and lost persistence (FR-029) as markers on the page. */
     private fun List<DegradationMarker>?.plusHistory(coverage: Coverage, reachesEvicted: Boolean): List<DegradationMarker>? {
         val extra = buildList {
-            if (reachesEvicted) add(DegradationCodes.NETWORK_HISTORY_EVICTED)
+            // 081 (D-433): without a journal nothing is removed by a size limit; NOT_PERSISTED says what became of older entries.
+            if (reachesEvicted && coverage.persisted) add(DegradationCodes.NETWORK_HISTORY_EVICTED)
             if (!coverage.persisted) add(DegradationCodes.NETWORK_HISTORY_NOT_PERSISTED)
         }.map { DegradationMarker(CAPABILITY, it) }
         return (orEmpty() + extra).ifEmpty { null }

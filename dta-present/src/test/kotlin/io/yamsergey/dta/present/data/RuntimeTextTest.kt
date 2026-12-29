@@ -14,6 +14,7 @@ import io.yamsergey.dta.protocol.data.ViewModelPart
 import io.yamsergey.dta.protocol.answers.Omitted
 import io.yamsergey.dta.protocol.answers.OmittedItem
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -126,8 +127,10 @@ class RuntimeTextTest {
             """.trimIndent(),
             RuntimeText.viewModelPart(part),
         )
-        val text = ViewModelPart(part = "v1/text", name = "text", type = "String", kind = "field", short = "lorem", value = JsonPrimitive("lorem-lorem"), offset = 0, total = 1_000_000)
-        assertEquals("v1/text  lorem  characters 0..10 of 1000000\n\"lorem-lorem\"", RuntimeText.viewModelPart(text))
+        val text = ViewModelPart(part = "v1/text", name = "text", type = "String", kind = "field", short = "lorem", value = JsonPrimitive("lorem-lorem"), offset = 0, total = 1_000_000,
+            // As the app states a window: what is left after it.
+            omitted = listOf(io.yamsergey.dta.protocol.answers.OmittedItem.value("v1/text", 999_989)), how = "next window: part=v1/text offset=11 limit=11")
+        assertEquals("v1/text  \"lorem\"  characters 0..10 of 1000000\n\"lorem-lorem\"\n999989 more characters; next window: part=v1/text offset=11 limit=11", RuntimeText.viewModelPart(text))
     }
 
     /** D-270: a property whose list shows only its first page says how many are left and how to read on, in the terminal too. */
@@ -169,5 +172,75 @@ class RuntimeTextTest {
         val whole = RuntimeText.viewModels(list, forPlugin = true) { _, _ -> paged }
         assertTrue("products: 500 items" in whole, whole)
         kotlin.test.assertFalse("read" in whole, whole)
+    }
+
+    /** 250 groups, the first 200 listed: a value far over what a summary holds, its cut list inside an object. */
+    private fun shapes(): io.yamsergey.dta.protocol.data.PropertyInfo {
+        val groups = kotlinx.serialization.json.JsonArray((0 until 200).map { i -> kotlinx.serialization.json.JsonObject(mapOf("name" to kotlinx.serialization.json.JsonPrimitive("group-$i-" + "x".repeat(40)))) })
+        val value = kotlinx.serialization.json.JsonObject(mapOf("title" to kotlinx.serialization.json.JsonPrimitive("shapes"), "groups" to groups))
+        val omitted = listOf(io.yamsergey.dta.protocol.answers.OmittedItem(io.yamsergey.dta.protocol.answers.OmittedItem.ITEMS, count = 50, next = "200", part = "vm1/state/groups", list = "state.groups"))
+        return io.yamsergey.dta.protocol.data.PropertyInfo("state", "stateflow", "Shapes", value, false,
+            note = "shown cut (objects nested deeper than 6 levels show their class): set a field inside it by path (state.field), not the whole value", omitted = omitted)
+    }
+
+    // Constitution X: the plugin's summary is bounded, and says what it shortened and every cut the value holds.
+    @Test
+    fun `the plugin's summary is bounded and states every cut it holds`() {
+        val info = shapes()
+        val list = io.yamsergey.dta.protocol.data.ViewModelList(listOf(io.yamsergey.dta.protocol.data.ViewModelInfo("vm1", "app.ShapesViewModel", properties = listOf(info))))
+        val text = RuntimeText.viewModels(list, forPlugin = true)
+        assertTrue(text.length < 3000, "${text.length}")
+        assertTrue("state.groups: 250 items, 200 read" in text, text)
+        assertTrue("objects nested deeper than 6 levels show their class" in text, text)
+        assertTrue("shortened from ${info.value.toString().length} characters: open state of ShapesViewModel to see it" in text, text)
+        assertTrue("groups [250]" in text, text)
+        val paged = PagedValue.of(info)!!
+        paged.begin(0)
+        paged.applied(0, ViewModelPart("vm1/state/groups", "groups", "List", "field", "[250]",
+            value = kotlinx.serialization.json.JsonArray((200 until 250).map { kotlinx.serialization.json.JsonPrimitive(it) }), offset = 200, total = 250))
+        val whole = RuntimeText.viewModels(list, forPlugin = true) { _, _ -> paged }
+        assertTrue("state.groups: 250 items" in whole, whole)
+        kotlin.test.assertFalse("200 read" in whole, whole)
+        // The command line prints the value itself.
+        assertTrue(info.value.toString() in RuntimeText.viewModels(list))
+    }
+
+    @Test
+    fun `a function is unquoted by its marked place, a string that reads the same stays quoted`() {
+        val arrow = JsonPrimitive("→ function")
+        val state = JsonObject(mapOf("onPick" to arrow, "title" to arrow))
+        val vm = ViewModelInfo("v1", "com.x.Vm", properties = listOf(
+            PropertyInfo("state", "stateflow", "State", state, false, nonValues = listOf(listOf("onPick"))),
+            PropertyInfo("callback", "reference", "function", arrow, false),
+            PropertyInfo("arrowText", "stateflow", "String", arrow, false),
+        ))
+        for (plugin in listOf(false, true)) {
+            val text = RuntimeText.viewModels(ViewModelList(listOf(vm)), forPlugin = plugin)
+            assertTrue("""{"onPick":→ function,"title":"→ function"}""" in text, text)
+            assertTrue("callback  reference  → function" in text, text)
+            assertTrue("arrowText  stateflow  \"→ function\"" in text, text)
+        }
+        val part = RuntimeText.viewModelPart(ViewModelPart("v1/state", "state", "State", "stateflow", "State{}", value = state, nonValues = listOf(listOf("onPick"))))
+        assertTrue("""{"onPick":→ function,"title":"→ function"}""" in part, part)
+    }
+
+    /** The agent's mask is longer than the value it stands for: the range is counted on the value, as the total is. */
+    @Test
+    fun `a masked text's range and total count the same thing`() {
+        val mask = JsonPrimitive("[redacted len=10 #0123456789ab]")
+        val whole = ViewModelPart("v1/arrowText", "arrowText", "String", "stateflow", "masked", value = mask, offset = 0, total = 10)
+        assertTrue("characters 0..9 of 10\n" in RuntimeText.viewModelPart(whole), RuntimeText.viewModelPart(whole))
+        val window = whole.copy(value = JsonPrimitive("[redacted len=4 #0123456789ab]"), offset = 2, omitted = listOf(io.yamsergey.dta.protocol.answers.OmittedItem.value("v1/arrowText", 4)))
+        assertTrue("characters 2..5 of 10\n" in RuntimeText.viewModelPart(window), RuntimeText.viewModelPart(window))
+    }
+
+    /** The header line follows the kind as the value under it does: a text is quoted in both, a function in neither. */
+    @Test
+    fun `an opened text's header quotes it`() {
+        val arrow = JsonPrimitive("→ function")
+        val text = ViewModelPart("v1/arrowText", "arrowText", "String", "stateflow", "→ function", value = arrow, offset = 0, total = 10)
+        assertEquals("v1/arrowText  \"→ function\"  characters 0..9 of 10\n\"→ function\"", RuntimeText.viewModelPart(text))
+        val function = ViewModelPart("v1/action", "action", "function", "stateflow", "→ function", note = "nothing inside to open")
+        assertEquals("v1/action  → function\nnothing inside to open", RuntimeText.viewModelPart(function))
     }
 }

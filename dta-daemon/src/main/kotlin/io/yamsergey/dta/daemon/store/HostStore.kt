@@ -93,17 +93,24 @@ class HostStore(
     internal val medium: StoreMedium,
     private val remover: DirRemover = DirRemover(),
     private val bodies: BodyStore = medium.bodyStore(remover),
+    /** The DTA home this store is one of; its id is the computer's ([hostId]). */
+    private val home: File? = null,
 ) : HistoryStore {
     /** History on disk under [root], as before feature 076. */
-    constructor(root: File, bodies: BodyStore = FileBodyStore(File(root, "bodies")), remover: DirRemover = DirRemover()) : this(DiskMedium(root), remover, bodies)
+    constructor(root: File, bodies: BodyStore = FileBodyStore(File(root, "bodies")), remover: DirRemover = DirRemover(), home: File? = null) : this(DiskMedium(root), remover, bodies, home)
 
     internal val root: File get() = medium.root
     private val db: Connection
 
-    /** Feature 066: this DTA home's stable id, told to devices with what it archived. */
-    override val hostId: String by lazy {
-        val file = File(root, "host-id")
-        runCatching { file.readText().trim() }.getOrNull()?.takeIf { it.isNotEmpty() }
+    /**
+     * Feature 066: the id told to devices with what was archived. It is the DTA home's (D-421), the same in every run of
+     * this computer: a session's store ends with its daemon, and the device counts what it removed by this id.
+     */
+    override val hostId: String by lazy { idIn(home ?: root) }
+
+    private fun idIn(dir: File): String {
+        val file = File(dir, "host-id")
+        return runCatching { file.readText().trim() }.getOrNull()?.takeIf { it.isNotEmpty() }
             ?: java.util.UUID.randomUUID().toString().also { id -> runCatching { file.writeText(id); ownerOnly(file, directory = false) } }
     }
 
@@ -224,6 +231,39 @@ class HostStore(
     override fun runs(epochId: String): List<RunCount> = query(
         "SELECT run_id, entries, links, first_seq, first_ms FROM run WHERE epoch_id=? ORDER BY first_seq DESC", epochId,
     ) { RunCount(it.getString(1), it.getInt(2), it.getInt(3), it.getLong(4), it.getLong(5)) }
+
+    override fun entriesHeldOnce(deviceKey: String, packageName: String): Map<String, Long> = heldOnce(listOf(this), deviceKey, packageName)
+
+    @Synchronized
+    internal fun held(deviceKey: String, packageName: String): List<HeldEpoch> = query(
+        "SELECT e.id, e.journal_id, e.opened_ms, e.close_reason, e.entries, e.body_bytes FROM epoch e JOIN installation i ON e.installation_id=i.id WHERE i.device_key=? AND i.package=?",
+        deviceKey, packageName,
+    ) { HeldEpoch(this, it.getString(1), it.getString(2), it.getLong(3), it.getString(4)?.let(EpochCloseReason::valueOf), it.getInt(5), it.getLong(6)) }
+
+    override fun bodyBytesHeldOnce(deviceKey: String, packageName: String): Long = bodyBytesHeldOnce(listOf(this), deviceKey, packageName)
+
+    /** Each body [epochId] has the bytes of, as `entry/part` with its size. */
+    @Synchronized
+    internal fun storedBodies(epochId: String, body: (String, Long) -> Unit) {
+        query("SELECT entry_id, part, bytes FROM body_ref WHERE epoch_id=? AND bytes>0 AND not_archived IS NULL", epochId) { body(it.getString(1) + "/" + it.getString(2), it.getLong(3)) }
+    }
+
+    /** The record numbers (of `run:number`) [epochId] holds of [runId] from first to last, read by its write order; null when none. */
+    @Synchronized
+    internal fun numbers(epochId: String, runId: String): LongRange? {
+        fun end(order: String) = query(
+            "SELECT CAST(substr(entry_id, length(?)+2) AS INTEGER) FROM entry WHERE epoch_id=? AND run_id=? ORDER BY seq $order LIMIT 1", runId, epochId, runId,
+        ) { it.getLong(1) }.firstOrNull()
+        return end("ASC")?.let { first -> first..end("DESC")!! }
+    }
+
+    /** How many of [runId]'s records in [epochId] have a number in [range]; kept while the range is the same. */
+    @Synchronized
+    internal fun countIn(epochId: String, runId: String, range: LongRange): Long = counted.getOrPut(Triple(epochId, runId, range)) {
+        query("SELECT count(*) FROM entry WHERE epoch_id=? AND run_id=? AND CAST(substr(entry_id, length(?)+2) AS INTEGER) BETWEEN ? AND ?", epochId, runId, runId, range.first, range.last) { it.getLong(1) }.first()
+    }
+
+    private val counted = java.util.concurrent.ConcurrentHashMap<Triple<String, String, LongRange>, Long>()
 
     /** Feature 071: entries of [epochId] that are network traffic (links are listed only when asked for). */
     @Synchronized

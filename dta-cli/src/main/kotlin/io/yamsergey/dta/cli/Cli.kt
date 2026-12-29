@@ -80,6 +80,13 @@ class Cli(
         } catch (e: CliktError) {
             err.println(e.message)
             ExitCodes.USAGE
+        } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+            err.println("The DTA daemon did nothing more of this request for too long, so it was given up.")
+            ExitCodes.INTERNAL
+        } catch (e: Exception) {
+            // D-418: one sentence, never a stack trace.
+            err.println("This failed: ${(e.message ?: e.javaClass.simpleName).lineSequence().first().trimEnd('.')}.")
+            ExitCodes.INTERNAL
         }
     }
 

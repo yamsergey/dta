@@ -20,16 +20,19 @@ import java.util.IdentityHashMap
 internal object Values {
     const val ITEMS = 200
 
+    /** What a function value reads as: a non-value, in the family of a reference's "→ Class". */
+    const val FUNCTION = "→ function"
+
     fun render(value: Any?, maxDepth: Int = 4): JsonElement = render(value, 0, maxDepth, IdentityHashMap(), Cuts(), emptyList())
 
     /** One list or map the render cut: where it is in the value, how many items it has, how many were shown (the page). */
     class CutList(val path: List<String>, val total: Int, val shown: Int)
 
     /** What a render left out: longer collections (each named), deeper levels. */
-    class Cuts { var items = false; var depth = false; val lists = mutableListOf<CutList>() }
+    class Cuts { var items = false; var depth = false; val lists = mutableListOf<CutList>(); val nonValues = mutableListOf<List<String>>() }
 
     /** A render with what it cut: the JSON, the note in plain words (null when whole) and every cut list or map. */
-    class Rendered(val json: JsonElement, val note: String?, val lists: List<CutList>, val cut: Boolean = note != null, val depthNote: String? = null)
+    class Rendered(val json: JsonElement, val note: String?, val lists: List<CutList>, val cut: Boolean = note != null, val depthNote: String? = null, val nonValues: List<List<String>> = emptyList())
 
     /** [value] as JSON and, when the JSON is not the whole value, what was cut (plain words); null when whole. */
     fun renderChecked(value: Any?, maxDepth: Int = 6): Pair<JsonElement, String?> = renderCut(value, maxDepth).let { it.json to it.note }
@@ -40,7 +43,7 @@ internal object Values {
         val json = render(value, 0, maxDepth, IdentityHashMap(), cuts, emptyList())
         val depthNote = "objects nested deeper than $maxDepth levels show their class".takeIf { cuts.depth }
         val what = listOfNotNull("lists and maps over $ITEMS items show their first $ITEMS".takeIf { cuts.items }, depthNote)
-        return Rendered(json, what.takeIf { it.isNotEmpty() }?.joinToString("; "), cuts.lists.toList(), cut = cuts.items || cuts.depth, depthNote = depthNote)
+        return Rendered(json, what.takeIf { it.isNotEmpty() }?.joinToString("; "), cuts.lists.toList(), cut = cuts.items || cuts.depth, depthNote = depthNote, nonValues = cuts.nonValues.toList())
     }
 
     private fun <T> List<T>.cut(c: Cuts, size: Int, path: List<String>): List<T> { if (size > ITEMS) { c.items = true; c.lists += CutList(path, size, ITEMS) }; return this }
@@ -53,6 +56,7 @@ internal object Values {
         v is Char -> JsonPrimitive(v.toString())
         v is Enum<*> -> JsonPrimitive(v.name)
         v is CharSequence -> JsonPrimitive(v.toString())
+        isFunction(v) -> { c.nonValues += path; JsonPrimitive(FUNCTION) }
         depth >= max -> { c.depth = true; JsonPrimitive("${v.javaClass.simpleName}…") }
         seen.containsKey(v) -> JsonPrimitive("(cycle: ${v.javaClass.simpleName})")
         else -> {
@@ -74,6 +78,33 @@ internal object Values {
             }
         }
     }
+
+    /**
+     * The paths below [prefix] that [with] can change one by one: the simple fields of [value] and of the data classes inside it. A list item,
+     * a map entry and a field of a class without `copy` cannot be.
+     */
+    fun settableFields(value: Any?, prefix: String, depth: Int = 0): List<String> {
+        if (value == null || depth >= SETTABLE_DEPTH) return emptyList()
+        val copy = copyMethod(value.javaClass) ?: return emptyList()
+        val fields = constructorFields(value)
+        return fields.indices.flatMap { i ->
+            val current = runCatching { fields[i].get(value) }.getOrNull()
+            val path = "$prefix.${fields[i].name}"
+            // As [convert] chooses it: the current value's type, else the declared one.
+            if (isSimple(current?.javaClass ?: copy.parameterTypes[i])) listOf(path) else settableFields(current, path, depth + 1)
+        }
+    }
+
+    private const val SETTABLE_DEPTH = 6
+
+    private fun isSimple(type: Class<*>) = type == String::class.java || type.isEnum || type.kotlin.javaPrimitiveType.let { it == Int::class.java || it == Long::class.java || it == Double::class.java || it == Float::class.java || it == Boolean::class.java }
+
+    /**
+     * Whether [convert] can make a new value in the place of [current]: a simple value, a list or set, a data class (and
+     * nothing at all, whose declared type it takes). A function, a map or any other object is not offered to be set.
+     */
+    fun takesNewValue(current: Any?): Boolean = current == null || isSimple(current.javaClass) || current is Enum<*> ||
+        current is List<*> || current is Set<*> || copyMethod(current.javaClass) != null
 
     /** A StateFlow / LiveData / Compose State: its value (kind, value). */
     fun holder(v: Any): Pair<String, Any?>? {
@@ -109,12 +140,29 @@ internal object Values {
      * not a plain Java/Kotlin value type. Shown by its class, not serialized.
      */
     fun isReference(v: Any?): Boolean {
+        if (isFunction(v)) return true
         if (v == null || v is CharSequence || v is Number || v is Boolean || v is Char || v is Enum<*>) return false
         if (v is Collection<*> || v is Map<*, *> || v.javaClass.isArray) return false
         if (holder(v) != null || copyMethod(v.javaClass) != null) return false
         val name = v.javaClass.name
         return !(name.startsWith("java.") || name.startsWith("kotlin."))
     }
+
+    /**
+     * A lambda or a function reference: a function type made by the compiler, Kotlin or Compose. A class of the app that
+     * implements a function type and holds fields is a value with those fields; captures have `$` in their names.
+     */
+    fun isFunction(v: Any?): Boolean {
+        if (v !is Function<*>) return false
+        val type = v.javaClass
+        return type.name.startsWith("kotlin.") || type.name.startsWith("androidx.compose.runtime.internal.ComposableLambda") ||
+            generateSequence<Class<*>>(type.superclass) { it.superclass }.any { it.name in FUNCTION_BASES } || instanceFields(type).isEmpty()
+    }
+
+    private val FUNCTION_BASES = setOf(
+        "kotlin.jvm.internal.Lambda", "kotlin.jvm.internal.CallableReference", "kotlin.jvm.internal.AdaptedFunctionReference",
+        "kotlin.coroutines.jvm.internal.SuspendLambda", "kotlin.coroutines.jvm.internal.RestrictedSuspendLambda",
+    )
 
     fun isA(type: Class<*>, name: String): Boolean {
         var c: Class<*>? = type
@@ -126,12 +174,20 @@ internal object Values {
     }
 
     private fun fields(v: Any, depth: Int, max: Int, seen: IdentityHashMap<Any, Boolean>, c: Cuts, path: List<String>): JsonElement {
-        val fs = instanceFields(v.javaClass)
+        val fs = orderedFields(v)
         if (fs.isEmpty() || v.javaClass.name.startsWith("java.") || v.javaClass.name.startsWith("android.")) {
-            return JsonPrimitive(runCatching { v.toString() }.getOrDefault(v.javaClass.name).take(200))
+            val text = runCatching { v.toString() }.getOrDefault(v.javaClass.name)
+            return JsonPrimitive(if (text.length > 200) text.take(200) + "…" else text)
         }
         return JsonObject(fs.take(ITEMS).cut(c, fs.size, path).associate { f -> f.name to render(runCatching { f.get(v) }.getOrNull(), depth + 1, max, seen, c, path + f.name) })
     }
+
+    /**
+     * The order every reading of an object's keys uses (first page, later pages, an opened part):
+     * a data class's constructor order, else the fields as reflection gives them.
+     */
+    fun orderedFields(value: Any): List<Field> =
+        if (copyMethod(value.javaClass) != null) constructorFields(value) else instanceFields(value.javaClass)
 
     /** Instance fields in declaration order, the class's own last-declared hierarchy first. */
     fun instanceFields(type: Class<*>): List<Field> =
@@ -188,24 +244,33 @@ internal object Values {
         m.name == "copy" && !Modifier.isStatic(m.modifiers) && m.parameterTypes.size == instanceFields(type).size && m.returnType == type
     }
 
+    /** The constructor order found once per class: the same on every page, and `toString` is not called again for each item. */
+    private val constructorOrders = java.util.concurrent.ConcurrentHashMap<Class<*>, List<Field>>()
+
     /**
      * A data class's fields in constructor (= `copy`) order. The runtime may order declared
      * fields differently (ART does), so the order comes from the data class's generated
      * `toString` (`Name(a=…, b=…)`), else by matching `componentN()` values to fields.
      */
     fun constructorFields(value: Any): List<Field> {
+        constructorOrders[value.javaClass]?.let { return it }
         val fields = instanceFields(value.javaClass)
         val byName = fields.associateBy { it.name }
         val names = topLevelNames(runCatching { value.toString() }.getOrDefault(""), value.javaClass.simpleName)
-        if (names.size == fields.size && names.all { it in byName }) return names.map { byName.getValue(it) }
+        if (names.size == fields.size && names.all { it in byName }) return names.map { byName.getValue(it) }.also { constructorOrders[value.javaClass] = it }
         val left = fields.toMutableList()
-        return (1..fields.size).map { i ->
+        // Kept for the class only when these values told every field apart.
+        var sure = true
+        val order = (1..fields.size).map { i ->
             val component = runCatching { value.javaClass.getMethod("component$i").invoke(value) }.getOrNull()
-            val match = left.firstOrNull { f -> runCatching { f.get(value) }.getOrNull().let { it === component || (it != null && it == component && left.count { o -> o.get(value) == component } == 1) } }
-                ?: left.first()
+            val same = left.filter { f -> runCatching { f.get(value) }.getOrNull() == component }
+            if (same.size != 1) sure = false
+            val match = same.firstOrNull() ?: left.first()
             left.remove(match)
             match
         }
+        if (sure) constructorOrders[value.javaClass] = order
+        return order
     }
 
     private fun topLevelNames(text: String, simpleName: String): List<String> {

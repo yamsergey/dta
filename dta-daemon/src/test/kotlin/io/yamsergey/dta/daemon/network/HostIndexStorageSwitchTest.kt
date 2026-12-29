@@ -116,4 +116,95 @@ class HostIndexStorageSwitchTest {
             sw.store.close()
         }
     }
+
+    /** D-431: "This computer N entries" counts each record once, with the run's records both on disk and in the session. */
+    @Test
+    fun `this computer counts each record once after Keep on disk is turned off, also in a daemon started after that`() = runBlocking<Unit> {
+        val app = FakeJournalApp()
+        fun switch() = StorageSwitch.start(home, SessionKey.generate(), keepOnDisk = false, remover = DirRemover { it.deleteRecursively() })
+        val first = switch()
+        try {
+            val host = HostIndex(first.store, DeviceIdentity("dev1", "emulator-5554"), "io.example") { app }
+            first.on()
+            add(app, 1, 20)
+            host.list(NetworkQuery())
+            first.off()
+            add(app, 21, 5)
+            host.list(NetworkQuery())
+            assertEquals(25L, host.history().archive.entries, "the same daemon")
+        } finally {
+            first.store.close()
+        }
+        // The next daemon reads the device into a new session; history on disk stays readable beside it.
+        val next = switch()
+        try {
+            val host = HostIndex(next.store, DeviceIdentity("dev1", "emulator-5554"), "io.example") { app }
+            val whole = host.list(NetworkQuery(archive = true))
+            assertEquals(25, whole.entries.size, "each entry listed once: ${whole.entries.map { it.id }}")
+            assertEquals(25L, whole.scope!!.entries + (whole.scope!!.outside ?: 0L), "and counted once: ${whole.scope}")
+            assertEquals(25L, host.history().archive.entries, "a daemon started after")
+        } finally {
+            next.store.close()
+        }
+    }
+
+    /** D-443: the bodies are counted as the entries are, each once, with a run's records both on disk and in the session. */
+    @Test
+    fun `this computer counts each stored body once after Keep on disk is turned off`() = runBlocking<Unit> {
+        val app = FakeJournalApp()
+        fun withBody(n: Int) {
+            val body = "x".repeat(100)
+            val id = "r1-1:$n"
+            app.record(HttpEntry(id, "r1-1", t++, "okhttp3", method = "GET", url = "https://api.example.test/$n", state = HttpState.COMPLETE, status = 200,
+                responseBody = io.yamsergey.dta.protocol.network.BodyInfo(io.yamsergey.dta.protocol.network.BodyPart.RESPONSE, 100, completeness = io.yamsergey.dta.protocol.network.Completeness.COMPLETE, contentType = "text/plain")))
+            app.bodies[id to io.yamsergey.dta.protocol.network.BodyPart.RESPONSE] = body.toByteArray()
+        }
+        val sw = StorageSwitch.start(home, SessionKey.generate(), keepOnDisk = false, remover = DirRemover { it.deleteRecursively() })
+        try {
+            val host = HostIndex(sw.store, DeviceIdentity("dev1", "emulator-5554"), "io.example") { app }
+            sw.on()
+            (1..20).forEach(::withBody)
+            host.list(NetworkQuery())
+            host.copyBeforeClear()
+            assertEquals(2000L, host.history().archive.bytes, "on disk")
+            sw.off()
+            (21..25).forEach(::withBody)
+            host.list(NetworkQuery())
+            host.copyBeforeClear()
+            assertEquals(25L, host.history().archive.entries)
+            assertEquals(2500L, host.history().archive.bytes, "each body once")
+        } finally {
+            sw.store.close()
+        }
+    }
+
+    /**
+     * D-444: a daemon that died between moving the history to disk and writing the setting down (or a settings file that is
+     * lost) starts with "Keep on disk" off and an epoch on disk still open.
+     */
+    @Test
+    fun `an epoch left open on disk is closed as switched off, and its records are counted once`() = runBlocking<Unit> {
+        val app = FakeJournalApp()
+        fun switch() = StorageSwitch.start(home, SessionKey.generate(), keepOnDisk = false, remover = DirRemover { it.deleteRecursively() })
+        val first = switch()
+        try {
+            val host = HostIndex(first.store, DeviceIdentity("dev1", "emulator-5554"), "io.example") { app }
+            first.on()
+            add(app, 1, 20)
+            host.list(NetworkQuery())
+        } finally {
+            first.store.close()
+        }
+        val next = switch()
+        try {
+            val host = HostIndex(next.store, DeviceIdentity("dev1", "emulator-5554"), "io.example") { app }
+            assertEquals(20, host.list(NetworkQuery(archive = true)).entries.size)
+            val history = host.history().archive
+            assertEquals(20L, history.entries, "counted once: ${history.installations.flatMap { it.epochs }}")
+            assertEquals(listOf(io.yamsergey.dta.protocol.network.EpochCloseReason.STORAGE_SWITCHED),
+                history.installations.flatMap { it.epochs }.filter { it.closedMs != null }.map { it.reason })
+        } finally {
+            next.store.close()
+        }
+    }
 }

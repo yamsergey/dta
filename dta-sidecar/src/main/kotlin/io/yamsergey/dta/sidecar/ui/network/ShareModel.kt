@@ -11,9 +11,6 @@ import io.yamsergey.dta.protocol.network.EntryKind
 import io.yamsergey.dta.protocol.network.HttpEntry
 import io.yamsergey.dta.protocol.network.MaskedLocation
 import io.yamsergey.dta.protocol.network.NetworkEntry
-import io.yamsergey.dta.protocol.network.NetworkFilter
-import io.yamsergey.dta.protocol.network.NetworkQuery
-import io.yamsergey.dta.protocol.network.Order
 import io.yamsergey.dta.protocol.network.Redactor
 import io.yamsergey.dta.protocol.network.WsConnectionEntry
 import io.yamsergey.dta.protocol.network.WsMessageEntry
@@ -30,6 +27,9 @@ import kotlin.io.encoding.ExperimentalEncodingApi
 /** What Share made: the [text] (or file) and how many places [masked] hid a secret in it. */
 class Shared(val text: String, val masked: Int)
 
+/** What a HAR made now would hold: its [requests] (HTTP and sockets) and what their bodies and messages weigh. */
+class HarSize(val requests: Int, val bodies: Long)
+
 /** The HAR of the run, written to [file]; [summary] says how much it holds and how big it is. */
 class HarShare(
     val file: File,
@@ -40,8 +40,10 @@ class HarShare(
     val sizeBytes: Long,
     val masked: Int,
     val redacted: Boolean,
+    /** What the file does not hold and how to get it, or null. */
+    val leftOut: String? = null,
 ) {
-    val summary: String get() = "${Units.count(entries, "request")} · ${Units.bytes(sizeBytes)}"
+    val summary: String get() = listOfNotNull("${Units.count(entries, "request")} · ${Units.bytes(sizeBytes)}", leftOut).joinToString(" · ")
 }
 
 /**
@@ -101,22 +103,19 @@ class ShareModel(
         return Shared(blocks.joinToString("\n\n"), places.size)
     }
 
-    /** What the run's bodies and socket messages weigh on the device, from the list alone: the HAR's size before it is made. */
-    fun bodiesBytes(): Long {
+    /** The HAR's count and size before it is made, both from one reading of the list: what an export tapped now writes. */
+    fun harSize(): HarSize {
+        var requests = 0
         var bytes = 0L
-        var cursor: String? = null
-        do {
-            val page = api.list(NetworkQuery(filter = NetworkFilter(kinds = listOf(EntryKind.HTTP, EntryKind.WS_CONNECTION, EntryKind.WS_MESSAGE), runs = io.yamsergey.dta.protocol.network.RunScope.CURRENT), limit = NetworkQuery.MAX_LIMIT, before = cursor))
-            page.entries.forEach { e ->
-                bytes += when (e) {
-                    is HttpEntry -> (e.requestBody?.storedBytes ?: 0) + (e.responseBody?.storedBytes ?: 0)
-                    is WsMessageEntry -> e.payload.storedBytes
-                    else -> 0
-                }
+        api.walkRun(listOf(EntryKind.HTTP, EntryKind.WS_CONNECTION, EntryKind.WS_MESSAGE)) { e ->
+            if (e !is WsMessageEntry) requests++
+            bytes += when (e) {
+                is HttpEntry -> (e.requestBody?.storedBytes ?: 0) + (e.responseBody?.storedBytes ?: 0)
+                is WsMessageEntry -> e.payload.storedBytes
+                else -> 0
             }
-            cursor = page.next
-        } while (cursor != null)
-        return bytes
+        }
+        return HarSize(requests, bytes)
     }
 
     /** Every request and socket of the run, oldest first, with bodies, as a HAR file under [dir]. */
@@ -124,13 +123,13 @@ class ShareModel(
 
     @OptIn(ExperimentalEncodingApi::class)
     private fun harOfRun(): HarShare {
-        val listed = ArrayList<NetworkEntry>()
-        var cursor: String? = null
-        do {
-            val page = api.list(NetworkQuery(filter = NetworkFilter(kinds = listOf(EntryKind.HTTP, EntryKind.WS_CONNECTION), runs = io.yamsergey.dta.protocol.network.RunScope.CURRENT), limit = NetworkQuery.MAX_LIMIT, order = Order.OLDEST_FIRST, before = cursor))
-            listed += page.entries
-            cursor = page.next
-        } while (cursor != null)
+        // D-409: the ids only; each entry and its bodies are read, written and let go. A connection is kept: there are few.
+        val listed = ArrayList<Pair<Long, String>>()
+        val connections = HashMap<String, WsConnectionEntry>()
+        val first = api.walkRun(listOf(EntryKind.HTTP, EntryKind.WS_CONNECTION)) { e ->
+            listed += e.timeMs to e.id
+            if (e is WsConnectionEntry) connections[e.id] = e
+        }
 
         val masked = LinkedHashMap<Pair<String, String>, MaskedLocation>()
         var bodies = 0
@@ -143,10 +142,11 @@ class ShareModel(
             val gap = if (info.completeness == Completeness.COMPLETE) null else "${info.completeness.name.lowercase().replace('_', '-')}: ${info.completenessReason}"
             if (info.storedBytes == 0L && info.completeness != Completeness.COMPLETE) {
                 omitted++
-                return Har.Content(info.contentType, 0, null, comment = "body not stored ($gap)")
+                return Har.leftOut(info, "body not stored ($gap)")
             }
             return try {
-                val raw = readAll(id, part, info)
+                // D-419: what the entry already holds whole is not asked for again: each read walked the app's journal.
+                val raw = info.wholeText()?.toByteArray(Charsets.UTF_8) ?: readAll(id, part, info)
                 val decoded = BodyCodec.decode(raw, info.encoding).bytes
                 bodies++
                 if (info.binary || BodyCodec.isBinary(info.contentType, decoded.copyOf(minOf(decoded.size, 512)))) {
@@ -159,37 +159,84 @@ class ShareModel(
                 }
             } catch (e: Exception) {
                 omitted++
-                Har.Content(info.contentType, 0, null, comment = "body not exported: ${e.message ?: e.javaClass.simpleName}")
+                Har.leftOut(info, "body not exported: ${e.message ?: e.javaClass.simpleName}")
             }
         }
 
-        val out = ArrayList<Pair<Long, JsonObject>>()
-        for (listedEntry in listed) {
-            val detail = runCatching { api.entry(listedEntry.id) }.getOrNull() ?: continue
-            when (val e = detail.entry) {
-                is HttpEntry -> {
-                    val places = ArrayList<MaskedLocation>()
-                    val shown = secured(e, places).also { note(places) }
-                    out += e.timeMs to Har.http(shown, content(e.id, BodyPart.REQUEST, e.requestBody, "entry ${e.id} request body"), content(e.id, BodyPart.RESPONSE, e.responseBody, "entry ${e.id} response body"))
-                }
-                is WsConnectionEntry -> {
-                    val places = ArrayList<MaskedLocation>()
-                    val shown = if (mask) Redactor.entry(e).let { (r, info) -> places += info.masked; r as WsConnectionEntry } else e
-                    note(places)
-                    val carried: List<Pair<WsMessageEntry, Har.Content?>> = detail.messages.orEmpty().map { m -> m to content(m.id, BodyPart.MESSAGE, m.payload, "entry ${m.id} message") }
-                    messages += carried.size
-                    out += e.timeMs to Har.webSocket(shown, carried)
-                }
-                else -> Unit
-            }
-        }
-        val listedMasks = masked.values.take(MAX_MASKED)
-        val document = Har.document(out.sortedBy { it.first }.map { it.second }, version, Har.Redaction(mask, listedMasks, (masked.size - MAX_MASKED).coerceAtLeast(0), fingerprints = false))
         dir.mkdirs()
         dir.listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > DAY }?.forEach { it.delete() }
-        val file = File(dir, "dta-${System.currentTimeMillis()}.har")
-        file.writeText(DtaJson.encodeToString(JsonObject.serializer(), document))
-        return HarShare(file, out.size, messages, bodies, omitted, file.length(), masked.size, mask)
+        // The entries first, one at a time; what the file says before them (the masked places) is known only after.
+        val part = File(dir, "dta-${System.currentTimeMillis()}.har.part")
+        var written = 0
+        fun write(entry: JsonObject, to: java.io.Writer) {
+            if (written++ > 0) to.write(",")
+            to.write(DtaJson.encodeToString(JsonObject.serializer(), entry))
+            to.flush()
+        }
+        // Every message of the run's connections (D-419: a connection's entry lists only its first ones), each to its
+        // connection's file as it is read.
+        val carried = HashMap<String, File>()
+        var notRead = 0
+        var unreadMessages = 0
+        var lostFiles = first.lostFiles
+        try {
+        if (connections.isNotEmpty()) api.walkRun(listOf(EntryKind.WS_MESSAGE)) { e ->
+            val m = e as? WsMessageEntry ?: return@walkRun
+            if (m.connectionId !in connections) return@walkRun
+            val file = carried.getOrPut(m.connectionId) { File(dir, "${part.name}.${carried.size}") }
+            val text = DtaJson.encodeToString(JsonObject.serializer(), Har.message(m, content(m.id, BodyPart.MESSAGE, m.payload, "entry ${m.id} message")))
+            file.appendText(if (file.length() > 0) ",$text" else text)
+            messages++
+        }.let { unreadMessages = it.unread; lostFiles = maxOf(lostFiles, it.lostFiles) }
+        notRead += first.unread
+        part.bufferedWriter().use { to ->
+        for ((timeMs, id) in listed.sortedBy { it.first }) {
+            val connection = connections[id]
+            if (connection != null) {
+                // The entry read by itself says more than its row; its messages are not wanted again.
+                val e = runCatching { api.entry(id, null, 1).entry as? WsConnectionEntry }.getOrNull() ?: connection
+                val places = ArrayList<MaskedLocation>()
+                val shown = if (mask) Redactor.entry(e).let { (r, info) -> places += info.masked; r as WsConnectionEntry } else e
+                note(places)
+                val (head, tail) = Har.webSocketAround(shown)
+                if (written++ > 0) to.write(",")
+                to.write(head)
+                carried[id]?.reader()?.use { it.copyTo(to) }
+                to.write(tail)
+                to.flush()
+                continue
+            }
+            val detail = runCatching { api.entry(id) }.getOrNull()
+            val e = detail?.entry as? HttpEntry
+            if (e == null) { notRead++; continue }
+            val places = ArrayList<MaskedLocation>()
+            val shown = secured(e, places).also { note(places) }
+            write(Har.http(shown, content(e.id, BodyPart.REQUEST, e.requestBody, "entry ${e.id} request body"), content(e.id, BodyPart.RESPONSE, e.responseBody, "entry ${e.id} response body")), to)
+        }
+        }
+        val listedMasks = masked.values.take(MAX_MASKED)
+        val document = Har.document(emptyList(), version, Har.Redaction(mask, listedMasks, (masked.size - MAX_MASKED).coerceAtLeast(0), fingerprints = false), note = leftOut(notRead, unreadMessages, lostFiles))
+        val frame = DtaJson.encodeToString(JsonObject.serializer(), document)
+        val at = frame.lastIndexOf(EMPTY_ENTRIES) + EMPTY_ENTRIES.length - 1
+        val file = File(dir, part.name.removeSuffix(".part"))
+        file.outputStream().use { to ->
+            to.write(frame.substring(0, at).toByteArray(Charsets.UTF_8))
+            part.inputStream().use { it.copyTo(to) }
+            to.write(frame.substring(at).toByteArray(Charsets.UTF_8))
+        }
+        return HarShare(file, written, messages, bodies, omitted, file.length(), masked.size, mask, leftOut(notRead, unreadMessages, lostFiles))
+        } finally {
+            part.delete()
+            carried.values.forEach { it.delete() }
+        }
+    }
+
+    private fun leftOut(requests: Int, messages: Int, lostFiles: Int): String? {
+        val unread = listOfNotNull(requests.takeIf { it > 0 }?.let { Units.count(it, "request") }, messages.takeIf { it > 0 }?.let { Units.count(it, "message") },
+            lostFiles.takeIf { it > 0 }?.let { "what ${Units.count(it, "journal file")} held" })
+        if (unread.isEmpty()) return null
+        val many = requests + messages + lostFiles > 1
+        return "${unread.joinToString(" and ")} could not be read and ${if (many) "are" else "is"} not in it; share again to include ${if (many) "them" else "it"}"
     }
 
     private fun readAll(id: String, part: BodyPart, info: BodyInfo): ByteArray {
@@ -223,10 +270,11 @@ class ShareModel(
     private fun json(e: HttpEntry): JsonObject = DtaJson.encodeToJsonElement(NetworkEntry.serializer(), e).jsonObject
 
     companion object {
-        /** The share sheet's HAR row: what the run holds and, once read, what its bodies weigh. */
-        fun harLine(runCount: String, bodies: Long?): String =
-            listOfNotNull(runCount.ifEmpty { null }, bodies?.let { "bodies ${Units.bytes(it)}" }, "opens in browser DevTools").joinToString(" · ")
+        /** The share sheet's HAR row: once read, how many requests the run holds and what their bodies weigh. */
+        fun harLine(size: HarSize?): String =
+            listOfNotNull(size?.let { Units.count(it.requests, "request") }, size?.let { "bodies ${Units.bytes(it.bodies)}" }, "opens in browser DevTools").joinToString(" · ")
 
+        const val EMPTY_ENTRIES = "\"entries\":[]"
         const val MAX_MASKED = 10_000
         private const val PAGE = 256L * 1024
         private const val MAX_BODY = 8L * 1024 * 1024

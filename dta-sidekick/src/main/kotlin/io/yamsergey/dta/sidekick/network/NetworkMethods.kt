@@ -1,5 +1,7 @@
 package io.yamsergey.dta.sidekick.network
 
+import kotlinx.serialization.json.JsonArray
+import io.yamsergey.dta.protocol.network.ListEntrySource
 import io.yamsergey.dta.protocol.layout.DegradationCodes
 import io.yamsergey.dta.protocol.network.BodyCodec
 import io.yamsergey.dta.protocol.network.BodyInfo
@@ -136,19 +138,31 @@ class NetworkMethods(
     }
 
     /** The answers over the whole journal: the memory-only fallback, and the reference the host is checked against. */
-    private val view = NetworkHistoryView(entries = store::snapshot, byId = store::get, context = ::context, bodyBytes = ::bodyBytes)
+    private val view = NetworkHistoryView.over(sources = { store.source(runOnly = false) }, context = ::context, bodyBytes = ::bodyBytes)
 
     /** What only the app knows, for whoever answers queries over its history (feature 011). */
     fun context(): HistoryContext = HistoryContext(store.runId, store.coverage(), captureStatus(), scriptDegradations() + if (store.isReading) listOf(io.yamsergey.dta.protocol.layout.DegradationCodes.NETWORK_HISTORY_LOADING) else emptyList())
 
+    private fun currentRunContext() = HistoryContext(store.runId, store.coverage().copy(runEntries = store.currentRunEntries()), captureStatus(), scriptDegradations())
+
     /** Feature 081: the answers over this run alone — what a phone's list asks — need no earlier run, so they do not wait for them. */
-    private val currentRunView = NetworkHistoryView(entries = store::currentRunSnapshot, byId = store::get, context = { HistoryContext(store.runId, store.coverage(), captureStatus(), scriptDegradations()) }, bodyBytes = ::bodyBytes)
+    private val currentRunView = NetworkHistoryView.over(sources = { store.source(runOnly = true) }, context = ::currentRunContext, bodyBytes = ::bodyBytes)
 
     fun list(params: JsonObject?): NetworkPage {
+        (params?.get("ids") as? JsonArray)?.let { ids ->
+            return among(NetworkQuery.parse(JsonObject(params - "ids")), ids.mapNotNull { (it as? JsonPrimitive)?.content })
+        }
         val query = NetworkQuery.parse(params)
         val thisRunOnly = !query.archive && query.archiveScope == null && query.resolved().first?.runs == io.yamsergey.dta.protocol.network.RunScope.CURRENT
         return (if (thisRunOnly) currentRunView else view).list(query)
     }
+
+    /** 081 (D-432): [query] decided over the entries of [ids] alone: what a screen with a search on asks about new records. */
+    private fun among(query: NetworkQuery, ids: List<String>): NetworkPage = NetworkHistoryView.over(
+        sources = { ListEntrySource(store.latestOf(ids), store::get) },
+        context = ::currentRunContext,
+        bodyBytes = ::bodyBytes,
+    ).list(query.copy(before = null, limit = ids.size.coerceIn(1, NetworkQuery.MAX_LIMIT)))
 
     fun entry(params: JsonObject?): NetworkEntryDetail {
         val id = (params?.get("id") as? JsonPrimitive)?.takeIf { it.isString }?.content

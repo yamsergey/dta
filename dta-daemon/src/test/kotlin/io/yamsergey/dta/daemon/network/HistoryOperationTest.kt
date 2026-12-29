@@ -72,6 +72,104 @@ class HistoryOperationTest {
     }
 
     @Test
+    fun `a stalled app is not said to be stopped, nor to be started`() = runBlocking<Unit> {
+        val s = store()
+        for (e in listOf(
+            io.yamsergey.dta.daemon.connection.StalledAppException("the app did not answer at ws://x (timeout) — it may be stalled"),
+            io.yamsergey.dta.daemon.connection.RequestTimeoutException("journal.read timed out"),
+        )) {
+            val said = assertNotNull(HostIndex(s, DeviceIdentity("dev1", "emulator-5554"), "io.example", clock = { now }) { throw e }.history().deviceUnknown)
+            assertTrue("did not answer" in said && "may be stalled" in said, said)
+            assertTrue("start it" !in said && "not running" !in said, said)
+        }
+    }
+
+    /** A dial to a stalled app takes longer than the quick answer waits, which then said "reading" for ever (seen on the device). */
+    @Test
+    fun `the quick answer says a stall too, not that the history is being read`() = runBlocking<Unit> {
+        val host = HostIndex(store(), DeviceIdentity("dev1", "emulator-5554"), "io.example", clock = { now }) {
+            kotlinx.coroutines.delay(HostIndex.HISTORY_WAIT_MS + 300)
+            throw io.yamsergey.dta.daemon.connection.StalledAppException("the app did not answer at ws://x")
+        }
+        val first = assertNotNull(host.history().deviceUnknown)
+        assertTrue("has not answered yet" in first && "reading the app's history" !in first, first)
+        kotlinx.coroutines.delay(600)
+        val next = assertNotNull(host.history().deviceUnknown)
+        assertTrue("may be stalled" in next && "reading the app's history" !in next, next)
+    }
+
+    /** Seen on the device: the app ran again and was being read, and the quick answer still said it did not answer. */
+    @Test
+    fun `a stall is not repeated once the app has answered`() = runBlocking<Unit> {
+        val app = FakeJournalApp()
+        http(app, 1)
+        var stalled = true
+        var slow = false
+        val host = HostIndex(store(), DeviceIdentity("dev1", "emulator-5554"), "io.example", clock = { now }) {
+            if (stalled) throw io.yamsergey.dta.daemon.connection.StalledAppException("the app did not answer at ws://x")
+            if (slow) kotlinx.coroutines.delay(HostIndex.HISTORY_WAIT_MS + 300)
+            app
+        }
+        assertTrue("may be stalled" in host.history().deviceUnknown!!)
+        stalled = false
+        host.list(NetworkQuery())
+        slow = true
+        val said = host.history().deviceUnknown.orEmpty()
+        assertTrue("may be stalled" !in said, said)
+    }
+
+    @Test
+    fun `the timeline's state of a stalled app does not ask to open it again`() = runBlocking<Unit> {
+        fun said(error: Exception) = io.yamsergey.dta.daemon.timeline.TimelineService(
+            io.yamsergey.dta.daemon.timeline.Timeline("s1"), held = { null }, connect = { throw error }, running = { true },
+        ).let { service -> runBlocking { service.refresh() }; service.sources().first().reason.orEmpty() }
+        val stalled = said(io.yamsergey.dta.daemon.connection.StalledAppException("the app did not answer"))
+        assertTrue("may be stalled" in stalled && "open the app" !in stalled, stalled)
+        assertTrue("open the app again if it stopped" in said(io.yamsergey.dta.daemon.connection.ConnectException("not running")))
+    }
+
+    /** "No events." of a stopped app reads as "nothing happened": the page says what was not read. */
+    @Test
+    fun `the timeline of a stopped app says what its answer leaves out`() = runBlocking<Unit> {
+        var running = false
+        val service = io.yamsergey.dta.daemon.timeline.TimelineService(
+            io.yamsergey.dta.daemon.timeline.Timeline("s1"), held = { null }, connect = { throw io.yamsergey.dta.daemon.connection.ConnectException("not running") }, running = { running },
+        )
+        suspend fun said() = service.page(null, 10, null, emptySet(), emptySet()).notRead.orEmpty()
+        val stopped = said()
+        assertTrue("the app is not running" in stopped && "was not read" in stopped && "Start the app" in stopped, stopped)
+        running = true
+        assertEquals("", said(), "a running app out of reach is told by its sources")
+    }
+
+    /** D-438: an answer from this computer's copy names its newest entry's time, as the network's does. */
+    @Test
+    fun `the timeline of a stopped app names the newest entry it holds`() = runBlocking<Unit> {
+        val timeline = io.yamsergey.dta.daemon.timeline.Timeline("s1")
+        val at = java.time.LocalDateTime.of(2026, 12, 28, 15, 3, 22).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+        timeline.ingest(io.yamsergey.dta.protocol.timeline.TimelineRead(epoch = 7, events = listOf(
+            io.yamsergey.dta.protocol.timeline.TimelineEvent("7:1", 1, monoMs = 1, wallMs = at, source = io.yamsergey.dta.protocol.timeline.Sources.UI, kind = "ui/x"),
+        )))
+        val service = io.yamsergey.dta.daemon.timeline.TimelineService(
+            timeline, held = { null }, connect = { throw io.yamsergey.dta.daemon.connection.ConnectException("not running") }, running = { false },
+        )
+        // The end of the process, which this computer notes itself now, is no entry of the app's.
+        val said = service.page(null, 10, null, emptySet(), emptySet()).notRead.orEmpty()
+        assertTrue("timeline before (newest entry 2026-12-28 15:03:22)." in said, said)
+    }
+
+    /** DELTA12 (D-448): a daemon that never read the timeline has none to show, and says why: it is not stored here. */
+    @Test
+    fun `the timeline of a stopped app a daemon never read says it is not stored on this computer`() = runBlocking<Unit> {
+        val service = io.yamsergey.dta.daemon.timeline.TimelineService(
+            io.yamsergey.dta.daemon.timeline.Timeline("s1"), held = { null }, connect = { throw io.yamsergey.dta.daemon.connection.ConnectException("not running") }, running = { false },
+        )
+        val said = service.page(null, 10, null, emptySet(), emptySet()).notRead.orEmpty()
+        assertTrue("not stored on this computer" in said && "has read none" in said && "Start the app" in said, said)
+        assertTrue("only what this computer read" !in said, said)
+    }
+
+    @Test
     fun `an older library is said, not shown as empty`() = runBlocking<Unit> {
         val app = FakeJournalApp().apply { reportsSize = false }
         http(app, 1)

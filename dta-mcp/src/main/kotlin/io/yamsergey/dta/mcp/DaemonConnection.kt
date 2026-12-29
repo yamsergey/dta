@@ -57,7 +57,7 @@ class DaemonConnection(private val connect: suspend () -> DaemonLauncher.Connect
             if (!event.items.isNullOrEmpty()) progress(collector.found)
         }
         collector.final?.takeIf { it.state == io.yamsergey.dta.protocol.network.FindState.FAILED }?.let {
-            throw io.yamsergey.dta.client.DaemonCallException(io.yamsergey.dta.protocol.rpc.ErrorCodes.INTERNAL, it.error ?: "the search failed")
+            throw io.yamsergey.dta.client.DaemonCallException(it.code ?: io.yamsergey.dta.protocol.rpc.ErrorCodes.INTERNAL, it.error ?: "the search failed")
         }
         return Selected(selection, collector.json((params["fields"] as? kotlinx.serialization.json.JsonArray)?.map { (it as kotlinx.serialization.json.JsonPrimitive).content }, params))
     }

@@ -78,8 +78,8 @@ object SequenceText {
     fun lines(page: SequencePage): List<String> {
         val flows = page.flows.map { "flow ${it.flow.id} ${it.flow.name}" + flowMeta(it, page.startWallMs) }
         val names = page.flows.associate { it.flow.id to it.flow.name }
-        val notice = listOfNotNull(TimelineSavedText.notice(page.saved))
-        if (page.total == 0 && page.beforeStart == 0) return listOf("Nothing recorded yet.") + flows + notice
+        val notice = listOfNotNull(page.notRead, TimelineSavedText.notice(page.saved))
+        if (page.total == 0 && page.beforeStart == 0) return listOf(if (page.notRead != null) "Nothing on this computer." else "Nothing recorded yet.") + flows + notice
         val lanes = page.lanes.associate { it.id to it.title }
         val labels = SequenceLabels(page.steps)
         return listOf(counts(page)) + flows + page.steps.map { s ->

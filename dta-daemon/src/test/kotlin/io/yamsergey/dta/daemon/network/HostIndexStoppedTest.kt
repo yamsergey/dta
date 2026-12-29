@@ -8,6 +8,9 @@ import io.yamsergey.dta.protocol.network.BodyPart
 import io.yamsergey.dta.protocol.network.Completeness
 import io.yamsergey.dta.protocol.network.HttpEntry
 import io.yamsergey.dta.protocol.network.HttpState
+import io.yamsergey.dta.protocol.network.NetworkPage
+import io.yamsergey.dta.protocol.network.SearchPage
+import io.yamsergey.dta.protocol.rpc.DtaJson
 import io.yamsergey.dta.protocol.network.NetworkQuery
 import io.yamsergey.dta.protocol.network.PatternStop
 import io.yamsergey.dta.protocol.network.ProcessRun
@@ -62,6 +65,100 @@ class HostIndexStoppedTest {
         host.list(NetworkQuery())
         running = false
         return store to host
+    }
+
+    /** DELTA12: a daemon started after the app stopped serves the bodies this computer holds of its last run. */
+    @Test
+    fun `a daemon started after the app stopped serves the bodies it holds`() = runBlocking<Unit> {
+        val store = HostStore(dir).also { stores += it }
+        val bytes = ByteArray(600) { (it % 251).toByte() }
+        app.runId = "r2"
+        app.record(HttpEntry("r2:1", "r2", clock++, "okhttp3", method = "GET", url = "https://api.example.test/blob", state = HttpState.COMPLETE, status = 200,
+            responseBody = BodyInfo(BodyPart.RESPONSE, 600, completeness = Completeness.COMPLETE, contentType = "application/octet-stream", binary = true)))
+        app.bodies["r2:1" to BodyPart.RESPONSE] = bytes
+        val first = host(store)
+        first.list(NetworkQuery())
+        first.copyBeforeClear()
+        running = false
+        val next = host(store)
+        assertEquals(bytes.toList(), next.storedBody("r2:1", BodyPart.RESPONSE)?.second?.toList())
+        assertEquals(listOf("r2:1"), next.entries(setOf("r2:1")).keys.toList())
+    }
+
+    /** DELTA12: an empty body is a fact of the exchange; this computer has all of it, with no file to read. */
+    @Test
+    fun `an empty body of a stopped app is served, not left out as not running`() = runBlocking<Unit> {
+        app.runId = "r2"
+        app.record(HttpEntry("r2:1", "r2", clock++, "okhttp3", method = "GET", url = "https://api.example.test/empty", state = HttpState.COMPLETE, status = 204,
+            responseBody = BodyInfo(BodyPart.RESPONSE, 0, completeness = Completeness.COMPLETE, contentType = "application/json")))
+        val host = host(HostStore(dir).also { stores += it })
+        host.list(NetworkQuery())
+        running = false
+        val body = host.storedBody("r2:1", BodyPart.RESPONSE)
+        assertEquals(0, body?.second?.size)
+    }
+
+    /** DELTA12: every read of a stopped app says the device was not read, whatever the entry and whichever daemon. */
+    @Test
+    fun `an HTTP entry of a stopped app says the device was not read, live run and archive`() = runBlocking<Unit> {
+        val (store, following) = stopped()
+        for (host in listOf(following, host(store))) {
+            for (id in listOf("r2:1", "r1:1")) {
+                val said = host.entry(id).notRead.orEmpty()
+                assertTrue("this computer's copy" in said && "was not read" in said, "$id: $said")
+            }
+        }
+        running = true
+        now += 1_000
+        assertEquals(null, following.entry("r2:1").notRead, "running: all is read")
+        running = false
+        assertTrue(following.entry("r2:1").notRead != null, "an app just stopped is said at once: only a failed look is kept")
+        running = true
+        paused = true
+        now += 1_000
+        assertTrue("the app is paused" in following.entry("r2:1").notRead.orEmpty())
+    }
+
+    /** D-033: saying what was not read must not make entry reads wait on a busy app, nor ask it per entry of an export. */
+    @Test
+    fun `entry reads ask after the app once a second and do not wait for one that does not answer`() = runBlocking<Unit> {
+        val (store, _) = stopped()
+        var asked = 0
+        val counting = HostIndex(store, DeviceIdentity("dev1"), "io.example", clock = { now }) {
+            asked++
+            throw AppNotRunningException("io.example is not running on dev1 — launch it first")
+        }
+        repeat(10) { counting.entry("r1:1") }
+        assertEquals(1, asked, "one ask within the second")
+        now += 1_000
+        counting.entry("r1:1")
+        assertEquals(2, asked)
+        val silent = HostIndex(store, DeviceIdentity("dev1"), "io.example", clock = { now }) { kotlinx.coroutines.awaitCancellation() }
+        val body = kotlinx.coroutines.withTimeoutOrNull(5_000) { silent.notReadNow() ?: "" }
+        assertEquals("", body, "an app that does not answer is not said to be stopped, and is not waited for")
+    }
+
+    /** DELTA12 (D-446): a body read of a stopped app says what was not read, and one not held here fails as a history not read does. */
+    @Test
+    fun `a body of a stopped app is answered with the statement, and one not copied says the history was not read`() = runBlocking<Unit> {
+        val (_, host) = stopped()
+        val service = NetworkService(host = host) { throw AppNotRunningException("io.example is not running on dev1 — launch it first") }
+        val held = DtaJson.encodeToString(BodyResult.serializer(), service.body("r2:1", BodyPart.RESPONSE))
+        assertTrue("this computer's copy" in held && "was not read" in held, held)
+        val missing = runCatching { service.body("r2:99", BodyPart.RESPONSE) }.exceptionOrNull()
+        assertTrue(missing is io.yamsergey.dta.daemon.adb.HistoryUnreadException, "$missing")
+    }
+
+    /** DELTA13 audit: an explicit archive scope of a paused app with nothing held says paused, not "not running". */
+    @Test
+    fun `an archive scope of a paused app with nothing held says it is paused`() = runBlocking<Unit> {
+        paused = true
+        val host = host(HostStore(dir).also { stores += it })
+        val scope = host.list(NetworkQuery(archiveScope = io.yamsergey.dta.protocol.network.ArchiveScope(all = true))).scope!!
+        assertTrue(scope.deviceNotRead)
+        assertTrue(scope.notRead.orEmpty().startsWith("the app is paused (frozen by the system)") && "was not read" in scope.notRead.orEmpty(), "${scope.notRead}")
+        paused = false; running = false
+        assertEquals(null, host.list(NetworkQuery(archiveScope = io.yamsergey.dta.protocol.network.ArchiveScope(all = true))).scope!!.notRead, "stopped: the words every client has")
     }
 
     /** 079 US6, FR-008: a paused app answers from the copy as a stopped one does, but its run did not end. */
@@ -215,6 +312,101 @@ class HostIndexStoppedTest {
         assertFailsWith<AppNotRunningException> { host.list(NetworkQuery()) }
     }
 
+    /** A fresh daemon beside a stopped app has read none of its history: "No entries" alone would say there is none. */
+    @Test
+    fun `an empty archive of a stopped app says the device's history was not read`() = runBlocking<Unit> {
+        running = false
+        val host = host(HostStore(dir).also { stores += it })
+        val listed = DtaJson.encodeToString(NetworkPage.serializer(), host.list(NetworkQuery(archive = true)))
+        assertTrue("\"deviceNotRead\":true" in listed, listed)
+        val found = DtaJson.encodeToString(SearchPage.serializer(), host.search(NetworkQuery(archive = true, q = "token")))
+        assertTrue("\"deviceNotRead\":true" in found, found)
+    }
+
+    /** The CLI and MCP search as a stream: it answers a stopped app's empty archive as the list does, not with "not running". */
+    @Test
+    fun `a streamed search of a stopped app's empty archive answers as the list does`() = runBlocking<Unit> {
+        running = false
+        val host = host(HostStore(dir).also { stores += it })
+        val answered = runCatching { host.find(NetworkQuery(archive = true, q = "token"), null) }
+        assertEquals(null, answered.exceptionOrNull()?.message, "no failure: the archive is read, as for a list")
+        val pass = answered.getOrThrow()
+        assertEquals("all", pass.scope.explicit)
+        assertTrue(pass.scope.deviceNotRead)
+        val items = mutableListOf<String>()
+        pass.walk(PatternStop.NONE) { items += it.entry.id }
+        assertEquals(emptyList(), items)
+    }
+
+    /**
+     * The app went on recording after this computer last read it, then stopped: the copy answers, and every answer says that it is
+     * the copy, that the newer history on the device was not read, and how to read it.
+     */
+    @Test
+    fun `answers from the copy of a stopped app say so and that the device's newer history was not read`() = runBlocking<Unit> {
+        val (_, host) = stopped()
+        val listed = DtaJson.encodeToString(NetworkPage.serializer(), host.list(NetworkQuery()))
+        val searched = DtaJson.encodeToString(SearchPage.serializer(), host.search(NetworkQuery(q = "token")))
+        val streamed = DtaJson.encodeToString(io.yamsergey.dta.protocol.network.HistoryScope.serializer(), host.find(NetworkQuery(q = "token"), null).scope)
+        val kept = DtaJson.encodeToString(NetworkPage.serializer(), host.list(NetworkQuery(archive = true)))
+        for (answer in listOf(listed, searched, streamed, kept)) {
+            assertTrue("\"deviceNotRead\":true" in answer, answer)
+            assertTrue("this computer's copy" in answer && "was not read" in answer && "Start the app" in answer, answer)
+        }
+        running = true
+        assertTrue("deviceNotRead" !in DtaJson.encodeToString(NetworkPage.serializer(), host.list(NetworkQuery())), "running again: all is read")
+        paused = true
+        val frozen = DtaJson.encodeToString(NetworkPage.serializer(), host.list(NetworkQuery()))
+        assertTrue("the app is paused" in frozen && "this computer's copy" in frozen && "Open the app" in frozen, frozen)
+    }
+
+    /** A socket still open when last read may have more messages on the device than the copy has. */
+    @Test
+    fun `a socket read from the copy of a stopped app says the device was not read`() = runBlocking<Unit> {
+        app.runId = "r1"
+        app.record(io.yamsergey.dta.protocol.network.WsConnectionEntry("r1:1", "r1", clock++, "okhttp3-ws", url = "wss://api.example.test/live", state = io.yamsergey.dta.protocol.network.WsState.OPEN))
+        record(2, "now")
+        app.processRuns = listOf(ProcessRun("r1", 2, startedAtMs = 1_000))
+        val host = host(HostStore(dir).also { stores += it })
+        host.list(NetworkQuery())
+        fun read() = runBlocking { DtaJson.encodeToString(io.yamsergey.dta.protocol.network.NetworkEntryDetail.serializer(), host.entry("r1:1")) }
+        assertTrue("notRead" !in read(), "running: all is read")
+        running = false
+        val answer = read()
+        assertTrue("this computer's copy" in answer && "was not read" in answer, answer)
+    }
+
+    /** DELTA11: the daemon that followed the app still has its feed's subscription when the app is stopped. */
+    @Test
+    fun `a socket of a stopped app says the device was not read, also to the daemon that was following it`() = runBlocking<Unit> {
+        app.runId = "r1"
+        app.record(io.yamsergey.dta.protocol.network.WsConnectionEntry("r1:1", "r1", clock++, "okhttp3-ws", url = "wss://api.example.test/live", state = io.yamsergey.dta.protocol.network.WsState.OPEN))
+        record(2, "now")
+        app.processRuns = listOf(ProcessRun("r1", 2, startedAtMs = 1_000))
+        val host = host(HostStore(dir).also { stores += it })
+        host.list(NetworkQuery())
+        assertTrue(host.openFeed()?.subscription != null && host.feedLive, "following")
+        fun read(id: String) = runBlocking { DtaJson.encodeToString(io.yamsergey.dta.protocol.network.NetworkEntryDetail.serializer(), host.entry(id)) }
+        assertTrue("notRead" !in read("r1:1"), "running: all is read")
+        running = false
+        val answer = read("r1:1")
+        assertTrue("this computer's copy" in answer && "newest entry" in answer && "was not read" in answer, answer)
+        assertTrue("was not read" in read("r1:2"), "an HTTP entry too: every read of a stopped app says it")
+        running = true; paused = true
+        now += 1_000
+        val frozen = read("r1:1")
+        assertTrue("the app is paused" in frozen, frozen)
+    }
+
+    /** As a list: `--archive` with no run of a stopped app here has nothing to read on the device, and does not fail. */
+    @Test
+    fun `reading up before an export of a stopped app's archive does not fail`() = runBlocking<Unit> {
+        running = false
+        val host = host(HostStore(dir).also { stores += it })
+        val answered = runCatching { host.catchUp(NetworkQuery(archive = true)) }
+        assertEquals(null, answered.exceptionOrNull()?.message)
+    }
+
     /**
      * D-310 (071 data-model: `ScopeRun.endedMs` is the time of the run's last record, on both sides): the value while the app is stopped is the one
      * the app gives after it starts again, also when the process died long after its last record; a run with no record has no end time.
@@ -282,5 +474,44 @@ class HostIndexStoppedTest {
         val epoch = store.liveEpoch(DeviceIdentity("dev1").key, "io.example")!!.id
         store.putEntries(epoch, listOf(HttpEntry("r2:1", "r2", 2_000, "okhttp3", method = "GET", url = "https://api.example.test/late/1", state = HttpState.COMPLETE, status = 200)))
         assertEquals(2_000L, host.list(NetworkQuery()).scope!!.run!!.endedMs, "a record copied later gives the run its end")
+    }
+
+    private fun all() = NetworkQuery(archiveScope = io.yamsergey.dta.protocol.network.ArchiveScope(all = true))
+
+    /** `--archive-scope all` reads the archived histories only: beside a stopped app a bare "No entries." would say there is nothing. */
+    @Test
+    fun `the whole archive of a stopped app says the device was not read, with and without a copy`() = runBlocking<Unit> {
+        val bare = HostStore(java.io.File(dir, "bare")).also { stores += it }
+        running = false
+        assertTrue(host(bare).list(all()).scope!!.deviceNotRead, "no copy, list")
+        assertTrue(host(bare).search(all().copy(q = "token")).scope!!.deviceNotRead, "no copy, search")
+        assertTrue(host(bare).find(all().copy(q = "token"), null).scope.deviceNotRead, "no copy, streamed search")
+        running = true
+        val (_, host) = stopped()
+        for (scope in listOf(host.list(all()).scope!!, host.search(all().copy(q = "token")).scope!!, host.find(all().copy(q = "token"), null).scope)) {
+            assertTrue(scope.deviceNotRead, "with a copy: $scope")
+            assertTrue("--archive" in scope.notRead.orEmpty(), "where the copy is listed: $scope")
+        }
+        running = true
+        assertEquals(false, host.list(all()).scope!!.deviceNotRead, "a running app: nothing to say")
+    }
+
+    /** With nothing to answer from, the refusal of every history read says the same: the recorded history was not read. */
+    @Test
+    fun `with nothing copied every refusal of a stopped app says its recorded history was not read`() = runBlocking<Unit> {
+        running = false
+        val host = host(HostStore(dir).also { stores += it })
+        val asks: Map<String, suspend () -> Any?> = mapOf(
+            "list" to { host.list(NetworkQuery()) },
+            "search" to { host.search(NetworkQuery(q = "token")) },
+            "streamed search" to { host.find(NetworkQuery(q = "token"), null) },
+            "entry" to { host.entry("r1:1") },
+            "export" to { host.catchUp(NetworkQuery()) },
+        )
+        for ((name, ask) in asks) {
+            val said = runCatching { ask() }.exceptionOrNull()
+            assertTrue(said is AppNotRunningException, "$name: $said")
+            assertTrue("was not read" in said.message.orEmpty() && "DTA on the device" in said.message.orEmpty(), "$name: ${said.message}")
+        }
     }
 }

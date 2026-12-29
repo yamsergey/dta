@@ -18,7 +18,7 @@ class Notifier(
 
     class State(val requests: Int, val errors: Int, val last: Last?)
 
-    /** [captureId]: the capture "Open" shows (the Layout screen) instead of Network. */
+    /** [captureId]: the capture "Open" shows (the Layout screen, a failed one with its reason) instead of Network. */
     class Content(val title: String, val text: String?, val actions: List<Action>, val ongoing: Boolean = false, val captureId: String? = null)
 
     private var shown = false
@@ -49,19 +49,22 @@ class Notifier(
         send(Content(title(state), state.last?.let(::line), listOf(Action.OPEN, Action.CAPTURE_SCREEN, Action.RULES)))
     }
 
-    /** "Screen captured · Open": at once, the counts come back with the next update. */
+    /** "Screen captured · Open": at once; the counts and the actions come back after [HOLD_MS], with or without traffic. */
     @Synchronized
     fun captured(captureId: String) {
         if (!allowed()) return
         heldUntil = clock() + HOLD_MS
         send(Content("Screen captured · Open", null, listOf(Action.OPEN), captureId = captureId))
+        pending = true
     }
 
-    /** The capture from the notification did not work: the reason, at once. */
+    /** The capture from the notification did not work: the reason, at once, held as "Screen captured" is. */
     @Synchronized
-    fun failed(reason: String) {
+    fun failed(reason: String, captureId: String?) {
         if (!allowed()) return
-        send(Content("Screen not captured", reason, listOf(Action.OPEN)))
+        heldUntil = clock() + HOLD_MS
+        send(Content("Screen not captured", reason, listOf(Action.OPEN), captureId = captureId))
+        pending = true
     }
 
     /** The app's process ends or the notification was turned off. */
@@ -89,7 +92,7 @@ class Notifier(
     companion object {
         const val MIN_GAP_MS = 2_000L
 
-        /** "Screen captured · Open" stays this long before the counts come back. */
+        /** "Screen captured · Open" and "Screen not captured" stay this long before the counts come back. */
         const val HOLD_MS = 10_000L
     }
 }

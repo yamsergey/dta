@@ -32,8 +32,18 @@ internal fun appTask(baseClasses: List<String?>): Int? =
 internal fun captureToShow(asked: String, kept: List<CaptureMeta>): String? =
     if (kept.none { it.id == asked && it.error != null }) asked else kept.firstOrNull { it.error == null }?.id
 
-/** Under a failed capture: whose picture, notes and tree these are; null when nothing failed. */
-internal fun keptHeading(failure: String?, takenAt: String): String? = failure?.let { "Previous capture, $takenAt:" }
+/** Over a capture that is not of now (a capture failed, or the app was started again since): whose picture, notes and tree these are. */
+internal fun keptHeading(failure: String?, takenAt: String, beforeStart: Boolean = false): String? = "Previous capture, $takenAt:".takeIf { failure != null || beforeStart }
+
+/** When a capture was taken: the time, with the day when it is not [nowMs]'s. */
+internal fun captureClock(takenAtMs: Long, nowMs: Long, zone: java.util.TimeZone = java.util.TimeZone.getDefault()): String {
+    fun format(pattern: String, ms: Long) = SimpleDateFormat(pattern, Locale.ENGLISH).apply { timeZone = zone }.format(Date(ms))
+    val today = format("yyyyMMdd", takenAtMs) == format("yyyyMMdd", nowMs)
+    return format(if (today) "HH:mm:ss" else "d MMM HH:mm:ss", takenAtMs)
+}
+
+/** Whether a capture is of an app process that is gone: taken before the one running now started. */
+internal fun fromBeforeStart(takenAtMs: Long, startedAtMs: Long?): Boolean = startedAtMs != null && takenAtMs < startedAtMs
 
 /**
  * The Layout section (feature 081, US6). The app's screen cannot be captured while the sidecar is in front, so Capture asks the
@@ -41,7 +51,7 @@ internal fun keptHeading(failure: String?, takenAt: String): String? = failure?.
  * the screenshot and the tree, linked both ways, and a sheet with the chosen node's details.
  */
 class LayoutScreen(private val context: Context, private val session: SidecarSession, private val widthDp: Int) {
-    private class Loaded(val id: String, val model: LayoutModel, val bitmap: android.graphics.Bitmap?, val takenAtMs: Long, val activity: String?, val note: String?, val older: String?)
+    private class Loaded(val id: String, val model: LayoutModel, val bitmap: android.graphics.Bitmap?, val takenAtMs: Long, val activity: String?, val note: String?, val older: String?, val beforeStart: Boolean)
 
     /** What a screen built again takes over for the same capture: the chosen node, the open rows and where the tree stood. */
     class Kept(val captureId: String, val tree: LayoutModel.State, val first: Int, val top: Int)
@@ -70,7 +80,24 @@ class LayoutScreen(private val context: Context, private val session: SidecarSes
     /** The capture on screen, the one that failed included. */
     private var shownId: String? = null
 
-    val view: View get() = frame
+    /** The banner the other tabs have over an app that does not answer (D-420), over the capture or the way to one. */
+    private val note = ui.note("").apply { visibility = View.GONE }
+    private val column = LinearLayout(context).apply {
+        orientation = LinearLayout.VERTICAL
+        addView(note, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(ui.dp(12), ui.dp(4), ui.dp(12), ui.dp(6)) })
+        addView(frame, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+    }
+
+    val view: View get() = column
+
+    fun onStatus(status: io.yamsergey.dta.sidecar.link.LinkStatus) {
+        val id = when (status.state) {
+            io.yamsergey.dta.sidecar.link.LinkState.PAUSED -> if (status.silent) io.yamsergey.dta.sidecar.R.string.dta_sidecar_note_silent else io.yamsergey.dta.sidecar.R.string.dta_sidecar_note_paused
+            else -> null
+        }
+        note.text = id?.let { context.getString(it, session.appLabel) }.orEmpty()
+        note.visibility = if (id == null) View.GONE else View.VISIBLE
+    }
     var subtitleListener: ((String) -> Unit)? = null
 
     init {
@@ -86,7 +113,11 @@ class LayoutScreen(private val context: Context, private val session: SidecarSes
         if (capturing || pending != null) return
         session.worker.execute {
             val newest = store.list().firstOrNull()?.id
-            session.runOnMain { if (!capturing && newest != null && shownId != null && newest != shownId) load() }
+            val started = appStartedAtMs()
+            session.runOnMain {
+                val restarted = loaded?.let { fromBeforeStart(it.takenAtMs, started) != it.beforeStart } == true
+                if (!capturing && newest != null && shownId != null && (newest != shownId || restarted)) load()
+            }
         }
     }
 
@@ -122,11 +153,14 @@ class LayoutScreen(private val context: Context, private val session: SidecarSes
         return try {
             val capture = DtaJson.decodeFromString(LayoutCapture.serializer(), json)
             val bmp = store.png(id)?.let { BitmapFactory.decodeFile(it.path) }
-            Loaded(id, LayoutModel(capture), bmp, meta.takenAtMs, meta.activity, meta.note, olderCapturesNote(store.deleted)) to null
+            Loaded(id, LayoutModel(capture), bmp, meta.takenAtMs, meta.activity, meta.note, olderCapturesNote(store.deleted), fromBeforeStart(meta.takenAtMs, appStartedAtMs())) to null
         } catch (e: Exception) {
             null to "The capture could not be read: ${e.message?.lineSequence()?.first() ?: e.javaClass.simpleName}"
         }
     }
+
+    /** When the app's main process started; null when it is not running. */
+    private fun appStartedAtMs(): Long? = io.yamsergey.dta.sidecar.link.AppProcesses(context).startedAtMs(context.packageName)
 
     /** Brings the app forward to be captured once its screen is shown; the capture then opens here. */
     fun capture() {
@@ -185,7 +219,7 @@ class LayoutScreen(private val context: Context, private val session: SidecarSes
         frame.addView(captureView(l))
     }
 
-    private fun clock(ms: Long) = SimpleDateFormat("HH:mm:ss", Locale.US).format(Date(ms))
+    private fun clock(ms: Long) = captureClock(ms, System.currentTimeMillis())
 
     private fun hasCompose(n: io.yamsergey.dta.protocol.layout.Node): Boolean = n is io.yamsergey.dta.protocol.layout.ComposeNode || n.children.any(::hasCompose)
 
@@ -233,7 +267,7 @@ class LayoutScreen(private val context: Context, private val session: SidecarSes
         val left = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             failure?.let { addView(ui.label(it, 13f, ui.error).apply { setPadding(ui.dp(12), ui.dp(6), ui.dp(12), 0) }) }
-            keptHeading(failure, clock(l.takenAtMs))?.let { addView(ui.label(it, 12f, ui.muted, bold = true).apply { setPadding(ui.dp(12), ui.dp(8), ui.dp(12), 0) }) }
+            keptHeading(failure, clock(l.takenAtMs), l.beforeStart)?.let { addView(ui.label(it, 12f, ui.muted, bold = true).apply { setPadding(ui.dp(12), ui.dp(8), ui.dp(12), 0) }) }
             (listOfNotNull(l.note) + model.notes).forEach { n -> addView(ui.note(n), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(ui.dp(12), ui.dp(6), ui.dp(12), ui.dp(0)) }) }
             if (model.imageNote != null) addView(ui.note(model.imageNote!!), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(ui.dp(12), ui.dp(6), ui.dp(12), ui.dp(4)) })
             if (l.bitmap != null) addView(screenshot, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))

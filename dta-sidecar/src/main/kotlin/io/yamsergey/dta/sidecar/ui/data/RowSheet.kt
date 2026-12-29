@@ -29,8 +29,29 @@ class RowSheet(
     private val row: TableModel.Row,
     private val worker: ExecutorService,
 ) {
-    fun show() {
+    /** What a screen built again opens: the row, the column being edited with what was typed, and the question on top. */
+    class Kept(val row: TableModel.Row, val column: String?, val typed: EditValueSheet.Typed?, val asking: Boolean)
+
+    private var sheet: Dialog? = null
+    private var editing: Pair<String, EditValueSheet>? = null
+    private var question: Dialog? = null
+
+    fun keep(): Kept? {
+        if (sheet?.isShowing != true) return null
+        val edit = editing?.let { (column, e) -> e.open()?.let { column to it } }
+        return Kept(row, edit?.first, edit?.second, question?.isShowing == true)
+    }
+
+    fun close() {
+        editing?.second?.close()
+        question?.dismiss()
+        sheet?.dismiss()
+    }
+
+    fun show(kept: Kept? = null) {
         val dialog = io.yamsergey.dta.sidecar.ui.kit.SheetDialog(context)
+        sheet = dialog
+        val edits = mutableMapOf<String, (EditValueSheet.Typed?) -> Unit>()
         val problem = ui.label("", 12f, ui.error)
         val column = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
         val reason = model.state.readOnlyReason
@@ -42,14 +63,18 @@ class RowSheet(
                 column.addView(ui.label(c.text + (c.date?.let { "   $it" } ?: ""), 13f, if (c.isNull) ui.muted else ui.text, mono = true).apply { setTextIsSelectable(true) })
             }
             if (reason == null && c.cell.type != io.yamsergey.dta.protocol.data.CellType.BLOB) {
-                column.addView(ui.button("Edit", tonal = true) {
-                    EditValueSheet(context, ui, c.column, c.cell.type.name.lowercase(), if (c.isNull) "" else c.text) { text, done ->
+                val edit = { typed: EditValueSheet.Typed? ->
+                    val asked = EditValueSheet(context, ui, c.column, c.cell.type.name.lowercase(), if (c.isNull) "" else c.text, restore = typed) { text, done ->
                         worker.execute {
                             val error = try { model.edit(row, c.column, text); null } catch (e: Exception) { e.message ?: e.javaClass.simpleName }
                             session.runOnMain { done(error); if (error == null) dialog.dismiss() }
                         }
-                    }.show()
-                }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ui.dp(32)).apply { topMargin = ui.dp(4) })
+                    }
+                    editing = c.column to asked
+                    asked.show()
+                }
+                edits[c.column] = edit
+                column.addView(ui.button("Edit", tonal = true) { edit(null) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ui.dp(32)).apply { topMargin = ui.dp(4) })
             }
         }
         val content = LinearLayout(context).apply {
@@ -68,6 +93,10 @@ class RowSheet(
             setGravity(Gravity.BOTTOM)
         }
         dialog.show()
+        if (kept?.asking == true) confirm(dialog, problem)
+        kept?.column?.let { edits[it]?.invoke(kept.typed) }
+        // A sheet that was over this one (a node's "Copy value") goes over it again, not under.
+        if (kept != null) io.yamsergey.dta.sidecar.ui.kit.OpenDialogs.openAgain(context)
     }
 
     private fun confirm(dialog: Dialog, problem: android.widget.TextView) {
@@ -78,6 +107,6 @@ class RowSheet(
                     val error = try { model.delete(row); null } catch (e: Exception) { e.message ?: e.javaClass.simpleName }
                     session.runOnMain { if (error == null) dialog.dismiss() else problem.text = error }
                 }
-            }.show()
+            }.show().also { question = it; io.yamsergey.dta.sidecar.ui.kit.OpenDialogs.add(it) }
     }
 }

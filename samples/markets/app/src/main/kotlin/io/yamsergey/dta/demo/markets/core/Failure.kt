@@ -39,8 +39,18 @@ object Failure {
       Kind.TIMEOUT -> "The request timed out.$shown"
       Kind.DROPPED -> "The connection closed before the answer came.$shown"
       Kind.UNREACHABLE -> "The exchange can't be reached from here.$shown"
-      Kind.HTTP -> "${meaning(status)}.${if (liveStillUpdates) " Live price still updates." else shown}"
+      Kind.HTTP -> "${meaning(status)}.${if (liveStillUpdates) " Live price still updates." else ""}$shown"
     }
+  }
+
+  /** The second line of the card that retries by itself; [what] and [since] name what the screen keeps showing. */
+  fun retryDetail(countdown: String, what: String?, since: String?): String =
+    "Retrying by itself in $countdown" + if (what != null && since != null) ". Showing $what from $since." else ""
+
+  /** [retryDetail] for a chart, naming the ranges as [chartDetail] does. */
+  fun chartRetry(countdown: String, since: String?, chosen: Range, kept: Range?): String {
+    if (kept == null || kept == chosen) return retryDetail(countdown, if (kept != null) "the chart" else null, since)
+    return "${chosen.label} did not load. " + retryDetail(countdown, "the ${kept.label} chart", since)
   }
 
   /** The second line of a chart that did not load: when the chart still on screen is another range's, both are named. */

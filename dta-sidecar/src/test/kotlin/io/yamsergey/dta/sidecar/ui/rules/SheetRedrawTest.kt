@@ -29,4 +29,18 @@ class SheetRedrawTest {
         assertTrue("addTextChangedListener" in watcher && "renderScopes(" in watcher, watcher)
         assertTrue("problem." in watcher, "what asked for the address goes away once it is typed")
     }
+
+    /** A tap on a chip redraws the sheet: the address being typed keeps the focus, so Enter still turns the rule on. */
+    @Test
+    fun `the address field gets the focus back after a redraw`() {
+        assertTrue("val typing = addressField?.takeIf { it.hasFocus() }?.let { it.selectionStart to it.selectionEnd }" in render, render)
+        val after = sheet.substringAfter("private fun render()").substringBefore("/** What the rule does and for how long")
+        assertTrue("requestFocus()" in after.substringAfter("renderChoices(choices, scopes)\n        if (typing"), after)
+        assertTrue("setSelection(" in after.substringAfter("if (typing"), after)
+    }
+
+    @Test
+    fun `the Custom chip, which opens a field of its own, lets the address go first`() {
+        assertTrue("ui.choice(\"Custom…\", customOpen) { this.column.requestFocus(); customOpen = true; render() }" in sheet)
+    }
 }

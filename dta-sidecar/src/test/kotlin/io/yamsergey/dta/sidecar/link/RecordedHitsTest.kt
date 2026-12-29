@@ -29,12 +29,18 @@ class RecordedHitsTest {
             entry("r200-2", 2, 7_000, hit("a", ScriptHandler.REQUEST), hit("b", error = "boom")),
             entry("r200-2", 3, 4_000, hit("b", ScriptHandler.REQUEST)),
         )
-        val list = RecordedScriptsApi({ stored }, { entries }).list()
+        val list = RecordedScriptsApi({ stored }, { entries.asSequence() }).list()
         assertEquals(listOf(2L, 2L), list.map { it.changes }, "the earlier run and what came before the script was installed do not count")
     }
 
     @Test
+    fun `a latest run that recorded nothing has no hits`() {
+        val entries = listOf(entry("r100-1", 1, 6_000, hit("a", ScriptHandler.REQUEST)))
+        assertEquals(listOf(0L, 0L), RecordedScriptsApi({ stored }, { entries.asSequence() }, { "r200-2" }).list().map { it.changes })
+    }
+
+    @Test
     fun `nothing recorded is no hit`() {
-        assertEquals(listOf(0L, 0L), RecordedScriptsApi({ stored }, { emptyList() }).list().map { it.changes })
+        assertEquals(listOf(0L, 0L), RecordedScriptsApi({ stored }, { emptySequence() }).list().map { it.changes })
     }
 }

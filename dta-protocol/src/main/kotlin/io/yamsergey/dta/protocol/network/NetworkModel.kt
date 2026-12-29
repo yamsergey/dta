@@ -489,6 +489,11 @@ data class Coverage(
     val dropped: Int = 0,
     val persisted: Boolean,
     val runs: List<ProcessRun> = emptyList(),
+    /**
+     * D-439: how many requests, connections and messages of the current run are stored (links aside), counted by the app.
+     * Given by the answers over the current run alone, so a screen's count of the run is not worked out from pages.
+     */
+    val runEntries: Int? = null,
     /** e.g. `binary bodies (12)`. */
     val notSearched: List<String>? = null,
     val clearedAtMs: Long? = null,
@@ -522,6 +527,8 @@ data class Coverage(
     val archivedOnly: Map<String, Int>? = null,
     /** Entries the device removed after another computer archived them (they are not here). */
     val archivedByOther: Int? = null,
+    /** Entries the device removed after an earlier DTA run of this computer archived them, whose history was not kept. */
+    val archivedByEarlierRun: Int? = null,
     /** Entries kept on this computer only: the device removed them after archiving. */
     val hostOnly: Long? = null,
     /** Why this computer does not let the device trim: `copy-behind`, `archive-stopped`. */
@@ -613,6 +620,12 @@ data class HistoryScope(
     val runAllIgnored: Boolean = false,
     /** D-079 (FR-004): the app's journal was not read yet, so its current run is not known (a fresh daemon's first answer). */
     val runNotKnownYet: Boolean = false,
+    /** The app is not running and this computer had read none of its current history: what it recorded on the device is not in this answer. */
+    val deviceNotRead: Boolean = false,
+    /** With [deviceNotRead], when the answer is this computer's copy of the app's history: that, in words, with what was not read. */
+    val notRead: String? = null,
+    /** A search only (a list says it in its coverage): journal records of the device not read yet when it started. */
+    val hostLagRecords: Long? = null,
 )
 
 /** Result of `network_list`. */
@@ -674,6 +687,8 @@ data class NetworkEntryDetail(
     val archived: ArchivedMark? = null,
     /** Feature 041: ws-connection only — how the app's format rules for its URL read its messages (the daemon's). */
     val formatUse: List<FormatUse>? = null,
+    /** An entry answered from the copy of a stopped or paused app that may hold less than the device (a socket's messages): in words. */
+    val notRead: String? = null,
 ) {
     companion object {
         const val MAX_MESSAGES = 1000
@@ -697,6 +712,8 @@ data class NetworkExportResult(
     val bodiesOmitted: Int,
     /** Messages beyond what a connection's details carry, not in the file. */
     val messagesNotExported: Int = 0,
+    /** Records the device holds that this computer had not read when the app stopped answering: not in the file. */
+    val recordsNotRead: Long? = null,
     /** Feature 043: the saved filters behind what was written. */
     val saved: SavedFiltersApplied? = null,
     /** Feature 071 (FR-004): the scope the list answered, what lies outside it included. */

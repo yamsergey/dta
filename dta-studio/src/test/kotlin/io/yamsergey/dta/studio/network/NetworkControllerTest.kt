@@ -43,6 +43,312 @@ class NetworkControllerTest {
     private fun http(seq: Int, state: HttpState = HttpState.COMPLETE) =
         HttpEntry("r1-1:$seq", "r1-1", 1_700_000_000_000 + seq * 1000L, "okhttp3", method = "GET", url = "https://api.example.com/$seq", state = state, status = if (state == HttpState.COMPLETE) 200 else null)
 
+    private fun NetworkViewState.saysNotRead() = (statements + searchStatements).any { it.code == "device-not-read" }
+
+    private suspend fun settled(check: (NetworkViewState) -> Boolean): NetworkViewState =
+        kotlinx.coroutines.withTimeoutOrNull(5_000) { network.state.first(check) } ?: network.state.value
+
+    /** D-426: a stopped app this computer holds nothing of: the list and a search say the history was not read, and the app started lists. */
+    @Test
+    fun `a stopped app with nothing held says its history was not read, and lists once it runs`() = runBlocking<Unit> {
+        daemon.ops.historyFailure = io.yamsergey.dta.daemon.adb.HistoryUnreadException("com.example.shop is not running on emulator-5554; the history it recorded on the device was not read")
+        session.start()
+        val listed = settled { it.saysNotRead() || it.error != null }
+        assertEquals(true to null, listed.saysNotRead() to listed.error, "the list")
+        network.setQuery("token")
+        val searched = settled { !it.searching && (it.saysNotRead() || it.error != null) && it.find != io.yamsergey.dta.protocol.network.FindState.SEARCHING }
+        assertEquals(true to null, searched.saysNotRead() to searched.error, "the search")
+        assertEquals(false, searched.searching)
+        network.setQuery("")
+        daemon.ops.historyFailure = null
+        daemon.ops.appEventFlow.emit(io.yamsergey.dta.protocol.ops.AppConnectionEvent("emulator-5554", "com.example.shop", "connected"))
+        val back = settled { it.list.rows.size == 3 }
+        assertEquals(3 to false, back.list.rows.size to back.saysNotRead())
+    }
+
+    /** DELTA15: the app stopped under an open, empty list: the list is asked again and says the device was not read, with no new query. */
+    @Test
+    fun `an open list says the device was not read as soon as its app ends`() = runBlocking<Unit> {
+        daemon.ops.listed = { emptyList() }
+        session.start()
+        await { it.watching && !it.loading }
+        daemon.ops.listScope = daemon.ops.listScope!!.copy(entries = 0, deviceNotRead = true, notRead = "the app is not running: this answer is this computer's copy")
+        daemon.ops.appEventFlow.emit(io.yamsergey.dta.protocol.ops.AppConnectionEvent("emulator-5554", "com.example.shop", "ended"))
+        val ended = settled { it.saysNotRead() }
+        assertEquals(true, ended.saysNotRead(), "the statement, with no query change")
+        assertEquals(true to null, ended.watching to ended.error)
+    }
+
+    /** DELTA15: the same with nothing held, where the daemon refuses the list: said as not read, not as a failure or as no traffic. */
+    @Test
+    fun `an open list of an app that ends with nothing held says the history was not read`() = runBlocking<Unit> {
+        daemon.ops.listed = { emptyList() }
+        session.start()
+        await { it.watching && !it.loading }
+        daemon.ops.historyFailure = io.yamsergey.dta.daemon.adb.HistoryUnreadException("com.example.shop is not running on emulator-5554; the history it recorded on the device was not read")
+        daemon.ops.appEventFlow.emit(io.yamsergey.dta.protocol.ops.AppConnectionEvent("emulator-5554", "com.example.shop", "ended"))
+        val ended = settled { it.saysNotRead() || it.error != null }
+        assertEquals(true to null, ended.saysNotRead() to ended.error)
+    }
+
+    private fun stall() = io.yamsergey.dta.daemon.connection.StalledAppException("the app did not answer at ws://127.0.0.1:1/ (no answer within 10s) — it may be stalled (a debugger breakpoint, a blocked or suspended process); let it run and retry")
+
+    private fun NetworkViewState.hint() = io.yamsergey.dta.studio.toolwindow.NetworkEmptyHint.of(this)
+
+    private val saysEmpty = listOf("No traffic yet", "Nothing matches")
+
+    private fun NetworkViewState.saysStalled() {
+        assertEquals(emptyList(), saysEmpty.filter { it in hint() }, "a false empty: ${hint()}")
+        assertEquals(true, "may be stalled" in hint() && "retry" in hint(), "the footer: '${hint()}'")
+        assertEquals(false, find == io.yamsergey.dta.protocol.network.FindState.SEARCHING || searching, "a spinner: find=$find searching=$searching")
+    }
+
+    /** DELTA16: a search was running, the app stalls, and the list and the source switch fail: no empty words, no spinner. */
+    @Test
+    fun `a stalled app under a search left behind - the list and the switch to All say so`() = runBlocking<Unit> {
+        val release = java.util.concurrent.CountDownLatch(1)
+        daemon.ops.findWalk = { _, _ -> { _, _ -> release.await(20, java.util.concurrent.TimeUnit.SECONDS); io.yamsergey.dta.protocol.network.FindEnd(null, null) } }
+        session.start()
+        await { it.watching && !it.loading }
+        network.setQuery("token")
+        await { it.find == io.yamsergey.dta.protocol.network.FindState.SEARCHING && it.list.rows.isEmpty() }
+        daemon.ops.historyFailure = stall()
+        network.setQuery("")
+        settled { it.error != null && !it.loading }.saysStalled()
+        network.chooseSource(io.yamsergey.dta.present.network.ArchiveSessions.EVERYTHING)
+        settled { it.archiveOn && it.error != null && !it.loading }.saysStalled()
+        release.countDown()
+        daemon.ops.historyFailure = null
+        daemon.ops.findWalk = null
+        daemon.ops.appEventFlow.emit(io.yamsergey.dta.protocol.ops.AppConnectionEvent("emulator-5554", "com.example.shop", "lost"))
+        daemon.ops.appEventFlow.emit(io.yamsergey.dta.protocol.ops.AppConnectionEvent("emulator-5554", "com.example.shop", "connected"))
+        val back = settled { it.list.rows.size == 3 }
+        assertEquals(3 to "", back.list.rows.size to back.hint(), "the app answers again: listed, nothing said")
+    }
+
+    /** DELTA16: a search of a stalled app. */
+    @Test
+    fun `a search of a stalled app says the app did not answer, not that nothing matches`() = runBlocking<Unit> {
+        session.start()
+        await { it.watching && !it.loading }
+        daemon.ops.historyFailure = stall()
+        network.setQuery("body:hello")
+        settled { it.find == io.yamsergey.dta.protocol.network.FindState.FAILED || (it.error != null && !it.loading) }.saysStalled()
+    }
+
+    /** DELTA16 pass 3, as the plugin leg reproduced it: rows listed, the app stalls, a search fails, the query is cleared. */
+    @Test
+    fun `clearing a search that failed on a stalled app never says there is no traffic`() = runBlocking<Unit> {
+        session.start()
+        await { it.watching && it.list.rows.size == 3 }
+        daemon.ops.historyFailure = stall()
+        network.setQuery("body:hello")
+        settled { it.find == io.yamsergey.dta.protocol.network.FindState.FAILED }.saysStalled()
+        network.setQuery("")
+        val cleared = settled { it.line.text.isEmpty() && it.error != null && !it.loading }
+        if (cleared.list.rows.isEmpty()) cleared.saysStalled() else assertEquals("", cleared.hint())
+        assertEquals(null, cleared.find, "no failed search is left of a line that searches nothing")
+    }
+
+    /** DELTA16: rows already listed stay when a source switch fails. */
+    @Test
+    fun `rows held stay when the switch to All finds the app stalled`() = runBlocking<Unit> {
+        session.start()
+        await { it.watching && it.list.rows.size == 3 }
+        daemon.ops.historyFailure = stall()
+        network.chooseSource(io.yamsergey.dta.present.network.ArchiveSessions.EVERYTHING)
+        val failed = settled { it.archiveOn && it.error != null && !it.loading }
+        assertEquals(3 to "", failed.list.rows.size to failed.hint())
+    }
+
+    /** DELTA16: an open, empty list of an app that stalls under it: nothing is asked, so the lost link says it. */
+    @Test
+    fun `an open empty list of an app that stalls says it did not answer, until it answers again`() = runBlocking<Unit> {
+        val rows = daemon.ops.listed
+        daemon.ops.listed = { emptyList() }
+        session.start()
+        await { it.watching && !it.loading }
+        fun event(state: String) = io.yamsergey.dta.protocol.ops.AppConnectionEvent("emulator-5554", "com.example.shop", state)
+        daemon.ops.appEventFlow.emit(event("lost"))
+        settled { it.unread != null }.saysStalled()
+        daemon.ops.listed = rows
+        daemon.ops.appEventFlow.emit(event("connected"))
+        val back = settled { it.list.rows.size == 3 }
+        assertEquals(3 to "", back.list.rows.size to back.hint())
+    }
+
+    private fun NetworkViewState.counter() = io.yamsergey.dta.studio.toolwindow.NetworkEmptyHint.counter(this)
+
+    /** The words that claim the read ended and found nothing. */
+    private fun NetworkViewState.claimsNothing() = listOf(hint(), counter()).filter { w -> (saysEmpty + "No matches").any { it in w } }
+
+    /** A search that finds nothing, held in flight until [release]. */
+    private fun heldSearch(release: java.util.concurrent.CountDownLatch) {
+        daemon.ops.findWalk = { _, _ -> { _, _ -> release.await(20, java.util.concurrent.TimeUnit.SECONDS); io.yamsergey.dta.protocol.network.FindEnd(null, null) } }
+    }
+
+    /** DELTA17: while the search runs, nothing is claimed; when it ends with 0, it is. */
+    @Test
+    fun `a search in flight with nothing found yet never says nothing matches`() = runBlocking<Unit> {
+        val release = java.util.concurrent.CountDownLatch(1)
+        heldSearch(release)
+        session.start()
+        await { it.watching && !it.loading }
+        network.setQuery("body:hello")
+        val running = await { it.find == io.yamsergey.dta.protocol.network.FindState.SEARCHING && !it.loading && it.list.rows.isEmpty() }
+        assertEquals(emptyList(), running.claimsNothing())
+        release.countDown()
+        val done = await { it.find == io.yamsergey.dta.protocol.network.FindState.DONE }
+        assertEquals("Nothing matches these filters." to "No matches", done.hint() to done.counter(), "ended with 0: now it is true")
+    }
+
+    /** DELTA17: a stopped search did not end: nothing is claimed. */
+    @Test
+    fun `a search stopped with nothing found does not say nothing matches`() = runBlocking<Unit> {
+        val release = java.util.concurrent.CountDownLatch(1)
+        heldSearch(release)
+        session.start()
+        await { it.watching && !it.loading }
+        network.setQuery("body:hello")
+        await { it.find == io.yamsergey.dta.protocol.network.FindState.SEARCHING && !it.loading && it.list.rows.isEmpty() }
+        network.stopSearch()
+        val stopped = network.state.value
+        release.countDown()
+        assertEquals(emptyList(), stopped.claimsNothing())
+    }
+
+    /** DELTA17: the counter beside the field after a failed search. */
+    @Test
+    fun `the counter of a failed search does not say no matches`() = runBlocking<Unit> {
+        session.start()
+        await { it.watching && !it.loading }
+        daemon.ops.historyFailure = stall()
+        network.setQuery("body:hello")
+        val failed = settled { it.find == io.yamsergey.dta.protocol.network.FindState.FAILED }
+        assertEquals("", failed.counter())
+        assertEquals(emptyList(), failed.claimsNothing())
+    }
+
+    /** DELTA17: a list being read for another filter claims nothing from the moment it is asked. */
+    @Test
+    fun `a filtered list being read again does not say nothing matches meanwhile`() = runBlocking<Unit> {
+        daemon.ops.listed = { emptyList() }
+        session.start()
+        await { it.watching && !it.loading }
+        network.setQuery("status:500")
+        await { it.watching && !it.loading && it.hint() == "Nothing matches these filters." }
+        network.setKind(io.yamsergey.dta.present.network.KindChoice.HTTP)
+        val asked = network.state.value
+        assertEquals(emptyList(), asked.claimsNothing())
+    }
+
+    private val pausedWords = "The app is paused (frozen by the system): its history was not read. Open the app and ask again"
+
+    private val pausedSays = "the app is paused (frozen by the system): the history it recorded on the device was not read. Open the app and ask again"
+
+    private suspend fun says(state: String) = daemon.ops.appEventFlow.emit(io.yamsergey.dta.protocol.ops.AppConnectionEvent("emulator-5554", "com.example.shop", state))
+
+    private fun NetworkViewState.marksSaid() = (statements + searchStatements).filter { it.code == "device-not-read" }.map { it.word to it.detail }.distinct()
+
+    /** The app is said paused, in the footer and by the mark, and nothing else is claimed. */
+    private fun NetworkViewState.saysPaused() {
+        assertEquals(pausedWords, hint())
+        assertEquals(listOf("app paused" to pausedSays), marksSaid())
+        assertEquals(false, "No match" in counter(), counter())
+    }
+
+    private suspend fun emptyOpenList(all: Boolean = false) {
+        daemon.ops.listed = { emptyList() }
+        session.start()
+        await { it.watching && !it.loading }
+        if (all) {
+            network.chooseSource(io.yamsergey.dta.present.network.ArchiveSessions.EVERYTHING)
+            await { it.archiveOn && it.watching && !it.loading }
+        }
+    }
+
+    private suspend fun resumedListsAgain(state: String) {
+        val rows = daemon.ops.entries
+        daemon.ops.listed = { rows }
+        says(state)
+        val back = settled { it.list.rows.size == 3 && it.watching && !it.loading }
+        assertEquals(Triple(3, "", emptyList<Pair<String?, String?>>()), Triple(back.list.rows.size, back.hint(), back.marksSaid()))
+    }
+
+    /** The user's decision: an open list says paused the moment the daemon does, and is live again when the app is. */
+    @Test
+    fun `an open empty list says paused at once, and lists again when the app resumes`() = runBlocking<Unit> {
+        emptyOpenList()
+        says("paused")
+        settled { it.marksSaid().isNotEmpty() }.saysPaused()
+        resumedListsAgain("resumed")
+    }
+
+    @Test
+    fun `the same under the source All, until the app is connected again`() = runBlocking<Unit> {
+        emptyOpenList(all = true)
+        says("paused")
+        settled { it.marksSaid().isNotEmpty() }.saysPaused()
+        resumedListsAgain("connected")
+    }
+
+    @Test
+    fun `rows held stay under a pause, marked paused`() = runBlocking<Unit> {
+        session.start()
+        await { it.watching && it.list.rows.size == 3 }
+        says("paused")
+        val paused = settled { it.marksSaid().isNotEmpty() }
+        assertEquals(3 to "", paused.list.rows.size to paused.hint())
+        assertEquals(listOf("app paused" to pausedSays), paused.marksSaid())
+    }
+
+    @Test
+    fun `the newest of paused, lost and ended wins`() = runBlocking<Unit> {
+        emptyOpenList()
+        says("paused")
+        settled { it.marksSaid().isNotEmpty() }.saysPaused()
+        says("lost")
+        val lost = settled { "may be stalled" in it.hint() }
+        lost.saysStalled()
+        assertEquals(emptyList(), lost.marksSaid(), "no paused mark of an app that does not answer")
+        says("paused")
+        settled { it.hint() == pausedWords }.saysPaused()
+        daemon.ops.listScope = daemon.ops.listScope!!.copy(entries = 0, deviceNotRead = true)
+        says("ended")
+        val ended = settled { s -> s.marksSaid().any { it.first == "app not running" } }
+        assertEquals("Not running: its device history was not read. Start it, or read it with DTA on the device.", ended.hint())
+        assertEquals(listOf("app not running"), ended.marksSaid().map { it.first })
+    }
+
+    /** A search that ended with nothing before the pause: nothing is claimed of the history a paused app holds. */
+    @Test
+    fun `a paused app's empty search says paused, not that nothing matches`() = runBlocking<Unit> {
+        daemon.ops.findWalk = { _, _ -> { _, _ -> io.yamsergey.dta.protocol.network.FindEnd(null, null) } }
+        emptyOpenList()
+        network.setQuery("body:hello")
+        await { it.find == io.yamsergey.dta.protocol.network.FindState.DONE }
+        says("paused")
+        val paused = settled { it.marksSaid().isNotEmpty() }
+        paused.saysPaused()
+        assertEquals("", paused.counter())
+    }
+
+    /** Paused while a search runs: the footer under the list says paused, never only that it is loading. */
+    @Test
+    fun `a pause during a search says paused, and the search's end leaves no Searching`() = runBlocking<Unit> {
+        val release = java.util.concurrent.CountDownLatch(1)
+        heldSearch(release)
+        emptyOpenList()
+        network.setQuery("body:hello")
+        await { it.find == io.yamsergey.dta.protocol.network.FindState.SEARCHING && !it.loading }
+        says("paused")
+        settled { it.marksSaid().isNotEmpty() }.saysPaused()
+        release.countDown()
+        val done = settled { it.find == io.yamsergey.dta.protocol.network.FindState.DONE }
+        done.saysPaused()
+        assertEquals(false to "", done.searching to done.counter())
+    }
+
     @Test
     fun `loads the newest page, then follows live entries and updates in place`() = runBlocking<Unit> {
         session.start()

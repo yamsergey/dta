@@ -29,6 +29,7 @@ class CliTest {
     private val stdout get() = outBytes.toString()
     private val stderr get() = errBytes.toString()
 
+    private var awaitExit: (Long) -> Unit = {}
     private var existing: (suspend () -> io.yamsergey.dta.client.DaemonClient?)? = null
 
     @AfterTest
@@ -119,6 +120,17 @@ class CliTest {
         assertEquals("No DTA daemon is running.", stdout.trim())
     }
 
+    /** CLIENT-088: what the daemon takes down with it (its forwards) is gone when the command returns. */
+    @Test
+    fun `stop returns once the daemon's process has ended`() {
+        var pid = 0L
+        var waitedFor: Long? = null
+        existing = { daemon.connect().client.also { pid = it.daemon.pid } }
+        awaitExit = { waitedFor = it; assertEquals("", stdout, "said before the daemon ended") }
+        assertEquals(0, dta("daemon", "stop"))
+        assertEquals(pid, waitedFor)
+    }
+
     @Test
     fun `stop reaches the running daemon whatever its version`() {
         existing = { daemon.connect().client }
@@ -126,8 +138,41 @@ class CliTest {
         assertTrue("is stopping" in stdout, stdout)
     }
 
+    /** A search that fails prints no result of its own, and says and exits as `network list` does for the same reason. */
+    @Test
+    fun `a search of an app that is not running fails as a list does, with no Not found first`() {
+        daemon.ops.findWalk = { _, _ -> { _, _ -> throw io.yamsergey.dta.daemon.adb.AppNotRunningException("io.example is not running on emulator-5554 — launch it first") } }
+        val code = dta("network", "search", "token")
+        assertTrue("Not found" !in stdout && "Search failed" !in stdout, stdout)
+        assertTrue("io.example is not running on emulator-5554 — launch it first; DTA works only in apps built with DTA inside." in stderr, stderr)
+        assertEquals(ExitCodes.NOT_AVAILABLE, code)
+    }
+
+    /** D-446: an app whose history this computer holds was built with DTA: that is not offered as the cause. */
+    @Test
+    fun `a history not read does not suggest the app is built without DTA`() {
+        daemon.ops.findWalk = { _, _ -> { _, _ -> throw io.yamsergey.dta.daemon.adb.HistoryUnreadException("io.example is not running on emulator-5554 — launch it first; the history it recorded on the device was not read") } }
+        val code = dta("network", "search", "token")
+        assertTrue("was not read" in stderr && "built with DTA" !in stderr, stderr)
+        assertEquals(ExitCodes.NOT_AVAILABLE, code)
+    }
+
+    /** D-451: a search made while this computer is still reading the device says the answer is not complete, as a list does. */
+    @Test
+    fun `a search behind the device says so in the words of a list`() {
+        fun page(found: Boolean) = kotlinx.serialization.json.Json.parseToJsonElement(
+            """{"state":"done","scope":{"archive":false,"entries":491,"hostLagRecords":290039}}""",
+        ) as kotlinx.serialization.json.JsonObject
+        val text = Formatters(Style.PLAIN).findEnd(page(true), shown = 2)
+        assertTrue("290039 records not read from the device yet" in text, text)
+        val none = Formatters(Style.PLAIN).findEnd(page(false), shown = 0)
+        assertTrue("Nothing to show yet: 290039 records not read from the device yet. Ask again shortly." in none, none)
+        assertTrue("Not found" !in none, none)
+        assertEquals(1, Regex("290039").findAll(none).count(), none)
+    }
+
     private fun dta(vararg args: String, cwd: File = File("/work")): Int {
-        val runner = Runner(connect = { daemon.connect() }, existing = { existing?.invoke() }, out = out, err = err, formatters = { Formatters(Style.PLAIN) })
+        val runner = Runner(connect = { daemon.connect() }, existing = { existing?.invoke() }, awaitExit = { awaitExit(it) }, out = out, err = err, formatters = { Formatters(Style.PLAIN) })
         return Cli(runner = runner::run, mcp = { 0 }, out = out, err = err, cwd = cwd).run(arrayOf(*args))
     }
 
@@ -494,5 +539,21 @@ class CliTest {
             check(System.currentTimeMillis() < deadline) { "timed out; stdout=$stdout stderr=$stderr" }
             Thread.sleep(20)
         }
+    }
+
+    /** D-418: a command that fails says so in one sentence, never with a stack trace. */
+    @Test
+    fun `a request the daemon does not answer is one sentence`() {
+        val said = java.io.ByteArrayOutputStream()
+        val cli = Cli(
+            runner = { _, _, _ -> kotlinx.coroutines.runBlocking { kotlinx.coroutines.withTimeout(1) { kotlinx.coroutines.delay(1_000) } }; 0 },
+            mcp = { 0 },
+            err = java.io.PrintStream(said),
+        )
+        val code = runCatching { cli.run(arrayOf("network", "export", "-o", "x.har")) }
+        assertTrue(code.isSuccess, "${code.exceptionOrNull()}")
+        assertTrue(code.getOrThrow() != 0)
+        val text = said.toString().trim()
+        assertTrue(text.lines().size == 1 && text.endsWith(".") && "Exception" !in text, text)
     }
 }

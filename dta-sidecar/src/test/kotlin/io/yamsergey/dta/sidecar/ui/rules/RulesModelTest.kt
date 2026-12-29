@@ -202,6 +202,17 @@ class RulesModelTest {
     }
 
     @Test
+    fun `a stalled app is said not to have answered`() {
+        val model = RulesModel(api, note, pausedNote, "did not answer")
+        assertEquals("not answering", rulesAppState(LinkState.PAUSED, silent = true))
+        assertEquals("did not answer", model.awayNote(LinkState.PAUSED, silent = true))
+        assertEquals(true to "did not answer", model.shown(LinkState.PAUSED, silent = true))
+        api.recorded = true; api.paused = true; api.silent = true
+        model.refresh()
+        assertEquals("did not answer", model.state.note)
+    }
+
+    @Test
     fun `the Rules title says paused for a paused app`() {
         assertEquals("running", rulesAppState(LinkState.RUNNING))
         assertEquals("paused by Android", rulesAppState(LinkState.PAUSED))
@@ -225,4 +236,27 @@ class RulesModelTest {
         assertEquals(null, model.awayNote(LinkState.CONNECTING), "not known yet: nothing is said")
     }
 
+
+    @Test
+    fun `the rules screen is read only as soon as the app is away, before the list is read again`() {
+        model.refresh()
+        assertEquals(false to null, model.shown(LinkState.RUNNING))
+        assertEquals(true to pausedNote, model.shown(LinkState.PAUSED))
+        assertEquals(true to note, model.shown(LinkState.NOT_RUNNING))
+    }
+
+    @Test
+    fun `a switch shows what the model holds until the app answered, as the title does`() {
+        val screen = java.io.File("src/main/kotlin/io/yamsergey/dta/sidecar/ui/rules/RulesScreen.kt").readText()
+        assertTrue("onChange { on -> set(row.enabled); change { rules.setEnabled(row.id, on) } }" in screen)
+        assertTrue("rules.shown(appState(), session.link.status.silent)" in screen)
+        val network = java.io.File("src/main/kotlin/io/yamsergey/dta/sidecar/ui/network/NetworkScreen.kt").readText()
+        assertTrue("rulesScreen?.render()" in network.substringAfter("fun onStatus(").substringBefore("fun onBack"))
+    }
+
+    @Test
+    fun `putting a switch back stops the movement the tap started`() {
+        val kit = java.io.File("src/main/kotlin/io/yamsergey/dta/sidecar/ui/kit/M3Switch.kt").readText()
+        assertTrue("moving?.cancel()" in kit.substringAfter("fun set(checked: Boolean)").substringBefore("override fun onMeasure"))
+    }
 }

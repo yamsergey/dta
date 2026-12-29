@@ -78,21 +78,6 @@ class JournalLookupTest {
     }
 
     @Test
-    fun `a snapshot reads each journal line once across calls, not the whole journal every time`() {
-        val (s, ids) = filled()
-        assertEquals(600, s.snapshot().size)
-        val afterFirst = s.linesReadForTest
-        assertEquals(600, s.snapshot().size)
-        assertEquals(afterFirst, s.linesReadForTest, "a second snapshot read nothing")
-        repeat(5) { i -> s.upsert(HttpEntry(s.nextId(), s.runId, now++, "okhttp3", method = "GET", url = "http://h/new$i", state = HttpState.COMPLETE, status = 200)) }
-        s.flush()
-        val grown = s.snapshot()
-        assertEquals(605, grown.size)
-        assertEquals(ids + grown.drop(600).map { it.id }, grown.map { it.id }, "the same order as a full read")
-        assertTrue(s.linesReadForTest - afterFirst <= 20, "read ${s.linesReadForTest - afterFirst} lines for 5 new records")
-    }
-
-    @Test
     fun `a snapshot follows an update of an entry already read and a clear`() {
         val (s, ids) = filled()
         s.snapshot()

@@ -4,10 +4,13 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
 import io.yamsergey.dta.protocol.rpc.InvalidParamsException
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.coroutines.flow.asStateFlow
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class ValuesTest {
@@ -17,6 +20,66 @@ class ValuesTest {
     class Node(val name: String) { var next: Node? = null }
 
     private val state = State(2, null, false, Mode.LIGHT, listOf("a", "b"), Address("Oslo", 150))
+
+    data class Query(val text: String, val page: Int?, val chart: Pair<String, Int>, val tags: List<String>, val inner: Address?)
+    class Holder(val name: String)
+    data class Wrapper(val holder: Holder, val label: String)
+
+    @Test
+    fun `the settable fields are the simple leaves reached through data classes`() {
+        assertEquals(
+            listOf("state.text", "state.page", "state.chart.first", "state.chart.second", "state.inner.city", "state.inner.zip"),
+            Values.settableFields(Query("a", null, "x" to 1, listOf("t"), Address("Oslo", 1)), "state"),
+        )
+        assertEquals(listOf("state.label"), Values.settableFields(Wrapper(Holder("h"), "l"), "state"), "a plain class cannot be rebuilt")
+        assertEquals(emptyList(), Values.settableFields(Query("a", 1, "x" to 1, emptyList(), null).tags, "state"), "a list item cannot be set")
+        assertEquals(emptyList(), Values.settableFields("plain", "query"))
+    }
+
+    @Test
+    fun `an opened part marks the fields that can be set`() {
+        val q = Query("a", 2, "x" to 1, listOf("t"), Address("Oslo", 1))
+        val settable = Values.settableFields(q, "state").toSet()
+        val top = ValueParts.open(q, "vm/state", "state", 2, 0, 50, settable = settable, at = "state")
+        assertEquals(mapOf("text" to true, "page" to true, "chart" to false, "tags" to false, "inner" to false), top.children.associate { it.name!! to it.editable })
+        val chart = ValueParts.open(q.chart, "vm/state/chart", "chart", 2, 0, 50, settable = settable, at = "state.chart")
+        assertEquals(listOf(true, true), chart.children.map { it.editable })
+        val leaf = ValueParts.open(q.text, "vm/state/text", "text", 2, 0, 50, settable = settable, at = "state.text")
+        assertTrue(leaf.editable)
+    }
+
+    data class Tagged(val id: Int, val tags: List<Int>)
+
+    @Test
+    fun `a page of a list names the lists it cut inside its items`() {
+        val items = List(3) { Tagged(it, List(if (it == 1) 30 else 2) { n -> n }) }
+        val part = ValueParts.open(items, "vm/items", "items", 8, 1, 2)
+        val inner = part.omitted.single { it.part != null }
+        assertEquals("vm/items/1/tags", inner.part)
+        assertEquals("20", inner.next)
+        assertEquals(10, inner.count)
+    }
+
+    @Test
+    fun `a value DTA cannot set is not offered to be set - a function, a map, a plain object`() {
+        val action: () -> Unit = {}
+        for (v in listOf<Any?>(action, mapOf("a" to 1), Any())) assertFalse(Values.takesNewValue(v), "$v")
+        for (v in listOf<Any?>(null, "a", 1, 2L, 1.5, 1.5f, true, Thread.State.NEW, listOf(1), setOf(1), Note("x"))) assertTrue(Values.takesNewValue(v), "$v")
+    }
+
+    data class Note(val text: String)
+
+    @Test
+    fun `a detailed page cuts inside its items as the first page of a property does`() {
+        val items = List(3) { Tagged(it, List(if (it == 1) 30 else 2) { n -> n }) }
+        val part = ValueParts.open(items, "vm/items", "items", 8, 1, 2, detailed = true)
+        assertTrue(part.omitted.none { it.part != null }, "30 items are whole on the first page too: ${part.omitted}")
+        assertEquals(30, part.value!!.jsonArray[0].jsonObject["tags"]!!.jsonArray.size)
+        val long = ValueParts.open(listOf(List(230) { it }), "vm/lists", "lists", 8, 0, 2, detailed = true)
+        assertEquals("200", long.omitted.single { it.part == "vm/lists/0" }.next)
+        val notes = ValueParts.open(listOf(Note("n".repeat(500))), "vm/notes", "notes", 8, 0, 2, detailed = true)
+        assertEquals(500, notes.value!!.jsonArray[0].jsonObject["text"]!!.jsonPrimitive.content.length, "a text is whole, as on the first page")
+    }
 
     @Test
     fun `data classes, enums, collections and nulls render as JSON`() {
@@ -261,5 +324,62 @@ class ValuesTest {
         assertTrue(props.first { it.name == "items" }.part == "vm00/items")
         assertEquals(null, props.first { it.name == "coupon" }.part)
     }
-}
 
+    /** A data class as ART reflects it: the fields come back in an order that is not the constructor's ("entries", "name"). */
+    class Group(val entries: List<String>, val name: String) {
+        fun copy(name: String, entries: List<String>) = Group(entries, name)
+        override fun toString() = "Group(name=$name, entries=$entries)"
+    }
+
+    @Test
+    fun `the first page and every later page order an object's keys alike, as the class declares them`() {
+        val groups = (0 until 250).map { Group(listOf("e$it"), "g$it") }
+        fun keys(json: kotlinx.serialization.json.JsonElement) = json.jsonArray.map { it.jsonObject.keys.toList() }.distinct()
+        val first = keys(Values.renderCut(groups).json)
+        val later = keys(ValueParts.open(groups, "vm/groups", "groups", 8, 200, 50, detailed = true).value!!)
+        val agent = keys(ValueParts.open(groups, "vm/groups", "groups", 8, 200, 50).value!!)
+        assertEquals(listOf(listOf("name", "entries")), first)
+        assertEquals(first, later)
+        assertEquals(first, agent)
+        assertEquals(listOf("name", "entries"), ValueParts.open(groups[0], "vm/groups/0", "0", 2, 0, 50).children.map { it.name })
+    }
+
+    data class Shapes(val title: String, val onPick: () -> Unit)
+    class Format(val pattern: String) : (Int) -> String { override fun invoke(i: Int) = pattern }
+    private fun named() = Unit
+
+    @Test
+    fun `a function is not a quoted string of its class name`() {
+        val captured = "x"
+        for (f in listOf<Any>({}, { captured.length }, ::named, captured::isEmpty)) {
+            assertEquals(JsonPrimitive("→ function"), Values.render(f), f.javaClass.name)
+            assertEquals("→ function", ValueParts.short(f).text, f.javaClass.name)
+            assertFalse(ValueParts.short(f).hasValues)
+            assertFalse(ValueParts.openable(f))
+        }
+        val shapes = Shapes("t", { captured.length })
+        assertEquals(JsonPrimitive("→ function"), Values.render(shapes).jsonObject["onPick"])
+        assertEquals("Shapes{title=t, onPick=→ function}", ValueParts.short(shapes).text)
+        val part = ValueParts.open(shapes, "vm/state", "state", 2, 0, 50)
+        assertEquals("function", part.children.single { it.name == "onPick" }.type)
+        // A class of the app that holds state and happens to be callable keeps its fields.
+        assertEquals("p", Values.render(Format("p")).jsonObject["pattern"]!!.jsonPrimitive.content)
+    }
+
+    class Repo
+    data class Wired(val title: String, val onPick: () -> Unit, val repo: Repo)
+
+    @Test
+    fun `the places of functions and references are told beside the value, for the mask`() {
+        val wired = Wired("→ function", {}, Repo())
+        assertEquals(listOf(listOf("onPick")), Values.renderCut(wired).nonValues)
+        assertEquals(listOf(listOf("0", "onPick")), Values.renderCut(listOf(wired)).nonValues)
+        assertEquals(listOf(emptyList<String>()), Values.renderCut({}).nonValues)
+        // An opened part: its children are a line each (a function and a reference are no values).
+        assertEquals(listOf(listOf("onPick"), listOf("repo")), ValueParts.open(wired, "vm/state", "state", 1, 0, 50).nonValues)
+        // A page read on by offset: places are of the JSON, not of the app's list.
+        assertEquals(listOf(listOf("0")), ValueParts.open(listOf("a", {}), "vm/list", "list", 1, 1, 50).nonValues)
+        assertEquals(listOf(listOf("0", "onPick"), listOf("0", "repo")), ValueParts.open(listOf(wired), "vm/all", "all", 3, 0, 50).nonValues)
+        assertEquals(null, ValueParts.open(listOf("→ function"), "vm/texts", "texts", 1, 0, 50).nonValues)
+    }
+}

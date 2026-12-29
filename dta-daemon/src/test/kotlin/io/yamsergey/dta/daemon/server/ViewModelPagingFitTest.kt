@@ -40,6 +40,11 @@ class ViewModelPagingFitTest {
                 ) else if ((p["part"] as? kotlinx.serialization.json.JsonPrimitive)?.content == "vm2") Json.parseToJsonElement(
                     """{"part":"vm2","name":"CatalogViewModel","type":"CatalogViewModel","kind":"viewmodel","short":"CatalogViewModel (1 properties)","children":[{"path":"products","kind":"field","type":"List","value":[1],"editable":false,
                         "omitted":[{"kind":"items","count":300,"next":"200","part":"vm2/products","list":"products"}],"how":"app text"}]}""",
+                ) else if ((p["part"] as? kotlinx.serialization.json.JsonPrimitive)?.content == "vm5/groups") Json.parseToJsonElement(
+                    """{"part":"vm5/groups","name":"groups","type":"ArrayList","kind":"field","short":"List<Group> (250)","offset":200,"total":250,
+                        "children":[${(200 until 250).joinToString(",") { i -> """{"path":"groups.$i","kind":"item","type":"Group","editable":false,"name":"$i","short":"g"}""" }}],
+                        "value":[${(200 until 250).joinToString(",") { i -> """{"entries":["a"]}""" }}],
+                        "omitted":[{"kind":"items","count":10,"next":"20","part":"vm5/groups/220/entries","list":"groups.220.entries"}],"how":"app text"}""",
                 ) else if ((p["part"] as? kotlinx.serialization.json.JsonPrimitive)?.content == "vm4/text") Json.parseToJsonElement(
                     """{"part":"vm4/text","name":"text","type":"String","kind":"field","short":"text","offset":0,"total":5000,"value":"${"t".repeat(2000)}",
                         "omitted":[{"kind":"value","count":3000,"part":"vm4/text"}],
@@ -107,6 +112,18 @@ class ViewModelPagingFitTest {
         fun how(kind: ClientKind) = call("runtime.viewmodel", kind, "part" to "vm2", "form" to "detailed")["children"]!!.jsonArray[0].jsonObject["how"]!!.jsonPrimitive.content
         assertEquals("`dta runtime viewmodel vm2/products --offset 200 --limit 200` reads the next page of products (300 left)", how(ClientKind.CLI))
         assertEquals("runtime_viewmodel part=vm2/products offset=200 limit=200 reads the next page of products (300 left)", how(ClientKind.MCP))
+    }
+
+    /** Constitution X: a list cut inside an item of a page is named to whoever reads the page, with where to read on. */
+    @Test
+    fun `a list cut inside an item of a later page stays stated`() {
+        for (kind in listOf(ClientKind.IDE, ClientKind.CLI, ClientKind.MCP)) {
+            val a = call("runtime.viewmodel", kind, "part" to "vm5/groups", "offset" to 200, "limit" to 50)
+            val omitted = a["omitted"]?.jsonArray?.map { it.jsonObject }.orEmpty()
+            assertEquals(listOf("vm5/groups/220/entries"), omitted.mapNotNull { it["part"]?.jsonPrimitive?.content }, "$kind: $a".take(300))
+            val how = a["how"]!!.jsonPrimitive.content
+            assertTrue("vm5/groups/220/entries" in how && "app text" !in how, "$kind: $how")
+        }
     }
 
     /** D-290: an opened ViewModel is asked detailed only when the call said so; its properties then come with their values and what is cut. */

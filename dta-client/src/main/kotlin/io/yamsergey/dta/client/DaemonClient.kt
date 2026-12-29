@@ -87,7 +87,7 @@ class DaemonClient private constructor(private val timeout: Duration) {
         try {
             send(DtaJson.encodeToString(Message.serializer(), Request(id, method, params))).await()
             val response = try {
-                withTimeout(timeout) { deferred.await() }
+                awaitAnswer(id, deferred, timeout)
             } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
                 throw e
             } catch (e: kotlinx.coroutines.CancellationException) {
@@ -101,6 +101,23 @@ class DaemonClient private constructor(private val timeout: Duration) {
             pending.remove(id)
         }
     }
+
+    /** The answer to request [id]; the request is given up after [timeout]. */
+    internal suspend fun awaitAnswer(id: Long, deferred: CompletableDeferred<Response>, timeout: Duration): Response {
+        try {
+            while (true) {
+                val before = progress[id] ?: 0
+                kotlinx.coroutines.withTimeoutOrNull(timeout) { deferred.await() }?.let { return it }
+                // D-418: nothing more of it was done in all that time; a request that gets on is waited for.
+                if ((progress[id] ?: 0) == before) return withTimeout(Duration.ZERO) { deferred.await() }
+            }
+        } finally {
+            progress.remove(id)
+        }
+    }
+
+    /** Request id to how many times the daemon said it is getting on. */
+    private val progress = java.util.concurrent.ConcurrentHashMap<Long, Long>()
 
     /**
      * Network entries of one app as they happen. Each element is the event's data
@@ -279,7 +296,10 @@ class DaemonClient private constructor(private val timeout: Duration) {
         when (message) {
             is Response -> pending[message.id]?.complete(message)
             is Event -> {
-                if (message.name == DaemonEvents.REPLACED || message.name == DaemonEvents.STOPPING) {
+                if (message.name == DaemonEvents.REQUEST_PROGRESS) {
+                    (((message.data as? JsonObject)?.get("id")) as? JsonPrimitive)?.content?.toLongOrNull()
+                        ?.takeIf { pending.containsKey(it) }?.let { progress.merge(it, 1L, Long::plus) }
+                } else if (message.name == DaemonEvents.REPLACED || message.name == DaemonEvents.STOPPING) {
                     // D-065: the first word ends it; a replaced daemon's stop follows its replacement.
                     if (endedBy == null) endedBy = message
                     events.publish(message)

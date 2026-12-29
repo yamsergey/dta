@@ -24,7 +24,7 @@ class SheetKeptTest {
 
     @Test
     fun `the sheet hands over its choices and takes them back`() {
-        assertTrue("class Kept(val model: AddRuleModel, val from: String?, val customOpen: Boolean, val problem: String)" in sheet)
+        assertTrue("class Kept(val model: AddRuleModel, val from: String?, val customOpen: Boolean, val problem: String, val typingIn: Field? = null, val keyboard: Boolean = false)" in sheet)
         assertTrue("setText(model.customValue.orEmpty())" in sheet)
     }
 
@@ -40,5 +40,13 @@ class SheetKeptTest {
         assertTrue("network?.closeSheet()" in activity.substringAfter("private fun show(").substringBefore("network = null"))
         assertTrue("network?.closeSheet()" in activity.substringAfter("override fun onConfigurationChanged").substringBefore("network = null"))
         assertTrue("network?.closeSheet()" in activity.substringAfter("override fun onDestroy").substringBefore("\n    }"))
+    }
+
+    @Test
+    fun `Enter in the address does what Turn on does`() {
+        val field = sheet.substringAfter("addressField = this").substringBefore("}, ui.matchWidth())")
+        val enter = field.substringAfter("onEnter(enter)").substringBefore("\n")
+        assertTrue("enterTurnsOn()" in enter, enter)
+        assertTrue("turnOn()" in sheet.substringAfter("private fun enterTurnsOn").substringBefore("\n    }"))
     }
 }

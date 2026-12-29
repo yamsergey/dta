@@ -104,9 +104,38 @@ class NotifierTest {
     }
 
     @Test
+    fun `the reason of a failed capture stays as long as a capture does before the counts come back`() {
+        notifier.failed("no window", "7")
+        now += Notifier.MIN_GAP_MS
+        notifier.update(Notifier.State(3, 0, null))
+        assertEquals(listOf("Screen not captured"), posted.map { it.title })
+        now += Notifier.HOLD_MS
+        notifier.flush()
+        assertEquals("3 requests · 0 errors", posted.last().title)
+    }
+
+    @Test
+    fun `the counts and the actions come back after the hold without new traffic`() {
+        notifier.update(Notifier.State(3, 0, null))
+        for (hold in listOf<() -> Unit>({ notifier.captured("1") }, { notifier.failed("no window", "2") })) {
+            now += Notifier.HOLD_MS
+            hold()
+            val held = posted.size
+            now += Notifier.MIN_GAP_MS
+            notifier.flush()
+            assertEquals(held, posted.size, "still held")
+            now += Notifier.HOLD_MS
+            notifier.flush()
+            assertEquals("3 requests · 0 errors", posted.last().title)
+            assertEquals(listOf(Notifier.Action.OPEN, Notifier.Action.CAPTURE_SCREEN, Notifier.Action.RULES), posted.last().actions)
+        }
+    }
+
+    @Test
     fun `a capture that failed says why`() {
-        notifier.failed("no window")
+        notifier.failed("no window", "7")
         assertEquals("Screen not captured", posted.single().title)
         assertEquals("no window", posted.single().text)
+        assertEquals("7", posted.single().captureId, "Open shows Layout, where the reason is")
     }
 }

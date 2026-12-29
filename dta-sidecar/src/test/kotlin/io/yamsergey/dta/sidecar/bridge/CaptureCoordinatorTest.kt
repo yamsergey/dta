@@ -128,7 +128,7 @@ class CaptureCoordinatorTest {
     }
 
     @Test
-    fun `capture now answers the id without starting the sidecar, and the failure without storing`() {
+    fun `capture now answers the id without starting the sidecar, and keeps a failure for Layout`() {
         val ok = coordinator.captureNow()
         assertNotNull(ok.id)
         assertNull(ok.error)
@@ -136,9 +136,8 @@ class CaptureCoordinatorTest {
         assertEquals(1, store.list().size)
         capturer = { Captured(null, null, null, "no window") }
         val failed = coordinator.captureNow()
-        assertNull(failed.id)
         assertEquals("no window", failed.error)
-        assertEquals(1, store.list().size)
+        assertEquals("no window", store.meta(failed.id!!)!!.error, "kept, so Layout states it")
     }
 
     @Test

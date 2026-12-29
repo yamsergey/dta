@@ -89,6 +89,8 @@ data class SequencePage(
     val onlyFlow: String? = null,
     /** Why stored flows could not be read. */
     val flowsNote: String? = null,
+    /** The app is not running: what this answer leaves out, in words. */
+    val notRead: String? = null,
     /** Feature 065: what Network's saved filters hid (network rows only); null when none apply. */
     val saved: io.yamsergey.dta.protocol.network.SavedFiltersApplied? = null,
     /** 077 FR-017: the pause gaps left out because the kinds did not name `timeline/gap`, per cause and gap source. */

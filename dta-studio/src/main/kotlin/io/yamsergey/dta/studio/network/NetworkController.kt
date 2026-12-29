@@ -28,8 +28,15 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 
+/** Why the read the tab shows failed: the app did not answer (it may be stalled), or anything else. */
+enum class ReadFailure { STALLED, FAILED }
+
 /** Everything the Network view shows besides the selected entry. */
 data class NetworkViewState(
+    /** The daemon's newest word on the shown app is that Android froze it: said at once, until a newer one. */
+    val paused: Boolean = false,
+    /** The last read of this view failed: an empty list then says so, never that there is nothing (null: it did not). */
+    val unread: ReadFailure? = null,
     val device: String? = null,
     val app: String? = null,
     val list: LiveList = LiveList(),
@@ -82,6 +89,9 @@ data class NetworkViewState(
     val wait: BackgroundWait? = null,
 )
 
+/** 081 (D-426): whether what is shown was made without the device's history (the app is not running). */
+val NetworkViewState.notRead: Boolean get() = (statements + searchStatements).any { it.code == "device-not-read" }
+
 /** Feature 068: what the IDE's background task says: [text], [detail] and how far ([fraction], 0 to 1; null when not known). */
 data class BackgroundWait(val text: String, val detail: String?, val fraction: Double?)
 
@@ -110,22 +120,79 @@ class NetworkController(private val context: ContextController, private val scop
                 val before = last.put(e.device to e.app, e.state)
                 // 079 (D-325): a thaw is the link back to the same run, as after a lost link: the daemon's feed of the paused link does not
                 // follow the app, so the tab asks again (the rows stay; a different run still says restarted).
-                if ((e.state == "connected" && (before == "ended" || before == "lost")) || e.state == "resumed") appStarted(e.device, e.app)
+                // 081 (D-426): an app never seen ending (the daemon or the IDE started after it) is asked again too when it comes.
+                // The newest state wins: whatever an earlier one had said of the app goes with it.
+                val wasPaused = mutable.value.paused
+                when (e.state) {
+                    "paused" -> appPaused(e.device, e.app)
+                    "connected", "resumed", "lost", "ended" -> if (wasPaused) notPaused(e.device, e.app)
+                }
+                if ((e.state == "connected" && (before == "ended" || before == "lost" || before == "paused" || mutable.value.notRead)) || e.state == "resumed") appStarted(e.device, e.app, wasPaused)
+                if (e.state == "ended") appStopped(e.device, e.app)
+                if (e.state == "lost") appLost(e.device, e.app)
             }
         }
     }
 
     /** D-054 (071 restart rule): the shown app connected again; a new run is listed at once, the banner names the one before. */
-    private fun appStarted(device: String, app: String) {
+    private fun appStarted(device: String, app: String, wasPaused: Boolean = false) {
         val s = mutable.value
         if (s.device != device || s.app != app || s.archive != null) return
         // With the switch on the scope is the whole history: only a search that failed while the app was down starts again.
-        if (s.archiveOn && s.find != io.yamsergey.dta.protocol.network.FindState.FAILED && s.error == null) return
+        if (s.archiveOn && s.find != io.yamsergey.dta.protocol.network.FindState.FAILED && s.error == null && !s.notRead && s.unread == null && !wasPaused) return
         if (!s.archiveOn) {
             if (restartFrom == null) restartFrom = s.scope?.run
             restartAsks.set(RESTART_ASKS)
         }
         requery()
+    }
+
+    /**
+     * Android froze the shown app: an open list is told nothing more by itself, so it says now what the CLI says, that the
+     * app is paused and its history was not read. The rows held stay. Explicit archived histories are this computer's own.
+     */
+    private fun appPaused(device: String, app: String) = mutable.update { s ->
+        if (s.device != device || s.app != app || s.archive != null) s
+        else s.copy(paused = true, unread = null, statements = s.statements.withoutNotRead() + Statements.deviceNotRead(PAUSED_SAYS), searchStatements = s.searchStatements.withoutNotRead())
+    }
+
+    private fun notPaused(device: String, app: String) = mutable.update { s ->
+        if (s.device != device || s.app != app) s
+        else s.copy(paused = false, statements = s.statements.withoutNotRead(), searchStatements = s.searchStatements.withoutNotRead())
+    }
+
+    private fun List<Statement>.withoutNotRead() = filter { it.code != "device-not-read" }
+
+    /** DELTA16: the link to the shown app was lost (it did not answer): an open, empty list says that, not that there is no traffic. */
+    private fun appLost(device: String, app: String) = mutable.update { s ->
+        if (s.device != device || s.app != app || s.archive != null || s.list.rows.isNotEmpty()) s else s.copy(unread = ReadFailure.STALLED)
+    }
+
+    /**
+     * DELTA15: the app ended under an open list, which says nothing of it by itself (no entry arrives): a list is asked for
+     * once more, only for what it says, so that the tab says the device's history was not read. Rows, scope and a search
+     * stay as they are.
+     */
+    private fun appStopped(device: String, app: String) {
+        val s = mutable.value
+        val client = context.client ?: return
+        if (s.device != device || s.app != app || s.archive != null) return
+        val held = source
+        // An app that ended is not one that does not answer. It is stopped from now: never "No traffic yet" while the daemon is asked.
+        mutable.update { it.copy(unread = null, statements = it.statements.withoutNotRead() + Statements.deviceNotRead(null)) }
+        scope.launch {
+            // Beside the tab's view: this asks for no rows and must not supersede the tab's own list.
+            val answer = runCatching { client.call("network.list", JsonObject(params(s) - "view")).result.jsonObject }
+            answer.exceptionOrNull()?.let { if (it is kotlinx.coroutines.CancellationException) throw it }
+            mutable.update {
+                // A newer query or app meanwhile has its own answer.
+                if (source !== held) it
+                else answer.fold(
+                    { page -> it.copy(statements = Statements.forNetworkList(page), unread = null) },
+                    { e -> if (!historyUnread(e)) it else if (it.list.rows.isEmpty()) it.unread() else it.copy(statements = listOf(Statements.deviceNotRead(null))) },
+                )
+            }
+        }
     }
 
     private data class Target(val device: String?, val app: String?, val hasDta: Boolean, val generation: Int, val client: DaemonClient?)
@@ -474,7 +541,7 @@ class NetworkController(private val context: ContextController, private val scop
         mutable.update { it.copy(list = it.list.reduce(e), find = io.yamsergey.dta.protocol.network.FindState.SEARCHING, findError = null, findHeld = false, searching = true, hits = HitNavigator(more = true), searchStatements = emptyList(), loading = false, epochOf = emptyMap()) }
         lateinit var stream: SearchStream
         stream = SearchStream(client, scope, params, onEvent = { ev -> if (findStream === stream) found(ev, stream) }, onError = { err ->
-            if (findStream === stream) mutable.update { it.copy(find = io.yamsergey.dta.protocol.network.FindState.FAILED, findError = err.message, searching = false, error = if (superseded(err)) it.error else err.message ?: err.javaClass.simpleName) }
+            if (findStream === stream) mutable.update { if (historyUnread(err)) it.unread() else it.copy(find = io.yamsergey.dta.protocol.network.FindState.FAILED, findError = err.message, searching = false, error = if (superseded(err)) it.error else err.message ?: err.javaClass.simpleName, unread = if (superseded(err)) it.unread else failureOf(err)) }
         })
         findStream = stream
         stream.start()
@@ -504,9 +571,9 @@ class NetworkController(private val context: ContextController, private val scop
             if (e.final && e.state == io.yamsergey.dta.protocol.network.FindState.DONE && restarting != null && restartAsks.get() > 0 &&
                 !newer(next.scope?.run?.runId, restarting.runId)) return@update next
             if (e.final) {
-                val notSearched = JsonObject(listOfNotNull(e.notSearched?.let { "notSearched" to kotlinx.serialization.json.JsonArray(it.map(::JsonPrimitive)) }).toMap())
                 next = next.copy(find = e.state, findError = e.error, findHeld = false, searching = false, hits = next.hits.copy(more = false),
-                    searchStatements = Statements.forSearch(DtaJson.decodeFromJsonElement(SearchPage.serializer(), JsonObject(notSearched + ("entries" to kotlinx.serialization.json.JsonArray(emptyList()))))))
+                    unread = if (e.state != io.yamsergey.dta.protocol.network.FindState.FAILED) null else if (e.appStalled == true) ReadFailure.STALLED else ReadFailure.FAILED,
+                    searchStatements = finalStatements(e.notSearched, next.scope))
             }
             next
         }
@@ -565,9 +632,12 @@ class NetworkController(private val context: ContextController, private val scop
         if (client == null || !s.watching || s.archive != null || streamed(s)) { reload(); return }
         runCatching { client.call("network.list", params(s)).result.jsonObject }.onSuccess { page ->
             val e = loaded(page)
-            mutable.update { it.copy(list = it.list.reduce(e), statements = Statements.forNetworkList(page).also { noteHistory(page) }, savedApplied = applied(page), loading = false).withPageScope(page) }
+            mutable.update { it.copy(list = it.list.reduce(e), statements = Statements.forNetworkList(page).also { noteHistory(page) }, savedApplied = applied(page), loading = false, unread = null).withPageScope(page) }
             search()
-        }.onFailure { e -> if (e is kotlinx.coroutines.CancellationException) throw e }
+        }.onFailure { e ->
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            if (stalled(e)) mutable.update { it.copy(unread = ReadFailure.STALLED) }
+        }
     }
 
     /**
@@ -663,7 +733,7 @@ class NetworkController(private val context: ContextController, private val scop
                 if (got.size >= need && reached) break
             }
         }
-        done.onFailure { e -> if (e is kotlinx.coroutines.CancellationException) throw e; if (superseded(e)) return; mutable.update { it.copy(searching = false, error = e.message) }; return }
+        done.onFailure { e -> if (e is kotlinx.coroutines.CancellationException) throw e; if (superseded(e)) return; mutable.update { if (historyUnread(e)) it.unread() else it.copy(searching = false, error = e.message) }; return }
         val page = first!!.copy(entries = got, notSearched = notSearched.toList().ifEmpty { null })
         mutable.update {
             val byId = HashMap<String, io.yamsergey.dta.protocol.network.EntryHits>()
@@ -824,7 +894,11 @@ class NetworkController(private val context: ContextController, private val scop
         if (!sameApp) { restartFrom = null; restartAsks.set(0) }
         mutable.update {
             it.copy(
-                device = target.device, app = target.app, watching = false, error = null,
+                device = target.device, app = target.app, watching = false, error = null, unread = null,
+                // Another app, or another daemon, has said nothing of this one yet.
+                paused = it.paused && sameApp && target.client != null && target.client === savedClient,
+                // DELTA17: from the moment a read is asked for, an empty list is one still being read.
+                loading = target.client != null && target.device != null && target.app != null && (it.archive != null || target.hasDta),
                 list = if (sameApp) it.list else LiveList(), statements = if (sameApp) it.statements else emptyList(),
                 saved = if (sameApp) it.saved else SavedFilters(), savedApplied = if (sameApp) it.savedApplied else null,
                 scripts = if (sameApp) it.scripts else emptyList(),
@@ -851,8 +925,8 @@ class NetworkController(private val context: ContextController, private val scop
                 mutable.update { it.copy(loading = true, find = null) }
                 if (streamed(mutable.value)) { startFind(client); return@launch }
                 runCatching { client.call("network.list", params(mutable.value)).result.jsonObject }
-                    .onSuccess { page -> val e = loaded(page); mutable.update { it.copy(list = it.list.reduce(e), statements = Statements.forNetworkList(page).also { noteHistory(page) }, savedApplied = applied(page), loading = false).withPageScope(page) }; search() }
-                    .onFailure { e -> mutable.update { it.copy(error = if (superseded(e)) it.error else e.message ?: e.javaClass.simpleName, loading = false, searching = false) } }
+                    .onSuccess { page -> val e = loaded(page); mutable.update { it.copy(list = it.list.reduce(e), statements = Statements.forNetworkList(page).also { noteHistory(page) }, savedApplied = applied(page), loading = false, unread = null).withPageScope(page) }; search() }
+                    .onFailure { e -> mutable.update { if (historyUnread(e)) it.unread() else it.readFailed(e).copy(loading = false) } }
             }
             return
         }
@@ -877,7 +951,7 @@ class NetworkController(private val context: ContextController, private val scop
                         // Subscribed first, then listed: nothing between the two is missed; overlap merges by id.
                         val page = client.call("network.list", params(mutable.value)).result.jsonObject
                         val e = loaded(page)
-                        mutable.update { it.copy(list = it.list.reduce(e), statements = Statements.forNetworkList(page).also { noteHistory(page) }, savedApplied = applied(page), loading = false, watching = true, find = null).withPageScope(page) }
+                        mutable.update { it.copy(list = it.list.reduce(e), statements = Statements.forNetworkList(page).also { noteHistory(page) }, savedApplied = applied(page), loading = false, watching = true, find = null, unread = null).withPageScope(page) }
                         search()
                     } else if (data["counted"] is JsonObject) {
                         // D-085 (gate 7): the run's size as the daemon has it; the plugin and its daemon are one build, so it is always there.
@@ -918,7 +992,7 @@ class NetworkController(private val context: ContextController, private val scop
                 throw e
             } catch (e: Exception) {
                 // A list that never came starts no search: nothing is being searched.
-                mutable.update { it.copy(error = if (superseded(e)) it.error else e.message ?: e.javaClass.simpleName, searching = if (searchJob?.isActive == true) it.searching else false) }
+                mutable.update { if (historyUnread(e)) it.unread() else it.readFailed(e) }
             } finally {
                 // Cancelled by a new query, the next list's search goes on: searching is left as it is.
                 // D-115: only the subscription the tab still holds clears it; a replaced job's cleanup, run late by the pool,
@@ -987,12 +1061,43 @@ class NetworkController(private val context: ContextController, private val scop
         }
     }
 
+    /** 081 (D-426): the daemon had nothing to answer from and the device's history was not read. */
+    private fun historyUnread(e: Throwable) = e is io.yamsergey.dta.client.DaemonCallException &&
+        (e.data?.get(io.yamsergey.dta.protocol.ops.ClientErrorCodes.HISTORY_NOT_READ) as? JsonPrimitive)?.content == "true"
+
+    /** The view then: no rows and no counts, which would read as the app's, and the statement that says what was not read. */
+    private fun NetworkViewState.unread() = copy(
+        list = LiveList(), scope = null, hits = HitNavigator(), epochOf = emptyMap(), savedApplied = null, find = null, findError = null,
+        findHeld = false, searching = false, loading = false, error = null, unread = null, statements = listOf(Statements.deviceNotRead(PAUSED_SAYS.takeIf { paused })), searchStatements = emptyList(),
+    )
+
+    private fun stalled(e: Throwable) = e is io.yamsergey.dta.client.DaemonCallException &&
+        (e.data?.get(io.yamsergey.dta.protocol.ops.ClientErrorCodes.APP_STALLED) as? JsonPrimitive)?.content == "true"
+
+    private fun failureOf(e: Throwable) = if (stalled(e)) ReadFailure.STALLED else ReadFailure.FAILED
+
+    /**
+     * The list's read failed (DELTA16): nothing is being searched any more (a search of the line says failed, one left from
+     * a line before is gone), the rows held stay, and an empty list says why it is empty.
+     */
+    private fun NetworkViewState.readFailed(e: Throwable): NetworkViewState {
+        if (superseded(e)) return this
+        val message = e.message ?: e.javaClass.simpleName
+        val search = streamed(this)
+        return copy(
+            error = message, unread = failureOf(e), searching = false, findHeld = false, hits = hits.copy(more = false),
+            find = if (search) io.yamsergey.dta.protocol.network.FindState.FAILED else null, findError = if (search) message else null,
+        )
+    }
+
     /** 070: an answer the daemon abandoned for a newer query of this tab: nobody needs it, nothing is said. */
     private fun superseded(e: Throwable) = e is io.yamsergey.dta.client.DaemonCallException && e.code == io.yamsergey.dta.protocol.ops.ClientErrorCodes.SUPERSEDED
 
     companion object {
         /** Feature 067: this tab's live view at the daemon (its match sets make the next query cheap). */
         const val VIEW = "network-tab"
+        /** The daemon's words for a paused app with nothing held, so the tab and the CLI say the same. */
+        const val PAUSED_SAYS = "the app is paused (frozen by the system): the history it recorded on the device was not read. Open the app and ask again"
         const val PAGE = 500
         /** At most this many entries with hits per `network.search` call (the protocol's page limit). */
         const val SEARCH_PAGE = 1000
@@ -1008,3 +1113,6 @@ class NetworkController(private val context: ContextController, private val scop
     }
 }
 
+/** What a finished search did not read: the fields it could not search. */
+internal fun finalStatements(notSearched: List<String>?, scope: io.yamsergey.dta.protocol.network.HistoryScope?): List<Statement> =
+    Statements.forSearch(SearchPage(emptyList(), notSearched = notSearched, scope = scope))

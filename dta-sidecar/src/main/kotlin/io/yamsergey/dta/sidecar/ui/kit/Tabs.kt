@@ -1,5 +1,6 @@
 package io.yamsergey.dta.sidecar.ui.kit
 
+import io.yamsergey.dta.sidecar.ui.layOutNow
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -23,7 +24,14 @@ class Tabs(private val ui: Ui, private val onPick: (Int) -> Unit) {
         addView(ui.divider())
     }
 
+    private val redraw = io.yamsergey.dta.sidecar.ui.Redraw { view.layOutNow() }
+
     fun set(names: List<String>, selected: Int) {
+        redraw.of(names) { build(names) }
+        select(selected)
+    }
+
+    private fun build(names: List<String>) {
         row.removeAllViews()
         labels.clear()
         indicators.clear()
@@ -48,7 +56,6 @@ class Tabs(private val ui: Ui, private val onPick: (Int) -> Unit) {
             }
             row.addView(cell, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f))
         }
-        select(selected)
     }
 
     fun select(index: Int) {

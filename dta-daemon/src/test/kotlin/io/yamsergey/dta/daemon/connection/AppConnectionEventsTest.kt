@@ -125,6 +125,16 @@ class AppConnectionEventsTest {
         assertEquals(emptyList(), h.manager.openKeys())
     }
 
+    /** D-407: said as everywhere else: it did not answer and may be stalled. */
+    @Test
+    fun `a lost link's cause says the app did not answer and may be stalled`() = runBlocking {
+        val h = Harness()
+        h.manager.connect(key)
+        h.links.getValue(key).answers = false
+        val events = h.events { h.manager.held(key) }
+        assertEquals(listOf("the app did not answer; it may be stalled"), events.map { it.reason })
+    }
+
     @Test
     fun `the watcher connects to apps that appear and ends those that disappear`() = runBlocking {
         val h = Harness()

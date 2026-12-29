@@ -100,7 +100,7 @@ object Statements {
         entry.obj("injected")?.let { add(injected(it)) }
         if (bodies.any { it.bool("binary") }) add(Statement(StatementKind.BINARY))
         when (entry.str("state")) {
-            "failed" -> add(Statement(StatementKind.FAILED, detail = entry.str("failure") ?: "failed"))
+            "failed" -> add(Statement(StatementKind.FAILED, detail = entry.str("failure")?.let(FailureText::readable) ?: "failed"))
             "pending" -> add(Statement(StatementKind.PENDING))
             "process-ended" -> add(Statement(StatementKind.PROCESS_ENDED, code = "process-ended", explanation = "The app process ended before this entry finished."))
         }
@@ -124,17 +124,42 @@ object Statements {
 
     /** A `network.entry` result: the entry's statements plus redaction and degradation. */
     fun forEntryDetail(detail: JsonObject): List<Statement> =
-        (forEntry(detail.obj("entry") ?: JsonObject(emptyMap())) + redaction(detail["redaction"]) + markers(detail["degraded"])).ordered()
+        (forEntry(detail.obj("entry") ?: JsonObject(emptyMap())) + redaction(detail["redaction"]) + markers(detail["degraded"]) +
+            listOfNotNull((detail["notRead"] as? JsonPrimitive)?.content?.let(::deviceNotRead))).ordered()
 
     /** A `network.list` result as a whole: degradation, runs not searched, eviction. */
     /** Feature 040: what a search could not cover. */
     fun forSearch(page: io.yamsergey.dta.protocol.network.SearchPage): List<Statement> = buildList {
         page.degraded?.let { addAll(markers(io.yamsergey.dta.protocol.rpc.DtaJson.encodeToJsonElement(kotlinx.serialization.builtins.ListSerializer(io.yamsergey.dta.protocol.rpc.DegradationMarker.serializer()), it))) }
         page.notSearched?.forEach { add(Statement(StatementKind.DEGRADED, detail = "not searched: $it")) }
+        addAll(forScope(page.scope))
+    }
+
+    /** What an answer's scope says it did not read. */
+    fun forScope(scope: io.yamsergey.dta.protocol.network.HistoryScope?): List<Statement> = listOfNotNull(
+        if (scope?.deviceNotRead == true) deviceNotRead(scope.notRead) else null,
+        scope?.hostLagRecords?.takeIf { it > 0 }?.let(::hostLag),
+    )
+
+    /** This computer has not read all the device holds yet: the answer may lack entries. */
+    fun hostLag(records: Long) = Statement(StatementKind.PENDING, code = "host-lag", detail = "$records records not read from the device yet",
+        explanation = "This computer is still reading $records journal records from the device; ask again for the rest.")
+
+    /**
+     * An answer made while the app is not running or is paused: what it recorded on the device was not read. [says] is the
+     * daemon's account of an answer from its copy; without it the computer had none of the current history.
+     */
+    fun deviceNotRead(says: String?): Statement {
+        val paused = says?.startsWith("the app is paused") == true
+        return Statement(StatementKind.NOT_CAPTURED, word = if (paused) "app paused" else "app not running", code = "device-not-read",
+            detail = says ?: "the app is not running: the history it recorded on the device was not read. Start the app and ask again, or read it with DTA on the device",
+            explanation = says ?: ("The app is not running, so the history it recorded on the device was not read; this answer holds only what this computer has kept. " +
+                "Start the app and ask again, or read and share the recorded history with DTA on the device."))
     }
 
     fun forNetworkList(page: JsonObject): List<Statement> = buildList {
         addAll(markers(page["degraded"]))
+        page.obj("scope")?.takeIf { it.bool("deviceNotRead") == true }?.let { add(deviceNotRead((it["notRead"] as? JsonPrimitive)?.content)) }
         (page["archived"] as? JsonObject)?.takeIf { it.isNotEmpty() }?.let { marks ->
             val epochs = marks.values.mapNotNull { (it as? JsonObject)?.str("epoch") }.distinct().size
             add(Statement(StatementKind.NOT_CAPTURED, word = "archived", detail = "archived history: ${marks.size} entries shown from $epochs epochs",
@@ -145,8 +170,9 @@ object Statements {
             add(Statement(StatementKind.DEGRADED, detail = "not searched: ${runs.joinToString { it.content }}"))
         }
         coverage?.long("evicted")?.takeIf { it > 0 }?.let {
-            add(Statement(StatementKind.EVICTED, detail = "$it older entries evicted", code = "network-history-evicted",
-                explanation = "$it older entries were removed by the history size limit."))
+            // 081 (D-433): without a journal it is not the size limit that lets older entries go.
+            val why = if (coverage.bool("persisted") == false) "were dropped: the app keeps this history in memory only, and only the newest entries are kept there" else "were removed by the history size limit"
+            add(Statement(StatementKind.EVICTED, detail = "$it older entries evicted", code = "network-history-evicted", explanation = "$it older entries $why."))
         }
         // The host's own coverage (feature 011): what it has not read or copied, and the archive.
         coverage?.str("archivingStopped")?.let {
@@ -158,9 +184,7 @@ object Statements {
         if (coverage?.get("deviceReading")?.let { (it as? kotlinx.serialization.json.JsonPrimitive)?.content } == "true") {
             add(Statement(StatementKind.PENDING, code = "device-reading", detail = "the app is still reading its earlier history", explanation = "The app reads the history of its earlier runs in the background after it starts; until it is done the counts are not complete and new entries are not in the history yet. Ask again shortly."))
         }
-        coverage?.long("hostLagRecords")?.takeIf { it > 0 }?.let {
-            add(Statement(StatementKind.PENDING, code = "host-lag", detail = "$it records not read from the device yet", explanation = "This computer is still reading $it journal records from the device; ask again for the rest."))
-        }
+        coverage?.long("hostLagRecords")?.takeIf { it > 0 }?.let { add(hostLag(it)) }
         coverage?.long("bodiesPending")?.takeIf { it > 0 }?.let {
             add(Statement(StatementKind.PENDING, code = "bodies-copying", detail = "$it bodies not copied to this computer yet", explanation = "$it bodies are still on the device only; they are copied in the background."))
         }
@@ -204,6 +228,10 @@ object Statements {
         coverage.long("hostOnly")?.takeIf { it > 0 }?.let {
             add(Statement(StatementKind.NOT_CAPTURED, word = "on this computer", code = "history-host-only", detail = "$it entries kept on this computer only",
                 explanation = "$it entries are kept on this computer only (the device removed them after archiving); they are listed and read as before."))
+        }
+        coverage.long("archivedByEarlierRun")?.takeIf { it > 0 }?.let {
+            add(Statement(StatementKind.NOT_CAPTURED, word = "earlier run", code = "history-earlier-run", detail = "$it entries archived by an earlier DTA run on this computer",
+                explanation = "$it entries left the device after an earlier DTA run on this computer archived them; they are not in the history it keeps now (history for a session only ends with its daemon)."))
         }
         coverage.long("archivedByOther")?.takeIf { it > 0 }?.let {
             add(Statement(StatementKind.NOT_CAPTURED, word = "elsewhere", code = "history-other-host", detail = "$it entries archived by another computer",

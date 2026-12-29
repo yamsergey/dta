@@ -23,6 +23,7 @@ import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertSame
@@ -45,25 +46,43 @@ class SidekickLinkTest {
         private val sockets = CopyOnWriteArrayList<Socket>()
         val sessions = CopyOnWriteArrayList<ServerSession>()
         @Volatile var answers = true
+        /** The open connections say nothing any more. */
+        @Volatile var mute = false
+        private val muted = java.util.Collections.synchronizedSet(HashSet<Any>())
+        private val openNow = CopyOnWriteArrayList<Any>()
+        fun muteOpenOnly() { mute = false; muted.addAll(openNow) }
 
         init {
             Thread({
                 while (!server.isClosed) {
                     val socket = try { server.accept() } catch (_: Exception) { break }
                     sockets += socket
-                    if (!answers) continue // accepted and never answered: what a frozen process does
+                    if (!answers) { waiting += socket; continue } // accepted and not answered: what a stalled process does
+                    serve(socket)
+                }
+            }, "fake-accept").apply { isDaemon = true; start() }
+        }
+
+        private val waiting = CopyOnWriteArrayList<Socket>()
+
+        /** The process runs again: what waited in its backlog is answered. */
+        fun resume() {
+            answers = true
+            mute = false
+            waiting.toList().also { waiting.removeAll(it) }.forEach(::serve)
+        }
+
+        private fun serve(socket: Socket) {
                     Thread({
                         val delegate = ServerSessionConnectionListener(SessionIdentity("com.example.fixture", "9.9.9"), registry) { sessions += it }
                         WebSocketConnection(socket.getInputStream(), socket.getOutputStream(), object : WebSocketConnection.Listener {
-                            override fun onOpen(connection: WebSocketConnection) = delegate.onOpen(connection)
+                            override fun onOpen(connection: WebSocketConnection) { openNow.add(connection); delegate.onOpen(connection) }
                             override fun onText(connection: WebSocketConnection, text: String) {
                                 if ("\"hello\"" in text) hellos += text
-                                delegate.onText(connection, text)
+                                if (!mute && connection !in muted) delegate.onText(connection, text)
                             }
                         }).run()
                     }, "fake-app").apply { isDaemon = true; start() }
-                }
-            }, "fake-accept").apply { isDaemon = true; start() }
         }
 
         fun opener(): SocketOpener = SocketOpener {
@@ -105,6 +124,7 @@ class SidekickLinkTest {
     private fun app() = FakeApp().also { apps += it }
 
     private var onMain = { false }
+    @Volatile private var answers = 0
 
     private fun link(opener: SocketOpener, recorded: () -> RecordedRun? = { null }, helloTimeoutMs: Long = 400) =
         SidekickLink(
@@ -120,12 +140,141 @@ class SidekickLinkTest {
             clientVersion = "1.2.3",
             helloTimeoutMs = helloTimeoutMs,
             retryMs = 5_000,
+            probeTimeoutMs = 300,
+            now = { clock.now },
             onStatus = { seen += it.state },
+            onAnswer = { answers++ },
             onMainThread = { onMain() },
         ).also { links += it }
 
+    /** The held dial's answer comes on its own thread. */
+    private fun awaitRunning(l: SidekickLink) {
+        val until = System.currentTimeMillis() + 3_000
+        while (l.status.state != LinkState.RUNNING && System.currentTimeMillis() < until) Thread.sleep(10)
+    }
+
     @AfterTest
     fun tearDown() { links.forEach { runCatching { it.close() } }; apps.forEach { runCatching { it.close() } } }
+
+    /** DELTA17: the keep-alive binds only an app the link has heard. */
+    @Test
+    fun `a hello and a screen shown again are answers, a silent app gives none`() {
+        val a = app()
+        processes += pkg
+        val l = link(a.opener(), helloTimeoutMs = 300)
+        l.screenShown()
+        assertEquals(1, answers, "the hello")
+        l.screenHidden()
+        l.screenShown()
+        assertEquals(2, answers, "asked at once when a screen is shown again, not after the probe's interval")
+        l.screenHidden()
+        a.mute = true
+        a.answers = false
+        l.screenShown()
+        assertEquals(2, answers)
+        assertEquals(LinkState.PAUSED to true, l.status.state to l.status.silent)
+    }
+
+    /** D-413: nothing asks an idle screen's app anything, so a stall was said only after a tap or a tab change. */
+    @Test
+    fun `a shown screen finds out by itself that the app stopped answering, within 30 s`() {
+        val a = app()
+        processes += pkg
+        val l = link(a.opener(), helloTimeoutMs = 300)
+        l.screenShown()
+        assertEquals(LinkState.RUNNING, l.status.state)
+        repeat(12) { clock.advance(1_000) }
+        assertEquals(LinkState.RUNNING, l.status.state, "an app that answers stays running")
+        assertEquals(1, a.hellos.size, "and is not dialled again")
+        a.mute = true
+        a.answers = false
+        var seconds = 0
+        while (l.status.state == LinkState.RUNNING && seconds < 30) { clock.advance(1_000); seconds++ }
+        assertEquals(LinkState.PAUSED, l.status.state, "said within $seconds s")
+        assertTrue(l.status.silent)
+    }
+
+    /** A read started by a tap, in flight on its own thread until the link ends it. */
+    private fun inFlight(a: FakeApp, l: SidekickLink): Pair<Thread, () -> Throwable?> {
+        val asked = java.util.concurrent.CountDownLatch(1)
+        a.registry.register("page") { asked.countDown(); Thread.sleep(3_000); JsonPrimitive("late") }
+        var failed: Throwable? = null
+        val read = Thread { failed = runCatching { l.call("page", timeoutMs = 10_000) }.exceptionOrNull() }.apply { start() }
+        assertTrue(asked.await(2, java.util.concurrent.TimeUnit.SECONDS))
+        return read to { read.join(2_000); failed }
+    }
+
+    /** D-415: the check that finds a stalled app cuts the connection; the read in flight on it said "closed by this side". */
+    @Test
+    fun `a read ended because the app stalled under it says the app did not answer`() {
+        val a = app()
+        processes += pkg
+        val l = link(a.opener(), helloTimeoutMs = 300)
+        l.screenShown()
+        val (_, outcome) = inFlight(a, l)
+        a.mute = true
+        a.answers = false
+        repeat(12) { clock.advance(1_000) }
+        val said = outcome()
+        assertTrue(said is NotRunningException && said.message!!.startsWith("the app did not answer"), "$said")
+    }
+
+    /** D-415: and when another call's timeout is what cuts it. */
+    @Test
+    fun `a read cut by another call's timeout says what happened to the app`() {
+        for (stalled in listOf(true, false)) {
+            val a = app()
+            processes += pkg
+            val l = link(a.opener(), helloTimeoutMs = 300)
+            l.connect()
+            a.registry.register("hang") { Thread.sleep(3_000); JsonPrimitive("late") }
+            val (_, outcome) = inFlight(a, l)
+            if (stalled) a.answers = false
+            runCatching { l.call("hang", timeoutMs = 150) }
+            val said = outcome()
+            if (stalled) assertTrue(said is NotRunningException && said.message!!.startsWith("the app did not answer"), "$said")
+            else assertTrue(said is AppBusyException, "the app says hello, it is only slow: $said")
+        }
+    }
+
+    /** A connection whose reader is busy says nothing for a while; a fresh hello shows the app is there, and nothing is cut. */
+    @Test
+    fun `a busy connection is not taken for a stalled app`() {
+        val a = app()
+        processes += pkg
+        val l = link(a.opener(), helloTimeoutMs = 2_000)
+        l.screenShown()
+        val opened = a.hellos.size
+        // The fresh connection answers: only the open one is mute.
+        a.muteOpenOnly()
+        repeat(12) { clock.advance(1_000) }
+        assertEquals(LinkState.RUNNING, l.status.state)
+        assertEquals(opened + 1, a.hellos.size, "asked once more with a fresh hello")
+        assertEquals(listOf(LinkState.CONNECTING, LinkState.RUNNING), seen)
+    }
+
+    /**
+     * A stopped process takes no connection from its socket's backlog, closed ones neither: one dial every 5 s filled it in
+     * four minutes, and the next connect (adbd's, for the computer) blocked, taking all of adb with it (seen on the device).
+     */
+    @Test
+    fun `a stalled app is dialled once and waited for, however long it stalls`() {
+        val a = app().also { it.answers = false }
+        processes += pkg
+        var opened = 0
+        val opener = a.opener()
+        val l = link(SocketOpener { opened++; opener.open() }, helloTimeoutMs = 300)
+        l.screenShown()
+        assertEquals(LinkState.PAUSED, l.status.state)
+        repeat(60) { clock.advance(5_000) }
+        assertEquals(LinkState.PAUSED, l.status.state)
+        assertTrue(l.status.silent)
+        assertEquals(1, opened, "dialled once")
+        a.resume()
+        awaitRunning(l)
+        assertEquals(LinkState.RUNNING, l.status.state, "the same dial is answered when the app runs again")
+        assertEquals(1, opened)
+    }
 
     @Test
     fun `no main process is notRunning and nothing is opened`() {
@@ -165,6 +314,35 @@ class SidekickLinkTest {
         assertTrue((System.nanoTime() - started) / 1_000_000 < 3_000, "it does not wait for ever")
     }
 
+    /** D-404: the process is there and nothing froze it; the failed read says it did not answer, not that it is not running. */
+    @Test
+    fun `a call to an app that does not answer says so`() {
+        val a = app().also { it.answers = false }
+        processes += pkg
+        val l = link(a.opener(), helloTimeoutMs = 300)
+        l.connect()
+        val said = assertFailsWith<NotRunningException> { l.call("echo") }.message!!
+        assertTrue(said.startsWith("the app did not answer (No WebSocket upgrade within 300 ms)"), said)
+        assertTrue(l.status.silent, "the screens say it did not answer")
+        // Frozen by Android is another thing, and keeps its words.
+        frozen = true
+        l.connect()
+        val paused = assertFailsWith<NotRunningException> { l.call("echo") }.message!!
+        assertTrue("paused" in paused && "frozen by Android" in paused, paused)
+        assertTrue(!l.status.silent)
+    }
+
+    /** The Android views have no JVM harness: what they say for a stalled app is read from their sources. */
+    @Test
+    fun `the top bar and the banners have their own words for a stalled app`() {
+        val ui = "src/main/kotlin/io/yamsergey/dta/sidecar/ui/"
+        fun read(f: String) = java.io.File(f).readText()
+        assertTrue("status.silent" in read(ui + "MainActivity.kt") && "dta_sidecar_state_silent" in read(ui + "MainActivity.kt"), "top bar")
+        assertTrue("dta_sidecar_note_silent" in read(ui + "network/NetworkScreen.kt") && "dta_sidecar_rules_note_silent" in read(ui + "network/NetworkScreen.kt"), "banners")
+        assertTrue("link.status.silent" in read(ui + "rules/AddRuleSheet.kt"), "the rule form")
+        assertTrue("paused" !in Regex("dta_sidecar_[a-z_]*silent\">([^<]*)<").findAll(read("src/main/res/values/strings.xml")).joinToString { it.groupValues[1] })
+    }
+
     @Test
     fun `a refused connection of a present process is paused too`() {
         processes += pkg
@@ -172,6 +350,7 @@ class SidekickLinkTest {
         l.connect()
         assertEquals(LinkState.PAUSED, l.status.state)
         assertTrue(l.status.reason!!.contains("refused"))
+        assertTrue(l.status.silent, "nothing froze it")
     }
 
     @Test
@@ -256,8 +435,8 @@ class SidekickLinkTest {
         val l = link(a.opener(), helloTimeoutMs = 100)
         l.screenShown()
         assertEquals(LinkState.PAUSED, l.status.state)
-        a.answers = true
-        clock.advance(5_000)
+        a.resume()
+        awaitRunning(l)
         assertEquals(LinkState.RUNNING, l.status.state)
         assertEquals(1, a.hellos.size, "a running link is not connected again")
     }
@@ -383,8 +562,8 @@ class SidekickLinkTest {
         assertFailsWith<NotRunningException> { l.call("hang", timeoutMs = 150) }
         assertEquals(LinkState.PAUSED, l.status.state)
         assertTrue(clock.pending.isNotEmpty(), "a retry is queued while the screen is shown")
-        a.answers = true
-        clock.advance(5_000)
+        a.resume()
+        awaitRunning(l)
         assertEquals(LinkState.RUNNING, l.status.state)
         assertEquals("empty", (l.call("echo").result as JsonPrimitive).content)
     }

@@ -352,7 +352,15 @@ class DaemonServer(
                         captures.note(key)
                         val own = request.params?.let { JsonObject(it - io.yamsergey.dta.protocol.ops.RequestFields.AGENT_SESSION) }
                         val params = if (request.method == "network.list" || request.method == "network.search") withView(own) else own
-                        val selected = dispatcher.dispatch(request.method, params, hello?.client, key)
+                        var saidAt = 0L
+                        val selected = kotlinx.coroutines.withContext(RequestProgress {
+                            // D-418: at most one word a second; the client's patience is counted in many of them.
+                            val now = System.nanoTime()
+                            if (now - saidAt >= 1_000_000_000L) {
+                                saidAt = now
+                                send(Event(name = DaemonEvents.REQUEST_PROGRESS, seq = seq.incrementAndGet(), data = buildJsonObject { put("id", request.id) }))
+                            }
+                        }) { dispatcher.dispatch(request.method, params, hello?.client, key) }
                         respond(request.id, DtaJson.encodeToJsonElement(Selected.serializer(), selected))
                         if (request.method == "network.clear") {
                             val device = selected.selection?.device
@@ -391,6 +399,8 @@ class DaemonServer(
          * `network.find` (feature 071, the find contract): answers the stream's id at once, then
          * `network.found` events — waiting, searching with rows, and one final state. Nothing follows it.
          */
+        private fun stalled(details: JsonObject?): Boolean? = true.takeIf { (details?.get(io.yamsergey.dta.protocol.ops.ClientErrorCodes.APP_STALLED) as? JsonPrimitive)?.content == "true" }
+
         private suspend fun find(request: Request) {
             val params = JsonObject((request.params ?: JsonObject(emptyMap())) - io.yamsergey.dta.protocol.ops.RequestFields.AGENT_SESSION)
             try {
@@ -424,9 +434,10 @@ class DaemonServer(
                         }
                         throw e
                     } catch (e: ClientException) {
-                        found(io.yamsergey.dta.protocol.network.FoundEvent(id, io.yamsergey.dta.protocol.network.FindState.FAILED, error = e.message))
+                        found(io.yamsergey.dta.protocol.network.FoundEvent(id, io.yamsergey.dta.protocol.network.FindState.FAILED, error = e.message, code = e.code, appStalled = stalled(e.data)))
                     } catch (e: Exception) {
-                        found(io.yamsergey.dta.protocol.network.FoundEvent(id, io.yamsergey.dta.protocol.network.FindState.FAILED, error = e.message ?: e.javaClass.simpleName))
+                        val said = dispatcher.refusal(e, pkg)
+                        found(io.yamsergey.dta.protocol.network.FoundEvent(id, io.yamsergey.dta.protocol.network.FindState.FAILED, error = said?.message ?: e.message ?: e.javaClass.simpleName, code = said?.code, appStalled = stalled(said?.data)))
                     } finally {
                         finds.remove(id)
                     }

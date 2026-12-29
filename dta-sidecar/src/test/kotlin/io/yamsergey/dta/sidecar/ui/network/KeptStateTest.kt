@@ -32,7 +32,7 @@ class KeptStateTest {
     @Test
     fun `the activity hands the state on across a recreate and a size change`() {
         assertTrue("override fun onRetainNonConfigurationInstance()" in activity)
-        assertTrue("show(section, lastNonConfigurationInstance)" in activity)
+        assertTrue("show(section, retained?.screen)" in activity)
         val changed = activity.substringAfter("override fun onConfigurationChanged").substringBefore("\n    }")
         assertTrue("keep()" in changed && "show(section, kept)" in changed, changed)
     }

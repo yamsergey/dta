@@ -25,10 +25,12 @@ import kotlinx.serialization.json.jsonPrimitive
 import java.io.IOException
 import java.net.InetSocketAddress
 import java.net.Socket
+import java.net.SocketTimeoutException
 import java.net.URI
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.seconds
 
 /**
@@ -42,6 +44,9 @@ class SidekickConnection private constructor(
     override val events: SharedFlow<Event>,
     private val defaultRequestTimeout: Duration,
 ) : AppConnection {
+
+    /** Why DTA cut the link while it was open; what the requests in flight on it fail with. */
+    @Volatile private var cutBecause: Exception? = null
 
     override val hello: HelloResult get() = client.hello
     override val isOpen: Boolean get() = client.isOpen
@@ -61,9 +66,15 @@ class SidekickConnection private constructor(
                     "bring it to the foreground and retry",
             )
         } catch (e: RpcConnectionLostException) {
-            throw ConnectionLostException(e.message ?: "connection closed")
+            throw cutBecause ?: ConnectionLostException(e.message ?: "connection closed")
         }
         return RpcResult(result = reply.result, binaryPayloads = reply.binaries, degraded = reply.degraded)
+    }
+
+    override suspend fun cut(why: Exception) {
+        // A link already lost keeps its own reason.
+        if (client.isOpen) cutBecause = why
+        close()
     }
 
     override suspend fun close() {
@@ -75,14 +86,23 @@ class SidekickConnection private constructor(
 
     companion object {
         /**
-         * The WebSocket handshake failed. The pre-rewrite 0.9.x sidekick listens on the same socket but
-         * answers plain HTTP; probe the same forward with GET /health so the message names what is there
-         * (spec 001 FR-003) instead of telling the user to restart an app that will never upgrade.
+         * The WebSocket handshake failed. No answer in time is a stalled app (D-404), and is said so. The pre-rewrite
+         * 0.9.x sidekick listens on the same socket but answers plain HTTP: only when the upgrade itself got such an
+         * answer is the same forward probed with GET /health, so the message names what is there (spec 001 FR-003)
+         * instead of telling the user to restart an app that will never upgrade. (A current sidekick answers that probe
+         * with 400 too, so the probe alone proves nothing.)
          */
         internal fun explainFailedHandshake(uri: URI, cause: Exception, selfVersion: String): ConnectException {
             // "0.10.0-SNAPSHOT (build 2026-…)" names the build; the remedy needs the version a dependency can say.
             val daemonVersion = selfVersion.substringBefore(" (build").trim()
-            val http = runCatching { probeHttp(uri) }.getOrNull()
+            if (cause is RpcTimeoutException || cause is SocketTimeoutException) {
+                return StalledAppException(
+                    "the app did not answer at $uri (${cause.message}) — it may be stalled (a debugger breakpoint, " +
+                        "a blocked or suspended process); let it run and retry",
+                )
+            }
+            val answered = cause is HandshakeFailedException && cause.statusLine.isNotEmpty()
+            val http = if (answered) runCatching { probeHttp(uri) }.getOrNull() else null
             if (http != null) {
                 val (status, body) = http
                 val old = runCatching {
@@ -98,7 +118,7 @@ class SidekickConnection private constructor(
                             "or update it to $daemonVersion; then rebuild",
                     )
                 }
-                return ConnectException(
+                return DiagnosedConnectException(
                     "the app's DTA socket at $uri answers plain HTTP ($status) instead of the DTA channel, so it is not a " +
                         "dta-sidekick this daemon can talk to — check the app's dta-sidekick dependency and rebuild",
                 )
@@ -124,6 +144,9 @@ class SidekickConnection private constructor(
             }
         }
 
+        /** As long as anyone's breakpoint. */
+        val HELD: Duration = 24.hours
+
         /** Dials, performs hello, verifies versions and package. Throws
          * [VersionIncompatibleException] / [ConnectException] with actionable
          * messages; never returns a half-open connection. A cancelled caller closes the socket under the
@@ -133,12 +156,14 @@ class SidekickConnection private constructor(
             expectedPackage: String? = null,
             clientVersion: String = "dev",
             requestTimeout: Duration = 10.seconds,
+            /** How long the upgrade and the hello are waited for; [HELD] for a dial its owner never abandons (D-414). */
+            helloTimeout: Duration = requestTimeout,
         ): SidekickConnection = suspendCancellableCoroutine { continuation ->
             val socket = Socket()
             continuation.invokeOnCancellation { runCatching { socket.close() } }
             Thread({
                 try {
-                    continuation.resume(dial(socket, uri, expectedPackage, clientVersion, requestTimeout))
+                    continuation.resume(dial(socket, uri, expectedPackage, clientVersion, requestTimeout, helloTimeout))
                 } catch (t: Throwable) {
                     // A cancelled caller closed the socket under the dial: the resume is ignored.
                     if (continuation.isActive) continuation.resumeWithException(t)
@@ -152,6 +177,7 @@ class SidekickConnection private constructor(
             expectedPackage: String?,
             clientVersion: String,
             requestTimeout: Duration,
+            helloTimeout: Duration,
         ): SidekickConnection {
             val flow = MutableSharedFlow<Event>(extraBufferCapacity = 256)
             var client: RpcClient? = null
@@ -162,7 +188,7 @@ class SidekickConnection private constructor(
                     client = RpcClient.start(
                         socket.getInputStream(), socket.getOutputStream(), "dta-daemon", clientVersion,
                         defaultTimeoutMs = requestTimeout.inWholeMilliseconds,
-                        helloTimeoutMs = requestTimeout.inWholeMilliseconds,
+                        helloTimeoutMs = helloTimeout.inWholeMilliseconds,
                         onEvent = { flow.tryEmit(it) },
                     )
                 } catch (e: RpcErrorException) {

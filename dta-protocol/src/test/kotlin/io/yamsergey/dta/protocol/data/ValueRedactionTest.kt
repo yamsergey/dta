@@ -111,4 +111,40 @@ class ValueRedactionTest {
         assertEquals(20, info.masked.size)
         assertTrue(info.withheld.any { "280 more masked values" in it }, info.withheld.toString())
     }
+
+    /** D-378: a function or a reference is no value of the app: the mask goes by its kind or its marked place, never by the text. */
+    @Test fun aNonValueIsNotMaskedAndAStringThatReadsTheSameIs() {
+        val arrow = JsonPrimitive("→ function")
+        fun property(path: String, kind: String, value: kotlinx.serialization.json.JsonElement, marks: List<List<String>>? = null) =
+            PropertyInfo(path, kind, "t", value, false, nonValues = marks)
+        val state = JsonObject(mapOf("onPick" to arrow, "title" to arrow, "all" to JsonArray(listOf(arrow))))
+        val list = ViewModelList(listOf(ViewModelInfo("vm1", "com.x.Vm", properties = listOf(
+            property("repo", "reference", JsonPrimitive("com.x.Repo")),
+            property("onPick", "reference", arrow),
+            property("state", "stateflow", state, listOf(listOf("onPick"), listOf("all", "0"))),
+            property("callback", "stateflow", arrow, listOf(emptyList())),
+            property("title", "field", arrow),
+        ))))
+        val (r, info) = ValueRedaction.viewModels(list)
+        val p = r.viewModels.single().properties.associateBy { it.path }
+        assertEquals(JsonPrimitive("com.x.Repo"), p.getValue("repo").value)
+        assertEquals(arrow, p.getValue("onPick").value)
+        assertEquals(arrow, p.getValue("callback").value)
+        assertTrue(mask.matches((p.getValue("title").value as JsonPrimitive).content))
+        val shown = p.getValue("state").value as JsonObject
+        assertEquals(arrow, shown["onPick"])
+        assertEquals(arrow, (shown["all"] as JsonArray).single())
+        assertTrue(mask.matches((shown["title"] as JsonPrimitive).content))
+        assertEquals(2, info.masked.size)
+        assertEquals(listOf(listOf("onPick"), listOf("all", "0")), p.getValue("state").nonValues, "the marks go on to whoever draws the value")
+
+        val (part, _) = ValueRedaction.viewModelPart(ViewModelPart("vm1/state", "state", "t", "stateflow", "x", value = state, nonValues = listOf(listOf("onPick"))))
+        assertEquals(arrow, (part.value as JsonObject)["onPick"])
+        assertTrue(mask.matches(((part.value as JsonObject)["title"] as JsonPrimitive).content))
+        assertEquals(listOf(listOf("onPick")), part.nonValues)
+
+        val (heap, _) = ValueRedaction.heapFields(fields(field("onPick", arrow).copy(nonValues = listOf(emptyList())), field("title", arrow)))
+        assertEquals(arrow, heap.fields[0].value)
+        assertTrue(mask.matches((heap.fields[1].value as JsonPrimitive).content))
+    }
 }

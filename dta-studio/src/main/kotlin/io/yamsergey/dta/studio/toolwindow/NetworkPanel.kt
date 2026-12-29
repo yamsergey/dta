@@ -1,6 +1,7 @@
 package io.yamsergey.dta.studio.toolwindow
 
 import com.intellij.icons.AllIcons
+import io.yamsergey.dta.studio.network.notRead
 import com.intellij.ide.util.PropertiesComponent
 import com.intellij.openapi.actionSystem.ActionManager
 import com.intellij.openapi.actionSystem.ActionUpdateThread
@@ -35,13 +36,13 @@ import io.yamsergey.dta.studio.ContextController
 import io.yamsergey.dta.studio.network.EntryDetailPane
 import io.yamsergey.dta.studio.network.NetworkController
 import io.yamsergey.dta.studio.network.NetworkViewState
+import io.yamsergey.dta.studio.network.notRead
 import io.yamsergey.dta.studio.ui.DtaColors
 import io.yamsergey.dta.studio.ui.Keyboard
 import io.yamsergey.dta.studio.ui.StatementMark
 import io.yamsergey.dta.studio.ui.ViewKey
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
@@ -279,7 +280,7 @@ class NetworkPanel(
         override fun update(e: AnActionEvent) { super.update(e); e.presentation.isEnabled = enabled() }
     }
 
-    private inner class Act(text: String, icon: javax.swing.Icon, private val enabled: () -> Boolean = { true }, private val hint: String? = null, private val run: () -> Unit) : com.intellij.openapi.project.DumbAwareAction(text, null, icon) {
+    internal class Act(text: String, icon: javax.swing.Icon, private val enabled: () -> Boolean = { true }, val hint: String? = null, private val run: () -> Unit) : com.intellij.openapi.project.DumbAwareAction(text, null, icon) {
         override fun getActionUpdateThread() = ActionUpdateThread.EDT
         override fun actionPerformed(e: AnActionEvent) = run()
         override fun update(e: AnActionEvent) {
@@ -293,10 +294,7 @@ class NetworkPanel(
         override fun getActionUpdateThread() = ActionUpdateThread.EDT
         override fun update(e: AnActionEvent) { e.presentation.isEnabled = last.app != null }
         override fun actionPerformed(e: AnActionEvent) {
-            val group = DefaultActionGroup(
-                Act("Export HAR…", AllIcons.ToolbarDecorator.Export, hint = "secrets masked") { exportHar(unredacted = false) },
-                Act("Export HAR with Secrets…", AllIcons.ToolbarDecorator.Export, hint = "for you only") { exportHar(unredacted = true) },
-            )
+            val group = DefaultActionGroup(exportChoices(::exportHar))
             com.intellij.openapi.ui.popup.JBPopupFactory.getInstance()
                 .createActionGroupPopup(null, group, e.dataContext, com.intellij.openapi.ui.popup.JBPopupFactory.ActionSelectionAid.SPEEDSEARCH, false)
                 .showInBestPositionFor(e.dataContext)
@@ -325,7 +323,7 @@ class NetworkPanel(
         component.isOpaque = false
         component.border = JBUI.Borders.emptyRight(2)
     }
-    private var last = NetworkViewState()
+    @Volatile private var last = NetworkViewState()
 
     /** Feature 076: a change of "Keep on disk" that failed says why and that nothing changed. */
     private fun storageFailed(text: String) {
@@ -446,16 +444,12 @@ class NetworkPanel(
 
         scope.launch {
             // At most one repaint per 100 ms however fast entries arrive (SC-002): a StateFlow keeps only the latest.
-            network.state.collect { s ->
-                // The latest state, not the one collected: a click handled meanwhile must not be undone by an older selection.
+            followState(network.state, { last }, 100, onUi = { block -> withContext(Dispatchers.Main) { block() } }) { s ->
                 // One state that cannot be drawn must not end the loop: the tab would stop following (a label stale for good, D-153).
-                withContext(Dispatchers.Main) {
-                    try { show(network.state.value) } catch (e: Exception) {
-                        if (e is kotlinx.coroutines.CancellationException) throw e
-                        com.intellij.openapi.diagnostic.Logger.getInstance(NetworkPanel::class.java).warn("Network tab could not draw a state", e)
-                    }
+                try { show(s) } catch (e: Exception) {
+                    if (e is kotlinx.coroutines.CancellationException) throw e
+                    com.intellij.openapi.diagnostic.Logger.getInstance(NetworkPanel::class.java).warn("Network tab could not draw a state", e)
                 }
-                delay(100)
             }
         }
     }
@@ -513,11 +507,7 @@ class NetworkPanel(
         problemText.text = problems.joinToString("\n") { it.message }
         keptText.text = "The list keeps the last valid query: ${s.applied.text.trim().ifEmpty { "none (everything)" }}"
         problemRow.isVisible = problems.isNotEmpty()
-        hitLabel.text = when {
-            !s.applied.finds -> ""
-            s.searching && s.hits.total == 0 -> "Searching…"
-            else -> s.hits.label
-        }
+        hitLabel.text = NetworkEmptyHint.counter(s)
         // The caption keeps its width while traffic arrives (024); it starts over on new filters or a cleared list.
         if (s.applied != previous.applied || s.list.history < previous.list.history) caption.reset()
         // Feature 069: rows shown and the scope's size (071); matches are not counted.
@@ -525,7 +515,8 @@ class NetworkPanel(
         val words = if (s.scope == null) null else io.yamsergey.dta.present.network.ScopeCaption.of(s.scope, s.list.shown, filtered, s.find, s.savedApplied, s.findError)
         caption.text = words?.text ?: io.yamsergey.dta.present.network.SavedChip.caption(s.list.shown, s.list.history, s.savedApplied, filtered, more = s.list.older != null)
         // D-083: no daemon, no run: no count of one ("0 entries in this run").
-        if (!s.online) caption.text = ""
+        // 081 (D-426): nothing was read, so there is nothing to count either.
+        if (!s.online || (s.scope == null && s.notRead)) caption.text = ""
         if (s.findHeld && words != null) caption.text = words.text + " · more as you scroll"
         caption.toolTipText = caption.text.ifEmpty { null }   // D-106: the whole words when the row ends them with an ellipsis
         spinner.isVisible = words?.searching == true
@@ -537,16 +528,13 @@ class NetworkPanel(
         if (s.hits != previous.hits) table.repaint()
         statements.removeAll()
         s.saved.problem?.let { statements.add(JBLabel(it).apply { foreground = DtaColors.text(io.yamsergey.dta.present.StatementKind.DEGRADED) }) }
-        (io.yamsergey.dta.present.Statements.forNetworkTab(s.statements) + s.searchStatements + listOfNotNull(
+        (networkMarks(s.statements, s.searchStatements) + listOfNotNull(
             if (s.list.paused) io.yamsergey.dta.present.Statement(io.yamsergey.dta.present.StatementKind.PENDING, word = "paused", detail = "paused: ${s.list.backlog} waiting; capture goes on") else null,
         )).forEach { statements.add(StatementMark(it)) }
         errorBanner.show(s.error?.let { io.yamsergey.dta.present.context.Banner(io.yamsergey.dta.present.StatementKind.FAILED, it) })
         newBar.text = if (s.list.newCount > 0) "${s.list.newCount} new ${if (model.order == ListOrder.NEWEST_FIRST) "above" else "below"} — G to follow" else ""
         newBar.isVisible = s.list.newCount > 0
-        empty.text = NetworkEmptyHint.of(
-            hasApp = s.app != null, online = s.online, loading = s.loading, rowsEmpty = s.list.rows.isEmpty(),
-            noSaved = s.saved.saved.isEmpty(), noFilter = s.applied.text.isBlank(), allKinds = s.kind == io.yamsergey.dta.present.network.KindChoice.ALL,
-        )
+        NetworkEmptyHint.show(empty, NetworkEmptyHint.of(s))
         val target = JsonObject(listOfNotNull(s.device?.let { "device" to JsonPrimitive(it) }, s.app?.let { "app" to JsonPrimitive(it) }).toMap())
         val selectedRow = s.list.selectedId?.let(model::indexOf)
         // Reached by a link (025): bring the row into view; one the filters hide is still shown, saying so.
@@ -651,9 +639,11 @@ class NetworkPanel(
         com.intellij.openapi.wm.StatusBar.Info.set("Exporting HAR${if (unredacted) " with secrets" else ""} to ${file.path}…", project)
         network.export(file.absolutePath, unredacted) { result ->
             result.onSuccess { o ->
-                fun n(k: String) = (o[k] as? JsonPrimitive)?.content ?: "0"
-                val omitted = n("bodiesOmitted").takeIf { it != "0" }?.let { " $it bodies left out (the file says why)." } ?: ""
-                com.intellij.openapi.wm.StatusBar.Info.set("Exported${if (unredacted) " with secrets" else " (secrets masked)"} ${n("entries")} entries, ${n("webSocketMessages")} WebSocket messages, ${n("bodies")} bodies to ${file.path}.$omitted", project)
+                val said = exportStatement(o, unredacted, file.path)
+                com.intellij.openapi.wm.StatusBar.Info.set(said, project)
+                // The status bar is easy to miss, and the statement says what the file left out: the plugin's balloon too.
+                com.intellij.notification.NotificationGroupManager.getInstance().getNotificationGroup("DTA history")
+                    .createNotification("Export HAR", said, com.intellij.notification.NotificationType.INFORMATION).notify(project)
             }.onFailure { e -> Messages.showErrorDialog(project, e.message ?: e.javaClass.simpleName, "Export HAR") }
         }
     }
@@ -756,7 +746,7 @@ class NetworkPanel(
         if (forward) network.nextHit() else network.previousHit()
     }
 
-    private data class Column(val title: String, val sample: String?, val tooltip: String? = null)
+    internal data class Column(val title: String, val sample: String?, val tooltip: String? = null)
 
     /** The live list's rows (oldest to newest) shown in [order]; indexes here are shown places. */
     private inner class RowsModel : AbstractTableModel() {
@@ -903,6 +893,8 @@ class NetworkPanel(
                 0 -> append(r.time, muted)
                 2 -> {
                     val st = r.outcome.statement
+                    // A longer word than the column's widest usual one is cut: the whole of it is on hover.
+                    toolTipText = (st?.let { "${it.kind.glyph} ${it.word}" } ?: r.outcome.text).ifEmpty { null }
                     when {
                         st != null -> append("${st.kind.glyph} ${st.word}", SimpleTextAttributes(SimpleTextAttributes.STYLE_PLAIN, DtaColors.text(st.kind)))
                         r.outcome.token != null -> append(r.outcome.text, SimpleTextAttributes(SimpleTextAttributes.STYLE_BOLD, DtaColors.of(r.outcome.token!!)))
@@ -999,7 +991,13 @@ class NetworkPanel(
     /** Feature 071: a separator row's cell. */
     private class Separator(val text: String)
 
-    private companion object {
+    internal companion object {
+        /** 072 (FR-013): what the strip's Export HAR menu holds, in order. */
+        fun exportChoices(export: (unredacted: Boolean) -> Unit): List<Act> = listOf(
+            Act("Export HAR…", AllIcons.ToolbarDecorator.Export, hint = "secrets masked") { export(false) },
+            Act("Export HAR with Secrets…", AllIcons.ToolbarDecorator.Export, hint = "for you only") { export(true) },
+        )
+
         /** Feature 071: ids of separator rows (never an entry's). */
         const val SEPARATOR = "sep:"
         const val ORDER_KEY = "dta.network.order"
@@ -1014,7 +1012,7 @@ class NetworkPanel(
         val COLUMNS = listOf(
             Column("Time", "00:00:00.000"),
             Column("Request", null, "The method or socket direction, then host and path; ✎ scripted when the network script changed it (every note in the tooltip)"),
-            Column("Status", "101 · open"), Column("Duration · Size", "1.3 s · 18.4 KB"),
+            Column("Status", "closed 1000"), Column("Duration · Size", "1.3 s · 18.4 KB"),
         )
 
         /** Fixed columns as wide as their widest content (bold, as statuses are drawn); Request takes the rest. */
@@ -1099,3 +1097,26 @@ private class RequestCell : javax.swing.JComponent() {
 /** The user's Basic Completion shortcut, as the placeholder names it. */
 private fun completionShortcut(): String =
     com.intellij.openapi.keymap.KeymapUtil.getFirstKeyboardShortcutText(com.intellij.openapi.actionSystem.IdeActions.ACTION_CODE_COMPLETION).ifEmpty { "Ctrl+Space" }
+
+/** What an export wrote, as `network.export` answered it. */
+internal fun exportStatement(o: JsonObject, unredacted: Boolean, path: String): String {
+    fun n(k: String) = (o[k] as? JsonPrimitive)?.content ?: "0"
+    fun counted(k: String, one: String, many: String = one + "s") = "${n(k)} ${if (n(k) == "1") one else many}"
+    // With nothing held of a stopped app the answer has no account of a copy: the CLI's words for it then.
+    val scope = o["scope"] as? JsonObject
+    val unread = (scope?.get("notRead") as? JsonPrimitive)?.content
+        ?: scope?.takeIf { (it["deviceNotRead"] as? JsonPrimitive)?.content == "true" }?.let { io.yamsergey.dta.present.Statements.deviceNotRead(null).detail }
+    val omitted = listOfNotNull(
+        n("bodiesOmitted").takeIf { it != "0" }?.let { " $it ${if (it == "1") "body" else "bodies"} left out (the file says why)." },
+        n("recordsNotRead").takeIf { it != "0" }?.let { " ${counted("recordsNotRead", "record")} on the device ${if (it == "1") "was not read and is" else "were not read and are"} not in the file." },
+        unread?.let { " In the file: $it." },
+    ).joinToString("").ifEmpty { null }
+    return "Exported${if (unredacted) " with secrets" else " (secrets masked)"} ${counted("entries", "entry", "entries")}, ${counted("webSocketMessages", "WebSocket message")}, ${counted("bodies", "body", "bodies")}" +
+        // What was left out comes before the path: a collapsed balloon cuts a long path, not the statement.
+        (omitted?.let { ".$it Saved to $path." } ?: " to $path.")
+}
+
+/** The marks over the list: what its page says, then what its search says. */
+internal fun networkMarks(list: List<io.yamsergey.dta.present.Statement>, search: List<io.yamsergey.dta.present.Statement>): List<io.yamsergey.dta.present.Statement> =
+    // 081 (D-429): the list and its search say the device was not read each for itself; it is one fact.
+    (io.yamsergey.dta.present.Statements.forNetworkTab(list) + search).distinctBy { if (it.code == "device-not-read") it.code else it }

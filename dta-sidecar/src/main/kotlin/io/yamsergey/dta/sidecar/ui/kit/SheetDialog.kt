@@ -21,6 +21,10 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import io.yamsergey.dta.sidecar.ui.Ui
 
+/** How a sheet built again asks for the keyboard: as it was, so that one the person put away stays away. */
+fun restoredSoftInput(shown: Boolean): Int = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or
+    if (shown) WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE else WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
+
 /**
  * The Material 3 modal bottom sheet on a platform Dialog: surface colour, 28 dp top corners only, a 32x4 dp drag handle, a
  * 32 % scrim, at most 640 dp wide, slides up, and is dragged down to dismiss (also by a drag that starts in its content when
@@ -30,6 +34,23 @@ class SheetDialog(context: Context) : Dialog(context) {
     private val ui = Ui(context)
     private val sheet = SheetLayout(context)
     private val host = FrameLayout(context)
+
+    /**
+     * Opens this sheet anew over a screen built again, for one that holds all it shows; null for one its screen keeps.
+     * It must hold no view and no context of the sheet it was set on.
+     */
+    var again: ((Context) -> Unit)? = null
+
+    /** Whether the keyboard is on the screen with this sheet. Before API 30 the platform does not say: taken as shown. */
+    val keyboardShown: Boolean
+        get() = Build.VERSION.SDK_INT < 30 || window?.decorView?.rootWindowInsets?.isVisible(WindowInsets.Type.ime()) == true
+
+    /** The focus on [field] again and the keyboard as it was on the screen before, open or put away ([shown]); after [show]. */
+    fun keyboardFor(field: android.widget.EditText, shown: Boolean) {
+        window?.setSoftInputMode(restoredSoftInput(shown))
+        field.requestFocus()
+        if (shown) field.post { context.getSystemService(android.view.inputmethod.InputMethodManager::class.java).showSoftInput(field, 0) }
+    }
 
     init {
         requestWindowFeature(Window.FEATURE_NO_TITLE)
@@ -74,6 +95,7 @@ class SheetDialog(context: Context) : Dialog(context) {
 
     override fun onStart() {
         super.onStart()
+        OpenDialogs.add(this)
         window?.apply {
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
             setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)

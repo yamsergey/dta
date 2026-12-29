@@ -15,6 +15,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.milliseconds
 
 /** D-048: a collector more than 1,024 events behind loses none silently; responses never pass through the buffer. */
 class DaemonClientEventsTest {
@@ -54,5 +55,24 @@ class DaemonClientEventsTest {
         client.deliver(Response(7L, JsonObject(emptyMap())))
         assertEquals(7L, withTimeout(2_000) { waiting.await() }.id)
         stuck.cancel()
+    }
+
+    /** D-418: a long request is given up when nothing more of it is done, not after a fixed time. */
+    @Test
+    fun `a request whose progress goes on is waited for past the timeout`() = runBlocking {
+        val client = DaemonClient.forTest()
+        val waiting = CompletableDeferred<Response>()
+        client.pendingForTest[7L] = waiting
+        val daemon = CoroutineScope(Dispatchers.Default).launch {
+            repeat(10) { delay(100); client.deliver(Event("request.progress", it.toLong(), JsonObject(mapOf("id" to JsonPrimitive(7L))))) }
+            client.deliver(Response(7L, JsonObject(emptyMap())))
+        }
+        val answer = runCatching { client.awaitAnswer(7L, waiting, 400.milliseconds) }
+        daemon.join()
+        assertEquals(7L, answer.getOrNull()?.id, "${answer.exceptionOrNull()}")
+
+        val silent = CompletableDeferred<Response>()
+        client.pendingForTest[8L] = silent
+        assertTrue(runCatching { client.awaitAnswer(8L, silent, 200.milliseconds) }.isFailure, "without progress it is given up")
     }
 }

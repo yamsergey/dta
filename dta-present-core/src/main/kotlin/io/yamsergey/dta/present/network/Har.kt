@@ -22,6 +22,20 @@ object Har {
     /** A body for the file: [text] as text, or base64 of binary bytes; null [text] with a [comment] when it is not stored. */
     data class Content(val mimeType: String?, val size: Long, val text: String?, val base64: Boolean = false, val comment: String? = null)
 
+    /** A body the file does not carry: it keeps the size the entry knows for it (never 0 for a body that was there), and [why]. */
+    fun leftOut(info: io.yamsergey.dta.protocol.network.BodyInfo, why: String) =
+        Content(info.contentType, info.storedBytes.takeIf { it > 0 } ?: info.declaredBytes ?: 0, null, comment = why)
+
+    /**
+     * HAR's `bodySize`: what went over the wire, still encoded; [Content.size] is what the file holds, which masking and
+     * decoding change. A body kept in part has the size its sender declared.
+     */
+    private fun wireSize(info: io.yamsergey.dta.protocol.network.BodyInfo?, content: Content): Long {
+        if (info == null) return content.size
+        return if (info.completeness == io.yamsergey.dta.protocol.network.Completeness.COMPLETE) info.storedBytes
+        else maxOf(info.storedBytes, info.declaredBytes ?: 0)
+    }
+
     fun http(e: HttpEntry, request: Content?, response: Content?): JsonObject = buildJsonObject {
         put("startedDateTime", iso(e.timeMs))
         put("time", e.durationMs ?: 0)
@@ -41,7 +55,7 @@ object Har {
                 })
             }
             put("headersSize", -1)
-            put("bodySize", request?.size ?: 0)
+            put("bodySize", request?.let { wireSize(e.requestBody, it) } ?: 0)
         })
         put("response", buildJsonObject {
             put("status", e.status ?: 0)
@@ -52,7 +66,7 @@ object Har {
             put("content", content(response))
             put("redirectURL", e.responseHeaders?.firstOrNull { it.name.equals("Location", true) }?.value ?: "")
             put("headersSize", -1)
-            put("bodySize", response?.size ?: -1)
+            put("bodySize", response?.let { wireSize(e.responseBody, it) } ?: -1)
         })
         put("cache", JsonObject(emptyMap()))
         put("timings", timings(e.durationMs ?: 0))
@@ -88,27 +102,36 @@ object Har {
         put("cache", JsonObject(emptyMap()))
         put("timings", timings(time))
         put("_resourceType", "websocket")
-        put("_webSocketMessages", buildJsonArray {
-            messages.forEach { (m, body) ->
-                add(buildJsonObject {
-                    put("type", if (m.direction == Direction.OUT) "send" else "receive")
-                    put("time", m.timeMs / 1000.0)
-                    put("opcode", if (m.opcode == MessageOpcode.TEXT) 1 else 2)
-                    put("data", body?.text ?: "")
-                    body?.comment?.let { put("_comment", it) }
-                })
-            }
-        })
+        put("_webSocketMessages", buildJsonArray { messages.forEach { (m, body) -> add(message(m, body)) } })
         (c.failure ?: c.closeReason?.let { "closed ${c.closeCode ?: ""} $it".trim() })?.let { put("_error", it) }
         put("_dta", dta(c.id, c.library, c.state.name.lowercase()))
+    }
+
+    /** One of a connection's `_webSocketMessages`. */
+    fun message(m: WsMessageEntry, body: Content?): JsonObject = buildJsonObject {
+        put("type", if (m.direction == Direction.OUT) "send" else "receive")
+        put("time", m.timeMs / 1000.0)
+        put("opcode", if (m.opcode == MessageOpcode.TEXT) 1 else 2)
+        put("data", body?.text ?: "")
+        body?.comment?.let { put("_comment", it) }
+    }
+
+    /**
+     * [c]'s entry cut where its messages go (D-419): the text before them and after them, so a file takes any number of
+     * [message]s one at a time, commas between them.
+     */
+    fun webSocketAround(c: WsConnectionEntry): Pair<String, String> {
+        val rest = JsonObject(webSocket(c, emptyList()) - "_webSocketMessages").toString()
+        return rest.dropLast(1) + ",\"_webSocketMessages\":[" to "]}"
     }
 
     /** Feature 072: whether the file is redacted, and what was masked (place, fingerprint, length); [more] were masked beyond the list. */
     data class Redaction(val applied: Boolean, val masked: List<io.yamsergey.dta.protocol.network.MaskedLocation> = emptyList(), val more: Int = 0, val fingerprints: Boolean = true)
 
-    fun document(entries: List<JsonObject>, version: String, redaction: Redaction = Redaction(false)): JsonObject = buildJsonObject {
+    fun document(entries: List<JsonObject>, version: String, redaction: Redaction = Redaction(false), note: String? = null): JsonObject = buildJsonObject {
         put("log", buildJsonObject {
             put("version", "1.2")
+            note?.let { put("comment", it) }
             put("creator", buildJsonObject {
                 put("name", "DTA"); put("version", version)
                 put("comment", if (redaction.applied) "redacted: secrets are masked as [redacted len=N${if (redaction.fingerprints) " #fingerprint" else ""}]; _dta.redaction lists where" else "unredacted: this file holds secrets as they were sent")

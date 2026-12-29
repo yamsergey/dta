@@ -9,7 +9,12 @@ import io.yamsergey.dta.protocol.network.HistoryDefaults
 import io.yamsergey.dta.protocol.network.HistorySettings
 import io.yamsergey.dta.protocol.network.HttpEntry
 import io.yamsergey.dta.protocol.network.HttpState
+import io.yamsergey.dta.protocol.network.EntrySource
+import io.yamsergey.dta.protocol.network.LinkEntry
+import io.yamsergey.dta.protocol.network.ListEntrySource
+import io.yamsergey.dta.protocol.network.MessageWindow
 import io.yamsergey.dta.protocol.network.NetworkEntry
+import io.yamsergey.dta.protocol.network.WsMessageEntry
 import io.yamsergey.dta.protocol.network.Order
 import io.yamsergey.dta.protocol.network.ProcessRun
 import io.yamsergey.dta.protocol.network.RunEnd
@@ -48,8 +53,10 @@ internal data class StoreState(
     val warnBytes: Long? = null,
     /** The last acknowledgement accepted for this journal: what a computer has archived. */
     val ack: io.yamsergey.dta.protocol.network.ArchiveAck? = null,
-    /** Entries removed after a computer archived them, by that computer's id (at most 4 ids). */
+    /** Entries removed after a computer archived them, by that computer's id (the last 16; older ones as `other`). */
     val archivedOnly: Map<String, Int> = emptyMap(),
+    /** The process run that opened the store last: a reader of the files knows it though it recorded nothing (feature 081). */
+    val latestRun: String? = null,
 )
 
 /** The journal's identity; [reason] says why it is new in this process (`cleared`, `storage-new`). */
@@ -96,7 +103,8 @@ data class StorePage(
  * in coverage; a persisted watermark keeps evicted entries from coming back.
  *
  * Every failure degrades instead of throwing: an unusable directory or a write error turns
- * persistence off (`coverage.persisted = false`, everything then stays in memory); a full
+ * persistence off (`coverage.persisted = false`; the in-flight entries and the newest
+ * [memoryOnlyWindow] finished ones are then all there is, the rest counted as evicted); a full
  * writer queue counts the record as dropped (constitution I, III).
  */
 class NetworkStore(
@@ -108,6 +116,8 @@ class NetworkStore(
     val bounds: StoreBounds = StoreBounds(),
     /** Finished entries held in memory besides the in-flight ones. */
     private val recentWindow: Int = 2_000,
+    /** 081 (D-433): the finished entries kept when there is no journal to read older ones from. */
+    private val memoryOnlyWindow: Int = 5_000,
     /** Runs on the writer thread just before the earlier runs are read (tests hold the read with it). */
     private val beforeLoad: () -> Unit = {},
     /** Feature 066: where the start warning goes when the history is over its warning size (the device log). */
@@ -129,9 +139,12 @@ class NetworkStore(
     private val seq = AtomicLong()
 
     private val lock = Any()
-    /** In-flight entries and the recent window, in insertion order; everything when not persisted. */
+    /** In-flight entries and the recent window, the least recently updated first. */
     private val entries = LinkedHashMap<String, NetworkEntry>()
     private var finishedInMemory = 0
+    /** D-433: entries no longer anywhere because there is no journal, and this run's sequence numbers among them (a late update stays out). */
+    private var forgotten = 0
+    private val forgottenSeqs = java.util.BitSet()
     private var dropped = 0
     private var state = StoreState()
     private var journalReason: String? = null
@@ -209,6 +222,22 @@ class NetworkStore(
     /** Where this run's records begin in the journal: the segment after the last one the earlier runs left (set once they are read). */
     @Volatile private var runStartSegment = -1
 
+    // Made before the init block below, which reads the earlier runs into them.
+    /** Tests: how often a segment's number was read from its name (a regular expression: not to be run per entry). */
+    @Volatile internal var segmentNamesReadForTest = 0L
+
+    private val segmentNumbers = java.util.concurrent.ConcurrentHashMap<String, Int>()
+    private val indexLock = Any()
+
+    /** A run's stored entries and links among them, by sequence number. */
+    private class RunIndex(val present: java.util.BitSet = java.util.BitSet(), val links: java.util.BitSet = java.util.BitSet())
+
+    /** A socket's stored messages: bit n is the message `run:(base + n)`; [base] is the connection's own number. */
+    private class SocketIndex(val base: Long, val bits: java.util.BitSet = java.util.BitSet())
+
+    private val runIndex = HashMap<String, RunIndex>()
+    private val socketIndex = HashMap<String, SocketIndex>()
+
     /**
      * Only the small state file is read here: the store is made during the app's start, on its
      * main thread. The earlier runs' journal (it can be gigabytes) is read on the writer thread,
@@ -222,6 +251,7 @@ class NetworkStore(
             startWriter -> writer = thread(isDaemon = true, name = "dta-network-store") {
                 try {
                     synchronized(writeLock) {
+                        noteRun()
                         beforeLoad()
                         load()
                         runStartSegment = lastSegmentIndex + 1
@@ -237,6 +267,7 @@ class NetworkStore(
                 writerLoop()
             }
             else -> {
+                noteRun()
                 load()
                 runStartSegment = lastSegmentIndex + 1
                 loaded.countDown()
@@ -302,11 +333,15 @@ class NetworkStore(
 
     internal fun flushQueuedForTest() = flushQueued()
 
+    /** Tests: the next record cannot be written, as on a full or unusable disk. */
+    internal fun failWriterForTest() = synchronized(writeLock) { segmentWriter?.close() }
+
     /** The entry in memory; null when it was evicted. */
     private fun remember(entry: NetworkEntry): EntryChange? {
         return synchronized(lock) {
             if (isEvicted(entry.id)) return null
             val created = isNew(entry.id)
+            if (!created && ownSeq(entry.id)?.let(forgottenSeqs::get) == true) return null
             val previous = entries.remove(entry.id)
             if (previous != null && !inFlight(previous)) finishedInMemory--
             entries[entry.id] = entry
@@ -339,62 +374,244 @@ class NetworkStore(
     /** The oldest stored entry: the one next to the evicted range. */
     fun earliestId(): String? = snapshot().firstOrNull()?.id
 
-    /** What the journal held up to [cursor], kept softly: memory pressure frees it and the next snapshot reads again (the app is a guest). */
-    private class SnapshotCache(val journalId: String?, val entries: LinkedHashMap<String, NetworkEntry> = LinkedHashMap(), var cursor: String? = null)
+    /**
+     * Every stored entry in chronological order, as a list: for tests and the reference answers are checked against. A whole
+     * history does not fit an app's heap, so nothing that serves the app or a screen holds one: they walk [source].
+     */
+    fun snapshot(): List<NetworkEntry> = source(runOnly = false).use { it.walk(false, true, null)!!.toList() }
 
-    private var snapshotCache: java.lang.ref.SoftReference<SnapshotCache>? = null
-    private var runCache: java.lang.ref.SoftReference<SnapshotCache>? = null
-    private val snapshotLock = Any()
+    /** [snapshot] of this run's entries only. */
+    fun currentRunSnapshot(): List<NetworkEntry> = source(runOnly = true).use { it.walk(false, true, null)!!.toList() }
+
+    /** This run's entries one at a time, chronological, none of them held. */
+    fun forEachOfRun(action: (NetworkEntry) -> Unit) = source(runOnly = true).use { it.walk(false, true, null)!!.forEach(action) }
 
     /**
-     * Every stored entry in chronological order (a list call of the on-device clients builds on it). With storage it
-     * reads the journal lines written since the previous snapshot, not the whole journal again: found on a device,
-     * where a list took seconds on an 11 MB journal. A new journal (clear), a vanished segment or freed memory start
-     * over; entries evicted since are filtered out at every call. While the earlier runs are still read only what is
-     * in memory is answered (this run's entries, which are all kept until then): the rest is not ready.
+     * The history as an answer walks it (this run's alone with [runOnly]): read from the journal a segment at a time, so what
+     * an answer holds does not grow with the history. While the earlier runs are still read only what is in memory is there
+     * (this run's entries, all kept until then). This run's entries are in the journal from [runStartSegment] on: the earlier
+     * runs' lines are never read for them.
      */
-    fun snapshot(): List<NetworkEntry> {
-        if (!persisted || reading()) return synchronized(lock) { entries.values.toList() }
-        return cachedSnapshot(null, { snapshotCache }, { snapshotCache = it }, runOnly = false)
-    }
-
-    /**
-     * Feature 081: the entries of this run only, chronological. They are in memory while the earlier runs are read and then in
-     * the journal from [runStartSegment] on: the earlier runs' lines are never read for it (a first list over a 128 MB history took minutes).
-     */
-    fun currentRunSnapshot(): List<NetworkEntry> {
-        if (!persisted) return snapshot()
-        if (reading() || runStartSegment < 0) return synchronized(lock) { entries.values.filter { it.runId == runId } }
-        return cachedSnapshot("$runStartSegment:0", { runCache }, { runCache = it }, runOnly = true)
-    }
-
-    private fun cachedSnapshot(
-        startCursor: String?,
-        get: () -> java.lang.ref.SoftReference<SnapshotCache>?,
-        set: (java.lang.ref.SoftReference<SnapshotCache>) -> Unit,
-        runOnly: Boolean,
-    ): List<NetworkEntry> {
-        flush()
-        val all = LinkedHashMap<String, NetworkEntry>()
-        val reader = reader
-        val journalId = synchronized(lock) { state.journalId }
-        if (reader == null) {
-            forEachRecord { _, entry -> if (!isEvicted(entry.id) && (!runOnly || entry.runId == runId)) all[entry.id] = entry }
-        } else synchronized(snapshotLock) {
-            var cache = get()?.get()?.takeIf { it.journalId == journalId }
-            if (cache == null) { cache = SnapshotCache(journalId, cursor = startCursor); set(java.lang.ref.SoftReference(cache)) }
-            while (true) {
-                val page = reader.page(cache!!.cursor, SNAPSHOT_PAGE)
-                if (page.lost.isNotEmpty()) { cache = SnapshotCache(journalId, cursor = startCursor); set(java.lang.ref.SoftReference(cache)); continue }
-                linesReadForTest += page.records.size
-                page.records.forEach { cache.entries[it.id] = it }
-                cache.cursor = page.next
-                if (page.end) break
-            }
-            cache!!.entries.values.forEach { e -> if (!isEvicted(e.id) && (!runOnly || e.runId == runId)) all[e.id] = e }
+    internal fun source(runOnly: Boolean): EntrySource {
+        if (!persisted || reading()) {
+            val held = synchronized(lock) { entries.values.filter { !runOnly || it.runId == runId } }
+            return ListEntrySource(held, ::get)
         }
-        synchronized(lock) { entries.values.forEach { e -> if (!runOnly || e.runId == runId) all[e.id] = e } }
-        return all.values.toList()
+        flush()
+        return JournalSource(if (runOnly) runStartSegment else 0, runOnly)
+    }
+
+    /**
+     * One segment at a time: its lines' ids first, then a record decoded as the walk asks for it. An entry stands where it was
+     * first recorded and reads as its latest record, also when that is in a later segment.
+     */
+    private inner class JournalSource(private val fromSegment: Int, private val runOnly: Boolean) : EntrySource {
+        /** Connections asked for by id again and again (each message's socket). */
+        private val sockets = HashMap<String, NetworkEntry>()
+
+        override fun byId(id: String): NetworkEntry? = sockets[id] ?: get(id)?.also { if (it is WsConnectionEntry && sockets.size < 64) sockets[id] = it }
+
+        override fun walk(newestFirst: Boolean, links: Boolean, after: String?): Sequence<NetworkEntry>? {
+            val files = segmentFiles().filter { (segmentIndex(it) ?: 0) >= fromSegment }
+            var from: Int? = null
+            if (after != null) {
+                val cursor = byId(after)?.takeIf { (!runOnly || it.runId == runId) && (links || it !is LinkEntry) } ?: return null
+                from = firstSegmentOf(cursor.id) ?: return null
+            }
+            val order = (if (newestFirst) files.asReversed() else files)
+                .filter { from == null || if (newestFirst) (segmentIndex(it) ?: 0) <= from else (segmentIndex(it) ?: 0) >= from }
+            return sequence {
+                var skipping = after != null
+                for (file in order) {
+                    val segment = readSegment(file) ?: continue
+                    val ids = if (newestFirst) segment.ids.asReversed() else segment.ids
+                    for (id in ids) {
+                        if (skipping) { if (id == after) skipping = false; continue }
+                        if (id in segment.earlier || (runOnly && !id.startsWith("$runId:")) || synchronized(lock) { isEvicted(id) }) continue
+                        val entry = synchronized(lock) { entries[id] } ?: segment.later[id]?.let { latestIn(it, id) } ?: segment.record(id) ?: continue
+                        if (links || entry !is LinkEntry) yield(entry)
+                    }
+                }
+            }
+        }
+
+        override fun count(links: Boolean): Int = counted(if (runOnly) runId else null, links)
+
+        override fun first(links: Boolean): String? = walk(false, links, null)?.firstOrNull()?.id
+
+        override fun messagesOf(connectionId: String): List<WsMessageEntry> = messageWindow(connectionId, null, Int.MAX_VALUE).messages
+
+        override fun messageWindow(connectionId: String, around: String?, limit: Int): MessageWindow {
+            val run = connectionId.substringBeforeLast(':')
+            if (runOnly && run != runId) return MessageWindow(emptyList(), 0, 0)
+            val (ids, start, total) = synchronized(indexLock) {
+                val socket = socketIndex[connectionId] ?: return MessageWindow(emptyList(), 0, 0)
+                val total = socket.bits.cardinality()
+                val start = MessageWindow.start(total, around, limit) { id ->
+                    val n = idParts(id)?.takeIf { it.first == run }?.second?.minus(socket.base)?.toInt()
+                    if (n == null || n < 0 || !socket.bits.get(n)) null else socket.bits.get(0, n).cardinality()
+                }
+                val take = minOf(limit, total - start)
+                val ids = ArrayList<String>(take)
+                var bit = socket.bits.nextSetBit(0)
+                var at = 0
+                while (bit >= 0 && ids.size < take) {
+                    if (at >= start) ids += "$run:${socket.base + bit}"
+                    at++
+                    bit = socket.bits.nextSetBit(bit + 1)
+                }
+                Triple(ids, start, total)
+            }
+            val found = latest(ids)
+            return MessageWindow(ids.mapNotNull { found[it] as? WsMessageEntry }, start, total)
+        }
+    }
+
+    /** A segment's lines by entry: [ids] in the order of their first line, each decoded from its last line when asked for. */
+    private inner class Segment(private val bytes: ByteArray, private val lines: LinkedHashMap<String, LongArray>) {
+        val ids: List<String> = ArrayList(lines.keys)
+
+        /** Of [ids], those an earlier segment holds (the walk gives them there). */
+        var earlier: Set<String> = emptySet()
+
+        /** Of [ids], those later segments hold, with them: the latest record is there. */
+        var later: Map<String, List<File>> = emptyMap()
+
+        fun record(id: String): NetworkEntry? = lines[id]?.let { (from, length) -> decode(String(bytes, from.toInt(), length.toInt(), Charsets.UTF_8)) }
+    }
+
+    private fun decode(line: String): NetworkEntry? = runCatching { DtaJson.decodeFromString(EntryRecord.serializer(), line).entry }.getOrNull()
+
+    /** The finished lines of [file] by their entry's id (the first `"id"` of a record); null when it is gone. */
+    private fun linesOf(file: File): Pair<ByteArray, LinkedHashMap<String, LongArray>>? {
+        val bytes = runCatching { file.readBytes() }.getOrNull() ?: return null
+        val lines = LinkedHashMap<String, LongArray>()
+        var from = 0
+        for (i in bytes.indices) {
+            if (bytes[i] != '\n'.code.toByte()) continue
+            linesReadForTest++
+            val id = idIn(bytes, from, i)
+            if (id != null) {
+                val at = lines[id]
+                if (at == null) lines[id] = longArrayOf(from.toLong(), (i - from).toLong()) else { at[0] = from.toLong(); at[1] = (i - from).toLong() }
+            }
+            from = i + 1
+        }
+        return bytes to lines
+    }
+
+    private fun idIn(bytes: ByteArray, from: Int, to: Int): String? {
+        var i = from
+        while (i <= to - ID_MARKER.size) {
+            var k = 0
+            while (k < ID_MARKER.size && bytes[i + k] == ID_MARKER[k]) k++
+            if (k == ID_MARKER.size) {
+                var end = i + k
+                while (end < to && bytes[end] != '"'.code.toByte()) end++
+                return String(bytes, i + k, end - i - k, Charsets.UTF_8)
+            }
+            i++
+        }
+        return null
+    }
+
+    private fun readSegment(file: File): Segment? {
+        val (bytes, lines) = linesOf(file) ?: return null
+        val segment = Segment(bytes, lines)
+        val index = segmentIndex(file) ?: return null
+        val earlier = HashSet<String>()
+        val later = HashMap<String, MutableList<File>>()
+        synchronized(writeLock) {
+            val keys = segment.ids.map { it to keyOf(it) }
+            val lowest = keys.minOfOrNull { it.second ?: Long.MAX_VALUE } ?: Long.MAX_VALUE
+            val highest = keys.maxOfOrNull { it.second ?: Long.MIN_VALUE } ?: Long.MIN_VALUE
+            // Only segments whose keys reach these can hold any of them: the others are not asked about every entry.
+            val others = segmentIds.entries.mapNotNull { (file, held) ->
+                segmentIndex(file)?.takeIf { it != index && held.reaches(lowest, highest) }?.let { Triple(it, file, held) }
+            }
+            for ((id, key) in keys) {
+                if (key == null) continue
+                for ((at, other, ids) in others) {
+                    if (!ids.contains(key)) continue
+                    if (at < index) { earlier += id; break }
+                    later.getOrPut(id) { ArrayList() } += other
+                }
+            }
+        }
+        segment.earlier = earlier
+        segment.later = later
+        return segment
+    }
+
+    /** The latest record of [id] among [files], newest first. */
+    private fun latestIn(files: List<File>, id: String): NetworkEntry? =
+        files.sortedByDescending { segmentIndex(it) }.firstNotNullOfOrNull { file ->
+            linesOf(file)?.let { (bytes, lines) -> lines[id]?.let { (from, length) -> decode(String(bytes, from.toInt(), length.toInt(), Charsets.UTF_8)) } }
+        }
+
+    /** 081 (D-439): how many requests, connections and messages of this run are stored (links aside). */
+    fun currentRunEntries(): Int = if (persisted && !reading()) counted(runId, false) else synchronized(lock) { entries.values.count { it.runId == runId && it !is LinkEntry } }
+
+    /** 081 (D-432): the stored entries among [ids], oldest first, as they are now; no run is walked for them. */
+    fun latestOf(ids: List<String>): List<NetworkEntry> =
+        latest(ids.filterNot { synchronized(lock) { isEvicted(it) } }).values.sortedWith(compareBy({ it.timeMs }, { idParts(it.id)?.second }))
+
+    /** The latest state of each of [ids] that is stored: from memory, else each segment holding some read once, newest first. */
+    private fun latest(ids: List<String>): Map<String, NetworkEntry> {
+        val found = HashMap<String, NetworkEntry>()
+        synchronized(lock) { ids.forEach { id -> entries[id]?.let { found[id] = it } } }
+        val wanted = ids.filterTo(HashSet()) { it !in found }
+        if (wanted.isEmpty()) return found
+        val holding = synchronized(writeLock) {
+            val keys = wanted.associateWith { keyOf(it) }
+            segmentIds.entries.filter { (_, held) -> keys.values.any { it != null && held.contains(it) } }.map { it.key }
+        }.sortedByDescending { segmentIndex(it) }
+        for (file in holding) {
+            val (bytes, lines) = linesOf(file) ?: continue
+            val each = wanted.iterator()
+            while (each.hasNext()) {
+                val id = each.next()
+                val (from, length) = lines[id] ?: continue
+                found[id] = decode(String(bytes, from.toInt(), length.toInt(), Charsets.UTF_8)) ?: continue
+                each.remove()
+            }
+            if (wanted.isEmpty()) break
+        }
+        return found
+    }
+
+    private fun firstSegmentOf(id: String): Int? = synchronized(writeLock) {
+        val key = keyOf(id) ?: return null
+        segmentIds.entries.filter { it.value.contains(key) }.mapNotNull { segmentIndex(it.key) }.minOrNull()
+    }
+
+    // ---- what is stored, by id alone -----------------------------------------------------
+
+    private fun index(entry: NetworkEntry) {
+        val (run, n) = idParts(entry.id) ?: return
+        synchronized(indexLock) {
+            val of = runIndex.getOrPut(run) { RunIndex() }
+            of.present.set(n.toInt())
+            if (entry is LinkEntry) of.links.set(n.toInt())
+            if (entry is WsMessageEntry) {
+                val base = idParts(entry.connectionId)?.takeIf { it.first == run }?.second ?: 0L
+                if (n >= base) socketIndex.getOrPut(entry.connectionId) { SocketIndex(base) }.bits.set((n - base).toInt())
+            }
+        }
+    }
+
+    private fun unindex(entry: NetworkEntry) {
+        val (run, n) = idParts(entry.id) ?: return
+        synchronized(indexLock) {
+            runIndex[run]?.let { it.present.clear(n.toInt()); it.links.clear(n.toInt()) }
+            if (entry is WsMessageEntry) socketIndex[entry.connectionId]?.let { if (n >= it.base) it.bits.clear((n - it.base).toInt()) }
+        }
+    }
+
+    /** How many entries are stored, of [run] (null: of every run). */
+    private fun counted(run: String?, links: Boolean): Int = synchronized(indexLock) {
+        val runs = if (run == null) runIndex.values else listOfNotNull(runIndex[run])
+        runs.sumOf { it.present.cardinality() - if (links) 0 else it.links.cardinality() }
     }
 
     /**
@@ -430,7 +647,7 @@ class NetworkStore(
             searched = stored,
             stored = stored,
             earliestMs = earliestMs,
-            evicted = state.evicted,
+            evicted = state.evicted + forgotten,
             dropped = dropped,
             persisted = persisted,
             runs = runs(),
@@ -546,25 +763,28 @@ class NetworkStore(
         }
         if (candidates.isEmpty()) return
         var trimmed = false
-        val left = ArrayList<String>()
         // One segment at a time, the writer lock held only to decide and remove: a large history
         // has many segments and many bodies, and traffic is written and the journal read meanwhile.
         for (file in candidates) {
             if (occupied() <= keep) break
             val index = segmentIndex(file) ?: continue
+            // Read before and found to go past what the computer read: nothing about it has changed, and the writer comes
+            // back here every 100 ms.
+            if (index == throughSegment && partlyRead == Triple(index, file.length(), throughLine)) break
             // A closed segment is never written again: it is read with no lock held.
             val records = ArrayList<NetworkEntry>()
             var lines = 0
             val read = runCatching {
                 file.forEachLine { line ->
                     lines++
+                    linesReadForTest++
                     if (line.isBlank()) return@forEachLine
                     runCatching { DtaJson.decodeFromString(EntryRecord.serializer(), line).entry }.getOrNull()?.let { records += it }
                 }
             }
             if (read.isFailure) break
             // The cursor's own segment only when the computer read all of it.
-            if (index == throughSegment && lines > throughLine) break
+            if (index == throughSegment && lines > throughLine) { partlyRead = Triple(index, file.length(), throughLine); break }
             val bodies = ArrayList<Pair<File, Long>>()
             val gone = synchronized(writeLock) {
                 // Cleared meanwhile: nothing of it is left to remove.
@@ -587,7 +807,7 @@ class NetworkStore(
                         bodies += file to (bodyFiles[file.name] ?: 0L)
                     }
                     synchronized(lock) { entries.remove(id)?.let { if (!inFlight(it)) finishedInMemory-- } }
-                    left += id
+                    unindex(entry)
                     removed++
                 }
                 flushWriter()
@@ -597,11 +817,10 @@ class NetworkStore(
                 segmentNewest.remove(file)
                 synchronized(lock) {
                     stored -= removed
-                    val counts = state.archivedOnly.toMutableMap()
-                    val host = if (ack.hostId in counts || counts.size < MAX_HOSTS) ack.hostId else "other"
-                    counts[host] = (counts[host] ?: 0) + removed
-                    state = state.copy(archivedOnly = counts)
+                    if (removed > 0) state = state.copy(archivedOnly = counted(state.archivedOnly, ack.hostId, removed))
                 }
+                // With its segment: a process killed in the middle of a long pass keeps what it counted.
+                saveState()
                 true
             }
             if (!gone) break
@@ -613,14 +832,28 @@ class NetworkStore(
             betweenSegmentsForTest?.invoke()
         }
         if (!trimmed) return
-        // What a list has read before still holds them: a row on screen beside "kept on your computer only" counted twice.
-        synchronized(snapshotLock) {
-            for (cache in listOfNotNull(snapshotCache?.get(), runCache?.get())) left.forEach(cache.entries::remove)
-        }
         synchronized(writeLock) {
             synchronized(lock) { earliestMs = firstRecordTime() }
             saveState()
         }
+    }
+
+    /** The archive cursor's segment as last found only partly read by the computer: its number, length and the cursor's line. */
+    @Volatile private var partlyRead: Triple<Int, Long, Int>? = null
+
+    /**
+     * D-421: [removed] more counted for the computer [hostId]. It is put last, so the one that archives now keeps its own
+     * count; beyond [MAX_HOSTS] computers the one that archived longest ago is counted as `other`.
+     */
+    private fun counted(before: Map<String, Int>, hostId: String, removed: Int): Map<String, Int> {
+        val counts = LinkedHashMap(before)
+        val mine = (counts.remove(hostId) ?: 0) + removed
+        while (counts.keys.count { it != OTHER_HOSTS } >= MAX_HOSTS) {
+            val oldest = counts.keys.first { it != OTHER_HOSTS }
+            counts[OTHER_HOSTS] = (counts[OTHER_HOSTS] ?: 0) + counts.remove(oldest)!!
+        }
+        counts[hostId] = mine
+        return counts
     }
 
     private fun deleteBodies(bodies: List<Pair<File, Long>>) {
@@ -797,10 +1030,13 @@ class NetworkStore(
             deferred.clear()
             journaledAt.clear()
             finishedInMemory = 0
+            forgotten = 0
+            forgottenSeqs.clear()
             stored = 0
             earliestMs = null
             runLastTime.clear()
-            state = StoreState(clearedAtMs = clock(), journalId = UUID.randomUUID().toString(), keepBytes = state.keepBytes, warnBytes = state.warnBytes)
+            synchronized(indexLock) { runIndex.clear(); socketIndex.clear() }
+            state = StoreState(clearedAtMs = clock(), journalId = UUID.randomUUID().toString(), keepBytes = state.keepBytes, warnBytes = state.warnBytes, latestRun = runId)
             journalReason = "cleared"
             count
         }
@@ -921,6 +1157,7 @@ class NetworkStore(
             forEachRecord { _, entry -> if (!isEvicted(entry.id) && seen.add(entry.id)) oldestFirst += entry }
             while (diskBytes.get() > limit) {
                 val oldest = oldestFirst.removeFirstOrNull() ?: break
+                unindex(oldest)
                 synchronized(lock) {
                     entries.remove(oldest.id)?.let { if (!inFlight(it)) finishedInMemory-- }
                     val (run, n) = idParts(oldest.id) ?: (oldest.runId to 0L)
@@ -965,6 +1202,8 @@ class NetworkStore(
         else -> false
     }
 
+    private fun ownSeq(id: String): Int? = idParts(id)?.takeIf { it.first == runId }?.second?.toInt()
+
     /** Only this process creates entries, with growing sequence numbers. */
     private fun isNew(id: String): Boolean {
         val (run, n) = idParts(id) ?: return !entries.containsKey(id)
@@ -974,19 +1213,26 @@ class NetworkStore(
         return true
     }
 
-    /** Drops the oldest finished entries beyond the window; they stay in the journal. */
+    /** Drops the oldest finished entries beyond the window: they stay in the journal, and without one they are gone. */
     private fun trimWindow() {
         // Not while the earlier runs are read: the journal is not written then, so [get] must find
         // the live run's entries in memory.
-        if (!persisted || finishedInMemory <= recentWindow || reading()) return
+        val window = if (persisted) recentWindow else memoryOnlyWindow
+        if (finishedInMemory <= window || reading()) return
         val iterator = entries.values.iterator()
-        while (finishedInMemory > recentWindow && iterator.hasNext()) {
+        while (finishedInMemory > window && iterator.hasNext()) {
             val e = iterator.next()
             if (!inFlight(e)) {
                 iterator.remove()
                 finishedInMemory--
+                if (!persisted) {
+                    stored--
+                    forgotten++
+                    ownSeq(e.id)?.let(forgottenSeqs::set)
+                }
             }
         }
+        if (!persisted) earliestMs = entries.values.firstOrNull()?.timeMs
     }
 
     /** The latest record of [id] in the journal (newest segments first). */
@@ -1073,6 +1319,7 @@ class NetworkStore(
                     newest = entry.id
                     indexRecord(file, entry.id)
                     if (isEvicted(entry.id)) return@forEachLine
+                    index(entry)
                     val (run, n) = idParts(entry.id) ?: (entry.runId to 0L)
                     val bits = seen.getOrPut(run) { java.util.BitSet() }
                     if (!bits.get(n.toInt())) {
@@ -1111,6 +1358,12 @@ class NetworkStore(
                 runLastTime.forEach { (run, time) -> this.runLastTime[run] = maxOf(this.runLastTime[run] ?: 0, time) }
             }
         }
+    }
+
+    /** Written once a run, off the app's main thread. */
+    private fun noteRun() {
+        state = state.copy(latestRun = runId)
+        saveState()
     }
 
     private fun newJournal(reason: String) {
@@ -1196,11 +1449,20 @@ class NetworkStore(
             segment?.let {
                 segmentNewest[it] = newer(segmentNewest[it], record.entry.id)
                 indexRecord(it, record.entry.id)
+                index(record.entry)
             }
         } catch (_: Throwable) {
             persisted = false
             runCatching { segmentWriter?.close() }
             segmentWriter = null
+            queue.clear()
+            synchronized(lock) {
+                // D-433: what only the journal held cannot be answered any more.
+                forgotten += (stored - entries.size).coerceAtLeast(0)
+                stored = entries.size
+                earliestMs = entries.values.firstOrNull()?.timeMs
+                trimWindow()
+            }
         }
     }
 
@@ -1306,9 +1568,18 @@ class NetworkStore(
     /** What a body file takes on the device's disk: whole blocks (a 46-byte message takes one). */
     private fun onDisk(bytes: Long): Long = if (bytes <= 0) 0 else (bytes + BODY_BLOCK - 1) / BODY_BLOCK * BODY_BLOCK
 
-    private fun segmentIndex(file: File): Int? = SEGMENT.matchEntire(file.name)?.groupValues?.get(1)?.toIntOrNull()
+
+    private fun segmentIndex(file: File): Int? {
+        val name = file.name
+        segmentNumbers[name]?.let { return it }
+        segmentNamesReadForTest++
+        return SEGMENT.matchEntire(name)?.groupValues?.get(1)?.toIntOrNull()?.also { segmentNumbers[name] = it }
+    }
 
     internal companion object {
+        /** How a record's own id starts in its line (ids inside texts are escaped). */
+        private val ID_MARKER = "\"id\":\"".toByteArray()
+
         /**
          * A body directory is made anew when it takes over 1 MB and more than 256 bytes a file: an
          * ext4 name entry takes well under that, so the rest is blocks left by files long gone.
@@ -1328,10 +1599,10 @@ class NetworkStore(
         const val LOAD_WAIT_MS = 30_000L
         /** How long [flush] (a host's read of the journal) waits for the earlier runs: under the host's 10 s. */
         const val FLUSH_WAIT_MS = 2_000L
-        private const val SNAPSHOT_PAGE = 2_000
         /** An acknowledgement older than this, with the history over its budget, is stated as stale. */
         const val STALE_ACK_MS = 3_600_000L
-        const val MAX_HOSTS = 4
+        const val MAX_HOSTS = 16
+        const val OTHER_HOSTS = "other"
         const val SEQ_BITS = 40
         const val SEQ_MASK = (1L shl SEQ_BITS) - 1
     }
@@ -1359,14 +1630,22 @@ private class SegmentIds {
     private var keys = LongArray(16)
     private var size = 0
     private var sorted = true
+    /** Most segments are ruled out by their range: a walk asks every segment about every id. */
+    private var lowest = Long.MAX_VALUE
+    private var highest = Long.MIN_VALUE
+
+    fun reaches(from: Long, to: Long): Boolean = from <= highest && to >= lowest
 
     fun add(key: Long) {
         if (size == keys.size) keys = keys.copyOf(size * 2)
         if (size > 0 && key < keys[size - 1]) sorted = false
+        if (key < lowest) lowest = key
+        if (key > highest) highest = key
         keys[size++] = key
     }
 
     fun contains(key: Long): Boolean {
+        if (key < lowest || key > highest) return false
         if (!sorted) { java.util.Arrays.sort(keys, 0, size); sorted = true }
         return java.util.Arrays.binarySearch(keys, 0, size, key) >= 0
     }

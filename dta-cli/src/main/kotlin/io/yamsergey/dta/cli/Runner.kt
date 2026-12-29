@@ -15,6 +15,7 @@ import io.yamsergey.dta.protocol.ops.OperationSpec
 import io.yamsergey.dta.protocol.ops.Selected
 import io.yamsergey.dta.protocol.ops.SelectionStatement
 import io.yamsergey.dta.protocol.rpc.DtaJson
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
@@ -48,6 +49,10 @@ class Runner(
     private val connect: suspend () -> DaemonLauncher.Connected = { DaemonLauncher().ensure(ClientKind.CLI) },
     /** The running daemon, any version, never started (for `daemon stop`). */
     private val existing: suspend () -> DaemonClient? = { DaemonLauncher().existing(ClientKind.CLI) },
+    /** Returns once the process [pid] has ended, or after a while: a stopping daemon removes its forwards before it ends. */
+    private val awaitExit: (pid: Long) -> Unit = { pid ->
+        ProcessHandle.of(pid).ifPresent { runCatching { it.onExit().get(STOP_WAIT_SECONDS, TimeUnit.SECONDS) } }
+    },
     private val out: PrintStream = System.out,
     private val err: PrintStream = System.err,
     private val formatters: (Globals) -> Formatters = Cli::formatters,
@@ -67,6 +72,7 @@ class Runner(
                 }
                 client = running
                 running.call(spec.name, full)
+                awaitExit(running.daemon.pid)
                 out.println(if (globals.json) """{"result":{"stopping":true}}""" else "The DTA daemon ${running.daemon.identity.display} is stopping.")
                 return@runBlocking ExitCodes.OK
             }
@@ -121,8 +127,12 @@ class Runner(
         }
         val page = collector.json((params["fields"] as? kotlinx.serialization.json.JsonArray)?.map { (it as kotlinx.serialization.json.JsonPrimitive).content }, params, io.yamsergey.dta.protocol.answers.Syntax.CLI)
         if (globals.json) out.println(DtaJson.encodeToString(Selected.serializer(), Selected(selection, page)))
-        else out.println(formatters.findEnd(page, shown))
-        return if (collector.final?.state == io.yamsergey.dta.protocol.network.FindState.FAILED) ExitCodes.INTERNAL else ExitCodes.OK
+        val failed = collector.final?.takeIf { it.state == io.yamsergey.dta.protocol.network.FindState.FAILED }
+        if (!globals.json) {
+            // A search that failed before any row has no result to caption: it says why, as a list does.
+            if (failed != null && shown == 0) err.println(failed.error ?: "the search failed") else out.println(formatters.findEnd(page, shown))
+        }
+        return failed?.let { it.code?.let(ExitCodes::of) ?: ExitCodes.INTERNAL } ?: ExitCodes.OK
     }
 
     private suspend fun watch(spec: OperationSpec, client: DaemonClient, params: JsonObject, globals: Globals): Int {
@@ -188,6 +198,9 @@ class Runner(
 
     companion object {
         private val LINE = Json { prettyPrint = false }
+
+        /** Longer than the daemon's own shutdown, which waits 3 s for dials in flight. */
+        private const val STOP_WAIT_SECONDS = 15L
 
         /** "device emulator-5554 (only device) · app com.example (foreground)" when anything was chosen automatically. */
         fun selection(s: SelectionStatement?): String? {

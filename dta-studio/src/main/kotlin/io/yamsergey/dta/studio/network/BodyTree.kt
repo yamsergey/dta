@@ -61,6 +61,12 @@ class BodyTree(
 
     init {
         add(scroll, BorderLayout.CENTER)
+        // A panel that gets shorter (a banner above it) must not hide the row of a running or failed read.
+        var height = 0
+        scroll.viewport.addChangeListener {
+            val now = scroll.viewport.extentSize.height
+            if (now != height) { height = now; javax.swing.SwingUtilities.invokeLater { revealPending() } }
+        }
         // The root and its members open; the rest on demand.
         tree.expandPath(TreePath((tree.model.root as DefaultMutableTreeNode).path))
         TreeUIHelper.getInstance().installTreeSpeedSearch(tree)
@@ -112,7 +118,30 @@ class BodyTree(
     fun pressMore(i: Int) { moreNodes.getOrNull(i)?.let(::press) }
 
     /** A read started or failed: the rows show it (the items stay as they are). */
-    fun refreshMore() { moreNodes.forEach { (tree.model as DefaultTreeModel).nodeChanged(it) } }
+    fun refreshMore() {
+        moreNodes.forEach { (tree.model as DefaultTreeModel).nodeChanged(it) }
+        javax.swing.SwingUtilities.invokeLater { revealPending() }
+    }
+
+    /** Scrolls, down or up only, to the row of the read that runs or failed; a row inside a closed node stays closed. */
+    fun revealPending() {
+        val node = moreNodes.firstOrNull { cutOf(it)?.loading == true } ?: moreNodes.firstOrNull { cutOf(it)?.error != null } ?: return
+        reveal(node)
+    }
+
+    private fun reveal(node: DefaultMutableTreeNode) {
+        val row = tree.getPathBounds(TreePath(node.path)) ?: return
+        val seen = tree.visibleRect
+        if (seen.height > 0) tree.scrollRectToVisible(java.awt.Rectangle(seen.x, row.y, 1, row.height))
+    }
+
+    fun showMoreRowAtBottom() { moreNodes.lastOrNull()?.let(::reveal) }
+
+    fun moreRowClippedPx(): Int {
+        val row = moreNodes.lastOrNull()?.let { tree.getPathBounds(TreePath(it.path)) } ?: return 0
+        val seen = tree.visibleRect
+        return maxOf(0, seen.y - row.y) + maxOf(0, row.y + row.height - (seen.y + seen.height))
+    }
 
     /** The nodes opened, by path: a rebuilt tree (a page was merged) opens the same ones. */
     fun expandedPaths(): Set<String> {

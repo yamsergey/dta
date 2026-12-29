@@ -10,6 +10,7 @@ class FakeScriptsApi(override var recorded: Boolean = false) : ScriptsApi {
     val sources = HashMap<String, String>()
     val calls = mutableListOf<String>()
     override var paused = false
+    override var silent = false
     var listener: ((List<ScriptInfo>) -> Unit)? = null
     var failure: Exception? = null
     /** What the app says its scripts cannot reach; it names it on an enabled one, as the sidekick does. */

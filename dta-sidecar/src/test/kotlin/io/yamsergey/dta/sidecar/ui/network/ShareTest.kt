@@ -132,6 +132,23 @@ class ShareTest {
         assertEquals("1.0.2-test", log["creator"]!!.jsonObject["version"]!!.jsonPrimitive.content)
     }
 
+    /** D-409: a run's HAR is written as it is read, so its size does not have to fit in the process's memory. */
+    @Test
+    fun `the HAR's entries are on disk before the last one is read`() {
+        val a = api(post(1), post(2), post(3))
+        val onDisk = ArrayList<Long>()
+        val watched = object : io.yamsergey.dta.sidecar.link.NetworkApi by a {
+            override fun entry(id: String, around: String?, limit: Int?): NetworkEntryDetail {
+                onDisk += File(dir, "cache").listFiles().orEmpty().sumOf { it.length() }
+                return a.entry(id, around, limit)
+            }
+        }
+        val har = ShareModel(watched, settings(false), "1.0.2-test", File(dir, "cache"), utc).har()
+        assertTrue(onDisk.size == 3 && onDisk[0] == 0L && onDisk[1] > 0 && onDisk[2] > onDisk[1], "on disk before each entry: $onDisk")
+        assertEquals(listOf(har.file), File(dir, "cache").listFiles()!!.toList(), "nothing else is left")
+        assertEquals(3, Json.parseToJsonElement(har.file.readText()).jsonObject["log"]!!.jsonObject["entries"]!!.jsonArray.size)
+    }
+
     @Test
     fun `the HAR masks secrets by default and says it did`() {
         val a = api(post())
@@ -172,7 +189,7 @@ class ShareTest {
         val ws = WsConnectionEntry("r1:9", "r1", 1_766_580_000_000, "okhttp3-ws", url = "wss://example.org/live", state = WsState.OPEN, messageCount = 2)
         fun msg(n: Int, d: Direction, t: String) = WsMessageEntry("r1:1$n", "r1", 1_766_580_001_000L + n, "okhttp3-ws", connectionId = "r1:9", direction = d, opcode = MessageOpcode.TEXT,
             payload = BodyInfo(BodyPart.MESSAGE, t.length.toLong(), completeness = Completeness.COMPLETE, preview = t))
-        val a = api(ws)
+        val a = api(ws, msg(1, Direction.OUT, "hello"), msg(2, Direction.IN, "world"))
         a.details["r1:9"] = NetworkEntryDetail(ws, messages = listOf(msg(1, Direction.OUT, "hello"), msg(2, Direction.IN, "world")))
         a.bodies["r1:11" to BodyPart.MESSAGE] = "hello".toByteArray()
         a.bodies["r1:12" to BodyPart.MESSAGE] = "world".toByteArray()
@@ -181,6 +198,40 @@ class ShareTest {
         assertEquals(2, har.messages)
         val entry = Json.parseToJsonElement(har.file.readText()).jsonObject["log"]!!.jsonObject["entries"]!!.jsonArray[0].jsonObject
         assertEquals(2, entry["_webSocketMessages"]!!.jsonArray.size)
+    }
+
+    /**
+     * D-419: a connection's entry lists its first 1000 messages only, and the file held just those, saying nothing. Every
+     * message goes in, and one its row already holds whole is not asked for again (each such read walked the app's journal).
+     */
+    @Test
+    fun `a socket goes into the HAR with every message, none of them asked for one by one`() {
+        val ws = WsConnectionEntry("r1:9", "r1", 1_766_580_000_000, "okhttp3-ws", url = "wss://example.org/live", state = WsState.OPEN, messageCount = 2_500)
+        val messages = (1..2_500).map { n ->
+            val t = "m$n"
+            WsMessageEntry("r1:${100 + n}", "r1", 1_766_580_001_000L + n, "okhttp3-ws", connectionId = "r1:9", direction = Direction.IN, opcode = MessageOpcode.TEXT,
+                payload = BodyInfo(BodyPart.MESSAGE, t.length.toLong(), completeness = Completeness.COMPLETE, preview = t))
+        }
+        val a = api(ws, *messages.toTypedArray())
+        a.details["r1:9"] = NetworkEntryDetail(ws, messages = messages.take(1_000), messagesTruncated = 1_500)
+        val har = share(a, mask = false).har()
+        val sent = Json.parseToJsonElement(har.file.readText()).jsonObject["log"]!!.jsonObject["entries"]!!.jsonArray.single().jsonObject["_webSocketMessages"]!!.jsonArray
+        assertEquals((1..2_500).map { "m$it" }, sent.map { it.jsonObject["data"]!!.jsonPrimitive.content })
+        assertEquals(2_500, har.messages)
+        assertTrue(a.ranges.isEmpty(), "${a.ranges.size} reads of the app for messages the list held")
+        assertEquals(listOf(har.file), File(dir, "cache").listFiles()!!.toList())
+    }
+
+    /** D-419: what could not be read is said, in the sheet and in the file. */
+    @Test
+    fun `an entry that cannot be read is said to be left out`() {
+        val a = api(post(1), post(2))
+        val failing = object : io.yamsergey.dta.sidecar.link.NetworkApi by a {
+            override fun entry(id: String, around: String?, limit: Int?): NetworkEntryDetail = if (id == "r1:2") throw IllegalStateException("gone") else a.entry(id, around, limit)
+        }
+        val har = ShareModel(failing, settings(false), "1.0.2-test", File(dir, "cache"), utc).har()
+        assertTrue("1 request could not be read and is not in it" in har.summary, har.summary)
+        assertTrue("1 request could not be read and is not in it" in har.file.readText())
     }
 
     @Test
@@ -199,14 +250,23 @@ class ShareTest {
     }
 
     @Test
-    fun `the HAR row can say how much the bodies of the run weigh before anything is made`() {
+    fun `the HAR row's count and size are one reading of what the export writes`() {
         val a = api(post(1), post(2))
         val one = post(1).let { (it.requestBody?.storedBytes ?: 0) + (it.responseBody?.storedBytes ?: 0) }
-        assertEquals(2 * one, share(a).bodiesBytes())
+        val size = share(a).harSize()
+        assertEquals(1, a.queries.size, "one listing gives both figures")
+        assertEquals(2, size.requests)
+        assertEquals(2 * one, size.bodies)
         assertEquals(io.yamsergey.dta.protocol.network.EntryKind.entries.filter { it.name.startsWith("WS") || it.name == "HTTP" }.toSet(), a.queries.last().filter!!.kinds!!.toSet())
-        assertEquals("2 requests · bodies ${io.yamsergey.dta.present.Units.bytes(2 * one)} · opens in browser DevTools", ShareModel.harLine("2 requests", 2 * one))
-        assertEquals("2 requests · opens in browser DevTools", ShareModel.harLine("2 requests", null))
+        assertEquals(share(a).har().entries, size.requests)
+        assertEquals("2 requests · bodies ${io.yamsergey.dta.present.Units.bytes(2 * one)} · opens in browser DevTools", ShareModel.harLine(size))
+        assertEquals("opens in browser DevTools", ShareModel.harLine(null))
+        // The run grows: the next reading moves both.
+        val grown = share(api(post(1), post(2), post(3))).harSize()
+        assertEquals(3, grown.requests)
+        assertEquals(3 * one, grown.bodies)
     }
+
     @Test
     fun `the cURL row says what its one line leaves out`() {
         val a = api(post())

@@ -84,13 +84,13 @@ class SidecarBridge private constructor(private val app: Application) {
                 val store = io.yamsergey.dta.sidekick.network.NetworkRuntime.store
                 if (store != null && store.isReading) {
                     // The earlier runs are still being read (a long history takes a while): this run's entries are in memory, count those.
-                    store.currentRunSnapshot().forEach(counter::accept)
+                    store.forEachOfRun(counter::accept)
                 } else if (store != null) {
                     val started = store.startLive(FROM_NOW, 1_000) { entry, _, _ -> counter.accept(entry) }
                     if (started != null) {
                         live = store to started.handle
                         // What was written before the listener was there: this run's records (counting an entry twice changes nothing).
-                        store.currentRunSnapshot().forEach(counter::accept)
+                        store.forEachOfRun(counter::accept)
                     }
                 }
             }
@@ -106,7 +106,7 @@ class SidecarBridge private constructor(private val app: Application) {
         pool.execute {
             try {
                 val r = coordinator.captureNow()
-                if (r.id != null && r.error == null) notifier.captured(r.id) else notifier.failed(r.error ?: "The capture failed")
+                if (r.id != null && r.error == null) notifier.captured(r.id) else notifier.failed(r.error ?: "The capture failed", r.id)
             } finally { done() }
         }
     }

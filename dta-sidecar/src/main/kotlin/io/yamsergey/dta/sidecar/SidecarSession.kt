@@ -29,6 +29,7 @@ import java.util.concurrent.Executors
 class SidecarSession private constructor(val context: Context) {
     val events = EventHub()
     private val listeners = CopyOnWriteArrayList<(LinkStatus) -> Unit>()
+    private val answerListeners = CopyOnWriteArrayList<() -> Unit>()
     private val main = Handler(Looper.getMainLooper())
 
     /** One thread for everything that asks the app: calls never overlap and never run on the main thread. */
@@ -41,6 +42,7 @@ class SidecarSession private constructor(val context: Context) {
             main.post { listeners.forEach { it(status) } }
         },
         onEvent = events::dispatch,
+        onAnswer = { if (answerListeners.isNotEmpty()) main.post { answerListeners.forEach { it() } } },
     )
 
     private val root = File(context.noBackupFilesDir, "dta/network")
@@ -53,7 +55,8 @@ class SidecarSession private constructor(val context: Context) {
     private val liveScripts = LinkScriptsApi({ method, params, timeout -> link.call(method, params, timeout) }, events)
     private val recordedScripts = RecordedScriptsApi(
         { link.recordedRun()?.scripts() ?: RecordedRun.scriptsIn(root) },
-        { (link.recordedRun() ?: RecordedRun.open(root))?.all()?.first.orEmpty() },
+        { (link.recordedRun() ?: RecordedRun.open(root))?.latestRunEntries() ?: emptySequence() },
+        { (link.recordedRun() ?: RecordedRun.open(root))?.currentRun().orEmpty() },
     )
 
     /** The running app's scripts (rules among them), or the stored ones read-only while it is not running. */
@@ -61,6 +64,7 @@ class SidecarSession private constructor(val context: Context) {
         private val current: ScriptsApi get() = if (link.status.state == LinkState.RUNNING) liveScripts else recordedScripts
         override val recorded: Boolean get() = current.recorded
         override val paused: Boolean get() = link.status.state == LinkState.PAUSED
+        override val silent: Boolean get() = link.status.silent
         override fun list(): List<ScriptInfo> = current.list()
         override fun source(id: String): String? = current.source(id)
         override fun set(name: String, source: String, origin: ScriptOrigin): ScriptInfo = current.set(name, source, origin)
@@ -94,6 +98,7 @@ class SidecarSession private constructor(val context: Context) {
         private val current: io.yamsergey.dta.sidecar.link.DataApi get() = if (link.status.state == LinkState.RUNNING) liveData else fileData
         override val recorded: Boolean get() = current.recorded
         override val paused: Boolean get() = link.status.state == LinkState.PAUSED
+        override val silent: Boolean get() = link.status.silent
         override fun list() = current.list()
         override fun readPrefs(store: String) = current.readPrefs(store)
         override fun setPref(store: String, key: String, value: String, type: io.yamsergey.dta.protocol.data.PrefType) = current.setPref(store, key, value, type)
@@ -103,7 +108,7 @@ class SidecarSession private constructor(val context: Context) {
     }
 
     /** The running app's ViewModels; none to read while it is not running. */
-    val runtime: io.yamsergey.dta.sidecar.link.RuntimeApi = io.yamsergey.dta.sidecar.link.LinkRuntimeApi({ method, params, timeout -> link.call(method, params, timeout) }, { link.status.state == LinkState.RUNNING })
+    val runtime: io.yamsergey.dta.sidecar.link.RuntimeApi = io.yamsergey.dta.sidecar.link.LinkRuntimeApi({ method, params, timeout -> link.call(method, params, timeout) }, { link.status.state == LinkState.RUNNING }, { link.status.silent })
 
     val settings = io.yamsergey.dta.sidecar.settings.SidecarSettings.of(context)
 
@@ -122,6 +127,12 @@ class SidecarSession private constructor(val context: Context) {
     fun onStatus(listener: (LinkStatus) -> Unit): AutoCloseable {
         listeners += listener
         return AutoCloseable { listeners -= listener }
+    }
+
+    /** [listener] is told on the main thread each time the app answered. */
+    fun onAnswer(listener: () -> Unit): AutoCloseable {
+        answerListeners += listener
+        return AutoCloseable { answerListeners -= listener }
     }
 
     /** Told by a screen when it is pushed over its section (true) and when it goes (false): the activity's top bar steps aside. */

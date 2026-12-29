@@ -1,6 +1,5 @@
 package io.yamsergey.dta.sidecar.ui.data
 
-import android.app.Dialog
 import android.content.Context
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
@@ -24,12 +23,26 @@ class EditValueSheet(
     private val type: String,
     private val current: String,
     private val how: String = "saved through the app: it sees the new value at once",
+    /** What was typed before the screen was built again; [current] otherwise. */
+    private val restore: Typed? = null,
     private val save: (String, (String?) -> Unit) -> Unit,
 ) {
+    /** The field of an open sheet: its text, whether it was being typed in, and whether the keyboard was on the screen. */
+    class Typed(val text: String, val focused: Boolean, val keyboard: Boolean)
+
+    private var dialog: io.yamsergey.dta.sidecar.ui.kit.SheetDialog? = null
+    private var input: EditText? = null
+
+    /** What is typed, while the sheet is open; null once it is closed. */
+    fun open(): Typed? = input?.takeIf { dialog?.isShowing == true }?.let { Typed(it.text.toString(), it.hasFocus(), dialog?.keyboardShown == true) }
+
+    fun close() { dialog?.dismiss() }
+
     fun show() {
         val dialog = io.yamsergey.dta.sidecar.ui.kit.SheetDialog(context)
+        this.dialog = dialog
         val input = EditText(context).apply {
-            setText(current)
+            setText(restore?.text ?: current)
             setTextColor(ui.text)
             textSize = 14f
             maxLines = 6
@@ -38,6 +51,7 @@ class EditValueSheet(
             setPadding(ui.dp(12), ui.dp(10), ui.dp(12), ui.dp(10))
             setSelection(text.length)
         }
+        this.input = input
         val problem = ui.label("", 12f, ui.error)
         val column = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -65,5 +79,7 @@ class EditValueSheet(
             setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE or WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE)
         }
         dialog.show()
+        // Just opened, it is for typing; built again, its field is as it was.
+        if (restore == null) dialog.keyboardFor(input, true) else if (restore.focused) dialog.keyboardFor(input, restore.keyboard)
     }
 }

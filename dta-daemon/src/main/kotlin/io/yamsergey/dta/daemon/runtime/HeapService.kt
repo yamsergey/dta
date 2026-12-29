@@ -133,6 +133,7 @@ class HeapService(private val store: HeapSnapshotStore = HeapSnapshotStore()) {
         // No value goes out unless asked for, whatever the app sent (an older sidekick, a bug): a guard of the daemon's own.
         if (!values) f = f.copy(fields = f.fields.map { it.copy(value = null, key = it.key?.copy(value = null)) })
         var info: RedactionInfo? = null
+        if (!redact || !values) f = ValueRedaction.unmarked(f)
         if (redact) {
             if (values) ValueRedaction.heapFields(f).let { (masked, i) -> f = masked; info = i } else info = RedactionInfo()
         }

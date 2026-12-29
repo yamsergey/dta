@@ -16,6 +16,7 @@ import io.yamsergey.dta.daemon.AdbUnavailableException
 import io.yamsergey.dta.daemon.connection.ConnectException
 import io.yamsergey.dta.daemon.connection.ConnectionLostException
 import io.yamsergey.dta.daemon.connection.RequestTimeoutException
+import io.yamsergey.dta.daemon.connection.isStall
 import io.yamsergey.dta.daemon.connection.SidekickRpcException
 import io.yamsergey.dta.daemon.network.BinaryBodyException
 import io.yamsergey.dta.daemon.network.BodyNotDecodedException
@@ -99,6 +100,8 @@ class OperationDispatcher(
 ) {
     /** What one handler sees: resolved target and validated params. */
     private class Call(val serial: String?, val pkg: String?, val params: JsonObject, val kind: ClientKind? = null, val redact: Boolean = false, val key: ClientKey? = null) {
+        /** The plugin and the CLI draw values as text: they are told which places of one hold a function (D-378). */
+        val drawsValues: Boolean get() = kind == ClientKind.IDE || kind == ClientKind.CLI
         /** Who asks, as a record of changes names them (feature 055). */
         val client: String? get() = kind?.let { who(it) }
         val device: String get() = serial!!
@@ -443,7 +446,7 @@ class OperationDispatcher(
         // D-290: advice to filter is not given to a call that has the filter.
         val spec = (FITS[method] ?: return answer).let { if (method == "runtime.viewmodels" && c.params["filter"] != null) it.narrowedBy(null) else it }
         val nested = NESTED[method].orEmpty()
-        val obj = (answer as? JsonObject ?: return answer).let { if (method == "runtime.viewmodel") itemsStatedHere(toldFor(it, c)) else it }.let { windowed(method, c, it) }.let { a -> if (method == "runtime.viewmodel") insideProperties(method, c, a) else a }.let { a -> nested.fold(a) { acc, n -> io.yamsergey.dta.daemon.answers.NestedList.lift(acc, n.first, n.second, n.third) } }
+        val obj = (answer as? JsonObject ?: return answer).let { if (method == "runtime.viewmodel") itemsStatedHere(toldFor(it, c), c) else it }.let { windowed(method, c, it) }.let { a -> if (method == "runtime.viewmodel") insideProperties(method, c, a) else a }.let { a -> nested.fold(a) { acc, n -> io.yamsergey.dta.daemon.answers.NestedList.lift(acc, n.first, n.second, n.third) } }
         return shapeLifted(method, c, obj, spec).let { r -> if (r is JsonObject && method == "runtime.viewmodels") insideProperties(method, c, r) else r }.let { r -> if (r is JsonObject) nested.fold(r) { acc, n -> io.yamsergey.dta.daemon.answers.NestedList.lower(acc, n.first, n.second, n.third) } else r }
     }
 
@@ -474,7 +477,8 @@ class OperationDispatcher(
         val s = c.syntax
         val limit = c.long("limit")?.toString()
         fun read(next: Int) = s.command("runtime.viewmodel", *listOfNotNull("part" to part, "offset" to next.toString(), limit?.let { "limit" to it }).toTypedArray())
-        val text = omitted.firstNotNullOfOrNull { o ->
+        // A list cut inside an item names its own part and is worded from it; this words the answer's own rest.
+        val text = omitted.filter { o -> o.part == null || o.part == (a["part"] as? JsonPrimitive)?.content }.firstNotNullOfOrNull { o ->
             when (o.kind) {
                 io.yamsergey.dta.protocol.answers.OmittedItem.ITEMS -> o.next?.toIntOrNull()?.let { "next page: ${read(it)}" }
                 io.yamsergey.dta.protocol.answers.OmittedItem.VALUE -> {
@@ -509,12 +513,21 @@ class OperationDispatcher(
 
     /**
      * D-290: a page of a list part states what is left once, here (the fit knows what it cut and where the page ends): the app's own
-     * statement of the page's rest (`items`, with its next offset) would give a second cursor, past what the fit cut.
+     * statement of the page's rest (`items`, with its next offset) would give a second cursor, past what the fit cut. The lists cut
+     * inside the page's items (named by their own part) stay: nothing else states them.
      */
-    private fun itemsStatedHere(a: JsonObject): JsonObject {
+    private fun itemsStatedHere(a: JsonObject, c: Call): JsonObject {
         if ((a["children"] as? JsonArray).isNullOrEmpty()) return a
-        val kept = (a["omitted"] as? JsonArray)?.filter { ((it as? JsonObject)?.get("kind") as? JsonPrimitive)?.content != "items" }.orEmpty()
-        return JsonObject(a - "omitted" - "how" + (if (kept.isEmpty()) emptyMap() else mapOf("omitted" to JsonArray(kept), "how" to (a["how"] ?: JsonPrimitive("")))))
+        fun isItems(o: JsonElement) = ((o as? JsonObject)?.get("kind") as? JsonPrimitive)?.content == "items"
+        val all = (a["omitted"] as? JsonArray).orEmpty()
+        val own = (a["part"] as? JsonPrimitive)?.content
+        val inside = all.filter { isItems(it) && ((it as JsonObject)["part"] as? JsonPrimitive)?.content.let { p -> p != null && p != own } }
+        val others = all.filterNot(::isItems)
+        if (others.isEmpty() && inside.isEmpty()) return JsonObject(a - "omitted" - "how")
+        val how = if (inside.isEmpty()) a["how"] ?: JsonPrimitive("") else JsonPrimitive(io.yamsergey.dta.protocol.data.ViewModelHow.text(
+            c.kind, inside.map { DtaJson.decodeFromJsonElement(io.yamsergey.dta.protocol.answers.OmittedItem.serializer(), it) },
+        ))
+        return JsonObject(a + ("omitted" to JsonArray(others + inside)) + ("how" to how))
     }
 
     /** D-268: for an agent, one value over the budget (a header, a string field) is a window inside its item. */
@@ -714,12 +727,15 @@ class OperationDispatcher(
     private fun withNothingMatched(c: Call, page: JsonElement): JsonElement {
         val obj = page as? JsonObject ?: return page
         if ((obj["entries"] as? JsonArray)?.isEmpty() != true) return page
+        // D-451: with records of the device not read yet, nothing is known to be absent.
+        if ((obj["coverage"] as? JsonObject)?.containsKey("hostLagRecords") == true) return page
         val searched = ((obj["coverage"] as? JsonObject)?.get("searched") as? JsonPrimitive)?.content
         // D-291: the scope (the app's current run, or everything the archive keeps) and the way out are said the same to every connection.
         val scope = io.yamsergey.dta.protocol.answers.NothingMatched.scopeText(c.bool("archive"), c.string("archiveScope"))
+        val list = io.yamsergey.dta.protocol.answers.NothingMatched.listKeeping(c.params, c.syntax)
         val note = io.yamsergey.dta.protocol.answers.NothingMatched.note(
             c.params, c.redact, scope + (searched?.let { " ($it entries searched)" } ?: ""),
-            if (c.params["q"] != null) "${c.syntax.op("network.list")} without the query lists every entry" else "the same call without those filters lists every entry",
+            if (c.params["q"] != null) "$list without the query lists every entry" else "the same call without those filters lists every entry",
         ) ?: return page
         return JsonObject(obj + ("note" to JsonPrimitive(note)))
     }
@@ -916,6 +932,7 @@ class OperationDispatcher(
             version = version,
             redacted = redact,
             scratch = scratch,
+            catchUp = { q -> ops.networkCatchUp(c.device, c.app, q) },
         ).export(query(params, redact), output)
     }
 
@@ -1018,6 +1035,9 @@ class OperationDispatcher(
 
     // --- Errors
 
+    /** [e] as a call answers it, for a stream that says its failure in an event instead. */
+    fun refusal(e: Exception, pkg: String?): ClientException? = translate(e, pkg) as? ClientException
+
     private fun translate(e: Exception, pkg: String?): Exception = when (e) {
         is ClientException -> e
         is io.yamsergey.dta.daemon.runtime.HeapRefusal -> ClientException(ClientErrorCodes.NOT_AVAILABLE, e.message ?: "heap refused", unavailable("heap", e.message ?: "refused"))
@@ -1039,8 +1059,11 @@ class OperationDispatcher(
         is io.yamsergey.dta.daemon.adb.AppPausedException -> ClientException(ClientErrorCodes.NOT_AVAILABLE, e.message!!, unavailable("connection", "paused"))
         is io.yamsergey.dta.daemon.adb.AppNotRunningException -> ClientException(
             ClientErrorCodes.NOT_AVAILABLE,
-            "${e.message}; DTA works only in apps built with DTA inside.",
-            unavailable("connection", e.message ?: "app not running"),
+            // D-446: with its history known to this computer the app has DTA; that is not the cause to offer.
+            if (e is io.yamsergey.dta.daemon.adb.HistoryUnreadException) e.message!! else "${e.message}; DTA works only in apps built with DTA inside.",
+            // 081 (D-426): the plugin tells a history it could not read from any other refusal.
+            if (e is io.yamsergey.dta.daemon.adb.HistoryUnreadException) JsonObject(unavailable("connection", e.message ?: "app not running") + (io.yamsergey.dta.protocol.ops.ClientErrorCodes.HISTORY_NOT_READ to JsonPrimitive(true)))
+            else unavailable("connection", e.message ?: "app not running"),
         )
         // The app has DTA, of another version: say that and the remedy, not "is it built with DTA?" (spec 001 FR-003).
         is io.yamsergey.dta.daemon.connection.VersionIncompatibleException -> ClientException(
@@ -1050,11 +1073,11 @@ class OperationDispatcher(
         )
         is ConnectException -> ClientException(
             ClientErrorCodes.NOT_AVAILABLE,
-            "Cannot reach DTA inside ${pkg ?: "the app"}: ${e.message}. Is the app running and built with DTA?",
-            unavailable("connection", e.message ?: "unreachable"),
+            unreachable(pkg, e),
+            stalledToo(e, unavailable("connection", e.message ?: "unreachable")),
         )
         is ConnectionLostException, is RequestTimeoutException ->
-            ClientException(ClientErrorCodes.NOT_AVAILABLE, e.message ?: "app connection lost", unavailable("connection", e.message ?: "lost"))
+            ClientException(ClientErrorCodes.NOT_AVAILABLE, e.message ?: "app connection lost", stalledToo(e, unavailable("connection", e.message ?: "lost")))
         // 070: not a failure: a newer query of the same view replaced this one.
         is io.yamsergey.dta.daemon.network.HostIndex.SupersededException -> ClientException(ClientErrorCodes.SUPERSEDED, e.message ?: "superseded")
         is AdbUnavailableException -> ClientException(ClientErrorCodes.NOT_AVAILABLE, e.message ?: "adb not available", unavailable("adb", e.message ?: "not found"))
@@ -1062,6 +1085,10 @@ class OperationDispatcher(
     }
 
     private fun unavailable(capability: String, reason: String) = buildJsonObject { put("capability", capability); put("reason", reason) }
+
+    /** 081: an app that is there and did not answer is told apart, so the plugin says so where its list would read as empty. */
+    private fun stalledToo(e: Throwable, details: JsonObject) =
+        if (e.isStall()) JsonObject(details + (io.yamsergey.dta.protocol.ops.ClientErrorCodes.APP_STALLED to JsonPrimitive(true))) else details
 
     private inline fun <T> knownFlow(ref: String?, read: () -> T): T = try {
         read()
@@ -1099,6 +1126,10 @@ class OperationDispatcher(
     }
 
     companion object {
+        internal fun unreachable(pkg: String?, e: io.yamsergey.dta.daemon.connection.ConnectException): String =
+            "Cannot reach DTA inside ${pkg ?: "the app"}: ${e.message}" +
+                if (e is io.yamsergey.dta.daemon.connection.DiagnosedConnectException) "" else ". Is the app running and built with DTA?"
+
         private fun spec(vararg keys: String, narrowing: String? = null, param: String? = null, field: String? = null, cursor: ((JsonObject, String, List<JsonElement>) -> String?)? = null) =
             io.yamsergey.dta.protocol.answers.AnswerFit.Spec(keys.toList(), narrowing, cursorParam = param, cursor = cursor, cursorField = field)
 
@@ -1220,7 +1251,8 @@ class OperationDispatcher(
         fun told(p: io.yamsergey.dta.protocol.data.PropertyInfo) = if (p.omitted.isNullOrEmpty()) p else p.copy(how = io.yamsergey.dta.protocol.data.ViewModelHow.text(c.kind, p.omitted!!))
         val raw = unordered.copy(viewModels = unordered.viewModels.sortedWith(compareBy({ it.owner.orEmpty() }, { it.className }, { it.key.orEmpty() }, { it.id }))
             .map { vm -> vm.copy(properties = vm.properties.map(::told), savedState = vm.savedState?.map(::told)) })
-        val (list, info) = if (c.redact) io.yamsergey.dta.protocol.data.ValueRedaction.viewModels(raw) else raw to null
+        val (answered, info) = if (c.redact) io.yamsergey.dta.protocol.data.ValueRedaction.viewModels(raw) else raw to null
+        val list = if (c.drawsValues) answered else io.yamsergey.dta.protocol.data.ValueRedaction.unmarked(answered)
         val redaction = info?.let { DtaJson.encodeToJsonElement(io.yamsergey.dta.protocol.network.RedactionInfo.serializer(), it) }
         if (file) {
             val header = buildJsonObject { put("op", "runtime.viewmodels"); put("device", c.device); put("app", c.app); put("time", java.time.Instant.now().toString()) }
@@ -1282,9 +1314,11 @@ class OperationDispatcher(
     /** 077 F1: a runtime read whose values are masked for agents (the plugin's connection reads them as they are). */
     private suspend fun <T> rtMasked(c: Call, method: String, s: KSerializer<T>, mask: (T) -> Pair<T, io.yamsergey.dta.protocol.network.RedactionInfo>, params: JsonObject = c.forward()): JsonElement {
         val value = ops.data(c.device, c.app).runtime(method, s, params)
-        if (!c.redact) return encode(s, value)
+        @Suppress("UNCHECKED_CAST")
+        fun answer(v: T): T = if (v is io.yamsergey.dta.protocol.data.ViewModelPart && !c.drawsValues) io.yamsergey.dta.protocol.data.ValueRedaction.unmarked(v) as T else v
+        if (!c.redact) return encode(s, answer(value))
         val (masked, info) = mask(value)
-        return withRedaction(encode(s, masked), info)
+        return withRedaction(encode(s, answer(masked)), info)
     }
 
     /**

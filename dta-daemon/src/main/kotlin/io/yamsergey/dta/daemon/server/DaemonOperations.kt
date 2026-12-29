@@ -47,6 +47,8 @@ interface DaemonOperations {
     suspend fun capabilityReport(serial: String, pkg: String): IdentityReport
     suspend fun layout(serial: String, pkg: String?, filters: LayoutFilter?, detail: DetailLevel, frameworkFrames: Boolean, screen: io.yamsergey.dta.daemon.layout.ScreenRequest?): LayoutCapture
     suspend fun network(serial: String, pkg: String, query: NetworkQuery): NetworkPage
+    /** Before an export: records of the device's history that could not be read to this computer, or null. */
+    suspend fun networkCatchUp(serial: String, pkg: String, query: NetworkQuery): Long? = null
     suspend fun networkSearch(serial: String, pkg: String, query: NetworkQuery): io.yamsergey.dta.protocol.network.SearchPage
     /** Feature 067: [network] for a live [view] (null: none), whose next queries read only what can match. */
     suspend fun network(serial: String, pkg: String, query: NetworkQuery, view: String?): NetworkPage = network(serial, pkg, query)
@@ -196,6 +198,7 @@ class LibraryOperations(private val daemon: DtaDaemon) : DaemonOperations {
     override suspend fun layout(serial: String, pkg: String?, filters: LayoutFilter?, detail: DetailLevel, frameworkFrames: Boolean, screen: io.yamsergey.dta.daemon.layout.ScreenRequest?) =
         daemon.layout(serial, pkg, filters, detail, frameworkFrames, screen)
     override suspend fun network(serial: String, pkg: String, query: NetworkQuery) = daemon.network(serial, pkg, query)
+    override suspend fun networkCatchUp(serial: String, pkg: String, query: NetworkQuery) = daemon.networkCatchUp(serial, pkg, query)
     override suspend fun networkSearch(serial: String, pkg: String, query: NetworkQuery) = daemon.networkSearch(serial, pkg, query)
     override suspend fun network(serial: String, pkg: String, query: NetworkQuery, view: String?) = daemon.network(serial, pkg, query, view)
     override suspend fun networkSearch(serial: String, pkg: String, query: NetworkQuery, view: String?) = daemon.networkSearch(serial, pkg, query, view)

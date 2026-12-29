@@ -295,6 +295,8 @@ data class TimelinePage(
     val redaction: io.yamsergey.dta.protocol.network.RedactionInfo? = null,
     /** 077 FR-017: the pause gaps this read left out because its kinds did not name `timeline/gap`, per cause and gap source. */
     val gapsOmitted: List<io.yamsergey.dta.protocol.answers.OmittedItem> = emptyList(),
+    /** The app is not running: what this answer leaves out, in words. */
+    val notRead: String? = null,
     /** 077: how to read what was left out; present with [gapsOmitted]. */
     val how: String? = null,
     /** 077 FR-019: with `compact`, one line per event (in place of [events]). */

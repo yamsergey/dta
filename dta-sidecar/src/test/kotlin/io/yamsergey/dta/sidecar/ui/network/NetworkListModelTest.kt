@@ -30,6 +30,13 @@ class NetworkListModelTest {
     private fun newestFirst(n: Int) = (n downTo 1).map { http(it) }
 
     @Test
+    fun `a problem in the line names the word once`() {
+        val m = model(FakeNetworkApi(newestFirst(1)))
+        m.setSearch("status:")
+        assertEquals("status: needs a value", m.state.problem)
+    }
+
+    @Test
     fun `the first page asks for 200 newest first with http, socket connections and socket messages`() {
         val api = FakeNetworkApi(newestFirst(3))
         model(api).refresh()
@@ -517,9 +524,95 @@ class NetworkListModelTest {
         m.setSearch("status:error")
         m.startLive()
         val before = api.queries.size
-        api.emit(http(3, status = 503))
-        assertEquals(before + 2, api.queries.size, "one read of the list and one of the run, for its count")
-        assertEquals("status:error", api.lastLine())
+        val record = http(3, status = 503)
+        api.entries = listOf(record) + api.entries
+        api.emit(record)
+        assertEquals(listOf(listOf(record.id)), api.amongCalls, "the sidekick decides, over the new record only")
+        assertEquals(before, api.queries.size, "the run is not walked again")
+    }
+
+    /** D-432: a search held open on a long run costs what the new records cost. */
+    @Test
+    fun `with a search new records join, leave and change rows without the run being read again`() {
+        val api = FakeNetworkApi(newestFirst(3))
+        api.keeps = { (it as io.yamsergey.dta.protocol.network.HttpEntry).status == 503 }
+        api.entries = listOf(http(3, status = 503), http(2), http(1, status = 503))
+        val m = model(api)
+        m.setSearch("status:503")
+        m.startLive()
+        val before = api.queries.size
+        val changed = listOf(http(5), http(4, status = 503), http(1))
+        api.entries = listOf(http(5), http(4, status = 503), http(3, status = 503), http(2), http(1))
+        api.emit(*changed.toTypedArray())
+        assertEquals(listOf("r1:4", "r1:3"), m.state.items.map { it.id }, "the new match on top, the row that no longer matches gone")
+        assertEquals(before, api.queries.size)
+        assertEquals("2 shown", m.countLine)
+        assertEquals("5 requests", m.state.headline, "the top bar counts the run, matched or not")
+    }
+
+    /** D-432 (observed beside it): the count of the run stays what it was, through a search and after it. */
+    @Test
+    fun `the run's count stays exact through a search and after it is cleared`() {
+        val api = FakeNetworkApi(newestFirst(199)).apply { countsRun = true }
+        val m = model(api)
+        m.refresh()
+        m.startLive()
+        val more = (209 downTo 200).map { http(it) }
+        api.entries = more + api.entries
+        api.emit(*more.toTypedArray())
+        assertEquals("209 requests", m.state.headline)
+        m.setSearch("status:200")
+        assertEquals("209 requests", m.state.headline, "with the search on")
+        m.setSearch("")
+        assertEquals("209 requests", m.state.headline, "after it is cleared")
+    }
+
+    /** D-439 A: the sidecar opened before the app made its first request. */
+    @Test
+    fun `the run's count stays exact when the screen was opened on an empty run`() {
+        val api = FakeNetworkApi().apply { countsRun = true }
+        val m = model(api)
+        m.refresh()
+        m.startLive()
+        api.entries = newestFirst(250)
+        api.emit(*api.entries.reversed().toTypedArray())
+        assertEquals("250 requests", m.state.headline)
+        m.setSearch("status:200")
+        assertEquals("250 requests", m.state.headline, "with the search on")
+        m.setSearch("")
+        assertEquals("250 requests", m.state.headline, "after it is cleared")
+    }
+
+    /** D-439 B, C: parallel streams overflow the feed, which ends; what it did not bring is still counted. */
+    @Test
+    fun `the run's count stays exact after the feed ended and was opened again`() {
+        val api = FakeNetworkApi(newestFirst(199)).apply { countsRun = true }
+        val m = model(api)
+        m.refresh()
+        m.startLive()
+        // 301 requests the feed never brought.
+        api.entries = (500 downTo 200).map { http(it) } + api.entries
+        api.end("overflow")
+        assertEquals("500 requests", m.state.headline)
+        m.setSearch("status:200")
+        assertEquals("500 requests", m.state.headline, "with the search on")
+        m.setSearch("")
+        assertEquals("500 requests", m.state.headline, "after it is cleared")
+    }
+
+    /** D-432: a typed search says it is being made, as a chip does. */
+    @Test
+    fun `a typed search says filtering until it is answered`() {
+        val m = model(FakeNetworkApi(newestFirst(3)))
+        m.refresh()
+        val superseded = m.typed("status:2")
+        assertEquals("Filtering…", m.countLine)
+        val last = m.typed("status:200")
+        superseded(false)
+        last(true)
+        assertEquals("3 shown", m.countLine)
+        m.typed("status:")(true)
+        assertEquals("3 shown", m.countLine, "a line that cannot be read is answered with its problem")
     }
 
     @Test
@@ -568,7 +661,9 @@ class NetworkListModelTest {
         assertEquals(1, later.size, "one read is waiting, the other 49 records only mark it")
         assertTrue(later.single().first in 1..NetworkListModel.REFRESH_GAP_MS, "and not before the gap since the last read: ${later.single().first}")
         later.single().second()
-        assertEquals(before + 2, api.queries.size)
+        assertEquals(1, api.amongCalls.size)
+        assertEquals(50, api.amongCalls.single().size, "one question for the whole batch")
+        assertEquals(before, api.queries.size)
         api.emit(http(200, status = 503))
         assertEquals(2, later.size, "after it ran the next record arms the next read")
     }
@@ -797,4 +892,35 @@ class NetworkListModelTest {
         assertEquals(0, api.feedOpened)
     }
 
+
+    @Test
+    fun `a chip says it is filtering until the app answered, never a count of rows it did not filter`() {
+        val api = FakeNetworkApi(newestFirst(3))
+        val m = model(api)
+        m.refresh()
+        val during = mutableListOf<String>()
+        var told = 0
+        m.onChange = { told++ }
+        api.onList = { during += m.countLine }
+        val task = m.choose(NetworkListModel.Chip.HTTP)
+        assertEquals("Filtering…", m.countLine, "at once, the worker may be waiting for the app")
+        assertEquals(1, told)
+        task()
+        assertEquals("Filtering…", during.first(), "while the app has not answered")
+        assertEquals("3 shown", m.countLine)
+        assertTrue(NetworkListModel.Chip.HTTP in m.state.chips)
+    }
+
+    @Test
+    fun `two chips chosen one after the other are filtering until the second is read`() {
+        val api = FakeNetworkApi(newestFirst(3))
+        val m = model(api)
+        m.refresh()
+        val first = m.choose(NetworkListModel.Chip.HTTP)
+        val second = m.choose(NetworkListModel.Chip.ERRORS)
+        first()
+        assertEquals("Filtering…", m.countLine)
+        second()
+        assertEquals("3 shown", m.countLine)
+    }
 }

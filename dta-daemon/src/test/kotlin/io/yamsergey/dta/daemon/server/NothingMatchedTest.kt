@@ -29,6 +29,16 @@ class NothingMatchedTest {
         assertTrue("nothing matched" in note && "qa-no-such-url" in note, note)
     }
 
+    /** D-451: behind the device nothing is known to be absent: no "nothing matched". */
+    @Test
+    fun `an empty list behind the device does not say nothing matched`() {
+        val behind = object : FakeOperations() {
+            override suspend fun network(serial: String, pkg: String, query: io.yamsergey.dta.protocol.network.NetworkQuery) = super.network(serial, pkg, query).let { it.copy(coverage = it.coverage.copy(hostLagRecords = 5)) }
+        }
+        val a = runBlocking { OperationDispatcher(behind, Selector(behind::devices, behind::apps), agents = AgentSettings.inMemory(false)).dispatch("network.list", buildJsonObject { put("url", "x") }, ClientKind.MCP).result.jsonObject }
+        assertEquals(null, a["note"])
+    }
+
     @Test
     fun `a list without filters has no such statement`() {
         assertEquals(null, call("network.list", JsonObject(emptyMap()))["note"])
@@ -86,7 +96,12 @@ class NothingMatchedTest {
         }
         val mixed = note("q" to "status:404 token", "archiveScope" to "all")
         assertTrue("status=404" in mixed && "status:404" !in mixed && "1 word" in mixed && "token" !in mixed, mixed)
-        assertTrue("in the whole archive" in mixed && "`dta network list` without the query lists every entry" in mixed, mixed)
+        assertTrue("in the whole archive" in mixed && "`dta network list --archive-scope all` without the query lists every entry" in mixed, mixed)
+        // The way out keeps the archive options: without them the list is the current run's, and refuses for a stopped app.
+        val switched = runBlocking {
+            masked.dispatch("network.search", buildJsonObject { put("q", "qa-no-such-word-162"); put("archive", JsonPrimitive(true)) }, io.yamsergey.dta.protocol.ops.ClientKind.CLI).result.jsonObject["note"]!!.jsonPrimitive.content
+        }
+        assertTrue("`dta network list --archive` without the query" in switched, switched)
         val part = note("q" to "qa-no-such-word-162", "archiveScope" to "version:1.2")
         assertTrue("in the archive part version:1.2" in part && "current run" !in part, part)
         val words = note("q" to "qa-no-such-word-162")

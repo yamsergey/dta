@@ -55,14 +55,16 @@ object NetworkLine {
     )
   }
 
-  fun socket(perSecond: Double, lastAgeMs: Long, usualGapMs: Long?): NetLine {
+  fun socket(perSecond: Double, lastAgeMs: Long, usualGapMs: Long?, behindMs: Long = 0): NetLine {
     val rate = when {
       perSecond >= 1 -> perSecond.roundToLong().toString()
       perSecond > 0 -> f1(perSecond)
       else -> "0"
     }
     val usual = usualGapMs?.let(::usually).orEmpty()
-    return NetLine("WebSocket · $rate msg/s · last ${secs(lastAgeMs)} ago$usual", tone = if (usualGapMs != null) NetLine.Tone.WARN else NetLine.Tone.NORMAL)
+    val behind = if (behindMs > 0) " · ${secs(behindMs)} behind" else ""
+    val late = usualGapMs != null || behindMs > 0
+    return NetLine("WebSocket · $rate msg/s · last ${secs(lastAgeMs)} ago$usual$behind", tone = if (late) NetLine.Tone.WARN else NetLine.Tone.NORMAL)
   }
 
   /** The request of an error card, small: method, path, outcome and time. */

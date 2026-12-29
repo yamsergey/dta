@@ -72,6 +72,23 @@ class NetworkStoreArchiveTrimTest {
         assertEquals(100L shl 20, s.settings().keepBytes, "a refused change changes nothing")
     }
 
+    /** The writer looks at trimming every 100 ms: a segment the computer read only part of was decoded whole each time. */
+    @Test
+    fun `a segment the computer has not read to its end is not read again and again`() {
+        val s = store(segmentBytes = 8_000)
+        s.setBudgetForTest(1_000)
+        repeat(200) { s.upsert(http(s)) }
+        s.flush()
+        val first = File(dir, "segments").listFiles()!!.sorted().first()
+        val index = first.name.substringAfter("seg-").substringBefore('.').toInt()
+        assertTrue(s.acceptAck(ArchiveAck(s.identity().journalId, "host", "$index:5", emptyList())).accepted)
+        Thread.sleep(300)
+        val before = s.linesReadForTest
+        Thread.sleep(600)
+        assertEquals(0, s.linesReadForTest - before, "lines read with nothing to remove")
+        assertTrue(first.exists(), "what was not archived stays")
+    }
+
     // ---- A3: the segment index -----------------------------------------------------------
 
     /** One record per segment (any record overflows a 1-byte segment), so segment k holds record k. */
@@ -432,6 +449,41 @@ class NetworkStoreArchiveTrimTest {
         assertEquals(kept, s.snapshot().size)
         assertEquals(kept, s.currentRunSnapshot().size)
         assertEquals(10 - kept, s.coverage().archivedOnly!!.values.sum())
+    }
+
+    /** D-421: more computers archived before than are told apart; the one archiving now still has its own count. */
+    @Test
+    fun `the computer that archives now is never folded into the others`() {
+        val s = tiny()
+        repeat(18) { n ->
+            repeat(10) { s.upsert(http(s)) }
+            s.flush()
+            s.setBudgetForTest(s.diskBytes() / 2)
+            assertTrue(ack(s, through = "100000:0", host = "computer$n").accepted)
+            s.trimArchived()
+        }
+        val counts = s.coverage().archivedOnly!!
+        assertTrue((counts["computer17"] ?: 0) > 0, "the last one reads as another computer: $counts")
+        assertEquals(180 - s.coverage().stored, counts.values.sum(), "every entry removed is counted once")
+    }
+
+    @Test
+    fun `what a trim pass removed is in the state file after each segment, not only at its end`() {
+        val s = tiny()
+        repeat(10) { s.upsert(http(s)) }
+        s.flush()
+        s.setBudgetForTest(s.diskBytes() / 2)
+        assertTrue(ack(s, through = "100000:0").accepted)
+        // A process killed here has only the file.
+        val onDisk = mutableListOf<Pair<Int, Int>>()
+        s.betweenSegmentsForTest = {
+            val saved = dir.walkTopDown().first { it.name == "state.json" }.readText()
+            val counted = io.yamsergey.dta.protocol.rpc.DtaJson.decodeFromString(StoreState.serializer(), saved).archivedOnly.values.sum()
+            onDisk += counted to (10 - s.coverage().stored)
+        }
+        s.trimArchived()
+        assertTrue(onDisk.size > 1, "several segments were removed: $onDisk")
+        onDisk.forEach { (saved, removed) -> assertEquals(removed, saved, "removed and counted in the file: $onDisk") }
     }
 
     @Test

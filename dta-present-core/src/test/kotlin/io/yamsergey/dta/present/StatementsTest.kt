@@ -24,6 +24,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class StatementsTest {
@@ -309,6 +310,12 @@ class StatementsTest {
     }
 
     @Test
+    fun `entries an earlier run of this computer took are said to be its own`() {
+        val s = coverage(""""archivedByEarlierRun":18131""").single { it.code == "history-earlier-run" }
+        assertTrue("earlier DTA run on this computer" in s.sentence && "another computer" !in s.sentence, s.sentence)
+    }
+
+    @Test
     fun `nothing is said when the history is within its budget`() {
         val s = coverage(""""deviceBytes":${100 * mb},"keepBytes":${256 * mb},"warnBytes":${512 * mb}""")
         assertTrue(s.none { it.code?.startsWith("history-") == true }, s.toString())
@@ -360,5 +367,23 @@ class StatementsTest {
         assertEquals("answered by the script r1, delayed 20 ms", said("""{"scriptId":"r1","mocked":true,"delayMs":20}"""))
         assertEquals("dropped by the script r1", said("""{"scriptId":"r1","dropped":true}"""))
         assertEquals("script r1 changed nothing", said("""{"scriptId":"r1"}"""))
+    }
+
+    @Test
+    fun `an answer that did not read a stopped app's device says so, and how to read it`() {
+        val page = Json.parseToJsonElement("""{"entries":[],"coverage":{"searched":0},"scope":{"archive":false,"entries":0,"explicit":"all","deviceNotRead":true}}""").jsonObject
+        val s = Statements.forNetworkList(page).firstOrNull { it.code == "device-not-read" }
+        assertNotNull(s, "nothing says the device was not read")
+        assertTrue("not running" in s.sentence && "Start the app" in s.sentence, s.sentence)
+        assertTrue(Statements.forNetworkTab(listOf(s)).isNotEmpty(), "the Network tab shows it too")
+    }
+
+    /** D-433: a history with no journal drops older entries for its own reason, which is what is said. */
+    @Test
+    fun `entries dropped from a memory-only history are not blamed on the size limit`() {
+        val page = Json.parseToJsonElement("""{"entries":[],"coverage":{"searched":5000,"stored":5000,"persisted":false,"evicted":7}}""").jsonObject
+        val evicted = Statements.forNetworkList(page).single { it.code == "network-history-evicted" }
+        assertEquals("7 older entries evicted", evicted.detail)
+        assertEquals("7 older entries were dropped: the app keeps this history in memory only, and only the newest entries are kept there.", evicted.sentence)
     }
 }

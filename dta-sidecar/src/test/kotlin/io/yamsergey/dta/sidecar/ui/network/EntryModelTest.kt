@@ -255,9 +255,20 @@ class EntryModelTest {
         val kept = EntryModel.load(a, "r1:9", utc)
         assertEquals("open · 2537 messages", kept.subtitle)
         assertEquals("Showing all 39 the app kept, of 2537 messages.", kept.messagesNote)
-        // A window around the message that was opened.
-        a.details["r1:9"] = NetworkEntryDetail(big, messages = listOf(message(1, "one")), messagesBefore = 40, messagesTruncated = 60)
-        assertEquals("Showing 1 of 2537 messages around the one you opened.", EntryModel.load(a, "r1:9", utc).messagesNote)
+        // Messages left out on both sides, none of them opened by anyone: both counts are named.
+        a.details["r1:9"] = NetworkEntryDetail(big, messages = listOf(message(1, "one")), messagesBefore = 2476, messagesTruncated = 60)
+        assertEquals("Showing 1 of 2537 messages: 2476 earlier, 60 later.", EntryModel.load(a, "r1:9", utc).messagesNote)
+    }
+
+    /** A live socket: the app's answer can hold more messages than its counter had when it was taken. */
+    @Test
+    fun `the Overview's Messages row gives the header's count`() {
+        val behind = ws.copy(messageCount = 2381)
+        val a = socketApi(listOf(message(1, "one")))
+        a.details["r1:9"] = NetworkEntryDetail(behind, messages = (1..100).map { message(it % 10, "m$it") }, messagesBefore = 2291)
+        val v = EntryModel.load(a, "r1:9", utc)
+        assertEquals("open · 2391 messages", v.subtitle)
+        assertEquals("2391", v.overview.first { it.name == "Messages" }.value)
     }
 
     @Test
@@ -362,4 +373,88 @@ class EntryModelTest {
         assertFalse(EntryModel.stillGoing(now))
     }
 
+    @Test
+    fun `the note counts the messages on screen and grows as Earlier shows more`() {
+        val big = ws.copy(messageCount = 10300)
+        val a = socketApi(listOf(message(1, "one")))
+        a.details["r1:9"] = NetworkEntryDetail(big, messages = (1..400).map { message(it % 10, "m$it") }, messagesBefore = 9900)
+        val v = EntryModel.load(a, "r1:9", utc)
+        val window = MessageWindow(v.messages.size, null)
+        assertEquals("Showing the last 50 of 10300 messages.", v.noteFor(window.range))
+        repeat(3) { window.showEarlier() }
+        assertEquals("Showing the last 200 of 10300 messages.", v.noteFor(window.range))
+        // The app kept fewer than were counted, all loaded: a page drawn is "the last", the whole is "all it kept".
+        a.details["r1:9"] = NetworkEntryDetail(big, messages = (1..80).map { message(it % 10, "m$it") })
+        val kept = EntryModel.load(a, "r1:9", utc)
+        val page = MessageWindow(kept.messages.size, null)
+        assertEquals("Showing the last 50 of 10300 messages.", kept.noteFor(page.range))
+        page.showEarlier()
+        assertEquals("Showing all 80 the app kept, of 10300 messages.", kept.noteFor(page.range))
+        // The screen's note is the drawn window's.
+        val list = java.io.File("src/main/kotlin/io/yamsergey/dta/sidecar/ui/network/MessageList.kt").readText()
+        assertTrue("v.noteFor(window.range)" in list)
+    }
+
+    @Test
+    fun `rows hidden on both sides of the drawn ones are counted, not said to surround an opened message`() {
+        val big = ws.copy(messageCount = 10300)
+        val a = socketApi(listOf(message(1, "one")))
+        a.details["r1:9"] = NetworkEntryDetail(big, messages = (1..400).map { message(it % 10, "m$it") }, messagesBefore = 9600, messagesTruncated = 300)
+        val v = EntryModel.load(a, "r1:9", utc)
+        assertEquals("Showing 200 of 10300 messages: 9800 earlier, 300 later.", v.noteFor(200 until 400))
+        assertEquals("Showing 100 of 10300 messages: 9700 earlier, 500 later.", v.noteFor(100 until 200))
+    }
+
+    @Test
+    fun `a connection read again, or wider, lists what rules have done since it was opened`() {
+        val first = InterventionRecord(scriptId = "a1", scriptName = "Delay", rule = true, description = "delayed")
+        val second = InterventionRecord(scriptId = "a2", scriptName = "Pause", rule = true, description = "held")
+        val a = socketApi(listOf(message(1, "one")))
+        a.details["r1:9"] = NetworkEntryDetail(ws.copy(interventions = listOf(first)), messages = listOf(message(1, "one")))
+        val shown = EntryModel.load(a, "r1:9", utc)
+        assertEquals(listOf("Delay: delayed"), shown.interventions)
+        a.details["r1:9"] = NetworkEntryDetail(ws.copy(interventions = listOf(first, second)), messages = listOf(message(1, "one")))
+        val both = listOf("Delay: delayed", "Pause: held")
+        assertEquals(both, EntryModel.again(a, shown, utc).interventions)
+        assertEquals(both, EntryModel.more(a, shown, utc).interventions)
+    }
+
+    @Test
+    fun `a socket seen to close is read once more, and no longer`() {
+        val a = socketApi(listOf(message(1, "one")))
+        val open = EntryModel.load(a, "r1:9", utc)
+        a.details["r1:9"] = NetworkEntryDetail(ws.copy(state = WsState.CLOSED), messages = listOf(message(1, "one")))
+        val closed = EntryModel.load(a, "r1:9", utc)
+        assertTrue(EntryModel.readsOn(null, open))
+        assertTrue(EntryModel.readsOn(open, open))
+        assertTrue(EntryModel.readsOn(open, closed), "the read that saw it close is followed by one more")
+        assertFalse(EntryModel.readsOn(closed, closed))
+        assertFalse(EntryModel.readsOn(null, closed), "opened closed: nothing to follow")
+        // The screen asks with what it showed before the read.
+        val screen = java.io.File("src/main/kotlin/io/yamsergey/dta/sidecar/ui/network/EntryScreen.kt").readText()
+        assertTrue("EntryModel.readsOn(before, v)" in screen)
+        assertTrue("watch(v)" in screen)
+    }
+
+    @Test
+    fun `later messages are read around the last one, and a view read back in history is read again where it is`() {
+        val big = ws.copy(messageCount = 10800)
+        val a = socketApi(listOf(message(1, "one")))
+        val rows = (1..4).map { message(it, "m$it") }
+        a.details["r1:9"] = NetworkEntryDetail(big, messages = rows, messagesBefore = 300, messagesTruncated = 10496)
+        val v = EntryModel.load(a, "r1:9", utc)
+        EntryModel.more(a, v, utc, later = true)
+        assertEquals(rows.last().id, a.entryCalls.last().second)
+        EntryModel.again(a, v, utc)
+        assertEquals(rows[2].id, a.entryCalls.last().second, "around its middle: the same window")
+        assertEquals(EntryModel.MESSAGE_WINDOW, a.entryCalls.last().third)
+    }
+
+    @Test
+    fun `the Messages tab offers the messages not loaded on both sides`() {
+        val screen = java.io.File("src/main/kotlin/io/yamsergey/dta/sidecar/ui/network/EntryScreen.kt").readText()
+        assertTrue("Later messages › (${'$'}{v.messagesAfter} not loaded)" in java.io.File("src/main/kotlin/io/yamsergey/dta/sidecar/ui/network/MessageList.kt").readText())
+        assertTrue(".wider(wider, later)" in screen)
+        assertTrue(".reloaded(" in java.io.File("src/main/kotlin/io/yamsergey/dta/sidecar/ui/network/SocketPage.kt").readText())
+    }
 }

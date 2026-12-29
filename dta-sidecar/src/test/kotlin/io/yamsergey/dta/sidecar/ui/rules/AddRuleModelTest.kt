@@ -195,4 +195,22 @@ class AddRuleModelTest {
         m.choose(0)
         assertEquals("https://api.example.test/v1/list?token=abcdefghijklmnop", m.rule()!!.target.value)
     }
+
+    @Test
+    fun `an address without a scheme is told how to start, not that none was given`() {
+        val model = AddRuleModel.blank(socket = false)
+        assertEquals("Give the address the rule is for.", model.missing())
+        for (typed in listOf("api.example.com/v1", "127.0.0.1:8090/weather", "ftp://host/x")) {
+            model.address = typed
+            assertEquals("Start the address with https:// or wss://.", model.missing(), typed)
+        }
+        model.address = "https://"
+        assertEquals("Give the address the rule is for.", model.missing())
+        model.address = "http://127.0.0.1:8090/weather"
+        model.custom("x")
+        assertEquals("Choose a value.", model.missing())
+        model.select(AddRuleModel.Kind.OFFLINE)
+        model.address = null
+        assertEquals("Choose a value.", model.missing(), "Offline asks for no address")
+    }
 }

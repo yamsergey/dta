@@ -104,7 +104,7 @@ class HeldDurationTest {
     }
 
     @Test
-    fun `the retry after a pooled connection the server closed carries no mark of the delay`() {
+    fun `the retry that answers after a pooled connection the server closed carries the delay, in its duration and its mark`() {
         server.enqueue(MockResponse().setBody("warm"))
         server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST))
         server.enqueue(MockResponse().setBody("x"))
@@ -115,7 +115,9 @@ class HeldDurationTest {
         assertEquals(emptyList(), warm.interventions)
         assertTrue((stale.interventions.single().delayMs ?: 0) >= 600, "the held attempt: ${stale.interventions}")
         assertEquals(200, retried.status)
-        assertEquals(emptyList(), retried.interventions, "the retry was not held")
+        // D-363: the response the app received is this attempt's, and the app waited the delay for it.
+        assertTrue((retried.durationMs ?: 0) >= 600, "${retried.durationMs} ms")
+        assertTrue((retried.interventions.single().delayMs ?: 0) >= 600, "${retried.interventions}")
     }
 
     @Test

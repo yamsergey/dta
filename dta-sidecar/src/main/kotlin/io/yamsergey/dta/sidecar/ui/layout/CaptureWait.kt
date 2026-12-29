@@ -19,7 +19,7 @@ class CaptureWait(
         timer = schedule(TIMEOUT_MS, Runnable {
             if (mine != asked) return@Runnable
             timer = null
-            failed("$appName did not answer within ${TIMEOUT_MS / 1000} s, so nothing was captured.")
+            failed("$appName did not answer within ${TIMEOUT_MS / 1000} s, so nothing was captured. It may be stalled: a debugger breakpoint, a blocked or suspended process.")
         })
     }
 

@@ -2,11 +2,19 @@ package io.yamsergey.dta.daemon.connection
 
 import io.yamsergey.dta.daemon.discovery.ConnectionKey
 import io.yamsergey.dta.protocol.ops.AppConnectionEvent
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
@@ -23,6 +31,7 @@ class ForwardOps(
  * Nobody else creates, caches, or destroys connections or forwards.
  * Every state change of a connection is published on [changes] (feature 009, FR-017).
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 class SidekickConnectionManager(
     private val forwardOps: ForwardOps,
     private val connector: suspend (ConnectionKey, Int) -> AppConnection,
@@ -33,6 +42,10 @@ class SidekickConnectionManager(
     private val log: (String) -> Unit = { System.err.println(it) },
     /** 079: whether Android froze the app's process; asked before a broken link is said `lost` (a freeze breaks it too). */
     private val frozen: suspend (ConnectionKey) -> Boolean = { false },
+    /** How long [shutdown] waits for dials in flight to end. */
+    private val shutdownWait: Duration = 3.seconds,
+    /** How long a caller waits for a dial's answer; the dial itself goes on. */
+    private val answerWithin: Duration = Duration.INFINITE,
 ) {
     private class Entry(val connection: AppConnection, val port: Int)
     /** A failed dial: when, why, how many in a row ([streak]) and on which socket of the app. */
@@ -43,6 +56,18 @@ class SidekickConnectionManager(
     private val failures = ConcurrentHashMap<ConnectionKey, Failure>()
     private val states = ConcurrentHashMap<ConnectionKey, String>()
     private val lastErrors = ConcurrentHashMap<ConnectionKey, String>()
+    /** Forwards of dials not ended yet: [shutdown] removes these too. */
+    private val dialing = ConcurrentHashMap<Int, String>()
+    /**
+     * D-414: the one dial in flight per app, and its forward. A stalled app takes nothing from its socket's backlog and
+     * a closed connection keeps its place there, so a dial without an answer is never abandoned for another: a full
+     * backlog blocks adbd's next connect, and adb with it. It ends when the app answers, its process dies (the socket
+     * closes under it) or the daemon stops.
+     */
+    private class Dial(val port: Int, val socket: String?, val answer: Deferred<Result<AppConnection>>)
+    private val inFlight = ConcurrentHashMap<ConnectionKey, Dial>()
+    private val dials = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    @Volatile private var shutDown = false
     private val changeFlow = MutableSharedFlow<AppConnectionEvent>(extraBufferCapacity = 256)
 
     /** `connected`, `lost`, `refused`, `paused`, `resumed`, `ended` — each published once per change of state. */
@@ -53,6 +78,7 @@ class SidekickConnectionManager(
      * as discovery saw it.
      */
     suspend fun connect(key: ConnectionKey, background: Boolean = false, socket: String? = null): AppConnection = lockFor(key).withLock {
+        checkRunning()
         entries[key]?.let { entry ->
             if (probe(entry.connection)) return entry.connection
             teardown(key, entry)
@@ -60,11 +86,14 @@ class SidekickConnectionManager(
                 change(key, "paused", PAUSED_REASON)
                 throw io.yamsergey.dta.daemon.adb.AppPausedException(key.packageName)
             }
-            change(key, "lost", "the app's sidekick stopped answering on its channel")
+            change(key, "lost", STALLED_REASON)
         }
 
+        // The dial of another process of the app (its socket's name is new) waits for nothing.
+        inFlight[key]?.takeIf { socket != null && it.socket != null && it.socket != socket }?.let { discard(key) }
+        val answered = inFlight[key]?.answer?.let { it.isCompleted && it.getCompleted().isSuccess } == true
         val previous = failures[key]
-        previous?.let { failure ->
+        if (!answered) previous?.let { failure ->
             val since = clock() - failure.at
             if (since < cooldown.inWholeMilliseconds) throw failure.error
             // D-074: the watcher's try of an app nobody asked for backs off while the same socket keeps failing.
@@ -73,6 +102,65 @@ class SidekickConnectionManager(
         }
         fun failure(e: Exception) = Failure(clock(), e, streak = if (previous != null && (socket == null || previous.socket == null || previous.socket == socket)) previous.streak + 1 else 1, socket = socket)
 
+        // One that failed while nobody waited says nothing of now.
+        inFlight[key]?.answer?.takeIf { it.isCompleted && it.getCompleted().isFailure }?.let { discard(key) }
+
+        var earlier = inFlight[key]
+        if (earlier != null && !answered && runCatching { frozen(key) }.getOrDefault(false)) {
+            change(key, "paused", PAUSED_REASON)
+            throw io.yamsergey.dta.daemon.adb.AppPausedException(key.packageName)
+        }
+        while (true) {
+            val dial = earlier ?: dial(key, socket) { e ->
+                if (!e.isPreflight()) failures[key] = failure(e) else failures.remove(key)
+                failed(key, e)
+            }
+            try {
+                checkRunning()
+                val outcome = withTimeoutOrNull(answerWithin) { dial.answer.await() }
+                checkRunning()
+                if (outcome == null) {
+                    throw StalledAppException(
+                        "the app did not answer at ws://127.0.0.1:${dial.port}/ (no answer within $answerWithin) — it may be stalled " +
+                            "(a debugger breakpoint, a blocked or suspended process); let it run and retry",
+                    )
+                }
+                val connection = outcome.getOrThrow()
+                entries[key] = Entry(connection, dial.port)
+                inFlight.remove(key)
+                dialing.remove(dial.port)
+                failures.remove(key)
+                lastErrors.remove(key)
+                // 079: the first dial after a pause is the same process coming back, not a new app.
+                // The watcher already said `resumed` when it saw the thaw (before the dial): then nothing more is said.
+                when (states[key]) {
+                    "paused" -> change(key, "resumed", null)
+                    "resumed" -> Unit
+                    else -> change(key, "connected", null)
+                }
+                return@withLock connection
+            } catch (e: Exception) {
+                // D-050: a caller that was cancelled says nothing of the app; its dial goes on for the next one.
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                val stillWaiting = !dial.answer.isCompleted
+                // No half-open state: a dial that ended in an error never leaves its forward behind.
+                if (!stillWaiting) discard(key)
+                // An earlier dial's error may be an earlier process's: this caller gets a dial of its own.
+                if (!stillWaiting && earlier != null && e !is VersionIncompatibleException) {
+                    earlier = null
+                    continue
+                }
+                failures[key] = failure(e)
+                failed(key, e)
+                if (e is VersionIncompatibleException) change(key, "refused", e.message)
+                throw e
+            }
+        }
+        error("the loop ends by returning or throwing")
+    }
+
+    /** A forward and a dial through it, which outlives the caller; [preflight] hears why there is no forward. */
+    private fun dial(key: ConnectionKey, socket: String?, preflight: (Exception) -> Unit): Dial {
         val port = try {
             forwardOps.forward(key)
         } catch (e: Exception) {
@@ -80,34 +168,22 @@ class SidekickConnectionManager(
             // moment the app starts or its sidekick listens. Cached, a look in the instant between a new
             // process and its socket (the watcher, a view re-subscribing) answered the next query
             // "without DTA" (D-050).
-            if (!e.isPreflight()) failures[key] = failure(e) else failures.remove(key)
-            failed(key, e)
+            preflight(e)
             throw e
         }
+        dialing[port] = key.serial
+        val answer = dials.async {
+            runCatching { connector(key, port).also { if (shutDown) runCatching { it.close() } } }
+        }
+        return Dial(port, socket, answer).also { inFlight[key] = it }
+    }
 
-        try {
-            val connection = connector(key, port)
-            entries[key] = Entry(connection, port)
-            failures.remove(key)
-            lastErrors.remove(key)
-            // 079: the first dial after a pause is the same process coming back, not a new app.
-            // The watcher already said `resumed` when it saw the thaw (before the dial): then nothing more is said.
-            when (states[key]) {
-                "paused" -> change(key, "resumed", null)
-                "resumed" -> Unit
-                else -> change(key, "connected", null)
-            }
-            connection
-        } catch (e: Exception) {
-            // No half-open state: a failed dial never leaves its forward behind.
-            runCatching { forwardOps.remove(key.serial, port) }
-            // D-050: a dial its caller cancelled (a subscription gone as the app restarted) says nothing of the
-            // app; cached, the next query got "cannot reach sidekick (StandaloneCoroutine was cancelled)".
-            if (e !is kotlinx.coroutines.CancellationException) failures[key] = failure(e)
-            failed(key, e)
-            if (e is VersionIncompatibleException) change(key, "refused", e.message)
-            throw e
-        }
+    /** Ends the dial in flight, if any: its socket is closed and its forward removed. */
+    private suspend fun discard(key: ConnectionKey) {
+        val dial = inFlight.remove(key) ?: return
+        if (dial.answer.isCompleted) dial.answer.getCompleted().getOrNull()?.let { runCatching { it.close() } }
+        else dial.answer.cancel()
+        if (dialing.remove(dial.port) != null) runCatching { forwardOps.remove(key.serial, dial.port) }
     }
 
     /**
@@ -123,13 +199,14 @@ class SidekickConnectionManager(
         if (probe(entry.connection)) return entry.connection
         teardown(key, entry)
         if (runCatching { frozen(key) }.getOrDefault(false)) change(key, "paused", PAUSED_REASON)
-        else change(key, "lost", "the app's sidekick stopped answering on its channel")
+        else change(key, "lost", STALLED_REASON)
         null
     }
 
     suspend fun close(key: ConnectionKey) = lockFor(key).withLock {
+        discard(key)
         entries.remove(key)?.let { entry ->
-            runCatching { entry.connection.close() }
+            runCatching { entry.connection.cut(ConnectionLostException(CLOSED_BY_DTA)) }
             runCatching { forwardOps.remove(key.serial, entry.port) }
         }
         Unit
@@ -137,8 +214,9 @@ class SidekickConnectionManager(
 
     /** The app's process ended: release its link and say so once. */
     suspend fun ended(key: ConnectionKey) = lockFor(key).withLock {
+        discard(key)
         entries.remove(key)?.let { entry ->
-            runCatching { entry.connection.close() }
+            runCatching { entry.connection.cut(ConnectionLostException("the app's process ended")) }
             runCatching { forwardOps.remove(key.serial, entry.port) }
         }
         failures.remove(key)
@@ -154,7 +232,8 @@ class SidekickConnectionManager(
      */
     suspend fun paused(key: ConnectionKey, announce: Boolean = true) = lockFor(key).withLock {
         entries.remove(key)?.let { entry ->
-            runCatching { entry.connection.close() }
+            // A frozen app answers nothing: the caller asks whether it is paused and says that.
+            runCatching { entry.connection.cut(unanswered()) }
             runCatching { forwardOps.remove(key.serial, entry.port) }
         }
         failures.remove(key)
@@ -190,15 +269,34 @@ class SidekickConnectionManager(
     /** Keys of the connections currently held open. */
     fun openKeys(): List<ConnectionKey> = entries.filterValues { it.connection.isOpen }.keys.toList()
 
+    /**
+     * Closes every link and removes every forward, and dials nothing from now on: a stop that met a dial in flight, or a
+     * client that dialled again as its link closed, left the forward on the device's list.
+     */
     suspend fun shutdown() {
-        entries.keys.toList().forEach { close(it) }
+        shutDown = true
+        // A dial holds its app's lock until it has ended; one that hangs is not waited out.
+        withTimeoutOrNull(shutdownWait) { locks.keys.toList().forEach { close(it) } }
+        entries.keys.toList().forEach { key -> entries.remove(key)?.let { runCatching { forwardOps.remove(key.serial, it.port) } } }
+        dials.cancel()
+        inFlight.clear()
+        dialing.keys.toList().forEach { port -> dialing.remove(port)?.let { runCatching { forwardOps.remove(it, port) } } }
+    }
+
+    private fun checkRunning() {
+        if (shutDown) throw kotlinx.coroutines.CancellationException("the DTA daemon is stopping")
     }
 
     private suspend fun teardown(key: ConnectionKey, entry: Entry) {
         entries.remove(key)
-        runCatching { entry.connection.close() }
+        // The check of the link was not answered: what waits on it was not answered either (never "closed by DTA").
+        runCatching { entry.connection.cut(unanswered()) }
         runCatching { forwardOps.remove(key.serial, entry.port) }
     }
+
+    private fun unanswered() = RequestTimeoutException(
+        "the app did not answer a check of the connection — it may be stalled (a debugger breakpoint, a blocked or suspended process); let it run and retry",
+    )
 
     /** 079: an event that is not a state of a connection (`foreground`), in the same ordered stream as the states, so it never overtakes one. */
     fun publish(event: AppConnectionEvent) { changeFlow.tryEmit(event) }
@@ -213,6 +311,7 @@ class SidekickConnectionManager(
 
     private companion object {
         const val MAX_BACKOFF_MS = 60_000L
+        const val CLOSED_BY_DTA = "DTA closed its connection to the app before it answered; retry"
         const val PAUSED_REASON = "frozen by Android in the background"
     }
 

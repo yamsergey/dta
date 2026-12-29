@@ -24,6 +24,7 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
 private class FakeConnection(packageName: String) : AppConnection {
@@ -79,6 +80,8 @@ class SidekickConnectionManagerTest {
         var dialDelay: Duration = Duration.ZERO
         var dialShouldFail = false
         var built = mutableListOf<FakeConnection>()
+        /** A stalled app: a dial is answered when this completes, and by nothing else. */
+        var stalled: kotlinx.coroutines.CompletableDeferred<Unit>? = null
         var now = 0L
         val logged = mutableListOf<String>()
 
@@ -90,6 +93,7 @@ class SidekickConnectionManagerTest {
             connector = { key, port ->
                 dialCount.incrementAndGet()
                 if (dialDelay > Duration.ZERO) delay(dialDelay)
+                stalled?.await()
                 // Each try is on its own forward, so the message names a new port (D-074).
                 if (dialShouldFail) throw ConnectException("cannot reach sidekick at ws://127.0.0.1:$port/ (request timed out) — restart the app and retry")
                 FakeConnection(key.packageName).also { built += it }
@@ -98,7 +102,46 @@ class SidekickConnectionManagerTest {
             cooldown = 2.seconds,
             clock = { now },
             log = { logged += it },
+            answerWithin = 500.milliseconds,
         )
+    }
+
+    /** What a connect ended with, or null when it was still waiting after two seconds. */
+    private suspend fun Harness.tried(): Result<AppConnection>? = kotlinx.coroutines.withTimeoutOrNull(2.seconds) { runCatching { manager.connect(key) } }
+
+    /**
+     * D-414: a stalled app takes nothing from its socket's backlog, and closing a connection does not free its place.
+     * Every dial through adbd stayed in it; when it was full adbd blocked, and adb stopped answering for the device.
+     */
+    @Test
+    fun `a stalled app has one dial in flight, waited for again and taken when it answers`() = runBlocking<Unit> {
+        val h = Harness()
+        val answer = kotlinx.coroutines.CompletableDeferred<Unit>()
+        h.stalled = answer
+        repeat(6) {
+            val e = h.tried()?.exceptionOrNull()
+            assertTrue(e is StalledAppException, "a caller is told of the stall, not kept waiting: $e")
+            assertTrue("may be stalled" in e.message!!, e.message)
+            h.now += 120_000 // past the cooldown and the watcher's backoff
+        }
+        assertEquals(1, h.dialCount.get(), "dialled once")
+        assertEquals(1, h.forwards.active.size, "its forward stays with it")
+        answer.complete(Unit)
+        delay(100)
+        assertEquals("com.example.fixture", h.tried()!!.getOrThrow().hello.packageName)
+        assertEquals(1, h.dialCount.get())
+    }
+
+    @Test
+    fun `a dial still in flight when the process ends is dropped with its forward`() = runBlocking<Unit> {
+        val h = Harness()
+        h.stalled = kotlinx.coroutines.CompletableDeferred()
+        h.tried()
+        h.manager.ended(key)
+        assertTrue(h.forwards.active.isEmpty(), "${h.forwards.active}")
+        h.stalled = null
+        assertEquals("com.example.fixture", h.tried()!!.getOrThrow().hello.packageName)
+        assertEquals(2, h.dialCount.get())
     }
 
     @Test
@@ -232,18 +275,20 @@ class SidekickConnectionManagerTest {
      * D-050: a connect whose caller was cancelled while it dialled (a subscription that went away as the
      * app restarted) is no failure of the app: the next call dials instead of getting it for the cooldown.
      */
+    /** D-050: a cancel is no error of the app. D-414: nor is its dial abandoned, the next call takes it. */
     @Test
-    fun `a dial cancelled by its caller leaves no failure - the next call dials`() = runBlocking {
+    fun `a dial cancelled by its caller leaves no failure - the next call takes the same dial`() = runBlocking {
         val h = Harness()
-        h.dialDelay = 5.seconds
+        val answer = kotlinx.coroutines.CompletableDeferred<Unit>()
+        h.stalled = answer
         val first = launch { h.manager.connect(key) }
-        delay(100)
+        delay(50)
         first.cancelAndJoin()
-        assertTrue(h.forwards.active.isEmpty(), "the cancelled dial's forward is removed")
-        h.dialDelay = Duration.ZERO
         h.now += 100 // within the cooldown
+        assertEquals(null, h.manager.lastError(key))
+        launch { delay(50); answer.complete(Unit) }
         assertEquals("com.example.fixture", h.manager.connect(key).hello.packageName)
-        assertEquals(2, h.dialCount.get())
+        assertEquals(1, h.dialCount.get())
     }
 
     /**
@@ -345,5 +390,46 @@ class SidekickConnectionManagerTest {
         val b = h.manager.connect(otherKey)
         assertTrue(a !== b)
         assertEquals(2, h.forwards.active.size)
+    }
+
+    /** `daemon stop` while an app is being dialled: the dial's forward is removed all the same, and none is made after. */
+    @Test
+    fun `shutdown leaves no forward behind, of a dial in flight either`() = runBlocking {
+        val forwards = FakeForwards()
+        val dialing = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val answer = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val manager = SidekickConnectionManager(
+            forwardOps = ForwardOps(forwards::forward, forwards::remove),
+            connector = { k, _ -> dialing.complete(Unit); answer.await(); FakeConnection(k.packageName) },
+            probe = { true },
+            shutdownWait = 200.milliseconds,
+        )
+        val dial = launch { runCatching { manager.connect(key) } }
+        dialing.await()
+        manager.shutdown()
+        assertEquals(emptyMap(), forwards.active, "removed though the dial has not ended")
+        answer.complete(Unit)
+        dial.join()
+        assertTrue(manager.openKeys().isEmpty())
+        runCatching { manager.connect(ConnectionKey(key.serial, "com.example.other")) }
+        assertEquals(emptyMap(), forwards.active)
+        assertEquals(1, forwards.removed.distinct().size, "no forward was made after shutdown")
+    }
+
+    @Test
+    fun `shutdown waits for a forward being made and removes it`() = runBlocking {
+        val forwards = FakeForwards()
+        val making = java.util.concurrent.CountDownLatch(1)
+        val manager = SidekickConnectionManager(
+            forwardOps = ForwardOps({ k -> making.countDown(); Thread.sleep(150); forwards.forward(k) }, forwards::remove),
+            connector = { k, _ -> FakeConnection(k.packageName) },
+            probe = { true },
+        )
+        val dial = launch(kotlinx.coroutines.Dispatchers.IO) { runCatching { manager.connect(key) } }
+        making.await()
+        manager.shutdown()
+        assertEquals(emptyMap(), forwards.active)
+        assertEquals(1, forwards.removed.size)
+        dial.join()
     }
 }
