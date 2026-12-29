@@ -16,6 +16,7 @@ import io.yamsergey.dta.daemon.AdbUnavailableException
 import io.yamsergey.dta.daemon.connection.ConnectException
 import io.yamsergey.dta.daemon.connection.ConnectionLostException
 import io.yamsergey.dta.daemon.connection.RequestTimeoutException
+import io.yamsergey.dta.daemon.connection.isStall
 import io.yamsergey.dta.daemon.connection.SidekickRpcException
 import io.yamsergey.dta.daemon.network.BinaryBodyException
 import io.yamsergey.dta.daemon.network.BodyNotDecodedException
@@ -1073,10 +1074,10 @@ class OperationDispatcher(
         is ConnectException -> ClientException(
             ClientErrorCodes.NOT_AVAILABLE,
             unreachable(pkg, e),
-            unavailable("connection", e.message ?: "unreachable"),
+            stalledToo(e, unavailable("connection", e.message ?: "unreachable")),
         )
         is ConnectionLostException, is RequestTimeoutException ->
-            ClientException(ClientErrorCodes.NOT_AVAILABLE, e.message ?: "app connection lost", unavailable("connection", e.message ?: "lost"))
+            ClientException(ClientErrorCodes.NOT_AVAILABLE, e.message ?: "app connection lost", stalledToo(e, unavailable("connection", e.message ?: "lost")))
         // 070: not a failure: a newer query of the same view replaced this one.
         is io.yamsergey.dta.daemon.network.HostIndex.SupersededException -> ClientException(ClientErrorCodes.SUPERSEDED, e.message ?: "superseded")
         is AdbUnavailableException -> ClientException(ClientErrorCodes.NOT_AVAILABLE, e.message ?: "adb not available", unavailable("adb", e.message ?: "not found"))
@@ -1084,6 +1085,10 @@ class OperationDispatcher(
     }
 
     private fun unavailable(capability: String, reason: String) = buildJsonObject { put("capability", capability); put("reason", reason) }
+
+    /** 081: an app that is there and did not answer is told apart, so the plugin says so where its list would read as empty. */
+    private fun stalledToo(e: Throwable, details: JsonObject) =
+        if (e.isStall()) JsonObject(details + (io.yamsergey.dta.protocol.ops.ClientErrorCodes.APP_STALLED to JsonPrimitive(true))) else details
 
     private inline fun <T> knownFlow(ref: String?, read: () -> T): T = try {
         read()

@@ -172,6 +172,8 @@ object ClientErrorCodes {
     const val CANCELLED = -32016
     /** 081: a field of [NOT_AVAILABLE]'s details, true when a stopped app's recorded history was not read and nothing else could answer. */
     const val HISTORY_NOT_READ = "historyNotRead"
+    /** 081: a field of [NOT_AVAILABLE]'s details, true when the app is there and did not answer (it may be stalled). */
+    const val APP_STALLED = "appStalled"
 }
 
 private val STORE = ParamSpec("store", ParamType.STRING, "The store as data.list shows it: db:<file>, prefs:<name>, datastore:<file>.", required = true, positional = true)

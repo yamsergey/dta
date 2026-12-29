@@ -57,6 +57,8 @@ data class FoundEvent(
     val error: String? = null,
     /** With [error]: the error code the same refusal has as a call's answer (`ErrorCodes`, `ClientErrorCodes`). */
     val code: Int? = null,
+    /** With [error]: true when the app is there and did not answer, as a call's refusal says in `appStalled`. */
+    val appStalled: Boolean? = null,
     /** What the search could not read, for the entries it read (content, never time). */
     val notSearched: List<String>? = null,
     val scope: HistoryScope? = null,
