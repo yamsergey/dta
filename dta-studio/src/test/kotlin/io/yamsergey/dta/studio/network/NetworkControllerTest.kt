@@ -136,6 +136,20 @@ class NetworkControllerTest {
         settled { it.find == io.yamsergey.dta.protocol.network.FindState.FAILED || (it.error != null && !it.loading) }.saysStalled()
     }
 
+    /** DELTA16 pass 3, as the plugin leg reproduced it: rows listed, the app stalls, a search fails, the query is cleared. */
+    @Test
+    fun `clearing a search that failed on a stalled app never says there is no traffic`() = runBlocking<Unit> {
+        session.start()
+        await { it.watching && it.list.rows.size == 3 }
+        daemon.ops.historyFailure = stall()
+        network.setQuery("body:hello")
+        settled { it.find == io.yamsergey.dta.protocol.network.FindState.FAILED }.saysStalled()
+        network.setQuery("")
+        val cleared = settled { it.line.text.isEmpty() && it.error != null && !it.loading }
+        if (cleared.list.rows.isEmpty()) cleared.saysStalled() else assertEquals("", cleared.hint())
+        assertEquals(null, cleared.find, "no failed search is left of a line that searches nothing")
+    }
+
     /** DELTA16: rows already listed stay when a source switch fails. */
     @Test
     fun `rows held stay when the switch to All finds the app stalled`() = runBlocking<Unit> {
