@@ -507,12 +507,7 @@ class NetworkPanel(
         problemText.text = problems.joinToString("\n") { it.message }
         keptText.text = "The list keeps the last valid query: ${s.applied.text.trim().ifEmpty { "none (everything)" }}"
         problemRow.isVisible = problems.isNotEmpty()
-        hitLabel.text = when {
-            !s.applied.finds -> ""
-            s.notRead && s.hits.total == 0 && !s.searching -> ""
-            s.searching && s.hits.total == 0 -> "Searching…"
-            else -> s.hits.label
-        }
+        hitLabel.text = NetworkEmptyHint.counter(s)
         // The caption keeps its width while traffic arrives (024); it starts over on new filters or a cleared list.
         if (s.applied != previous.applied || s.list.history < previous.list.history) caption.reset()
         // Feature 069: rows shown and the scope's size (071); matches are not counted.

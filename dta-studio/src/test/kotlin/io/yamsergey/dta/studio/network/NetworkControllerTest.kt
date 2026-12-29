@@ -177,6 +177,71 @@ class NetworkControllerTest {
         assertEquals(3 to "", back.list.rows.size to back.hint())
     }
 
+    private fun NetworkViewState.counter() = io.yamsergey.dta.studio.toolwindow.NetworkEmptyHint.counter(this)
+
+    /** The words that claim the read ended and found nothing. */
+    private fun NetworkViewState.claimsNothing() = listOf(hint(), counter()).filter { w -> (saysEmpty + "No matches").any { it in w } }
+
+    /** A search that finds nothing, held in flight until [release]. */
+    private fun heldSearch(release: java.util.concurrent.CountDownLatch) {
+        daemon.ops.findWalk = { _, _ -> { _, _ -> release.await(20, java.util.concurrent.TimeUnit.SECONDS); io.yamsergey.dta.protocol.network.FindEnd(null, null) } }
+    }
+
+    /** DELTA17: while the search runs, nothing is claimed; when it ends with 0, it is. */
+    @Test
+    fun `a search in flight with nothing found yet never says nothing matches`() = runBlocking<Unit> {
+        val release = java.util.concurrent.CountDownLatch(1)
+        heldSearch(release)
+        session.start()
+        await { it.watching && !it.loading }
+        network.setQuery("body:hello")
+        val running = await { it.find == io.yamsergey.dta.protocol.network.FindState.SEARCHING && !it.loading && it.list.rows.isEmpty() }
+        assertEquals(emptyList(), running.claimsNothing())
+        release.countDown()
+        val done = await { it.find == io.yamsergey.dta.protocol.network.FindState.DONE }
+        assertEquals("Nothing matches these filters." to "No matches", done.hint() to done.counter(), "ended with 0: now it is true")
+    }
+
+    /** DELTA17: a stopped search did not end: nothing is claimed. */
+    @Test
+    fun `a search stopped with nothing found does not say nothing matches`() = runBlocking<Unit> {
+        val release = java.util.concurrent.CountDownLatch(1)
+        heldSearch(release)
+        session.start()
+        await { it.watching && !it.loading }
+        network.setQuery("body:hello")
+        await { it.find == io.yamsergey.dta.protocol.network.FindState.SEARCHING && !it.loading && it.list.rows.isEmpty() }
+        network.stopSearch()
+        val stopped = network.state.value
+        release.countDown()
+        assertEquals(emptyList(), stopped.claimsNothing())
+    }
+
+    /** DELTA17: the counter beside the field after a failed search. */
+    @Test
+    fun `the counter of a failed search does not say no matches`() = runBlocking<Unit> {
+        session.start()
+        await { it.watching && !it.loading }
+        daemon.ops.historyFailure = stall()
+        network.setQuery("body:hello")
+        val failed = settled { it.find == io.yamsergey.dta.protocol.network.FindState.FAILED }
+        assertEquals("", failed.counter())
+        assertEquals(emptyList(), failed.claimsNothing())
+    }
+
+    /** DELTA17: a list being read for another filter claims nothing from the moment it is asked. */
+    @Test
+    fun `a filtered list being read again does not say nothing matches meanwhile`() = runBlocking<Unit> {
+        daemon.ops.listed = { emptyList() }
+        session.start()
+        await { it.watching && !it.loading }
+        network.setQuery("status:500")
+        await { it.watching && !it.loading && it.hint() == "Nothing matches these filters." }
+        network.setKind(io.yamsergey.dta.present.network.KindChoice.HTTP)
+        val asked = network.state.value
+        assertEquals(emptyList(), asked.claimsNothing())
+    }
+
     @Test
     fun `loads the newest page, then follows live entries and updates in place`() = runBlocking<Unit> {
         session.start()

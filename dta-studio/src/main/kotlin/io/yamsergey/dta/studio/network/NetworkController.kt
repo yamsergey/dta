@@ -871,6 +871,8 @@ class NetworkController(private val context: ContextController, private val scop
         mutable.update {
             it.copy(
                 device = target.device, app = target.app, watching = false, error = null, unread = null,
+                // DELTA17: from the moment a read is asked for, an empty list is one still being read.
+                loading = target.client != null && target.device != null && target.app != null && (it.archive != null || target.hasDta),
                 list = if (sameApp) it.list else LiveList(), statements = if (sameApp) it.statements else emptyList(),
                 saved = if (sameApp) it.saved else SavedFilters(), savedApplied = if (sameApp) it.savedApplied else null,
                 scripts = if (sameApp) it.scripts else emptyList(),
