@@ -199,8 +199,12 @@ class CannedOperations(var deviceList: List<DeviceInfo> = listOf(DeviceInfo("emu
     }
     /** When set, `network.script.list` fails with it. */
     @Volatile var scriptListFails: String? = null
-    override suspend fun networkScriptList(serial: String, pkg: String) =
-        scriptListFails?.let { throw io.yamsergey.dta.protocol.rpc.InvalidParamsException(it) } ?: ScriptList(scripts, scripts.map { it.id })
+    /** How long `network.script.list` takes to answer (a slow app or machine). */
+    @Volatile var scriptListDelayMs: Long = 0
+    override suspend fun networkScriptList(serial: String, pkg: String): ScriptList {
+        if (scriptListDelayMs > 0) kotlinx.coroutines.delay(scriptListDelayMs)
+        return scriptListFails?.let { throw io.yamsergey.dta.protocol.rpc.InvalidParamsException(it) } ?: ScriptList(scripts, scripts.map { it.id })
+    }
     override suspend fun networkScriptStatus(serial: String, pkg: String, id: String) =
         (scripts.firstOrNull { it.id == id } ?: throw io.yamsergey.dta.protocol.rpc.InvalidParamsException("no network script with id '$id'")).copy(source = scriptSources[id] ?: "")
     override suspend fun networkScriptEnable(serial: String, pkg: String, id: String, on: Boolean): ScriptInfo {

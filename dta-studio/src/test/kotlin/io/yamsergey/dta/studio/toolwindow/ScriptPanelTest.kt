@@ -176,6 +176,17 @@ class ScriptPanelTest : BasePlatformTestCase() {
         p.shownNow(false)
     }
 
+    /** CI 2026-12-29: a read slower than the clock was dropped by the next tick's read, so the tab never showed anything new. */
+    fun testAReadSlowerThanTheClockIsStillShown() {
+        val p = panel(info(invocations = 3, changes = 3), entries = 3, refreshMs = 100)
+        daemon.ops.scriptListDelayMs = 400
+        p.shownNow(true)
+        until("first read shown") { "3 hits" in texts(p) }
+        daemon.ops.scripts = listOf(info(invocations = 6, changes = 5))
+        until("the slow read is shown") { "5 hits" in texts(p) }
+        p.shownNow(false)
+    }
+
     /** PLUGIN-105 (spec 081, push over poll): a pushed change is shown at once, not at the next read of the clock. */
     fun testAPushedChangeIsReadAtOnce() {
         val p = panel(info(invocations = 3, changes = 3), refreshMs = 600_000)
