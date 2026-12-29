@@ -127,6 +127,8 @@ class ScriptPanel(
     private var visibleNow = false
     /** The read now running; an older one that answers late is dropped. */
     private var refreshSeq = 0
+    /** The last read started; the clock does not start another while it runs, or a read slower than the clock would never be shown. */
+    private var reading: kotlinx.coroutines.Job? = null
 
     /** The tab is shown or hidden: shown, it reads at once, on every push and every [refreshMs]; hidden, it reads and watches nothing. */
     internal fun shownNow(visible: Boolean) {
@@ -139,7 +141,7 @@ class ScriptPanel(
         ticker = scope.launch {
             while (true) {
                 kotlinx.coroutines.delay(refreshMs)
-                withContext(Dispatchers.Main) { refresh(); if (watcher?.isActive != true) watch() }
+                withContext(Dispatchers.Main) { if (reading?.isActive != true) refresh(); if (watcher?.isActive != true) watch() }
             }
         }
     }
@@ -242,7 +244,7 @@ class ScriptPanel(
                     since = p.next
                 }
             }
-        }
+        }.also { reading = it }
     }
 
     /** "Turn all rules off": every rule that is on is turned off; user scripts stay as they are. */
