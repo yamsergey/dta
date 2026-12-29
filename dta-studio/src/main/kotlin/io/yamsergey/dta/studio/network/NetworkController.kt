@@ -121,6 +121,7 @@ class NetworkController(private val context: ContextController, private val scop
                 // 081 (D-426): an app never seen ending (the daemon or the IDE started after it) is asked again too when it comes.
                 if ((e.state == "connected" && (before == "ended" || before == "lost" || mutable.value.notRead)) || e.state == "resumed") appStarted(e.device, e.app)
                 if (e.state == "ended") appStopped(e.device, e.app)
+                if (e.state == "lost") appLost(e.device, e.app)
             }
         }
     }
@@ -138,6 +139,11 @@ class NetworkController(private val context: ContextController, private val scop
         requery()
     }
 
+    /** DELTA16: the link to the shown app was lost (it did not answer): an open, empty list says that, not that there is no traffic. */
+    private fun appLost(device: String, app: String) = mutable.update { s ->
+        if (s.device != device || s.app != app || s.archive != null || s.list.rows.isNotEmpty()) s else s.copy(unread = ReadFailure.STALLED)
+    }
+
     /**
      * DELTA15: the app ended under an open list, which says nothing of it by itself (no entry arrives): a list is asked for
      * once more, only for what it says, so that the tab says the device's history was not read. Rows, scope and a search
@@ -148,6 +154,8 @@ class NetworkController(private val context: ContextController, private val scop
         val client = context.client ?: return
         if (s.device != device || s.app != app || s.archive != null) return
         val held = source
+        // An app that ended is not one that does not answer.
+        mutable.update { it.copy(unread = null) }
         scope.launch {
             // Beside the tab's view: this asks for no rows and must not supersede the tab's own list.
             val answer = runCatching { client.call("network.list", JsonObject(params(s) - "view")).result.jsonObject }

@@ -147,6 +147,22 @@ class NetworkControllerTest {
         assertEquals(3 to "", failed.list.rows.size to failed.hint())
     }
 
+    /** DELTA16: an open, empty list of an app that stalls under it: nothing is asked, so the lost link says it. */
+    @Test
+    fun `an open empty list of an app that stalls says it did not answer, until it answers again`() = runBlocking<Unit> {
+        val rows = daemon.ops.listed
+        daemon.ops.listed = { emptyList() }
+        session.start()
+        await { it.watching && !it.loading }
+        fun event(state: String) = io.yamsergey.dta.protocol.ops.AppConnectionEvent("emulator-5554", "com.example.shop", state)
+        daemon.ops.appEventFlow.emit(event("lost"))
+        settled { it.unread != null }.saysStalled()
+        daemon.ops.listed = rows
+        daemon.ops.appEventFlow.emit(event("connected"))
+        val back = settled { it.list.rows.size == 3 }
+        assertEquals(3 to "", back.list.rows.size to back.hint())
+    }
+
     @Test
     fun `loads the newest page, then follows live entries and updates in place`() = runBlocking<Unit> {
         session.start()
