@@ -242,6 +242,113 @@ class NetworkControllerTest {
         assertEquals(emptyList(), asked.claimsNothing())
     }
 
+    private val pausedWords = "The app is paused (frozen by the system): its history was not read. Open the app and ask again"
+
+    private val pausedSays = "the app is paused (frozen by the system): the history it recorded on the device was not read. Open the app and ask again"
+
+    private suspend fun says(state: String) = daemon.ops.appEventFlow.emit(io.yamsergey.dta.protocol.ops.AppConnectionEvent("emulator-5554", "com.example.shop", state))
+
+    private fun NetworkViewState.marksSaid() = (statements + searchStatements).filter { it.code == "device-not-read" }.map { it.word to it.detail }.distinct()
+
+    /** The app is said paused, in the footer and by the mark, and nothing else is claimed. */
+    private fun NetworkViewState.saysPaused() {
+        assertEquals(pausedWords, hint())
+        assertEquals(listOf("app paused" to pausedSays), marksSaid())
+        assertEquals(false, "No match" in counter(), counter())
+    }
+
+    private suspend fun emptyOpenList(all: Boolean = false) {
+        daemon.ops.listed = { emptyList() }
+        session.start()
+        await { it.watching && !it.loading }
+        if (all) {
+            network.chooseSource(io.yamsergey.dta.present.network.ArchiveSessions.EVERYTHING)
+            await { it.archiveOn && it.watching && !it.loading }
+        }
+    }
+
+    private suspend fun resumedListsAgain(state: String) {
+        val rows = daemon.ops.entries
+        daemon.ops.listed = { rows }
+        says(state)
+        val back = settled { it.list.rows.size == 3 && it.watching && !it.loading }
+        assertEquals(Triple(3, "", emptyList<Pair<String?, String?>>()), Triple(back.list.rows.size, back.hint(), back.marksSaid()))
+    }
+
+    /** The user's decision: an open list says paused the moment the daemon does, and is live again when the app is. */
+    @Test
+    fun `an open empty list says paused at once, and lists again when the app resumes`() = runBlocking<Unit> {
+        emptyOpenList()
+        says("paused")
+        settled { it.marksSaid().isNotEmpty() }.saysPaused()
+        resumedListsAgain("resumed")
+    }
+
+    @Test
+    fun `the same under the source All, until the app is connected again`() = runBlocking<Unit> {
+        emptyOpenList(all = true)
+        says("paused")
+        settled { it.marksSaid().isNotEmpty() }.saysPaused()
+        resumedListsAgain("connected")
+    }
+
+    @Test
+    fun `rows held stay under a pause, marked paused`() = runBlocking<Unit> {
+        session.start()
+        await { it.watching && it.list.rows.size == 3 }
+        says("paused")
+        val paused = settled { it.marksSaid().isNotEmpty() }
+        assertEquals(3 to "", paused.list.rows.size to paused.hint())
+        assertEquals(listOf("app paused" to pausedSays), paused.marksSaid())
+    }
+
+    @Test
+    fun `the newest of paused, lost and ended wins`() = runBlocking<Unit> {
+        emptyOpenList()
+        says("paused")
+        settled { it.marksSaid().isNotEmpty() }.saysPaused()
+        says("lost")
+        val lost = settled { "may be stalled" in it.hint() }
+        lost.saysStalled()
+        assertEquals(emptyList(), lost.marksSaid(), "no paused mark of an app that does not answer")
+        says("paused")
+        settled { it.hint() == pausedWords }.saysPaused()
+        daemon.ops.listScope = daemon.ops.listScope!!.copy(entries = 0, deviceNotRead = true)
+        says("ended")
+        val ended = settled { s -> s.marksSaid().any { it.first == "app not running" } }
+        assertEquals("Not running: its device history was not read. Start it, or read it with DTA on the device.", ended.hint())
+        assertEquals(listOf("app not running"), ended.marksSaid().map { it.first })
+    }
+
+    /** A search that ended with nothing before the pause: nothing is claimed of the history a paused app holds. */
+    @Test
+    fun `a paused app's empty search says paused, not that nothing matches`() = runBlocking<Unit> {
+        daemon.ops.findWalk = { _, _ -> { _, _ -> io.yamsergey.dta.protocol.network.FindEnd(null, null) } }
+        emptyOpenList()
+        network.setQuery("body:hello")
+        await { it.find == io.yamsergey.dta.protocol.network.FindState.DONE }
+        says("paused")
+        val paused = settled { it.marksSaid().isNotEmpty() }
+        paused.saysPaused()
+        assertEquals("", paused.counter())
+    }
+
+    /** Paused while a search runs: the footer under the list says paused, never only that it is loading. */
+    @Test
+    fun `a pause during a search says paused, and the search's end leaves no Searching`() = runBlocking<Unit> {
+        val release = java.util.concurrent.CountDownLatch(1)
+        heldSearch(release)
+        emptyOpenList()
+        network.setQuery("body:hello")
+        await { it.find == io.yamsergey.dta.protocol.network.FindState.SEARCHING && !it.loading }
+        says("paused")
+        settled { it.marksSaid().isNotEmpty() }.saysPaused()
+        release.countDown()
+        val done = settled { it.find == io.yamsergey.dta.protocol.network.FindState.DONE }
+        done.saysPaused()
+        assertEquals(false to "", done.searching to done.counter())
+    }
+
     @Test
     fun `loads the newest page, then follows live entries and updates in place`() = runBlocking<Unit> {
         session.start()

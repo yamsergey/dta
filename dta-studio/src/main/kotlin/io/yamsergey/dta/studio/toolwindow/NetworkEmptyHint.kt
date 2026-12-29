@@ -13,7 +13,7 @@ internal object NetworkEmptyHint {
     /** What the counter beside the search field says of [s]; empty when there is nothing to count or to claim. */
     fun counter(s: io.yamsergey.dta.studio.network.NetworkViewState): String = when {
         !s.applied.finds -> ""
-        s.notRead && s.hits.total == 0 && !s.searching -> ""
+        (s.notRead || s.paused) && s.hits.total == 0 && !s.searching -> ""
         (s.searching || s.loading) && s.hits.total == 0 -> "Searching…"
         // DELTA17: "No matches" only of a search that ran to its end: not of one that failed, was stopped or has not answered.
         s.hits.total == 0 && s.find != io.yamsergey.dta.protocol.network.FindState.DONE -> ""
@@ -27,10 +27,13 @@ internal object NetworkEmptyHint {
         notRead = s.notRead, unread = s.unread,
         // DELTA17: a search that has not run to its end (running, waiting, stopped, not answered yet) has found nothing so far.
         unfinished = s.searching || (s.applied.finds && s.find != io.yamsergey.dta.protocol.network.FindState.DONE),
+        paused = s.paused,
     )
 
-    fun of(hasApp: Boolean, online: Boolean, loading: Boolean, rowsEmpty: Boolean, noSaved: Boolean, noFilter: Boolean, allKinds: Boolean, notRead: Boolean = false, unread: io.yamsergey.dta.studio.network.ReadFailure? = null, unfinished: Boolean = false): String = when {
+    fun of(hasApp: Boolean, online: Boolean, loading: Boolean, rowsEmpty: Boolean, noSaved: Boolean, noFilter: Boolean, allKinds: Boolean, notRead: Boolean = false, unread: io.yamsergey.dta.studio.network.ReadFailure? = null, unfinished: Boolean = false, paused: Boolean = false): String = when {
         !hasApp || !online -> ""
+        // A paused app: whatever is being read or searched, the device's part is not, and never "Loading…" for good.
+        rowsEmpty && paused -> "The app is paused (frozen by the system): its history was not read. Open the app and ask again"
         loading && rowsEmpty -> "Loading…"
         // DELTA16: a read that failed says nothing about what the app did either.
         rowsEmpty && unread == io.yamsergey.dta.studio.network.ReadFailure.STALLED -> "The app did not answer and may be stalled, so its history was not read. Let it run and retry."

@@ -33,6 +33,8 @@ enum class ReadFailure { STALLED, FAILED }
 
 /** Everything the Network view shows besides the selected entry. */
 data class NetworkViewState(
+    /** The daemon's newest word on the shown app is that Android froze it: said at once, until a newer one. */
+    val paused: Boolean = false,
     /** The last read of this view failed: an empty list then says so, never that there is nothing (null: it did not). */
     val unread: ReadFailure? = null,
     val device: String? = null,
@@ -119,7 +121,13 @@ class NetworkController(private val context: ContextController, private val scop
                 // 079 (D-325): a thaw is the link back to the same run, as after a lost link: the daemon's feed of the paused link does not
                 // follow the app, so the tab asks again (the rows stay; a different run still says restarted).
                 // 081 (D-426): an app never seen ending (the daemon or the IDE started after it) is asked again too when it comes.
-                if ((e.state == "connected" && (before == "ended" || before == "lost" || mutable.value.notRead)) || e.state == "resumed") appStarted(e.device, e.app)
+                // The newest state wins: whatever an earlier one had said of the app goes with it.
+                val wasPaused = mutable.value.paused
+                when (e.state) {
+                    "paused" -> appPaused(e.device, e.app)
+                    "connected", "resumed", "lost", "ended" -> if (wasPaused) notPaused(e.device, e.app)
+                }
+                if ((e.state == "connected" && (before == "ended" || before == "lost" || before == "paused" || mutable.value.notRead)) || e.state == "resumed") appStarted(e.device, e.app, wasPaused)
                 if (e.state == "ended") appStopped(e.device, e.app)
                 if (e.state == "lost") appLost(e.device, e.app)
             }
@@ -127,17 +135,33 @@ class NetworkController(private val context: ContextController, private val scop
     }
 
     /** D-054 (071 restart rule): the shown app connected again; a new run is listed at once, the banner names the one before. */
-    private fun appStarted(device: String, app: String) {
+    private fun appStarted(device: String, app: String, wasPaused: Boolean = false) {
         val s = mutable.value
         if (s.device != device || s.app != app || s.archive != null) return
         // With the switch on the scope is the whole history: only a search that failed while the app was down starts again.
-        if (s.archiveOn && s.find != io.yamsergey.dta.protocol.network.FindState.FAILED && s.error == null && !s.notRead && s.unread == null) return
+        if (s.archiveOn && s.find != io.yamsergey.dta.protocol.network.FindState.FAILED && s.error == null && !s.notRead && s.unread == null && !wasPaused) return
         if (!s.archiveOn) {
             if (restartFrom == null) restartFrom = s.scope?.run
             restartAsks.set(RESTART_ASKS)
         }
         requery()
     }
+
+    /**
+     * Android froze the shown app: an open list is told nothing more by itself, so it says now what the CLI says, that the
+     * app is paused and its history was not read. The rows held stay. Explicit archived histories are this computer's own.
+     */
+    private fun appPaused(device: String, app: String) = mutable.update { s ->
+        if (s.device != device || s.app != app || s.archive != null) s
+        else s.copy(paused = true, unread = null, statements = s.statements.withoutNotRead() + Statements.deviceNotRead(PAUSED_SAYS), searchStatements = s.searchStatements.withoutNotRead())
+    }
+
+    private fun notPaused(device: String, app: String) = mutable.update { s ->
+        if (s.device != device || s.app != app) s
+        else s.copy(paused = false, statements = s.statements.withoutNotRead(), searchStatements = s.searchStatements.withoutNotRead())
+    }
+
+    private fun List<Statement>.withoutNotRead() = filter { it.code != "device-not-read" }
 
     /** DELTA16: the link to the shown app was lost (it did not answer): an open, empty list says that, not that there is no traffic. */
     private fun appLost(device: String, app: String) = mutable.update { s ->
@@ -154,8 +178,8 @@ class NetworkController(private val context: ContextController, private val scop
         val client = context.client ?: return
         if (s.device != device || s.app != app || s.archive != null) return
         val held = source
-        // An app that ended is not one that does not answer.
-        mutable.update { it.copy(unread = null) }
+        // An app that ended is not one that does not answer. It is stopped from now: never "No traffic yet" while the daemon is asked.
+        mutable.update { it.copy(unread = null, statements = it.statements.withoutNotRead() + Statements.deviceNotRead(null)) }
         scope.launch {
             // Beside the tab's view: this asks for no rows and must not supersede the tab's own list.
             val answer = runCatching { client.call("network.list", JsonObject(params(s) - "view")).result.jsonObject }
@@ -871,6 +895,8 @@ class NetworkController(private val context: ContextController, private val scop
         mutable.update {
             it.copy(
                 device = target.device, app = target.app, watching = false, error = null, unread = null,
+                // Another app, or another daemon, has said nothing of this one yet.
+                paused = it.paused && sameApp && target.client != null && target.client === savedClient,
                 // DELTA17: from the moment a read is asked for, an empty list is one still being read.
                 loading = target.client != null && target.device != null && target.app != null && (it.archive != null || target.hasDta),
                 list = if (sameApp) it.list else LiveList(), statements = if (sameApp) it.statements else emptyList(),
@@ -1042,7 +1068,7 @@ class NetworkController(private val context: ContextController, private val scop
     /** The view then: no rows and no counts, which would read as the app's, and the statement that says what was not read. */
     private fun NetworkViewState.unread() = copy(
         list = LiveList(), scope = null, hits = HitNavigator(), epochOf = emptyMap(), savedApplied = null, find = null, findError = null,
-        findHeld = false, searching = false, loading = false, error = null, unread = null, statements = listOf(Statements.deviceNotRead(null)), searchStatements = emptyList(),
+        findHeld = false, searching = false, loading = false, error = null, unread = null, statements = listOf(Statements.deviceNotRead(PAUSED_SAYS.takeIf { paused })), searchStatements = emptyList(),
     )
 
     private fun stalled(e: Throwable) = e is io.yamsergey.dta.client.DaemonCallException &&
@@ -1070,6 +1096,8 @@ class NetworkController(private val context: ContextController, private val scop
     companion object {
         /** Feature 067: this tab's live view at the daemon (its match sets make the next query cheap). */
         const val VIEW = "network-tab"
+        /** The daemon's words for a paused app with nothing held, so the tab and the CLI say the same. */
+        const val PAUSED_SAYS = "the app is paused (frozen by the system): the history it recorded on the device was not read. Open the app and ask again"
         const val PAGE = 500
         /** At most this many entries with hits per `network.search` call (the protocol's page limit). */
         const val SEARCH_PAGE = 1000
