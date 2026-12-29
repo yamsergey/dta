@@ -19,23 +19,34 @@ interface Binding {
  * in onStart, unbound in onStop, and only while the main process is alive, so a closed app is never started by the
  * sidecar. The binding creates the service, so Android would also restart a process that dies while it is held: it is
  * let go the moment the process dies, and that process is not bound again while the system still lists it (FR-004).
- * [refresh] is called when the link's state changes: an app that runs again by itself is bound at its next hello. The
- * one place of the sidecar that binds a service.
+ *
+ * A bind is work for the app's main thread: one it cannot serve in time is an ANR, and Android kills the app for it
+ * (DELTA17). So a process is bound only once the link has heard it answer since the screen started, or while Android has
+ * it frozen (the bind thaws it), and never while the link says it did not answer. A binding already made stays through
+ * a stall: unbinding is work for that thread too. [refresh] is called when the link's state changes. The one place of
+ * the sidecar that binds a service.
  */
 class KeepAlive(
     private val binding: Binding,
     /** Told the id of a bound process that died, on any thread. */
     private val onDied: (Int) -> Unit = {},
+    /** Whether Android froze the main process, looked at now. */
+    private val frozen: () -> Boolean = { false },
     /** The id of the app's main process; null when it is not running. */
     private val mainPid: () -> Int?,
 ) {
     private var started = false
     private var bound: Int? = null
     private var dead: Int? = null
+    /** The process heard to answer since the screen started. */
+    private var heard: Int? = null
+    /** The process that did not answer, until it does. */
+    private var quiet: Int? = null
 
     @Synchronized
     fun onStart() {
         started = true
+        heard = null
         refresh()
     }
 
@@ -45,12 +56,27 @@ class KeepAlive(
         letGo()
     }
 
+    /** The link heard the app answer: a hello, or a reply. */
+    @Synchronized
+    fun answered() {
+        heard = mainPid()
+        quiet = null
+        refresh()
+    }
+
+    /** The link says the app did not answer: it may be stalled. */
+    @Synchronized
+    fun silent() {
+        heard = null
+        quiet = mainPid()
+    }
+
     @Synchronized
     fun refresh() {
         if (!started) return
         val pid = mainPid()
         if (bound != null && bound != pid) letGo()
-        if (bound == null && pid != null && pid != dead && binding.bind { died(pid) }) bound = pid
+        if (bound == null && pid != null && pid != dead && (pid == heard || (pid != quiet && frozen())) && binding.bind { died(pid) }) bound = pid
     }
 
     private fun died(pid: Int) {

@@ -124,6 +124,7 @@ class SidekickLinkTest {
     private fun app() = FakeApp().also { apps += it }
 
     private var onMain = { false }
+    @Volatile private var answers = 0
 
     private fun link(opener: SocketOpener, recorded: () -> RecordedRun? = { null }, helloTimeoutMs: Long = 400) =
         SidekickLink(
@@ -142,6 +143,7 @@ class SidekickLinkTest {
             probeTimeoutMs = 300,
             now = { clock.now },
             onStatus = { seen += it.state },
+            onAnswer = { answers++ },
             onMainThread = { onMain() },
         ).also { links += it }
 
@@ -153,6 +155,25 @@ class SidekickLinkTest {
 
     @AfterTest
     fun tearDown() { links.forEach { runCatching { it.close() } }; apps.forEach { runCatching { it.close() } } }
+
+    /** DELTA17: the keep-alive binds only an app the link has heard. */
+    @Test
+    fun `a hello and a screen shown again are answers, a silent app gives none`() {
+        val a = app()
+        processes += pkg
+        val l = link(a.opener(), helloTimeoutMs = 300)
+        l.screenShown()
+        assertEquals(1, answers, "the hello")
+        l.screenHidden()
+        l.screenShown()
+        assertEquals(2, answers, "asked at once when a screen is shown again, not after the probe's interval")
+        l.screenHidden()
+        a.mute = true
+        a.answers = false
+        l.screenShown()
+        assertEquals(2, answers)
+        assertEquals(LinkState.PAUSED to true, l.status.state to l.status.silent)
+    }
 
     /** D-413: nothing asks an idle screen's app anything, so a stall was said only after a tap or a tab change. */
     @Test

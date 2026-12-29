@@ -29,6 +29,7 @@ import java.util.concurrent.Executors
 class SidecarSession private constructor(val context: Context) {
     val events = EventHub()
     private val listeners = CopyOnWriteArrayList<(LinkStatus) -> Unit>()
+    private val answerListeners = CopyOnWriteArrayList<() -> Unit>()
     private val main = Handler(Looper.getMainLooper())
 
     /** One thread for everything that asks the app: calls never overlap and never run on the main thread. */
@@ -41,6 +42,7 @@ class SidecarSession private constructor(val context: Context) {
             main.post { listeners.forEach { it(status) } }
         },
         onEvent = events::dispatch,
+        onAnswer = { if (answerListeners.isNotEmpty()) main.post { answerListeners.forEach { it() } } },
     )
 
     private val root = File(context.noBackupFilesDir, "dta/network")
@@ -125,6 +127,12 @@ class SidecarSession private constructor(val context: Context) {
     fun onStatus(listener: (LinkStatus) -> Unit): AutoCloseable {
         listeners += listener
         return AutoCloseable { listeners -= listener }
+    }
+
+    /** [listener] is told on the main thread each time the app answered. */
+    fun onAnswer(listener: () -> Unit): AutoCloseable {
+        answerListeners += listener
+        return AutoCloseable { answerListeners -= listener }
     }
 
     /** Told by a screen when it is pushed over its section (true) and when it goes (false): the activity's top bar steps aside. */

@@ -42,12 +42,13 @@ class MainActivity : Activity() {
     private var layout: io.yamsergey.dta.sidecar.ui.layout.LayoutScreen? = null
     private var layoutLine = "no capture yet"
     private var statusRegistration: AutoCloseable? = null
+    private var answerRegistration: AutoCloseable? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         io.yamsergey.dta.sidecar.CrashLog.install(this)
         session = SidecarSession.get(this)
-        keepAlive = io.yamsergey.dta.sidecar.link.KeepAlive(io.yamsergey.dta.sidecar.link.KeepAliveBinding(this), onDied = { session.stale.appGone(dead = it) }) { session.processes.pidOf(packageName) }
+        keepAlive = io.yamsergey.dta.sidecar.link.KeepAlive(io.yamsergey.dta.sidecar.link.KeepAliveBinding(this), onDied = { session.stale.appGone(dead = it) }, frozen = { session.processes.frozen(packageName) }) { session.processes.pidOf(packageName) }
         night = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
         ui = Ui(this)
         section = Section.of(savedInstanceState?.getString(STATE_SECTION)) ?: Section.of(intent?.getStringExtra(EXTRA_SCREEN)) ?: Section.NETWORK
@@ -90,6 +91,7 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         statusRegistration = session.onStatus(::statusChanged)
+        answerRegistration = session.onAnswer { keepAlive.answered() }
         session.link.screenShown()
         statusChanged(session.link.status)
         network?.onShown(session.link.status)
@@ -101,6 +103,8 @@ class MainActivity : Activity() {
     override fun onPause() {
         super.onPause()
         statusRegistration?.close()
+        answerRegistration?.close()
+        answerRegistration = null
         statusRegistration = null
         session.link.screenHidden()
         network?.onHidden()
@@ -317,6 +321,7 @@ class MainActivity : Activity() {
     private fun lifecycleStarted() = statusRegistration != null
 
     private fun statusChanged(status: LinkStatus) {
+        if (status.state == LinkState.PAUSED && status.silent) keepAlive.silent()
         keepAlive.refresh()
         if (status.state == LinkState.RUNNING) session.processes.pidOf(packageName)?.let(session.runs::onRunning)
         renderNotices()

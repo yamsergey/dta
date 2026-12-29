@@ -100,6 +100,8 @@ class SidekickLink(
     private val now: () -> Long = { System.nanoTime() / 1_000_000 },
     private val onStatus: (LinkStatus) -> Unit = {},
     private val onEvent: (Event) -> Unit = {},
+    /** The app answered a hello, a probe or a call. */
+    private val onAnswer: () -> Unit = {},
     /** Whether the caller is the main thread: a call there would freeze the screen, so it is refused (found as an ANR on the device). */
     private val onMainThread: () -> Boolean = { Looper.getMainLooper()?.let { it === Looper.myLooper() } == true },
 ) : Closeable {
@@ -117,6 +119,8 @@ class SidekickLink(
     private var generation = 0
     /** The connection the link cut itself, for silence: the reads still in flight on it end with it. */
     private var cut: RpcClient? = null
+    /** A screen was just shown: the open connection is asked now, whenever it last answered. */
+    @Volatile private var askNow = false
     /** When the running app last answered a hello or a probe. */
     @Volatile private var answeredAt = 0L
     /** The one dial still waiting for its hello; see [Dial]. */
@@ -182,6 +186,7 @@ class SidekickLink(
         synchronized(state) {
             if (closed) return
             shown = true
+            askNow = true
         }
         execute { connect() }
     }
@@ -237,7 +242,9 @@ class SidekickLink(
                 waiting = null
                 synchronized(state) { dial.generation = ++generation; client = c; socket = dial.socket }
                 answeredAt = now()
+                askNow = false
                 publish(LinkStatus(LinkState.RUNNING, hello = c.hello))
+                onAnswer()
                 // Lost between the hello and its adoption: nothing else would say so.
                 if (!c.isOpen) lost(dial.generation, "closed")
             }
@@ -260,14 +267,19 @@ class SidekickLink(
      * with a fresh hello before anything is cut: the connection's reader may only be busy with a long call.
      */
     private fun probe() {
-        if (!synchronized(state) { shown } || now() - answeredAt < PROBE_MS) return
+        if (!synchronized(state) { shown } || (!askNow && now() - answeredAt < PROBE_MS)) return
         val c = synchronized(state) { client } ?: return
+        askNow = false
         try {
             c.call(PROBE_METHOD, timeoutMs = probeTimeoutMs)
+            onAnswer()
         } catch (_: RpcTimeoutException) {
             checkOnAFreshDial(c)
+        } catch (_: RpcErrorException) {
+            // An answer, if an error: it is there.
+            onAnswer()
         } catch (_: Exception) {
-            // An answer, if an error: it is there. A lost link says so itself.
+            // A lost link says so itself.
         }
         answeredAt = now()
     }
@@ -277,7 +289,10 @@ class SidekickLink(
         var dial: Dial? = null
         try {
             dial = Dial(opener.open()).start()
-            if (dial.await(helloTimeoutMs) != null) return dial.discard()
+            if (dial.await(helloTimeoutMs) != null) {
+                onAnswer()
+                return dial.discard()
+            }
             drop(quiet)
             waiting = dial
             publish(unanswered(dial.silence()))
@@ -304,7 +319,7 @@ class SidekickLink(
         if (processes.frozen(packageName)) connect() // drops the connection and says paused: nothing is waited for
         val c = synchronized(state) { client }?.takeIf { it.isOpen } ?: throw NotRunningException(status)
         try {
-            return c.call(method, params, timeoutMs)
+            return c.call(method, params, timeoutMs).also { onAnswer() }
         } catch (e: RpcTimeoutException) {
             afterTimeout(c, e.message ?: "no answer in time")
         } catch (e: RpcConnectionLostException) {
@@ -418,7 +433,7 @@ class SidekickLink(
         const val HELD_HELLO_MS = 24 * 60 * 60_000L
 
         /** The link of the running app's sidecar: its own socket, its own process list, the recorded run under the app's files. */
-        fun create(context: Context, clientVersion: String, onStatus: (LinkStatus) -> Unit = {}, onEvent: (Event) -> Unit = {}): SidekickLink {
+        fun create(context: Context, clientVersion: String, onStatus: (LinkStatus) -> Unit = {}, onEvent: (Event) -> Unit = {}, onAnswer: () -> Unit = {}): SidekickLink {
             val worker: ScheduledExecutorService = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "dta-sidecar-link").apply { isDaemon = true } }
             val scheduler = object : Scheduler {
                 override fun schedule(delayMs: Long, task: () -> Unit): Cancellable {
@@ -437,6 +452,7 @@ class SidekickLink(
                 clientVersion = clientVersion,
                 onStatus = onStatus,
                 onEvent = onEvent,
+                onAnswer = onAnswer,
             )
         }
     }
