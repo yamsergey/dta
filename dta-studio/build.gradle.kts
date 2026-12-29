@@ -120,17 +120,21 @@ intellijPlatform {
         version = project.version.toString()
         vendor {
             name = "Sergey Yamshchikov"
-            url = "https://github.com/yamsergey/dta"
+            url = "https://yamsergey.github.io/dta/"
         }
         ideaVersion {
-            sinceBuild = "252" // Android Studio 2025.2.2, the original's range
+            sinceBuild = "252" // Android Studio 2025.2.1 and newer (user decision 2026-12-29: the listing, README and site say 2025.2.1)
             untilBuild = provider { null }
         }
         changeNotes = providers.provider {
-            "<p>DTA ${project.version}: the Timeline tab is always there. The Timeline stays off by default (recording adds a " +
-                "little work to the app on every tap); while it is off, the tab has a Turn On button. Update the CLI and " +
-                "the sidekick together. All notes: " +
-                "<a href=\"https://github.com/yamsergey/dta/releases/tag/${project.version}\">release ${project.version}</a>.</p>"
+            "<ul>" +
+                "<li>DTA on the phone: the sidecar, a second launcher icon next to your debug app with the live Network list, " +
+                "ready-made rules (delay, slow network, an error status, a dropped connection, offline), Data, ViewModels and " +
+                "Layout. Turn it on in Settings › Tools › DTA.</li>" +
+                "<li>A demo app with DTA and the sidecar built in, attached to every release.</li>" +
+                "<li>When the app is paused by Android, stalled or not running, the Network list says so instead of looking empty.</li>" +
+                "<li>Upgrading from 0.9: update the plugin, the CLI and the sidekick together, and reconnect your agents.</li>" +
+                "</ul><p>All notes: <a href=\"https://github.com/yamsergey/dta/releases/tag/${project.version}\">release ${project.version}</a>.</p>"
         }
     }
 

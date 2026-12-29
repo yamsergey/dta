@@ -53,7 +53,7 @@ Where you see it:
 
 ### Android Studio plugin
 
-Install **DTA - Development Tools for Android** from Settings › Plugins › Marketplace ([page](https://plugins.jetbrains.com/plugin/31236-dta---development-tools-for-android)). Android Studio 2025.2.2 or newer.
+Install **DTA - Development Tools for Android** from Settings › Plugins › Marketplace ([page](https://plugins.jetbrains.com/plugin/31236-dta---development-tools-for-android)). Android Studio 2025.2.1 or newer.
 
 Run your app's debug build from Android Studio as usual. The plugin adds DTA to debuggable builds through a Gradle init script; no project file changes. The DTA tool window opens at the bottom. The plugin carries its own daemon, so you need nothing else.
 

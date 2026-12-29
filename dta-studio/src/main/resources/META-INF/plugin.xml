@@ -8,6 +8,23 @@ HTTP and WebSocket traffic in one live list with bodies (protobuf decoded), its 
 databases and files, and its runtime: activities, navigation, ViewModels, live objects, threads and
 dependency injection. Change traffic with network scripts, and give coding agents the same tools
 over a local MCP server. When DTA cannot see something, it says what, why and what to do.</p>
+<ul>
+<li><b>Network</b>: HTTP and WebSocket in one live list, whole bodies, the code that sent each request, search, saved filters, history across restarts.</li>
+<li><b>Layout</b>: the merged View and Compose tree of every window, with Compose call sites and parameters.</li>
+<li><b>Data</b>: shared preferences, databases, DataStore and files, read and changed in place.</li>
+<li><b>Runtime</b>: ViewModels, navigation, functions you can invoke, live objects on the heap, threads, the DI graph.</li>
+<li><b>Timeline</b>: clicks, windows, requests and navigation on one time axis, with their causes.</li>
+<li><b>Script</b>: one JavaScript script delays, rewrites, mocks or drops traffic.</li>
+<li><b>Agents</b>: an MCP server for Claude Code, Cursor, Gemini in Android Studio and others; secrets are masked for agents.</li>
+<li><b>On the phone</b>: tick <i>Also add the on-device screen (sidecar)</i> and your debug app gets a second icon with Network, Data, ViewModels and Layout, no computer needed.</li>
+</ul>
+<h3>Getting started</h3>
+<ol>
+<li>Install the plugin and restart Android Studio.</li>
+<li>Run your app's debug build as usual. DTA is added through a Gradle init script; no project file changes.</li>
+<li>The DTA tool window opens at the bottom. Want to try first? Install the demo APK from the <a href="https://github.com/yamsergey/dta/releases/latest">latest release</a>.</li>
+</ol>
+<p>Requires a debuggable build; network capture needs Android 9 or newer. More: <a href="https://yamsergey.github.io/dta/">yamsergey.github.io/dta</a>.</p>
     ]]></description>
 
     <depends>com.intellij.modules.androidstudio</depends>
